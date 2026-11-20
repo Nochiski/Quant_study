@@ -10,7 +10,6 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createChartLine,
   deleteChartLine,
-  getChartChannels,
   getChartRegime,
   getChartRetracement,
   getChartZones,
@@ -164,52 +163,33 @@ test(
 );
 
 test(
-  "US-CS-16 차트에 추가한 채널은 가로선 도구로 바꿔 가로선을 그어도 지우기 전까지 차트에 함께 남는다",
+  "US-CS-16 패널이 미리보기로 그린 채널은 차트에 추가를 누르지 않고 가로선 도구를 골라도 남고, 가로선과 함께 새로고침 뒤에도 남는다",
   { tag: ["@story", "@US-CS-16"] },
   async ({ page }) => {
     await clearLines();
-    // 준비: 하락 판정 구간의 1순위 자동 채널 하나 — 패널의 "차트에 추가"와 같은 본문(응답 기준점·기록 그대로)
-    const found = requireData(
-      (
-        await getChartChannels({
-          client: apiClient,
-          query: { ...KOSPI, timeframe: "day", direction: "down", window_start: FALLING.start, window_end: FALLING.end },
-        })
-      ).data,
-      "channels",
-    );
-    const [top] = found.candidates;
-    if (top === undefined) throw new Error("practice KOSPI has no down channel");
-    requireData(
-      (
-        await createChartLine({
-          client: apiClient,
-          body: {
-            instrument_kind: KOSPI.kind,
-            instrument_code: KOSPI.code,
-            timeframe: "day",
-            kind: "fib_channel",
-            source: "auto",
-            anchors: top.drawing.anchors,
-            auto: found.record,
-          },
-        })
-      ).data,
-      "create channel",
-    );
-
     const chart = await openKospi(page, "day");
-    // 차트 위 선은 그림 장식이라 CSS로 센다
-    const channel = chart.locator(".chart-line--auto-fib_channel");
-    await expect(channel).toHaveCount(1);
+    const layers = layersOf(page);
 
-    // 가로선 도구를 고르면 머리는 수동 그리기로 넘어가지만, 차트에 추가한 채널은 그대로 보인다
+    // 하락 판정 구간의 추천 채널이 메인 차트에 미리보기로 그려진다(아직 저장 전 — 차트 위 선은 그림 장식이라 CSS로 센다)
+    await layers.getByRole("button", { name: "채널", exact: true }).click();
+    await windowFields(page).start.fill(FALLING.start);
+    await windowFields(page).end.fill(FALLING.end);
+    await expect(layers.getByRole("radio", { name: /^하락 채널.*추천/u })).toBeChecked();
+    await expect(layers.getByRole("radio", { name: /^후보 \d+ · / }).first()).toBeChecked();
+    await expect(chart.locator(".chart-line--preview.chart-line--auto-fib_channel")).toHaveCount(1);
+    expect(await savedLines()).toHaveLength(0);
+
+    // "차트에 추가"를 누르지 않고 가로선 도구를 고르면 수동 그리기로 넘어가며 그 채널을 차트에 추가한다
     await page.getByRole("button", { name: "수평 지지·저항선" }).click();
     await expect(page.getByRole("group", { name: "분석 방식" }).getByRole("button", { name: "수동 그리기" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+    const channel = chart.locator(".chart-line--auto-fib_channel:not(.chart-line--preview)");
     await expect(channel).toHaveCount(1);
+    await expect.poll(async () => (await savedLines()).map((line) => `${line.source}:${line.kind}`)).toEqual([
+      "auto:fib_channel",
+    ]);
 
     // 가로선을 그으면 채널과 가로선이 함께 보이고, 새로고침해도 둘 다 남는다
     const plot = await chart.locator(".drawing-surface__capture").boundingBox();

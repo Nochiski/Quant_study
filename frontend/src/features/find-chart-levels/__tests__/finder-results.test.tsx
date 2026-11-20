@@ -121,3 +121,47 @@ describe("finder results while a new window is being judged", () => {
     expect(result.current.results.previews[0].drawing.anchors[0].bar_date).toBe(W2.start);
   });
 });
+
+describe("keeping the open preview when leaving for manual drawing", () => {
+  it("saves the shown channel with its record, but not the previous window's candidate shown while loading", async () => {
+    answer();
+    const saved: Record<string, unknown>[] = [];
+    server.use(
+      http.post(`${API}/lines`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        saved.push(body);
+        return HttpResponse.json({ ...body, line_id: `line-${saved.length}` }, { status: 201 });
+      }),
+      http.get(`${API}/lines`, () => HttpResponse.json({ lines: [], level_choices: [] })),
+    );
+    const { result } = renderHook(() => useLevelFinder(KOSPI, "day"), { wrapper });
+    act(() =>
+      result.current.dispatch({
+        type: "openCreate",
+        tool: "fib_channel",
+        seed: { window: W1, direction: "up" },
+        returnKey: "k",
+      }),
+    );
+    await waitFor(() => expect(result.current.results.ready).toBe(true));
+
+    // 구간을 W2로 옮겼다 — W2 채널이 오기 전 차트에 잠깐 보이는 W1 후보는 저장하지 않는다
+    act(() => result.current.dispatch({ type: "edit", input: { window: W2 } }));
+    await waitFor(() => expect(result.current.results.channels.isPlaceholderData).toBe(true));
+    expect(result.current.results.previews).toHaveLength(1);
+    act(() => result.current.keepPreviews());
+    await waitFor(() => expect(result.current.results.ready).toBe(true));
+    expect(saved).toEqual([]);
+
+    // 지금 구간의 결과가 오면 보이는 1순위 채널을 그 응답의 기준점·기록 그대로 저장한다
+    act(() => result.current.keepPreviews());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      kind: "fib_channel",
+      source: "auto",
+      timeframe: "day",
+      anchors: [{ bar_date: W2.start, price: 100 }, { bar_date: "2025-01-02" }, { bar_date: "2025-02-03" }],
+      auto: { chosen_by: "recommendation" },
+    });
+  });
+});

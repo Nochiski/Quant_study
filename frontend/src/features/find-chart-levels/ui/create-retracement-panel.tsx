@@ -67,9 +67,9 @@ export const CreateRetracementPanel = ({
   const overlaps = (confluence?.groups ?? []).filter((group) => group.members.some((member) => member.ref === ref));
 
   const add = async () => {
-    const preview = results.previews.find((item) => item.key === "retracement");
-    if (!results.ready || preview === undefined || found === undefined) return;
-    if ((await adding.add([preview], found.record))?.failed === 0) close();
+    const { addable } = results;
+    if (addable === null) return;
+    if ((await adding.add(addable.previews, addable.record))?.failed === 0) close();
   };
 
   return (
@@ -80,7 +80,7 @@ export const CreateRetracementPanel = ({
       footer={
         <CreateFooter
           addLabel={t("chart.finder.add")}
-          canAdd={results.ready && drawing !== null}
+          canAdd={results.addable !== null}
           onAdd={() => void add()}
           onClose={close}
           adding={adding}

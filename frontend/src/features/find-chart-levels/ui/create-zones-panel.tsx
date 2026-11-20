@@ -42,11 +42,11 @@ export const CreateZonesPanel = ({ finder, target, timeframe, instrument }: Crea
   const widths =
     width === null || WIDTH_CHOICES.includes(width) ? WIDTH_CHOICES : [...WIDTH_CHOICES, width].sort((a, b) => a - b);
   const price = (value: number) => formatPrice(value, instrument.kind);
-  const picked = results.previews;
 
   const add = async () => {
-    if (!results.ready || record === undefined) return;
-    if ((await adding.add(picked, record))?.failed === 0) close();
+    const { addable } = results;
+    if (addable === null) return;
+    if ((await adding.add(addable.previews, addable.record))?.failed === 0) close();
   };
 
   return (
@@ -57,7 +57,7 @@ export const CreateZonesPanel = ({ finder, target, timeframe, instrument }: Crea
       footer={
         <CreateFooter
           addLabel={t("chart.finder.zones.add")}
-          canAdd={results.ready && picked.length > 0}
+          canAdd={results.addable !== null}
           onAdd={() => void add()}
           onClose={close}
           adding={adding}

@@ -261,6 +261,8 @@ const ChartBody = ({ target, search, timeframe, focusRequest, onViewRange }: Cha
     setMode(next);
     if (next === "auto") drawing.dispatch({ type: "pickTool", tool: "select" });
     else {
+      // 열린 패널이 차트에 그린 미리보기는 차트에 추가하고 닫는다 — 그려진 것은 지우기 전까지 남는다
+      finder.keepPreviews();
       finder.dispatch({ type: "reset" });
       const selected = lines.find((line) => line.line_id === drawing.state.selectedId);
       if (selected !== undefined && lineTone(selected) !== "mine") drawing.dispatch({ type: "select", lineId: null });

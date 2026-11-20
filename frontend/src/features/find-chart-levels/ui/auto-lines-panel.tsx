@@ -25,7 +25,7 @@ type AutoLinesPanelProps = {
   lines: readonly ChartLineBody[];
   instrument: ChartInstrumentBody;
   timeframe: Timeframe;
-  /** 수동 그리기 중이면 자동 후보를 가려 두고 안내만 보인다. */
+  /** 수동 그리기 중이면 자동 후보 목록을 접고 안내만 보인다(차트에 추가한 선은 위젯이 그대로 그린다). */
   manual: boolean;
   /** 보이는 선의 중첩 수(서버 응답, 아직 없으면 null)와 내 선 포함 여부. */
   confluenceCount: number | null;

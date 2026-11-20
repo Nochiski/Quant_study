@@ -10,6 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createChartLine,
   deleteChartLine,
+  getChartChannels,
   getChartRegime,
   getChartRetracement,
   getChartZones,
@@ -163,6 +164,66 @@ test(
 );
 
 test(
+  "US-CS-16 차트에 추가한 채널은 가로선 도구로 바꿔 가로선을 그어도 지우기 전까지 차트에 함께 남는다",
+  { tag: ["@story", "@US-CS-16"] },
+  async ({ page }) => {
+    await clearLines();
+    // 준비: 하락 판정 구간의 1순위 자동 채널 하나 — 패널의 "차트에 추가"와 같은 본문(응답 기준점·기록 그대로)
+    const found = requireData(
+      (
+        await getChartChannels({
+          client: apiClient,
+          query: { ...KOSPI, timeframe: "day", direction: "down", window_start: FALLING.start, window_end: FALLING.end },
+        })
+      ).data,
+      "channels",
+    );
+    const [top] = found.candidates;
+    if (top === undefined) throw new Error("practice KOSPI has no down channel");
+    requireData(
+      (
+        await createChartLine({
+          client: apiClient,
+          body: {
+            instrument_kind: KOSPI.kind,
+            instrument_code: KOSPI.code,
+            timeframe: "day",
+            kind: "fib_channel",
+            source: "auto",
+            anchors: top.drawing.anchors,
+            auto: found.record,
+          },
+        })
+      ).data,
+      "create channel",
+    );
+
+    const chart = await openKospi(page, "day");
+    // 차트 위 선은 그림 장식이라 CSS로 센다
+    const channel = chart.locator(".chart-line--auto-fib_channel");
+    await expect(channel).toHaveCount(1);
+
+    // 가로선 도구를 고르면 머리는 수동 그리기로 넘어가지만, 차트에 추가한 채널은 그대로 보인다
+    await page.getByRole("button", { name: "수평 지지·저항선" }).click();
+    await expect(page.getByRole("group", { name: "분석 방식" }).getByRole("button", { name: "수동 그리기" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(channel).toHaveCount(1);
+
+    // 가로선을 그으면 채널과 가로선이 함께 보이고, 새로고침해도 둘 다 남는다
+    const plot = await chart.locator(".drawing-surface__capture").boundingBox();
+    if (plot === null) throw new Error("drawing surface has no bounding box");
+    await page.mouse.click(plot.x + plot.width * 0.6, plot.y + plot.height * 0.4);
+    await expect(chart.locator(".chart-line--mine")).toHaveCount(1);
+    await expect(channel).toHaveCount(1);
+    await page.reload();
+    await expect(chart.locator(".chart-line--mine")).toHaveCount(1);
+    await expect(channel).toHaveCount(1);
+  },
+);
+
+test(
   "US-CS-17 수평 구간과 되돌림을 만들어 구간별로 켜고 끄고, 근거 패널에서 기준점·생긴 날·레벨을 보고 내 선으로 복사한다",
   { tag: ["@story", "@US-CS-17"] },
   async ({ page }) => {
@@ -262,12 +323,14 @@ test(
     ).toBeVisible();
     expect((await savedLines()).filter((line) => line.source === "auto_copied")).toHaveLength(1);
 
-    // 수동 그리기 중에는 자동 후보를 가린다
+    // 수동 그리기 중에는 자동 후보 목록만 접는다 — 차트에 추가해 보이는 자동 선(보이는 수평 구간 하나·되돌림)은
+    // 내 선으로 복사한 되돌림과 함께 그대로 남는다
+    const autoOnChart = chart.locator('[class*="chart-line--auto-"]');
+    await expect(autoOnChart).toHaveCount(2);
     await page.getByRole("group", { name: "분석 방식" }).getByRole("button", { name: "수동 그리기" }).click();
-    await expect(layers.getByText("수동 그리기 중에는 자동 후보를 가려 둬요.", { exact: false })).toBeVisible();
+    await expect(layers.getByText("수동 그리기 중에는 자동 후보 목록을 접어 둬요.", { exact: false })).toBeVisible();
     await expect(retracementRow).toHaveCount(0);
-    // 차트에도 자동 선이 없다(내 선으로 복사한 되돌림만 남는다)
-    await expect(chart.locator('[class*="chart-line--auto-"]')).toHaveCount(0);
+    await expect(autoOnChart).toHaveCount(2);
     await expect(chart.locator(".chart-line--mine")).toHaveCount(1);
   },
 );

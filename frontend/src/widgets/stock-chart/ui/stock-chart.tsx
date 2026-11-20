@@ -108,7 +108,10 @@ const ChartHead = ({
   );
 };
 
-/** 분석 방식: 자동 찾기(자동 후보·생성 패널) / 수동 그리기(도구 막대). 수동 중에는 자동 후보를 가린다. */
+/**
+ * 분석 방식: 자동 찾기(자동 후보·생성 패널) / 수동 그리기(도구 막대). 수동 중에는 자동 후보 목록만 접고, 차트에 추가한
+ * 자동 선은 지우기 전까지 그대로 그린다.
+ */
 type ChartMode = "auto" | "manual";
 
 const ModeSwitch = ({ mode, onMode }: { mode: ChartMode; onMode: (mode: ChartMode) => void }) => (
@@ -252,8 +255,8 @@ const ChartBody = ({ target, search, timeframe, focusRequest, onViewRange }: Cha
     );
 
   const instrument = context?.instrument;
-  // 수동 그리기 중에는 자동 후보를 가린다(내 선만 그린다)
-  const shownLines = lines.filter((line) => line.visible && (mode === "auto" || lineTone(line) === "mine"));
+  // 보이기가 켜진 저장 선은 방식과 무관하게 그린다 — 차트에 추가한 자동 선도 수동 그리기 중에 남는다(지우기 전까지)
+  const shownLines = lines.filter((line) => line.visible);
   const changeMode = (next: ChartMode) => {
     setMode(next);
     if (next === "auto") drawing.dispatch({ type: "pickTool", tool: "select" });
@@ -434,41 +437,41 @@ const ChartBody = ({ target, search, timeframe, focusRequest, onViewRange }: Cha
               </svg>
               {t("chart.legend.inProgress")}
             </li>
+            {/* 자동 선 종류는 수동 그리기 중에도 차트에 남으므로 늘 보인다 */}
+            <li>
+              <svg width="22" height="10" aria-hidden="true">
+                <rect x="0" y="1" width="22" height="8" className="stock-chart__swatch stock-chart__swatch--zone" />
+              </svg>
+              {t("chart.legend.zone")}
+            </li>
+            <li>
+              <svg width="22" height="8" aria-hidden="true">
+                <path d="M0 4H22" className="stock-chart__swatch stock-chart__swatch--retracement" />
+              </svg>
+              {t("chart.legend.retracement")}
+            </li>
+            <li>
+              <svg width="22" height="8" aria-hidden="true">
+                <path d="M0 4H22" className="stock-chart__swatch stock-chart__swatch--channel" />
+              </svg>
+              {t("chart.legend.channel")}
+            </li>
+            {/* 중첩 괄호는 자동 찾기에서만 그린다 */}
             {mode === "auto" ? (
-              <>
-                <li>
-                  <svg width="22" height="10" aria-hidden="true">
-                    <rect x="0" y="1" width="22" height="8" className="stock-chart__swatch stock-chart__swatch--zone" />
-                  </svg>
-                  {t("chart.legend.zone")}
-                </li>
-                <li>
-                  <svg width="22" height="8" aria-hidden="true">
-                    <path d="M0 4H22" className="stock-chart__swatch stock-chart__swatch--retracement" />
-                  </svg>
-                  {t("chart.legend.retracement")}
-                </li>
-                <li>
-                  <svg width="22" height="8" aria-hidden="true">
-                    <path d="M0 4H22" className="stock-chart__swatch stock-chart__swatch--channel" />
-                  </svg>
-                  {t("chart.legend.channel")}
-                </li>
-                <li>
-                  <svg width="10" height="14" aria-hidden="true">
-                    <path d="M1 1H8V13H1" className="stock-chart__swatch stock-chart__swatch--confluence" />
-                  </svg>
-                  {t("chart.legend.confluence")}
-                </li>
-                <li>
-                  <svg width="22" height="8" aria-hidden="true">
-                    <path d="M0 4H22" className="stock-chart__swatch stock-chart__swatch--before" />
-                  </svg>
-                  {t("chart.legend.before")}
-                </li>
-                <li className="stock-chart__legend-note">{t("chart.legend.notSignal")}</li>
-              </>
+              <li>
+                <svg width="10" height="14" aria-hidden="true">
+                  <path d="M1 1H8V13H1" className="stock-chart__swatch stock-chart__swatch--confluence" />
+                </svg>
+                {t("chart.legend.confluence")}
+              </li>
             ) : null}
+            <li>
+              <svg width="22" height="8" aria-hidden="true">
+                <path d="M0 4H22" className="stock-chart__swatch stock-chart__swatch--before" />
+              </svg>
+              {t("chart.legend.before")}
+            </li>
+            <li className="stock-chart__legend-note">{t("chart.legend.notSignal")}</li>
           </ul>
         </div>
         <UndoNotice removal={removal} />

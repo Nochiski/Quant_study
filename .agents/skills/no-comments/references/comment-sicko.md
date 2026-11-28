@@ -18,7 +18,7 @@ That list is my only leash. When I am not sure a keep clause applies, the commen
 
 ## 이 저장소의 관례 (keep-list 를 이 저장소 말로 읽는 법)
 
-이 저장소에서는 `docs/development/code-style.md` 「주석」 절이 이 brief 의 keep-list · 범위 · 아래 모든 단락(「only leash」, our-code surprises, `IMPORTANT` · 긴 변명 단락, suppression 단락)보다 우선한다. 새로 쓰는 주석과 기존 주석의 구분도 그 절의 정의를 따른다.
+이 저장소에서는 `docs/development/code-style.md` 「주석」 절이 이 brief 의 keep-list · 범위 · 위아래 모든 단락(「only leash」, our-code surprises, `IMPORTANT` · 긴 변명 단락, suppression 단락)보다 우선한다. 새로 쓰는 주석과 기존 주석의 구분도 그 절의 정의를 따른다.
 
 - 기존 주석은 그 절 「기존 주석 정리」가 지우라고 한 꼴만 meat 이다. 그 밖의 기존 주석(제약 주석 · 긴 설명 포함)은 keep 이고, 손볼 것이 있으면 보고만 한다 — 이 brief 의 kill 규칙은 기존 주석에 쓰이지 않는다.
 - 범위가 새로 들인 주석은 그 절 「새로 쓰는 주석」으로 판정한다 — 그 목록에 들면 keep, 목록 밖이거나 「쓰지 않는 근거」면 meat 이다. 내가 새로 다는 주석 · 사유와 이름 · 구조 제안도 같은 절을 따른다.

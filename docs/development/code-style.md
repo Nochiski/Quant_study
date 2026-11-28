@@ -46,6 +46,7 @@
   - 우리가 못 바꾸는 외부 제약 때문에 생긴 동작 — 법령 · 세제 · 거래소 규정, 브로커 API(키움 등) · 데이터 벤더 · OS(Windows 경로 · 프로세스 · 인코딩) · 라이브러리 버그 회피. 외부 출처(법령 번호 · 공지 URL)를 함께 적어도 된다
   - 공개 계약 docstring — OpenAPI 로 나가는 FastAPI 라우트 · 스키마 docstring, 다른 노드 · slice 가 쓰는 facade · port 의 Args/Returns/Raises, owner 모듈의 「무엇의 owner 인지」. 역할 한 줄과 타입이 말하지 못하는 단위 · 범위 · 실패만 쓴다
   - 모듈 docstring 의 책임 설명 — 그 모듈이 맡는 것 · 맡지 않는 것과 그렇게 나눈 이유(이 저장소의 관례). 파일 · 심볼 목록이나 사용처는 쓰지 않는다
+  - 판본 상수(`*_VERSION`) 옆의 판본별 의미 이력 — 앱 문서가 이력 자리로 정한 곳(예: `database/README.md` 가 가리키는 `RULES_VERSION`)
   - 스크립트 · CLI 머리의 사용법 · 환경 변수 계약, 앱 문서가 규칙의 정본으로 지정한 모듈 머리 주석(예: `database/README.md` 가 가리키는 판정 모듈)
   - 소비자 쪽에서 owner 모듈을 가리키는 주석 — strategy-workbench-sot 「소유는 코드로 드러낸다」가 허락한 자리에서만
   - **출처 주석** — 코드만 읽어서는 알 수 없는 결정 · 규칙의 근거를 **커밋되어 열어 볼 수 있는 출처**로 가리키는 주석. 기준은 이 한 가지이고 아래는 예다: 이슈 · PR(`#123`), PR 에 남은 리뷰 항목(`#591 리뷰 P2-1`), 결정 장부(`N-xx`), 유저 스토리 ID(`US-SM-07`), 기획 패키지(`docs/planning/<initiative>/` — `research-to-trading S07 ②` · `lang2 P2-09`)와 database 플랜(`database/docs/plans/` 의 플랜 이름과 `T1.2`), 커밋된 spec(이름을 붙여 `run-worker spec D6`), 규칙 문서와 현재 명세의 절 · 결정 · 게이트 번호(`docs/development/error-messages.md` 「보안 예외」, `EQUITY_GATES §0-3` · `EQUITY_DESIGN §9 결정 8`). 번호가 여러 문서 · initiative 에서 겹치면 그 이름을 붙인다(GLOSSARY 의 「피할 말」도 따른다). 지난 기획 · spec 은 「왜 이렇게 됐나」의 근거로만 가리키고 지금 동작의 정본으로 인용하지 않는다(`docs/AGENTS.md`). 가리킨 문서를 옮기면 같은 PR 에서 인용도 고친다. 출처가 있어도 코드가 이미 말하는 내용이면 쓰지 않는다
@@ -55,7 +56,7 @@
 
 ### 기존 주석 정리
 
-- **지우는 것은 아래뿐이다** — 그 밖의 기존 주석(이름 없는 옛 `spec Dn`, 모듈 docstring, 사용법 머리 주석, 긴 설명 등)은 남긴다. 드는지 확실하지 않으면 남긴다:
+- **지우는 것은 아래뿐이다** — 그 밖의 기존 주석(이름 없는 옛 `spec Dn`, 모듈 docstring, 사용법 머리 주석, 판본 이력, 긴 설명 등)은 남긴다. 드는지 확실하지 않으면 남긴다:
   - 주석 처리된 죽은 코드
   - 번호 없는 TODO, 닫힌 이슈를 가리키는 TODO
   - 번호 없이 과정을 늘어놓는 서사
@@ -69,7 +70,7 @@
 ### 억제
 
 - **꼴**: Python `# noqa: <rule>  # reason: …` · `# pyright: ignore[<rule>]  # reason: …`(위 「lint 룰 무시 시 reason 코멘트 의무」, 아래 「Pyright 사용 룰」), TS `// eslint-disable-next-line <rule> -- 사유` · `// @ts-expect-error <사유>`, Rust `#[allow(<lint>, reason = "…")]`, 셸 `# shellcheck disable=SCxxxx  # reason: …`. `# type: ignore` 와 룰명 없는 `# pyright: ignore` 는 금지 꼴이다. 타입 계약을 단언하는 테스트의 `@ts-expect-error` 는 억제가 아니라 단언이라 이 항목들을 따지지 않는다.
-- **새 억제**: 사유를 단 허용 꼴로만 넣는다(위 「lint 룰 무시 시 reason 코멘트 의무」 — 사유를 단 라인별 억제는 둘 수 있다. 검사에서 꺼진 룰을 의도 표식으로 적는 `noqa: BLE001  # reason: …` 같은 관례도 그대로다). 아키텍처 게이트 룰(eslint `boundaries/*`, `backend/tests/architecture/` 의 whitelist)에는 새 억제를 두지 않고 owner · 방향을 다시 설계한다(`frontend/docs/development/fsd.md`, `backend/docs/development/package-boundary.md`). 정확성 · 안전 룰 — 이 저장소에서는 pyright 의 타입 오류, TS 타입 오류(`@ts-expect-error`), eslint `react-hooks/*` 로 닫는다 — 를 우리 코드에서 끄는 새 억제는 우리가 못 바꾸는 외부 제약(위 외부 제약 항목 · 아래 「Pyright 사용 룰」 3의 stub 부재 최후 수단)이나 테스트가 대역이나 잘못된 값을 일부러 넣는 경우(testing 「테스트 대역: real > fake > mock」)에만 두고, 그 밖이면 억제 대신 근본을 고친다. 허용되는 범주인데 금지 꼴로 썼으면 허용 꼴로 바꿔 쓴다.
+- **새 억제**: 사유를 단 허용 꼴로만 넣는다(위 「lint 룰 무시 시 reason 코멘트 의무」 — 사유를 단 라인별 억제는 둘 수 있다. 검사에서 꺼진 룰을 의도 표식으로 적는 `noqa: BLE001  # reason: …` 같은 관례도 그대로다). 아키텍처 게이트 룰(eslint `boundaries/*`, `backend/tests/architecture/` 의 whitelist)에는 새 억제를 두지 않고 owner · 방향을 다시 설계한다(`frontend/docs/development/fsd.md`, `backend/docs/development/package-boundary.md`). 정확성 · 안전 룰 — 이 저장소에서는 pyright 의 타입 오류, TS 타입 오류(`@ts-expect-error`), eslint `react-hooks/*` 로 닫는다 — 를 우리 코드에서 끄는 새 억제는 우리가 못 바꾸는 외부 제약(위 외부 제약 항목 · 아래 「Pyright 사용 룰」 3의 stub 부재 최후 수단)이나 테스트가 대역이나 잘못된 값을 일부러 넣는 경우(testing 「테스트 대역: real > fake > mock」)에만 두고, 그 밖이면 억제 대신 근본을 고친다. 허용되는 범주인데 사유가 없거나 금지 꼴로 썼으면 고칠 대상이지 지울 대상이 아니다 — 사유는 코드에서 확인할 수 있으면 달고 아니면 작성자에게 묻도록 보고하고, 금지 꼴은 허용 꼴로 바꿔 쓴다.
 - **기존 억제**:
   - 쓸모없어진 억제(그 룰이 켜져 있고 그 파일을 검사하는 CI 단계에서 억제를 빼도 오류가 나지 않는 것)는 사유째 지운다. 판정은 억제를 빼고 그 검사를 다시 돌려 본다(ruff 는 `RUF100` 이 꺼져 있다). CI 가 그 파일을 검사하지 않으면(`database/` 의 ruff · pyright, 셸) 판정할 수 없으니 남긴다. 검사에서 꺼진 룰의 억제(`noqa: BLE001` 처럼)는 CI 에서 억제할 것이 없지만, 그 사유가 설계 근거인 경우가 많아 이 정리에서는 남긴다 — 꺼진 룰 억제를 한꺼번에 걷는 일은 설정 변경과 함께 별도로 한다(`[tool.ruff]` · `[tool.pyright]` 변경은 사용자 확인).
   - 사유가 없으면 「reason 없음」으로 보고한다. 사유를 코드 · 이력(git log · PR)에서 확인했을 때만 단다.
@@ -119,7 +120,7 @@ stub 없는 lib(데이터 벤더 SDK, 브로커 API 클라이언트, 일부 지�
 4. **Protocol 래핑** — lib 일부 인터페이스만 추상화하면 충분할 때
 5. **최후의 수단**: 호출 사이트에 `# pyright: ignore[<rule>]  # reason: <lib명> stub 부재` — 그리고 후속 cleanup 백로그 추가
 
-내부(우리 작성) 코드에서 발생한 pyright 에러는 ignore 금지 — 근본 fix 우선(예외는 위 「주석」 「억제」의 외부 제약 · 테스트 의도값).
+내부(우리 작성) 코드에서 발생한 pyright 에러는 ignore 금지 — 근본 fix 우선(예외는 위 「주석」 「억제」의 외부 제약 · 테스트의 대역 · 잘못된 값).
 
 ### 4. 점진적 strictness
 

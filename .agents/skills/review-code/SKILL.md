@@ -122,7 +122,7 @@ finding에는 **기존 정본 위치와 이번 변경 위치를 함께 인용**�
 - 매직 넘버/리터럴에 근거가 없는가 (상수화 + 단위 표기).
 - 수익률·기간·금액 변수에 단위 접미사(`ret_pct`, `window_days`, `fee_bps`, `cash_krw`), 시계열에 기준 시점·주기(`close_daily`, `ts_utc`, `ret_1d`)가 있는가 (`docs/development/code-style.md` 「협업 가독성 룰」).
 - 도메인 개념을 `GLOSSARY.md` 의 표기로 쓰고 「피할 말」을 쓰지 않았는가.
-- 주석 처리된 죽은 코드, 이슈번호 없는 TODO, `docs/development/code-style.md` 「주석」 「억제」가 허용하지 않는 새 억제(사유 없음 · 금지 꼴 · 우리 코드의 정확성 · 안전 룰 · 아키텍처 게이트 억제)가 들어왔는가.
+- 주석 처리된 죽은 코드, 이슈번호 없는 TODO, `docs/development/code-style.md` 「주석」 「억제」가 허용하지 않는 새 억제가 들어왔는가(판정은 그 절).
 - 공개 계약(무엇이 공개 계약인지는 `docs/development/code-style.md` 「주석」 절)의 docstring · 타입 힌트 부재.
 - 우리가 못 바꾸는 외부 제약(플랫폼 workaround, 외부 라이브러리 버그 회피)에 주석이 없는가. 우리 코드가 설명 없이 읽히지 않으면 주석을 요구하지 말고 이름 · 구조를 고치라고 지적한다. 남길 주석의 기준은 `docs/development/code-style.md` 「주석」 절이다(no-comments).
 

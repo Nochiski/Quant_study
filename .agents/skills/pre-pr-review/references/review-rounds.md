@@ -80,15 +80,16 @@ PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 �
 
 ### 무엇을 돌리나
 
-명령의 정본은 CI(`.github/workflows/ci.yml`)이고, 로컬에서 같은 단계를 돌리는 명령은 앱 `AGENTS.md` 의 검증 절(유저 스토리 검사만 `docs/product/user-stories/README.md` 「검사 도구」)에만 둔다. 여기는 변경 위치에 따라 어느 절을 돌릴지만 정한다. CI 는 PR diff 가 아니라 전체를 검사하므로 고른 단계는 그 범위 전체로 돌린다.
+명령의 정본은 CI(`.github/workflows/ci.yml`)이고, 로컬에서 같은 단계를 돌리는 명령은 앱 `AGENTS.md` 의 검증 절(유저 스토리 검사만 `docs/product/user-stories/README.md` 「검사 도구」)에만 둔다. 예외는 앱 밖 단계인 lang2 집계 검사 하나로, 아래 표에 명령을 직접 적는다. 여기는 변경 위치에 따라 어느 절을 돌릴지만 정한다. CI 는 PR diff 가 아니라 전체를 검사하므로 고른 단계는 그 범위 전체로 돌린다.
 
 | 변경이 닿는 곳 | 돌릴 것(정본 절) |
 |---|---|
-| `backend/` · `backend/rust/` · 어시스턴트 · run worker | `backend/AGENTS.md` 「검증 명령과 기준」 — Rust 는 cargo 셋까지, 어시스턴트 · `llm` extra 는 extra 없는 스위트, run worker 는 Windows 단계 |
-| `database/` | `backend/AGENTS.md` 「검증 명령과 기준」 전체 — backend 테스트가 `database/src` 를 import 하거나 하위 프로세스로 돌린다 — 와 같은 절의 「저장소 루트에서 도는 단계」. 서버 확인은 `database/AGENTS.md` 「관문」 · 「서버 운영」 절차대로, CI 밖이다 |
-| `tools/` · 루트 `pyproject.toml` · `uv.lock` | 같은 절의 「저장소 루트에서 도는 단계」 |
+| `backend/` · `backend/rust/` · 어시스턴트 · run worker | `backend/AGENTS.md` 「검증 명령과 기준」 전체(「저장소 루트에서 도는 단계」 포함 — `backend/FACTORS.md` 를 바꾸면 `check_field_map.py` 가 잡는다). Rust 는 cargo 셋까지, 어시스턴트 · `llm` extra 는 extra 없는 스위트, run worker 는 Windows 단계 |
+| `database/` | 같은 절 전체 — backend 테스트가 `database/src` 를 import 하거나 하위 프로세스로 돌린다. 서버 확인은 `database/AGENTS.md` 「관문」 · 「서버 운영」 절차대로, CI 밖이다 |
+| `tools/` · 루트 `pyproject.toml` · `uv.lock` | `backend/AGENTS.md` 「검증 명령과 기준」의 「저장소 루트에서 도는 단계」 |
+| 규칙 문서(`AGENTS.md` · `docs/**` · `.agents/skills/**`) | 아래 「어디든」 행. 문서가 `database/src/equity/research_snapshot.py` 의 `CONTRACT_FILES` 에 들어 있으면(`docs/development/strategy-workbench-sot.md` 등) 그 파일의 이동 · 수정이 스냅숏 계약을 바꾸므로 `database/` 행까지 돌린다 |
 | `docs/planning/strategy-language-2-0/PLAN.md` · 그 `tools/` · `tools/quant_study_dev/plan_progress.py` | `.github/workflows/lang2-plan.yml` 의 집계 검사(`docs/planning/strategy-language-2-0/tools/update-plan-progress.ps1 -Check`, PowerShell) |
-| 어디든(병합 · 충돌 해결 뒤 특히) | 같은 절의 `quant_study_dev.conflict_markers` |
+| 어디든(병합 · 충돌 해결 뒤 특히) | `backend/AGENTS.md` 「검증 명령과 기준」의 `quant_study_dev.conflict_markers` |
 | `frontend/` · 백엔드 API · 스키마 · 오류 코드 | `frontend/AGENTS.md` 「검증 명령과 e2e」(생성물 diff 포함) |
 | 화면 동작 · e2e · 유저 스토리 | 같은 절의 e2e, 그리고 user-stories README 「검사 도구」의 검사 · 목록 대조 |
 | CI 워크플로 자체 | 바뀐 step 이 부르는 명령을 로컬에서 같은 위치로 돌리고, 원격 실행 결과는 PR 의 checks 로 확인한다 |

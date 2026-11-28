@@ -16,7 +16,7 @@
 | 루트 `pyproject.toml` · `package.json` · `tools/` | `uv run dev`(백엔드 · 프론트 dev 서버를 함께 띄움) · `uv run server` · CI 검사기(`tools/quant_study_dev`) | 앱 의존성을 두지 않음 |
 | `workspace/<이름>/` | 개인 작업 공간 | 남의 폴더는 건드리지 않음 |
 | 각 폴더의 `CLAUDE.md` | 같은 폴더의 `AGENTS.md` import | 정책 본문은 `AGENTS.md`에서만 수정 |
-| `.local/` | 진행 중 spec(`specs/`), 선택적인 로컬 실행 플랜 · 리뷰 패키지(`plans/`), 스킬 산출물(`analysis/` · `canvas/`) | 커밋하지 않음 — 남길 것은 테스트 · 게이트 · 현재 문서 · PR 본문으로 옮김 |
+| `.local/` | 진행 중 spec(`specs/`), 선택적인 로컬 실행 플랜 · 리뷰 패키지 · 판정 대장(`plans/`), 스킬 산출물(`analysis/` · `canvas/`) | 커밋하지 않음 — 남길 것은 테스트 · 게이트 · 현재 문서 · PR 본문으로 옮김 |
 
 ## 편집 전 읽을 것과 적용 범위
 

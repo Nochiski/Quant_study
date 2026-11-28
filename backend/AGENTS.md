@@ -35,8 +35,9 @@ cargo clippy --manifest-path rust/backtest_core/Cargo.toml --all-targets -- -D w
 cargo test --manifest-path rust/backtest_core/Cargo.toml --no-default-features
 ```
 
+- `uv sync` 는 정확 동기화라 extra 유무와 관계없이 maturin 이 깐 Rust 확장(`backtest_core`)을 지운다. `uv sync` 뒤에는 늘 `maturin develop` 을 다시 돈다 — 확장이 없으면 백테스트 run 이 `RuntimeError` 로 실패한다.
 - 저장소 루트에서 도는 단계도 같은 PR 의 게이트다: `uv run --project backend pytest database/tests -q`, `uv run --project backend python database/scripts/check_field_map.py`, 루트 `tools/` 검사(`uv lock --check`, `uv run --locked python -m unittest discover -s tools/tests -p 'test_*.py'`, `uv run --project backend ruff check tools`, `uv run --project backend pyright tools`), `uv run --locked python -m quant_study_dev.conflict_markers`.
-- extra 없는 설치에서도 어시스턴트 계약 스위트가 수집 · 통과해야 한다(CI 「Assistant contract tests without extras」 — `uv sync --locked` 뒤 maturin 을 다시 깔고 그 step 의 파일 목록만 pytest, 끝나면 extra 포함 동기화로 되돌린다). 공급자 SDK 는 optional extra `llm`이다.
+- extra 없는 설치에서도 어시스턴트 계약 스위트가 수집 · 통과해야 한다(CI 「Assistant contract tests without extras」 — `uv sync --locked` 뒤 maturin 을 다시 깔고 그 step 의 파일 목록만 pytest, 끝나면 위 코드 블록의 `uv sync … --extra …` 와 `maturin develop` 두 줄을 다시 돈다). 공급자 SDK 는 optional extra `llm`이다.
 - run worker · 프로세스 · 인코딩 경로를 바꾸면 CI `browser-e2e` job 의 「Windows run worker tests」 파일 목록을 Windows 에서 돌린다. Linux 에서만 돌렸으면 Windows 는 미검증으로 적는다.
 - API 계약(요청 · 응답 · 오류 코드)을 바꾸면 `frontend/`에서 `npm run api:generate`로 `openapi.json`과 SDK 를 다시 만들어 같은 PR 에 넣고 프론트 typecheck 와 관련 e2e 를 확인한다.
 - `[tool.pyright]` · `[tool.ruff]` 설정 변경은 사용자 확인이 필요하다(code-style).

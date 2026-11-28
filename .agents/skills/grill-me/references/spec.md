@@ -88,7 +88,7 @@ spec 은 다음 세 가지를 반드시 담는다.
 정본은 `docs/AGENTS.md` 「저장과 변경」이다. 이 절차에서 할 일만 적는다.
 
 - 새 spec 은 저장소 루트 `.local/specs/YYYY-MM-DD-<change>.md` 에 쓴다(`.gitignore` 가 `/.local/` 을 뺀다). 구현 전에 확정하고, 진행 중에 결정이 바뀌면 그 spec 을 고친다. `docs/planning/**` · `docs/superpowers/**` 에 새 spec 을 더하지 않는다.
-- 그 동작을 넣는 PR 에서 spec 에만 있는 것을 옮긴다: 계약은 테스트 · 게이트(`backend/tests/architecture/` · `backend/tests/contract/` 등)로, 확정한 스토리 · 수용 기준 · e2e 연결은 `docs/product/user-stories/stories/<약자>.md` 와 태그로(traceability 표는 `uv run python -m quant_study_dev.user_story_trace --write` 로 다시 쓴다), 데이터 흐름 · ERD · 설계 결정은 PR 본문으로, database 결정은 `database/docs/DECISIONS.md` 로. 문서 · 주석 · PR 본문은 로컬 spec 을 링크하지 않는다.
+- 그 동작을 넣는 PR 에서 spec 에만 있는 것을 옮긴다: 계약은 테스트 · 게이트(`backend/tests/architecture/` · `backend/tests/contract/` 등)로, 확정한 스토리 · 수용 기준 · e2e 연결은 `docs/product/user-stories/stories/<약자>.md` 와 태그로(traceability 표는 user-stories README 「검사 도구」의 `--write` 로 다시 쓴다), 데이터 흐름 · ERD · 설계 결정은 PR 본문으로, database 결정은 `database/docs/DECISIONS.md` 로. 문서 · 주석 · PR 본문은 로컬 spec 을 링크하지 않는다.
 - 실행 플랜은 선택이며 `.local/plans/` 에 둔다. PR 은 이 spec · 최종 diff · 실제 검증 결과로 pr 스킬이 쓴다.
 
 ## 8. spec 리뷰

@@ -29,8 +29,8 @@ UI · 화면 · UX · 접근성 리뷰 요청에는 ui-ux-pro-max 를 우선 사
 **`frontend/`에서** 실행한다.
 
 ```bash
-# 백엔드 환경은 backend/AGENTS.md 「검증 명령과 기준」으로 맞춘다(api:generate · e2e 가 쓴다).
-# extra 없이 `uv sync` 만 하면 extra · Rust 확장이 지워져 e2e 와 pyright 가 깨진다.
+# 백엔드 환경은 backend/AGENTS.md 「검증 명령과 기준」의 sync + maturin 두 줄로 맞춘다(api:generate · e2e 가 쓴다).
+# `uv sync` 만 다시 하면 Rust 확장이 지워져 e2e 의 백테스트가 실패한다.
 npm ci
 npm run api:generate && git diff --exit-code -- ../backend/openapi.json src/shared/api/generated
 npm run typecheck

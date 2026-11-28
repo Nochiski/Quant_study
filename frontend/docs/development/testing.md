@@ -2,7 +2,7 @@
 
 이 규칙은 `michelo.frontend`의 `testing.md`와 `e2e-impact.md`를 차용한다. 쓰나·지우나의 판단 기준
 (트리거가 있을 때만 쓴다, 깨뜨릴 현실적인 버그를 댈 수 있어야 한다, 지우는 것도 개선이다, 커버리지는 기준이 아니다)은
-`docs/development/testing.md`와 같고, 아래는 그것을 프론트 경로에 적용한 것이다.
+루트 `docs/development/testing.md`와 같고, 아래는 그것을 프론트 경로에 적용한 것이다.
 
 ## 언제 쓰나
 
@@ -19,7 +19,7 @@
 - 렌더만 하고 "보인다"만 단언하는 존재 테스트(상호작용·조건 분기 없음)
 - 내부 state·CSS class·자식 컴포넌트 구조에 결합해 동작이 같아도 리팩터링하면 깨지는 테스트
 - 같은 입력 조건을 같거나 더 엄격한 단언으로 보는 테스트를 댈 수 있는 중복 테스트
-- 실패 중인 테스트와 계약 가드(문구 키 집합, yaml12 manifest, 공유 fixture round-trip)는 지우지 않는다 — `docs/development/testing.md` §언제 지우나와 같다
+- 실패 중인 테스트와 계약 가드(문구 키 집합, yaml12 manifest, 공유 fixture round-trip)는 지우지 않는다 — 루트 `docs/development/testing.md` §언제 지우나와 같다
 
 - 사용자 대면 동작이 같을 때 깨지는 내부 구현 테스트를 만들지 않는다. 내부 state, private
   method, 자식 컴포넌트, CSS class를 직접 단언하지 않는다.

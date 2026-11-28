@@ -116,7 +116,7 @@ npm run test:e2e -- --grep @story
 ## 검사 도구
 
 `tools/quant_study_dev/user_story_trace.py`가 스토리 파일, e2e 태그, traceability 표가 서로 맞는지
-본다. CI의 `user-story-harness` job이 매 push마다 돌린다.
+본다. CI `browser-e2e` job의 「유저 스토리 e2e가 릴리스 게이트에 드는지 확인」 단계가 PR마다 돌린다.
 
 ```text
 uv run python -m quant_study_dev.user_story_trace          # 검사만

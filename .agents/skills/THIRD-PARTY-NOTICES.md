@@ -36,7 +36,7 @@ SOFTWARE.
 ## cursor/plugins — pstack
 
 - 원본: https://github.com/cursor/plugins/tree/main/pstack (커밋 `35a90942a7f02e1ebbc2443643179815f2147954`, 2026-11-18)
-- 가져온 것(`technical-writing` · `unslop` 은 한국어 글에 맞게 다시 썼고, 나머지는 원문 본문을 유지하되 이 저장소에 없는 스킬 참조를 고치고 일부에 이 저장소 안내 절을 더했다 — 고친 곳은 각 `SKILL.md`의 `metadata.source`):
+- 가져온 것(`technical-writing` · `unslop` 은 한국어 글에 맞게 다시 썼고, 나머지는 원문 본문을 유지하되 이 저장소에 없는 스킬 참조를 고치고, 일부에 이 저장소 안내 절을 더하거나 단계 문장을 이 저장소 규칙에 맞게 고쳤다 — 고친 곳은 각 `SKILL.md`의 `metadata.source`):
   - `no-comments` ← `skills/no-comments` + `agents/comment-sicko`(no-comments 의 references 로)
   - `correct` ← `skills/correct`
   - `why` ← `skills/why`

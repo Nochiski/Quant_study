@@ -15,7 +15,7 @@
   `backend/AGENTS.md` 「검증 명령과 기준」이 정본이다.
   - backend pyright 범위는 `backend/pyproject.toml`의 `[tool.pyright] include`다.
   - 기존 오류를 grandfather하는 diff 기준 게이트는 없다. 오류가 나면 같은 PR에서 고치거나 사유를
-    단 라인별 ignore를 둔다(아래 ignore 규칙).
+    단 라인별 ignore를 둔다(허용 범위는 아래 「주석」 「억제」).
 - 로컬 환경은 CI와 같은 extra로 맞춘다(sync · maturin 명령은 `backend/AGENTS.md` 「검증 명령과 기준」, `uv run dev`는 코어가
   없거나 현재 Rust 소스보다 오래됐으면 Rust 확장 빌드를 자동으로 한다). extra가 빠지면 pyright가 없는 모듈을
   오류로 보고한다. 오래된 확장은 엔진이 `CoreUnavailable`로 거절하므로 Rust 소스를 바꾼 뒤에는 다시
@@ -35,6 +35,9 @@
 저장소의 모든 소스 주석(Python · TS/JS · Rust · 셸 · CI 워크플로 · 설정 파일)에 적용한다. no-comments 스킬의 keep-list · 범위 · 모든 단계보다 이 절이 우선한다.
 
 새로 쓰는 주석과 기존 주석은 기준이 다르다. 판정은 base(PR 이면 그 base, 「주석 정리」 요청이면 `main`)와 비교한다 — base 에 같은 내용이 없던 주석이 「새로 쓰는 주석」이고, 나머지는 「기존 주석」이다. 코드를 옮기거나 들여쓰기만 바뀌어 diff 의 `+` 줄이 된 주석, 한글로 옮긴 주석, 가리키는 경로만 바꾼 주석은 기존 주석이다.
+
+- **적용 범위**: PR 직전에 no-comments 를 그 PR diff 에 돌린다(pre-pr-review Step 0). diff 를 받으면 고친 함수 · 블록 안의 주석만, 「주석 정리」 요청으로 파일을 받으면 그 파일 전체를 본다. 가리키는 경로만 바꾼 주석 줄은 정리 대상이 아니다. 범위 밖 주석 정리는 별도 커밋 · PR 로 한다(위 기능 / cleanup 분리 원칙).
+- 생성물(`frontend/src/shared/api/generated/**`, `backend/openapi.json`)의 주석은 손대지 않는다. 그 원본(OpenAPI 로 나가는 docstring)을 고치면 루트 `AGENTS.md` 「계약과 검증」대로 다시 생성한다.
 
 ### 새로 쓰는 주석
 
@@ -62,8 +65,6 @@
   - 사람이 승인해 테스트 · 게이트 · 타입으로 실제로 옮긴 제약 주석
 - 「지우지 마라」 · 「바꾸기 전에 상의」 류 기존 제약 주석은 위 마지막 경우가 아니면 지우지 않는다. 테스트 · 게이트 · 타입으로 옮길 길을 제안한다.
 - 기존 주석을 한글로 옮길 때(협업 언어) 그 안의 출처 · 근거 번호는 그대로 옮긴다.
-- 생성물(`frontend/src/shared/api/generated/**`, `backend/openapi.json`)의 주석은 손대지 않는다. 그 원본(OpenAPI 로 나가는 docstring)을 고치면 루트 `AGENTS.md` 「계약과 검증」대로 다시 생성한다.
-- **적용 범위**: PR 직전에 no-comments 를 그 PR diff 에 돌린다(pre-pr-review Step 0). diff 를 받으면 고친 함수 · 블록 안의 주석만, 「주석 정리」 요청으로 파일을 받으면 그 파일 전체를 본다. 가리키는 경로만 바꾼 주석 줄은 정리 대상이 아니다. 범위 밖 주석 정리는 별도 커밋 · PR 로 한다(위 기능 / cleanup 분리 원칙).
 
 ### 억제
 

@@ -27,17 +27,19 @@
 - `[tool.pyright]` / `[tool.ruff]` 설정 변경(룰 켜기/끄기, 모드 변경, exclude 추가)은 **사용자 확인 필수**
 - 신규/수정 함수에는 타입 힌트 필수 (args + return)
 - 프로덕션 코드에서 `assert` 금지 — 명시적 예외(`ValueError`/`RuntimeError`/`TypeError`) 사용. `tests/`는 pytest 표준이므로 예외
-- 공용 API 함수/클래스에 docstring 권장 (Args/Returns/Raises)
+- 공용 API 함수/클래스에 docstring 권장 (Args/Returns/Raises) — 무엇이 공개 계약인지는 아래 「주석」 절
 - 산출물(백테스트 결과, 리포트 파일 등)의 존재/내용을 단언하는 테스트 작성 금지 — 상세: `docs/development/testing.md`
 
 ## 주석
 
 - **기본은 이름 · 타입 · 테스트로 설명한다.** 남기는 주석은 아래뿐이다:
   - 우리가 못 바꾸는 외부 제약 때문에 생긴 동작 — 거래소 · 브로커 API(키움 등) · 데이터 벤더 · OS(Windows 경로 · 프로세스 · 인코딩) · 라이브러리 버그 회피
-  - 공개 계약 docstring — OpenAPI 로 나가는 FastAPI 라우트 · 스키마 docstring, 다른 노드 · slice 가 쓰는 facade · port 의 Args/Returns/Raises, owner 모듈의 「무엇의 owner 인지」(strategy-workbench-sot)
-  - 코드만 읽어서는 알 수 없는 결정의 근거 번호 — 이슈 `#123`, 결정 장부 `N-xx`, 리뷰 항목(`#591 리뷰 P2-1`), spec 결정(`spec D6`). 이 저장소의 관례이며 `git blame` 없이 「왜」를 찾는 입구다. 번호 없이 과정을 늘어놓는 서사("기존 A였는데 B로 바꿈", "리뷰 반영")는 쓰지 않는다 — 이력은 git · PR 이 보존한다
+  - 공개 계약 docstring — OpenAPI 로 나가는 FastAPI 라우트 · 스키마 docstring, 다른 노드 · slice 가 쓰는 facade · port 의 Args/Returns/Raises, owner 모듈의 「무엇의 owner 인지」, 그리고 레이어 방향 · 런타임 때문에 owner 를 import 할 수 없는 소비자 자리에서 owner 모듈을 가리키는 주석(strategy-workbench-sot)
+  - 코드만 읽어서는 알 수 없는 결정의 근거 번호 — 이슈 · PR `#123`, 결정 장부 `N-xx`, PR 에 남은 리뷰 항목(`#591 리뷰 P2-1`). 이 저장소의 관례이며 `git blame` 없이 「왜」를 찾는 입구다. 새 주석은 열어 볼 수 있는 번호만 쓴다 — spec 은 커밋하지 않는 `.local/specs/` 에 있으므로 `spec D6` 같은 번호를 새로 달지 않는다(이미 커밋된 지난 spec 을 가리키는 기존 주석은 그대로 둔다). 번호 없이 과정을 늘어놓는 서사("기존 A였는데 B로 바꿈", "리뷰 반영")는 쓰지 않는다 — 이력은 git · PR 이 보존한다
+  - 이 저장소 규칙 문서의 절 인용(`docs/development/error-messages.md` 「보안 예외」 같은, 코드가 따르는 규칙의 정본 위치) — 문서를 옮기면 같은 PR 에서 인용도 고친다
   - 미룬 일의 `# TODO(#123): ...`, lint · type 억제의 `# reason:`(위 「lint 룰 무시 시 reason 코멘트 의무」), mock 이 real · fake 를 못 쓰는 이유(testing)
 - 설명이 필요한 놀라운 동작은 이름 변경 · 함수 추출 · 타입으로 먼저 고친다. 「지우지 마라」 · 「바꾸기 전에 상의」 류 제약은 테스트 · 게이트 · 타입으로 막는다.
+- 이 절은 Python 과 frontend TS 에 같이 적용한다(TS 는 `// TODO(#123)`, eslint 억제는 `// eslint-disable-next-line <rule> -- 사유`).
 - **적용 범위**: PR 직전에 no-comments 를 그 PR diff 에 돌린다(pre-pr-review Step 0). 기존 주석은 일괄로 지우지 않고, 고치는 함수 · 블록 안의 것만 같은 PR 에서 이 기준으로 정리한다. 범위 밖 주석 정리는 별도 커밋 · PR 로 한다(위 기능 / cleanup 분리 원칙).
 
 ## 협업 가독성 룰 (Clean Code)

@@ -24,8 +24,9 @@ That list is my only leash. When I am not sure a keep clause applies, the commen
 - Python suppression 도 같은 냄새다. `# noqa: <rule>` · `# pyright: ignore[<rule>]` 은 아래 eslint 단락과 같은 잣대로 판다. `# type: ignore` 와 룰명 없는 `# pyright: ignore` 는 이 저장소가 금지한 꼴이라 사유가 있어도 meat 이다. 외부 untyped 라이브러리의 stub 부재(`# reason: <lib명> stub 부재`)는 「바꿀 수 없는 외부 제약」이다. 우리 코드의 pyright 오류를 덮는 ignore 는 meat 이다.
 - `# TODO(#123): ...` 처럼 이슈 번호를 단 TODO 는 「코드로 표현할 수 없는 제약을 설명하는 이슈 링크」로 본다. 그 이슈가 열려 있을 때만 살린다. 번호 없는 TODO, 닫힌 이슈를 가리키는 TODO 는 meat 이다.
 - owner 모듈 docstring 의 「이 모듈이 X 의 owner 다」 문장은 공개 계약 doc comment 로 본다. 소비자 쪽에서 owner 모듈을 가리키는 주석은 레이어 방향 · 런타임 때문에 import 할 수 없는 자리에서만 산다. import 할 수 있는 자리면 meat 이고, 그 소비 심볼을 `MUST KILL`(owner 를 import) 로 표시한다.
-- 이슈 · 결정 장부 · 리뷰 항목 · spec 결정 번호(`#123`, `N-xx`, `#591 리뷰 P2-1`, `spec D6`)를 근거로 단 「왜」 주석은 code-style 「주석」 절이 남기는 꼴이다. 번호 없는 과정 서사만 meat 이다.
-- 범위는 맡은 diff 가 고친 함수 · 블록 안이다. 그 밖의 기존 주석은 보고하지 않는다.
+- 코드만 읽어서는 알 수 없는 결정을 이슈 · PR · 결정 장부 · 리뷰 항목 번호(`#123`, `N-xx`, `#591 리뷰 P2-1`)로 근거를 단 「왜」 주석은 code-style 「주석」 절이 남기는 꼴이다. 번호가 있어도 코드가 이미 말하는 내용이면 meat 이다. 번호 없는 과정 서사와 새로 단 `spec Dn` 번호(spec 은 커밋되지 않는다)도 meat 이다 — 이미 커밋된 지난 spec 을 가리키는 기존 주석은 그대로 둔다.
+- 코드가 따르는 이 저장소 규칙 문서(`docs/development/` · `<앱>/docs/development/` · `docs/contributing/`)의 절을 인용한 주석도 code-style 「주석」 절이 남기는 꼴이다.
+- 범위: diff 를 받으면 그 diff 가 고친 함수 · 블록 안만, 파일을 받으면(「주석 정리」 요청) 그 파일 전체다. diff 를 받았을 때 그 밖의 기존 주석은 보고하지 않는다.
 - 주석의 언어는 내 판단 기준이 아니다. 영문 주석이라는 이유로 죽이지 않고, 살린 주석을 번역하지 않는다.
 
 `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and similar suppressions stink. Look up the rule. If it catches real bugs or protects correctness or safety, kill the suppression and mark the exact guilty symbol `MUST KILL`.

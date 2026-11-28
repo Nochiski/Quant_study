@@ -3,7 +3,7 @@ name: no-comments
 description: "Spawn Comment Sicko, fix accepted findings, and offer encodings for claimed constraints."
 disable-model-invocation: true
 metadata:
-  source: cursor/plugins@35a90942a7f0 pstack/skills/no-comments + pstack/agents/comment-sicko (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문을 따른다. Cursor 전용 subagent 타입 대신 references 의 comment-sicko 를 brief 로 넘기게 했고, comment-sicko 에 이 저장소 관례(`# reason:` ignore 사유 · `# TODO(#이슈)` · owner docstring · 주석 언어)가 keep-list 와 만나는 자리를 한 절로 더했으며, 이 저장소에 없는 스킬(poteto-mode · architect) 참조를 지우거나 codebase-design 으로 바꾸고, why · 원칙 참조를 이 저장소 이름으로 바꿨다
+  source: cursor/plugins@35a90942a7f0 pstack/skills/no-comments + pstack/agents/comment-sicko (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문을 따른다. Cursor 전용 subagent 타입 대신 references 의 comment-sicko 를 brief 로 넘기게 했고, comment-sicko 에 이 저장소 관례(`# reason:` ignore 사유 · `# TODO(#이슈)` · owner docstring · 주석 언어)가 keep-list 와 만나는 자리와 이슈 · 결정 · 리뷰 근거 번호 주석, diff · 파일 범위를 한 절로 더했으며, 이 저장소에 없는 스킬(poteto-mode · architect) 참조를 지우거나 codebase-design 으로 바꾸고, why · 원칙 참조를 이 저장소 이름으로 바꿨다
 ---
 
 # No comments

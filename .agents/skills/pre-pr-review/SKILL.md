@@ -25,7 +25,7 @@ CI 의 자동 코드 리뷰는 두지 않는다. 대신 PR 을 만들기 직전�
 
 1. PR 의 base 를 정한다 — 열린 PR 이 없으면 `main`, 스택 PR 이면 직전 PR 브랜치(리뷰 정책 「PR base 와 머지 조건」). `git fetch origin <base>` 뒤 `<base-ref>` = `origin/<base>`. 다른 세션의 fetch 로 `origin/main` 이 움직일 수 있으니 리뷰 시작 때 base 끝 SHA 를 적어 둔다.
 2. 커밋하지 않은 변경이 있으면 먼저 알린다 — PR 에 실릴 것은 커밋뿐이다. 리뷰 범위는 `git diff <base-ref>...HEAD`(three-dot)다.
-3. 리뷰어를 돌리기 전에 no-comments를 같은 범위에 돌리고, 받아들인 수정을 커밋한다 — 남길 주석 · 적용 범위 · TODO · ignore 사유의 저장소 규칙은 `docs/development/code-style.md` 「주석」 절과 그 아래 항목이다. 코드 변경이 없는 PR(문서 · 스킬만)은 건너뛴다.
+3. 리뷰어를 돌리기 전에 no-comments를 같은 범위에 돌리고, 받아들인 수정을 커밋한다 — 남길 주석 · 적용 범위 · TODO 의 저장소 규칙은 `docs/development/code-style.md` 「주석」 절, ignore 사유는 같은 문서의 「lint 룰 무시 시 reason 코멘트 의무」다. 코드 변경이 없는 PR(문서 · 스킬만)은 건너뛴다.
 4. 의도와 제외 범위를 PR 본문 초안 · 연결 이슈 · spec · 기획(`docs/planning/**`) · 결정 장부(`database/docs/DECISIONS.md`) · 커밋 메시지 · 사용자 지시에서 파악한다(리뷰 정책 「리뷰 전에」). 의도된 제한을 결함으로 보고하지 않는다.
 5. 루트 `AGENTS.md` 읽기 규칙대로 바뀐 파일마다 그 폴더부터 루트까지의 `AGENTS.md`(모듈 레슨 포함)와 앱 `AGENTS.md` 상세 개발 규칙 표 중 해당 문서를 읽는다. UI 변경이면 ui-ux-pro-max도 쓰고 `frontend/docs/development/ui-quality.md` 를 기준으로 본다. 사용자 동작이 바뀌면 `docs/contributing/user-story-harness.md` 를 읽는다. 리뷰어에게 넘길 것(이번 변경에 닿는 문서 경로 · 이미 돌린 검사 결과)은 리뷰 라운드 1단계를 따른다.
 

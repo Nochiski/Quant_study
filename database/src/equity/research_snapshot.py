@@ -23,8 +23,6 @@ from . import catalog, views
 
 PENDING_NAME = "_research_snapshot.pending"
 SNAPSHOT_NAME = "_research_snapshot.json"
-# 2: 규칙 문서가 `.claude/rules/`에서 `docs/development/`로 옮겨 계약 파일 집합이 바뀌었다. 1판 스냅숏은
-# 판 불일치로 거절되므로 다시 만든다.
 FORMAT_VERSION = 2
 # 필드 의미·단위·공개시점·소비자 투영의 정본을 원문 그대로 보존한다.
 # `strategy-workbench-sot.md`는 이제 위치 대장이 아닌 원칙 문서지만 목록에 남긴다. 검증

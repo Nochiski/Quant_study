@@ -39,7 +39,7 @@
 
 | 문서 | 적용 범위 | 적용 내용 |
 |---|---|---|
-| [code-style](docs/development/code-style.md) | 모든 `*.py` | 기존 헬퍼 재사용, 기능 / 정리 커밋 분리, ruff · pyright 게이트, ignore 사유, 네이밍 |
+| [code-style](docs/development/code-style.md) | 모든 `*.py`(「주석」 절은 frontend TS 포함) | 남길 주석, 기존 헬퍼 재사용, 기능 / 정리 커밋 분리, ruff · pyright 게이트, ignore 사유, 네이밍 |
 | [python](docs/development/python.md) | 모든 `*.py` · `pyproject.toml` | 성공 / 실패는 튜플 대신 Result 값 타입으로 |
 | [error-messages](docs/development/error-messages.md) | 모든 `*.py` | 예외 · 로그의 재현 컨텍스트, 사용자 대면 문장의 언어, 보안 마스킹 |
 | [testing](docs/development/testing.md) | `backend/` · `database/` · `tools/` 의 Python, `backend/rust/` | 테스트를 언제 쓰나 · 어떻게 쓰나 · 언제 지우나, real > fake > mock, 산출물 단언 금지, 런타임 상태 경로 격리 |

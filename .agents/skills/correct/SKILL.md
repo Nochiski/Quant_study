@@ -3,7 +3,7 @@ name: correct
 description: "Find the mistakes agents keep repeating in this repo and make each one impossible. Try architecture first, then types, then a lint whose error names the fix, then a test, and write docs last. Prove each check fails on a real past mistake. Repeat this each time the operator corrects you. Use for /correct."
 disable-model-invocation: true
 metadata:
-  source: cursor/plugins@35a90942a7f0 pstack/skills/correct (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문 그대로이고, 끝에 이 저장소의 강제 장치 · 예외 표기 · 규칙 위치를 한글로 더했다 (「이 저장소에서」 절: 강제 장치 · 실수를 찾을 곳 · 기존 위반(ratchet 대신 전체 범위 게이트) · 예외 표기(expiry · approval 대신 이 저장소 표기) · 규칙 위치)
+  source: cursor/plugins@35a90942a7f0 pstack/skills/correct (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문 그대로이고, 끝에 이 저장소의 강제 장치 · 예외 표기 · 규칙 위치를 한글로 더했다 (「이 저장소에서」 절: 실수를 찾을 곳 · 이미 있는 강제 장치 · 기존 위반(ratchet 대신 전체 범위 게이트) · 예외 표기(expiry · approval 대신 이 저장소 표기) · 규칙 표의 자리)
 ---
 
 # Correct
@@ -44,6 +44,6 @@ Last, keep a table in the agent instruction file that pairs each rule with what 
   - 생성물 diff(CI `frontend` job 의 `git diff --exit-code -- ../backend/openapi.json src/shared/api/generated`)
   - 계약 대조 테스트 `backend/tests/contract/`(두 equity 어댑터의 필드 계약 등)
   새 검사는 CI(`.github/workflows/ci.yml`)의 해당 job 에 넣어야 로컬과 CI 가 같은 명령을 돈다 — CI 밖 검사는 조용히 깨진 채 남는다.
-- **기존 위반** — 위 본문의 「fail only when a change adds more」(diff 기준으로 증가분만 막는 ratchet) 대신, 이 저장소의 게이트는 전체 범위를 검사한다(루트 `AGENTS.md` 「계약과 검증」, `docs/development/code-style.md` 의 「diff 기준 게이트는 없다」). 이미 흔한 패턴은 같은 PR 에서 고치거나, `docs/development/code-style.md` 「억제」 「새 억제」가 허용하는 범위에서 줄마다 사유를 단 억제로 시작한다 — 정확성 · 안전 룰과 아키텍처 게이트 룰은 그 범위 밖이라 같은 PR 에서 고친다. 아키텍처 게이트 테스트가 기준선 목록을 둬야 하면 기존 위반만 담고 줄어들기만 하는 명시적 목록으로 둔다.
+- **기존 위반** — 위 본문의 「fail only when a change adds more」(diff 기준으로 증가분만 막는 ratchet) 대신, 이 저장소의 게이트는 전체 범위를 검사한다(루트 `AGENTS.md` 「계약과 검증」, `docs/development/code-style.md` 의 「diff 기준 게이트는 없다」). 이미 흔한 패턴은 같은 PR 에서 고치거나, `docs/development/code-style.md` 「억제」 「새 억제」가 허용하는 범위에서 줄마다 사유를 단 억제로 시작한다 — 그 절의 허용 범주 밖인 정확성 · 안전 룰 위반은 같은 PR 에서 고치고, 아키텍처 게이트 룰 위반은 고치거나 그 절이 정한 기준선 목록(기존 위반만 · 줄어들기만)에 담는다.
 - **예외 표기** — 위 본문의 「reason, an expiry date, and a human's approval」 대신 이 표기를 따른다. 줄 단위 억제는 사유를 단다(꼴은 `docs/development/code-style.md` 「주석」 절의 「억제」). `[tool.pyright]` · `[tool.ruff]` 설정 변경은 사람 확인이 필요하다. 새 위반을 아키텍처 게이트의 허용 목록에 넣지 않는다(같은 절 「억제」, `backend/docs/development/package-boundary.md`).
 - **규칙 표의 자리** — 공통 규칙은 루트 `AGENTS.md`, 앱 규칙은 앱 `AGENTS.md`, 모듈에서 실제로 나온 실수는 그 모듈의 `AGENTS.md` 레슨(`docs/contributing/module-docs.md`)이다. 같은 규칙을 여러 곳에 복제하지 않고 정본 하나를 가리킨다.

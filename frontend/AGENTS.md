@@ -14,7 +14,7 @@ UI · 화면 · UX · 접근성 리뷰 요청에는 ui-ux-pro-max 를 우선 사
 | [api-state](docs/development/api-state.md) | 생성 SDK 게이트웨이, 오류 코드 번역, 서버 · draft · UI 상태 소유 |
 | [react-effects](docs/development/react-effects.md) | React 밖 콜백이 읽는 상태는 commit 시점에 동기화(`useCommittedRef`) |
 | [ui-quality](docs/development/ui-quality.md) | primitive · 토큰 · 접근성 · i18n · raw metric |
-| 루트 [code-style](../docs/development/code-style.md) 「주석」 절 | 새로 쓰는 주석 · 기존 주석 정리 · 억제 사유의 꼴 · 적용 범위(Python 과 같은 기준) |
+| 루트 [code-style](../docs/development/code-style.md) 「주석」 절 | 새로 쓰는 주석 · 기존 주석 정리 · 억제 · 적용 범위(Python 과 같은 기준) |
 | [testing](docs/development/testing.md) | 사용자 동작 · wire 경계 테스트, 프론트 경로의 쓰나 · 지우나, 공유 fixture owner, 스토리 e2e 태그 |
 
 프론트도 루트 `AGENTS.md`의 strategy-workbench-sot(팩터 · 지표 공식 · 전략 validation 을 복제하지 않음)를 따른다.

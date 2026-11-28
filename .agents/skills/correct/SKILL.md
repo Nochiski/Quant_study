@@ -44,5 +44,5 @@ Last, keep a table in the agent instruction file that pairs each rule with what 
   - 생성물 diff(CI `frontend` job 의 `git diff --exit-code -- ../backend/openapi.json src/shared/api/generated`)
   - 계약 대조 테스트 `backend/tests/contract/`(두 equity 어댑터의 필드 계약 등)
   새 검사는 CI(`.github/workflows/ci.yml`)의 해당 job 에 넣어야 로컬과 CI 가 같은 명령을 돈다 — CI 밖 검사는 조용히 깨진 채 남는다.
-- **예외 표기** — 줄 단위 억제는 사유를 단다(꼴은 `docs/development/code-style.md` 「주석」 절의 「억제 사유의 꼴」). `[tool.pyright]` · `[tool.ruff]` 설정 변경과 아키텍처 게이트의 whitelist 추가는 사람 확인이 필요하다 — 새 위반은 whitelist 대신 owner · 방향을 다시 설계한다(`backend/docs/development/package-boundary.md`).
+- **예외 표기** — 줄 단위 억제는 사유를 단다(꼴은 `docs/development/code-style.md` 「주석」 절의 「억제」). `[tool.pyright]` · `[tool.ruff]` 설정 변경과 아키텍처 게이트의 whitelist 추가는 사람 확인이 필요하다 — 새 위반은 whitelist 대신 owner · 방향을 다시 설계한다(`backend/docs/development/package-boundary.md`).
 - **규칙 표의 자리** — 공통 규칙은 루트 `AGENTS.md`, 앱 규칙은 앱 `AGENTS.md`, 모듈에서 실제로 나온 실수는 그 모듈의 `AGENTS.md` 레슨(`docs/contributing/module-docs.md`)이다. 같은 규칙을 여러 곳에 복제하지 않고 정본 하나를 가리킨다.

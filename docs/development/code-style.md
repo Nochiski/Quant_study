@@ -32,20 +32,34 @@
 
 ## 주석
 
-저장소의 모든 소스 주석(Python · TS/JS · Rust · 셸 · CI 워크플로 · 설정 파일)에 적용한다. no-comments 스킬의 keep-list · 범위보다 이 절이 우선한다.
+저장소의 모든 소스 주석(Python · TS/JS · Rust · 셸 · CI 워크플로 · 설정 파일)에 적용한다. no-comments 스킬의 keep-list · 범위보다 이 절이 우선한다. 새로 쓰는 주석과 기존 주석 정리의 기준이 다르다.
 
-- **기본은 이름 · 타입 · 테스트로 설명한다.** 남기는 주석은 아래뿐이다:
-  - 우리가 못 바꾸는 외부 제약 때문에 생긴 동작 — 거래소 · 브로커 API(키움 등) · 데이터 벤더 · OS(Windows 경로 · 프로세스 · 인코딩) · 라이브러리 버그 회피
+### 새로 쓰는 주석
+
+- **기본은 이름 · 타입 · 테스트로 설명한다.** 새로 쓰는 주석은 아래 중 하나여야 한다:
+  - 라이선스 · 저작권 헤더(들여온 코드의 고지)
+  - 우리가 못 바꾸는 외부 제약 때문에 생긴 동작 — 법령 · 세제 · 거래소 규정, 브로커 API(키움 등) · 데이터 벤더 · OS(Windows 경로 · 프로세스 · 인코딩) · 라이브러리 버그 회피. 외부 출처(법령 번호 · 공지 URL)를 함께 적어도 된다
   - 공개 계약 docstring — OpenAPI 로 나가는 FastAPI 라우트 · 스키마 docstring, 다른 노드 · slice 가 쓰는 facade · port 의 Args/Returns/Raises, owner 모듈의 「무엇의 owner 인지」. 역할 한 줄과 타입이 말하지 못하는 단위 · 범위 · 실패만 쓴다
   - 모듈 docstring 의 책임 설명 — 그 모듈이 맡는 것 · 맡지 않는 것과 그렇게 나눈 이유(이 저장소의 관례). 파일 · 심볼 목록이나 사용처는 쓰지 않는다
+  - 스크립트 · CLI 머리의 사용법 · 환경 변수 계약, 앱 문서가 규칙의 정본으로 지정한 모듈 머리 주석(예: `database/README.md` 가 가리키는 판정 모듈)
   - 소비자 쪽에서 owner 모듈을 가리키는 주석 — strategy-workbench-sot 「소유는 코드로 드러낸다」가 허락한 자리에서만
   - **출처 주석** — 코드만 읽어서는 알 수 없는 결정 · 규칙의 근거를 **커밋되어 열어 볼 수 있는 출처**로 가리키는 주석. 기준은 이 한 가지이고 아래는 예다: 이슈 · PR(`#123`), PR 에 남은 리뷰 항목(`#591 리뷰 P2-1`), 결정 장부(`N-xx`), 유저 스토리 ID(`US-SM-07`), 기획 패키지(`docs/planning/<initiative>/` — `research-to-trading S07 ②` · `lang2 P2-09`)와 database 플랜(`database/docs/plans/` 의 플랜 이름과 `T1.2`), 커밋된 spec(이름을 붙여 `run-worker spec D6`), 규칙 문서와 현재 명세의 절 · 결정 · 게이트 번호(`docs/development/error-messages.md` 「보안 예외」, `EQUITY_GATES §0-3` · `EQUITY_DESIGN §9 결정 8`). 번호가 여러 문서 · initiative 에서 겹치면 그 이름을 붙인다(GLOSSARY 의 「피할 말」도 따른다). 지난 기획 · spec 은 「왜 이렇게 됐나」의 근거로만 가리키고 지금 동작의 정본으로 인용하지 않는다(`docs/AGENTS.md`). 가리킨 문서를 옮기면 같은 PR 에서 인용도 고친다. 출처가 있어도 코드가 이미 말하는 내용이면 쓰지 않는다
   - 미룬 일의 `TODO(#123)`(그 이슈가 열려 있는 동안만 — 이번에 못 고친 놀라운 동작은 이슈 + `TODO(#)` 로 남긴다), 억제의 사유와 도구 지시(`# fmt: skip`, `# pragma: no cover - <사유>`), mock 이 real · fake 를 못 쓰는 이유(`# mock: …`, testing 「테스트 대역: real > fake > mock」)
-- **쓰지 않는 근거**: 열어 볼 수 없는 출처 — 커밋되지 않는 `.local/specs/` 의 번호, 어느 spec 인지 이름이 없는 `spec D6`(이미 있는 것은 그대로 둔다) — 와 번호 없이 과정을 늘어놓는 서사("기존 A였는데 B로 바꿈", "리뷰 반영"). 이력은 git · PR 이 보존한다.
-- **억제 사유의 꼴**: Python `# noqa: <rule>  # reason: …` · `# pyright: ignore[<rule>]  # reason: …`(위 「lint 룰 무시 시 reason 코멘트 의무」, 아래 「Pyright 사용 룰」), TS `// eslint-disable-next-line <rule> -- 사유` · `// @ts-expect-error <사유>`(타입 계약을 단언하는 테스트 포함), Rust `#[allow(<lint>)] // 사유`. 사유 없는 억제는 새로 넣지 않는다.
+- **쓰지 않는 근거**: 열어 볼 수 없는 출처 — 커밋되지 않는 `.local/specs/` 의 번호, 어느 spec 인지 이름이 없는 `spec D6` — 와 번호 없이 과정을 늘어놓는 서사("기존 A였는데 B로 바꿈", "리뷰 반영"). 이력은 git · PR 이 보존한다.
+- **억제 사유의 꼴**: Python `# noqa: <rule>  # reason: …` · `# pyright: ignore[<rule>]  # reason: …`(위 「lint 룰 무시 시 reason 코멘트 의무」, 아래 「Pyright 사용 룰」), TS `// eslint-disable-next-line <rule> -- 사유` · `// @ts-expect-error <사유>`, Rust `#[allow(<lint>, reason = "…")]`, 셸 `# shellcheck disable=SCxxxx  # reason: …`. 사유 없는 억제는 새로 넣지 않는다.
 - 설명이 필요한 놀라운 동작은 이름 변경 · 함수 추출 · 타입으로 먼저 고친다. 「지우지 마라」 · 「바꾸기 전에 상의」 류 제약은 테스트 · 게이트 · 타입으로 막는다.
+
+### 기존 주석 정리
+
+- **지우는 것은 아래뿐이다** — 그 밖의 기존 주석(이름 없는 옛 `spec Dn`, 모듈 docstring, 사용법 머리 주석 등)은 남긴다:
+  - 주석 처리된 죽은 코드
+  - 번호 없는 TODO, 닫힌 이슈를 가리키는 TODO
+  - 번호 없이 과정을 늘어놓는 서사
+  - 바로 옆 코드 · 이름 · 타입이 이미 말하는 내용의 되풀이
+  - 이 저장소가 금지한 억제 꼴(`# type: ignore`, 룰명 없는 `# pyright: ignore` — 「Pyright 사용 룰」)과, 억제를 없앴을 때 남는 그 사유
+- 사유 없는 기존 억제는 지우지 않고 「reason 없음」으로 보고한다 — 억제를 남길지는 그 lint 규칙이 정확성 · 안전을 지키는지로 따로 판단한다.
 - 생성물(`frontend/src/shared/api/generated/**`, `backend/openapi.json`)의 주석은 손대지 않는다. 그 원본(OpenAPI 로 나가는 docstring)을 고치면 루트 `AGENTS.md` 「계약과 검증」대로 다시 생성한다.
-- **적용 범위**: PR 직전에 no-comments 를 그 PR diff 에 돌린다(pre-pr-review Step 0). diff 를 받으면 고친 함수 · 블록 안의 주석만, 「주석 정리」 요청으로 파일을 받으면 그 파일 전체를 이 기준으로 본다. 기존 주석은 일괄로 지우지 않고, 범위 밖 주석 정리는 별도 커밋 · PR 로 한다(위 기능 / cleanup 분리 원칙). 가리키는 경로만 바꾼 주석 줄은 정리 대상이 아니다(협업 언어의 한글 정리 의무도 이 줄에는 묻지 않는다).
+- **적용 범위**: PR 직전에 no-comments 를 그 PR diff 에 돌린다(pre-pr-review Step 0). diff 를 받으면 고친 함수 · 블록 안의 주석만, 「주석 정리」 요청으로 파일을 받으면 그 파일 전체를 본다. 가리키는 경로만 바꾼 주석 줄은 정리 대상이 아니다. 범위 밖 주석 정리는 별도 커밋 · PR 로 한다(위 기능 / cleanup 분리 원칙).
 
 ## 협업 가독성 룰 (Clean Code)
 

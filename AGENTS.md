@@ -39,7 +39,7 @@
 
 | 문서 | 적용 범위 | 적용 내용 |
 |---|---|---|
-| [code-style](docs/development/code-style.md) | 모든 `*.py`(「주석」 절은 frontend TS 포함) | 남길 주석, 기존 헬퍼 재사용, 기능 / 정리 커밋 분리, ruff · pyright 게이트, ignore 사유, 네이밍 |
+| [code-style](docs/development/code-style.md) | 모든 `*.py`(「주석」 절은 모든 소스 주석) | 주석(새로 쓰는 주석 · 기존 주석 정리), 기존 헬퍼 재사용, 기능 / 정리 커밋 분리, ruff · pyright 게이트, ignore 사유, 네이밍 |
 | [python](docs/development/python.md) | 모든 `*.py` · `pyproject.toml` | 성공 / 실패는 튜플 대신 Result 값 타입으로 |
 | [error-messages](docs/development/error-messages.md) | 모든 `*.py` | 예외 · 로그의 재현 컨텍스트, 사용자 대면 문장의 언어, 보안 마스킹 |
 | [testing](docs/development/testing.md) | `backend/` · `database/` · `tools/` 의 Python, `backend/rust/` | 테스트를 언제 쓰나 · 어떻게 쓰나 · 언제 지우나, real > fake > mock, 산출물 단언 금지, 런타임 상태 경로 격리 |
@@ -67,7 +67,7 @@
 - 새로 작성하거나 수정하는 코드 주석, TODO, lint / type ignore 사유는 한글로 작성한다.
 - GitHub Issue 의 제목 · 본문 · 댓글과 PR 의 제목 · 본문 · 리뷰 댓글은 한글로 작성한다.
 - 식별자, 공개 API 필드명, 프로토콜 용어, 라이브러리 · 제품 고유명처럼 번역하면 계약이 달라지는 문자열은 원문을 유지하고 설명만 한글로 쓴다.
-- 기존 영문 주석을 범위 밖에서 일괄 번역하지 않는다. 해당 코드를 수정할 때 한글로 정리한다.
+- 기존 영문 주석을 범위 밖에서 일괄 번역하지 않는다. 해당 코드를 수정할 때 한글로 정리한다. 가리키는 경로만 바꾼 주석 줄은 수정으로 보지 않는다.
 - 커밋 메시지는 `type(scope): 한글 요약 (#이슈·리뷰 항목)` 형식으로 쓴다(예: `fix(equity_duckdb): … (#245 리뷰 P3-4)`).
 - 제품이 사용자에게 보이는 문장(진단 · 경고 메시지)의 언어는 협업 언어가 아니라 제품 계약이다. [error-messages](docs/development/error-messages.md)의 「사용자 대면 문장과 내부 메시지의 언어」 절을 따른다.
 

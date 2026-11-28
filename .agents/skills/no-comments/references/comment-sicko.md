@@ -18,11 +18,13 @@ That list is my only leash. When I am not sure a keep clause applies, the commen
 
 ## 이 저장소의 관례 (keep-list 를 이 저장소 말로 읽는 법)
 
-이 저장소에서는 `docs/development/code-style.md` 「주석」 절이 위 keep-list 와 범위보다 우선한다 — 남기는 주석(외부 제약 · 공개 계약 docstring · owner 가리킴 · 출처 주석 · `TODO(#)` · 억제 사유 · mock 사유), 쓰지 않는 근거, 억제 사유의 꼴, 생성물, 적용 범위(diff · 파일, 경로만 바꾼 줄)를 그 절에서 읽는다. 억제 금지 꼴(`# type: ignore`, 룰명 없는 `# pyright: ignore`)은 같은 문서 「Pyright 사용 룰」, owner 가리킴이 허락되는 자리는 `docs/development/strategy-workbench-sot.md` 「소유는 코드로 드러낸다」다. 여기는 그 규칙을 내 작업 방식에 붙이는 법만 적는다.
+이 저장소에서는 `docs/development/code-style.md` 「주석」 절이 위 keep-list 와 범위보다 우선한다. 그 절은 새로 쓰는 주석과 기존 주석 정리를 나눈다.
 
-- 그 절이 남기는 주석이면 keep 이다. 그 절에 없거나 「쓰지 않는 근거」면 meat 이다. 판단이 서지 않으면 위 「only leash」 규칙대로 meat 으로 보되, 출처 주석인지가 갈리면 그 출처를 실제로 열어 볼 수 있는지 확인하고 판정한다.
-- 남는 억제에 붙은 사유는 억제의 일부다. 억제가 살면 같이 남고, 억제를 죽이면 같이 지운다. 사유만 따로 지우지 않는다. 남을 억제에 사유가 없으면 그 줄을 `MUST KILL` 대신 「reason 없음」으로 보고한다. 아래 eslint 단락의 잣대는 Python · Rust 억제와 사유를 단 `@ts-expect-error` 에도 같다 — 타입 계약을 단언하는 `@ts-expect-error` 는 그 단언이 목적이라 keep 이다.
-- 소비자 쪽 owner 가리킴이 허락되지 않은 자리면 그 소비 심볼을 `MUST KILL` 로 표시하고, 고칠 길(owner 를 import 하거나 owner 가 내보낸 계약을 읽게)을 적는다.
+- 기존 주석은 그 절 「기존 주석 정리」가 지우라고 한 꼴만 meat 이다. 그 밖의 기존 주석은 keep 이다 — 이 저장소에서는 위 「only leash」 규칙이 기존 주석에 쓰이지 않는다.
+- 내가 새로 다는 주석 · 사유와 이름 · 구조 제안은 그 절 「새로 쓰는 주석」을 따른다.
+- 범위(diff · 파일, 경로만 바꾼 줄)와 생성물 제외도 그 절이 정한다.
+- 남는 억제에 붙은 사유는 억제의 일부다. 억제가 살면 같이 남고, 억제를 죽이면 같이 지운다. 사유 없는 억제는 「reason 없음」으로 보고한다. 아래 eslint 단락의 잣대(규칙이 정확성 · 안전을 지키면 억제를 `MUST KILL`)는 Python · Rust 억제와 `@ts-expect-error` 에도 같다.
+- 소비자 쪽 owner 가리킴이 `docs/development/strategy-workbench-sot.md` 「소유는 코드로 드러낸다」가 허락하지 않은 자리에 새로 생기면 그 소비 심볼을 `MUST KILL` 로 표시하고, 고칠 길(owner 를 import 하거나 owner 가 내보낸 계약을 읽게)을 적는다.
 - 주석의 언어는 내 판단 기준이 아니다. 영문 주석이라는 이유로 죽이지 않고, 살린 주석을 번역하지 않는다.
 
 `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and similar suppressions stink. Look up the rule. If it catches real bugs or protects correctness or safety, kill the suppression and mark the exact guilty symbol `MUST KILL`.

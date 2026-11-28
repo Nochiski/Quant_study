@@ -8,6 +8,7 @@
 |---|---|
 | 파라미터 · 반환 · 예외 | docstring |
 | 모듈 목적 · 진입점 · quick start · 사용자 gotcha | 모듈 `README.md` |
+| 모듈(파일)의 책임 · 경계와 그렇게 나눈 이유 | 모듈 docstring(`docs/development/code-style.md` 「주석」) |
 | 그 모듈을 작업하다 실제로 나온 실수의 레슨 | 모듈 `AGENTS.md` 의 `## 레슨` |
 | 여러 모듈이 지킬 규칙 · 앱 레이어 | 루트 · 앱 AGENTS.md, `docs/development/` · `<앱>/docs/development/` |
 | 사실의 owner | owner 모듈의 docstring 과 import(strategy-workbench-sot) — 위치 대장 문서를 따로 두지 않는다 |

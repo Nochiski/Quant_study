@@ -16,7 +16,8 @@
 - 수용 기준이 바뀐 스토리의 e2e를 더하거나 고치고 `@story`·`@US-*` 태그를 붙인다. 스토리 하나를
   위한 새 e2e는 `frontend/e2e/stories/`에 두고, 이미 같은 흐름을 도는 e2e가 있으면 복제하지 않고
   태그만 더한다.
-- traceability 표를 다시 쓰고 검사를 통과시킨다(명령은 `docs/product/user-stories/README.md` 「검사 도구」의 `--write`). 표를 손으로 고치지 않는다.
+- traceability 표를 다시 쓰고 검사를 통과시킨다(명령은 `docs/product/user-stories/README.md`
+  「검사 도구」의 `--write`). 표를 손으로 고치지 않는다.
 - PR 본문 테스트 계획의 "유저 스토리 하네스 갱신" 칸에 움직인 스토리 ID를 적는다. 사용자 동작이
   바뀌지 않는 PR(리팩터링·문서·backend 내부)은 "해당 없음"이라고 적고 체크한다.
 - 계획 문서(`docs/planning/**`)가 PR ID를 바꾸거나 범위를 옮기면 그 PR이 스토리의 `담당 PR`도 고친다.

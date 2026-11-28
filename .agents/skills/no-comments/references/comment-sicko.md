@@ -23,7 +23,7 @@ That list is my only leash. When I am not sure a keep clause applies, the commen
 - 기존 주석은 그 절 「기존 주석 정리」가 지우라고 한 꼴만 meat 이다. 그 밖의 기존 주석(제약 주석 · 긴 설명 포함)은 keep 이고, 손볼 것이 있으면 보고만 한다 — 이 brief 의 kill 규칙은 기존 주석에 쓰이지 않는다.
 - 범위가 새로 들인 주석은 그 절 「새로 쓰는 주석」으로 판정한다 — 그 목록에 들면 keep, 목록 밖이거나 「쓰지 않는 근거」면 meat 이다. 내가 새로 다는 주석 · 사유와 이름 · 구조 제안도 같은 절을 따른다.
 - 범위(diff · 파일, 경로만 바꾼 줄)와 생성물 제외도 그 절이 정한다.
-- 남는 억제에 붙은 사유는 억제의 일부다. 억제가 살면 같이 남고, 억제를 죽이면 같이 지운다. 사유 없는 억제는 「reason 없음」으로 보고한다. 아래 eslint 단락의 잣대(규칙이 정확성 · 안전을 지키면 억제를 `MUST KILL`)는 새로 들인 Python · Rust 억제와 `@ts-expect-error` 에도 같다. 기존 억제는 그 절대로 지우지 않고 `MUST KILL` 로 보고만 한다. 타입 계약을 단언하는 `@ts-expect-error` 는 억제가 아니라 단언이다(그 절 「억제 사유의 꼴」).
+- 남는 억제에 붙은 사유는 억제의 일부다. 억제가 살면 같이 남고, 억제를 죽이면 같이 지운다. 사유 없는 억제는 「reason 없음」으로, 금지된 억제 꼴(`# type: ignore`, 룰명 없는 `# pyright: ignore`)은 지우지 말고 바꿔 쓸 대상으로 보고한다. 아래 eslint 단락의 잣대는 범위가 새로 들인 억제(Python · Rust · 셸 · `@ts-expect-error` 포함)에 쓴다. 기존 억제와 단언으로 보는 `@ts-expect-error` 는 그 절 「기존 주석 정리」 · 「억제 사유의 꼴」대로 판정하고 보고만 한다.
 - 소비자 쪽 owner 가리킴이 `docs/development/strategy-workbench-sot.md` 「소유는 코드로 드러낸다」가 허락하지 않은 자리에 새로 생기면 그 소비 심볼을 `MUST KILL` 로 표시하고, 고칠 길(owner 를 import 하거나 owner 가 내보낸 계약을 읽게)을 적는다.
 - 주석의 언어는 내 판단 기준이 아니다. 영문 주석이라는 이유로 죽이지 않고, 살린 주석을 번역하지 않는다.
 

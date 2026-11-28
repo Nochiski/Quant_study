@@ -170,4 +170,4 @@ finding에는 **기존 정본 위치와 이번 변경 위치를 함께 인용**�
 - 직렬 모드에서 6개 관점을 한 번에 훑기 → 관점별 체크리스트 누락. 관점당 한 패스.
 - PR 의도 파악 없이 리뷰 시작 → 의도된 제한(Phase 분할 등)을 결함으로 오보.
 
-코드는 `backend/` · `frontend/` · `database/` · `tools/`, CI는 루트 `.github/workflows/ci.yml` 하나다. 문서에 적혀 있어도 실제 코드·워크플로에 없는 구현·게이트를 검증했다고 보고하지 않는다(예: 커널 import 경계 · slice `index.ts` 우회는 게이트가 없다).
+코드는 `backend/` · `frontend/` · `database/` · `tools/`, CI는 루트 `.github/workflows/`(PR 게이트 `ci.yml`, 경로 조건부 `lang2-plan.yml`)다. 문서에 적혀 있어도 실제 코드·워크플로에 없는 구현·게이트를 검증했다고 보고하지 않는다(예: 커널 import 경계 · slice `index.ts` 우회는 게이트가 없다).

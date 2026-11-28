@@ -29,7 +29,8 @@ UI · 화면 · UX · 접근성 리뷰 요청에는 ui-ux-pro-max 를 우선 사
 **`frontend/`에서** 실행한다.
 
 ```bash
-uv sync --project ../backend --locked   # api:generate 가 backend 로 openapi.json 을 만든다
+# 백엔드 환경은 backend/AGENTS.md 「검증 명령과 기준」으로 맞춘다(api:generate · e2e 가 쓴다).
+# extra 없이 `uv sync` 만 하면 extra · Rust 확장이 지워져 e2e 와 pyright 가 깨진다.
 npm ci
 npm run api:generate && git diff --exit-code -- ../backend/openapi.json src/shared/api/generated
 npm run typecheck
@@ -39,7 +40,7 @@ npm run build
 npm run test:e2e          # Playwright 전체 게이트(백엔드 준비 필요, e2e/README.md)
 ```
 
-- 스토리 · e2e 태그를 바꿨으면 저장소 루트에서 `uv run --locked python -m quant_study_dev.user_story_trace --write`로 traceability 표를 다시 쓰고, CI 「유저 스토리 e2e가 릴리스 게이트에 드는지 확인」과 같이 `node frontend/e2e/run-playwright.mjs --list --reporter=json`(`PLAYWRIGHT_JSON_OUTPUT_NAME`에 임시 json 경로) 뒤 `uv run --locked python -m quant_study_dev.user_story_trace --playwright-list <그 json>`으로 대조한다.
+- 스토리 · e2e 태그를 바꿨으면 traceability 표를 다시 쓰고 Playwright 목록과 대조한다. 명령은 `docs/product/user-stories/README.md` 「검사 도구」가 정본이다(CI 「유저 스토리 e2e가 릴리스 게이트에 드는지 확인」).
 
 - UI · API · i18n 변경 시 관련 Playwright spec 의 test id · 문구 · API path 영향을 검색하고 함께 고친다. 스크린샷 기준을 갱신할 때는 `npm run test:e2e:update`(`--update-snapshots=changed`)로 바뀐 것만 갱신한다.
 - 일부 e2e 만 돌릴 때 Windows 에서 `npm run test:e2e -- --grep "A|B"`는 `|`가 바뀌어 조용히 한쪽만 돈다. `node e2e/run-playwright.mjs --grep "A|B"`를 직접 부른다.

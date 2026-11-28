@@ -64,8 +64,8 @@ review-code R1(의존 방향) · R2 의 4(경계별 책임) · R6(유저 스토�
    - 원장 표 · 판본 규약 → 그 표를 읽는 뒤 단계(`factor_inputs` · `model` · `deliver`)와 backend 의 원장 읽기 어댑터(`equity_duckdb` · `ledger_prices` · `scope_signal`), 규칙 판본(`RULES_CHANGED`) · 게이트(`database/docs/EQUITY_GATES.md`).
    - 엔진 · Rust 확장 → 두 엔진 어댑터, run worker 프로토콜 · 코드 지문(`adapters/outbound/run_worker_process`)과 Windows run worker 테스트.
    - 노드 · facade · `DEPENDS_ON` 목록 → 아키텍처 게이트(`backend/tests/architecture/`)와 package-boundary 의 선언 목록.
-   - 사용자 동작 → 관련 스토리 파일 · 태그 e2e · traceability 표(`uv run python -m quant_study_dev.user_story_trace --write` 로 다시 쓴 결과).
-   - 워크플로 · action → 그 job 이 도는 범위가 바뀌는지, 같은 명령을 들고 있는 앱 `AGENTS.md` 「검증 명령」 절 · 문서.
+   - 사용자 동작 → 관련 스토리 파일 · 태그 e2e · traceability 표(user-stories README 「검사 도구」의 `--write` 로 다시 쓴 결과).
+   - 워크플로 · action → 그 job 이 도는 범위가 바뀌는지, 같은 명령을 들고 있는 앱 `AGENTS.md` 「검증 명령과 기준」 · 「검증 명령과 e2e」 절 · 문서.
 4. **영향받은 곳을 검증한다** — 사용처의 테스트를 직접 돌리고, 돌리지 못한 것(실데이터 `real-equity` · 서버 그림자 · 원격 CI · Windows 전용 단계)은 「미검증」으로 적는다. 리뷰어로 돌 때는 결함 재현에 필요한 테스트만 돌리고, 나머지 사용처 테스트는 「돌려 볼 테스트」로 메인에게 넘긴다(메인이 돌린다 — 리뷰 라운드 「검사는 메인이 돌린다」).
 
 ## Step 3: P3 잠재 버그

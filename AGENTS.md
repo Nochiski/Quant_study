@@ -2,7 +2,7 @@
 
 ## 현재 상태와 작업 영역
 
-이 저장소는 한국 주식 퀀트 연구·백테스트·모의 운용 모노레포다. 앱마다 코드·의존성·lockfile 을 자기 폴더에 두고, CI 는 루트 `.github/workflows/ci.yml` 하나(job `backend` · `frontend` · `browser-e2e`)다. 앱 명령은 해당 앱 폴더에서 실행한다. 워크플로 파일이 있다고 원격 실행이 성공했다고 보지 않는다.
+이 저장소는 한국 주식 퀀트 연구·백테스트·모의 운용 모노레포다. 앱마다 코드·의존성·lockfile 을 자기 폴더에 두고, PR 게이트는 루트 `.github/workflows/ci.yml`(job `backend` · `frontend` · `browser-e2e`)이고, `lang2-plan.yml` 은 닫힌 lang2 계획의 집계 파일이 바뀔 때만 돈다. 앱 명령은 해당 앱 폴더에서 실행한다. 워크플로 파일이 있다고 원격 실행이 성공했다고 보지 않는다.
 
 | 경로 | 역할 | 작업 규칙 |
 |---|---|---|
@@ -56,7 +56,7 @@
 - PR 작성은 [pr](.agents/skills/pr/SKILL.md)(PR 본문 형식의 정본), 기존 PR 본문 정리는 [editing-pr](.agents/skills/editing-pr/SKILL.md), 이슈 작성은 [issue](.agents/skills/issue/SKILL.md)(결함 보고 4요소 형식의 정본)를 사용한다. 외부 생성 · 수정은 실제 사용자 요청 범위를 따른다.
 - 주석 정리(「주석 정리」, 「no-comments」)는 [no-comments](.agents/skills/no-comments/SKILL.md), 같은 지적이 반복되는 실수를 구조로 막기(「correct」, 「같은 실수 못 하게」)는 [correct](.agents/skills/correct/SKILL.md), 「왜 이렇게 만들었어」는 [why](.agents/skills/why/SKILL.md), 작은 diff 가 다른 곳에서 깨뜨릴 것 찾기(「blast radius」, 「이거 뭐 깨져?」)는 [blast-radius](.agents/skills/blast-radius/SKILL.md)를 사용한다. 기술 문서 · README 를 쓰거나 다듬어 달라는 요청(「technical-writing」, 「unslop」, 「문서 다듬어」)에는 [technical-writing](.agents/skills/technical-writing/SKILL.md)과 [unslop](.agents/skills/unslop/SKILL.md)을 사용한다.
 - 원칙 이름으로 지시받거나(「더하기 전에 빼기로 가」) 설계 · 리팩터 · 디버깅 · 검증을 시작할 때는 [principles](.agents/skills/principles/SKILL.md) 목차에서 「적용할 때」가 겹치는 원칙을 읽는다.
-- 위 pstack 스킬들([고지](.agents/skills/THIRD-PARTY-NOTICES.md))이 저장소 규칙 — code-style 의 주석 · TODO · ignore 사유, 협업 언어, PR 본문 형식 — 과 다르면 저장소 규칙을 따른다.
+- 외부 출처에서 가져온 위 스킬들([고지](.agents/skills/THIRD-PARTY-NOTICES.md))이 저장소 규칙 — code-style 의 주석 · TODO · ignore 사유, 협업 언어, `AGENTS.md` · spec 템플릿 · PR 본문 형식 — 과 다르면 저장소 규칙을 따른다.
 - 이 저장소에는 Claude 전용 스킬 자동 등록 폴더가 없다. Claude 는 `CLAUDE.md → AGENTS.md → 해당 SKILL.md`로 읽고 수행하며, `/스킬명` 메뉴 등록을 보장한다고 안내하지 않는다. 스킬의 로컬 스크립트 · 데이터는 저장소에 포함된 경로를 쓰고 개인 홈 경로에 의존하지 않는다.
 
 ## 협업 언어

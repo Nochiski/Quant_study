@@ -162,7 +162,7 @@ Strategy Workbench의 처음 계획과 체크리스트는
 [Strategy Authoring Contract ADR](docs/superpowers/specs/2026-09-04-strategy-authoring-contract-adr.md)에 남아 있다.
 둘 다 지난 기록이다 — 지금 동작의 정본은 코드·테스트·규칙 문서다(`docs/AGENTS.md`).
 
-지금까지의 기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다. 새 initiative 의 spec·플랜은 `.local/`에 두고 커밋하지 않는다.
+지금까지의 기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다. 새 initiative 의 spec·플랜 위치는 `docs/AGENTS.md`를 따른다.
 
 | 기획 패키지                                                                           | 범위                                         | 상태                  |
 | ------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------- |
@@ -386,7 +386,7 @@ GitHub Issue·PR의 제목, 본문, 댓글, 리뷰는 한글로 작성하며 세
 | 위치                                   | 내용                                                                                   |
 | -------------------------------------- | -------------------------------------------------------------------------------------- |
 | `AGENTS.md`                            | 공통 정책: 작업 영역, 규칙 읽는 순서, 공용 스킬 선택, 협업 언어, 계약·검증, Git·리뷰    |
-| `backend/AGENTS.md`, `frontend/AGENTS.md`, `database/AGENTS.md`, `docs/AGENTS.md` | 앱·영역 정책과 검증 명령, 상세 개발 규칙 표                   |
+| `backend/AGENTS.md`, `frontend/AGENTS.md`, `database/AGENTS.md`, `docs/AGENTS.md` | 앱·영역 정책(앱은 검증 명령과 상세 개발 규칙 표 포함)         |
 | `docs/development/`                    | Python·여러 앱 공통 규칙: code-style, python, error-messages, testing, strategy-workbench-sot, holdout-window |
 | `backend/docs/development/`            | 헥사고날 방향, facade, `DEPENDS_ON`, equity adapter 경계(package-boundary)              |
 | `frontend/docs/development/`           | FSD, API·상태 소유, React 밖 콜백 동기화, UI 품질, 프론트 테스트                         |

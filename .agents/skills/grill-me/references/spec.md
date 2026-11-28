@@ -38,7 +38,7 @@ spec 템플릿 제목 아래 「대상」 줄에 적는다. 가장 좁은 영역
 
 ## 2. e2e 목록 · 기준선 · 기존 실패
 
-설계보다 먼저 끝낸다. 스토리와 e2e 를 잇는 의무(태그 · 위치 · 상태 올리기 · traceability 재생성)는 `docs/contributing/user-story-harness.md`, 태그 형식과 실행 명령은 `docs/product/user-stories/README.md` 「스토리와 e2e 잇기」가 정본이다.
+설계보다 먼저 끝낸다. 스토리와 e2e 를 잇는 의무(태그 · 위치 · 상태 올리기 · traceability 재생성)는 `docs/contributing/user-story-harness.md`, 태그 형식은 `docs/product/user-stories/README.md` 「스토리와 e2e 잇기」, 검사 명령은 같은 README 「검사 도구」가 정본이다.
 
 1. **e2e 목록**: 스토리마다 덮는 브라우저 e2e 를 경로 · 테스트 제목으로 적는다. 이미 같은 흐름을 도는 e2e(`frontend/e2e/*.spec.ts` · `frontend/e2e/stories/`)가 있으면 태그만 더할 것을 적고, 없으면 새로 만들 `frontend/e2e/stories/<약자 소문자>.<주제>.spec.ts` 를 적는다 — 그 e2e 가 스토리의 수용 기준이다. opt-in project(`real-equity`)의 테스트는 수용 기준 e2e 로 세지 않는다.
 2. **기준선**: 그 e2e 를 지금 main(또는 스택 base)으로 러너(`npm run test:e2e`, README 의 `--grep @US-…` 방식)로 돌리고 결과(통과 · 기존 실패와 원인 · 환경 문제)를 spec 에 남긴다. backend 전체 테스트와 동시에 돌리지 않는다. 화면 없는 계약이면 e2e 대신 그 계약을 지키는 backend · database 테스트(`docs/development/testing.md` 의 트리거 · 위치)를 적고 같은 방식으로 기준선을 남긴다.

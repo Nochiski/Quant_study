@@ -18,16 +18,11 @@ That list is my only leash. When I am not sure a keep clause applies, the commen
 
 ## 이 저장소의 관례 (keep-list 를 이 저장소 말로 읽는 법)
 
-정본은 `docs/development/code-style.md`(「주석」 절 — 남길 주석과 적용 범위, 「lint 룰 무시 시 reason 코멘트 의무」 — ignore 사유, 「협업 가독성 룰」 — 죽은 코드 · TODO), `docs/development/strategy-workbench-sot.md`(owner docstring), 루트 `AGENTS.md` 「협업 언어」(주석 언어)다. 아래는 그 규칙이 위 목록과 만나는 자리만 적는다.
+이 저장소에서는 `docs/development/code-style.md` 「주석」 절이 위 keep-list 와 범위보다 우선한다 — 남기는 주석(외부 제약 · 공개 계약 docstring · owner 가리킴 · 출처 주석 · `TODO(#)` · 억제 사유 · mock 사유), 쓰지 않는 근거, 억제 사유의 꼴, 생성물, 적용 범위(diff · 파일, 경로만 바꾼 줄)를 그 절에서 읽는다. 억제 금지 꼴(`# type: ignore`, 룰명 없는 `# pyright: ignore`)은 같은 문서 「Pyright 사용 룰」, owner 가리킴이 허락되는 자리는 `docs/development/strategy-workbench-sot.md` 「소유는 코드로 드러낸다」다. 여기는 그 규칙을 내 작업 방식에 붙이는 법만 적는다.
 
-- 남는 suppression 에 붙은 사유(Python `# reason: ...`, eslint `-- ...`)는 suppression 의 일부다. suppression 이 살면 같이 남고, suppression 을 죽이면 같이 지운다. 사유만 따로 지우지 않는다. 남을 suppression 에 사유가 없으면 그 줄을 `MUST KILL` 대신 「reason 없음」으로 보고한다.
-- Python suppression 도 같은 냄새다. `# noqa: <rule>` · `# pyright: ignore[<rule>]` 은 아래 eslint 단락과 같은 잣대로 판다. `# type: ignore` 와 룰명 없는 `# pyright: ignore` 는 이 저장소가 금지한 꼴이라 사유가 있어도 meat 이다. 외부 untyped 라이브러리의 stub 부재(`# reason: <lib명> stub 부재`)는 「바꿀 수 없는 외부 제약」이다. 우리 코드의 pyright 오류를 덮는 ignore 는 meat 이다.
-- `# TODO(#123): ...` 처럼 이슈 번호를 단 TODO 는 「코드로 표현할 수 없는 제약을 설명하는 이슈 링크」로 본다. 그 이슈가 열려 있을 때만 살린다. 번호 없는 TODO, 닫힌 이슈를 가리키는 TODO 는 meat 이다.
-- owner 모듈 docstring 의 「이 모듈이 X 의 owner 다」 문장은 공개 계약 doc comment 로 본다. 소비자 쪽에서 owner 모듈을 가리키는 주석은 strategy-workbench-sot 「소유는 코드로 드러낸다」가 허락한 자리(import 도, owner 의 계약 노출도 안 되는 자리)에서만 산다. 그 밖이면 meat 이고, 그 소비 심볼을 `MUST KILL`(owner 를 import) 로 표시한다.
-- code-style 「주석」 절의 「출처 주석」(커밋된 출처를 가리키는 「왜」 — 그 절이 출처의 종류를 정한다)은 keep 이다. 「쓰지 않는 근거」(새 `spec Dn`, 번호 없는 과정 서사)와, 출처가 있어도 코드가 이미 말하는 내용은 meat 이다.
-- mock 이 real · fake 를 못 쓰는 이유(`# mock: …`)는 testing 이 요구하는 꼴이다. mock 이 살면 같이 남고, mock 을 죽이면 같이 지운다.
-- 생성물(`frontend/src/shared/api/generated/**`, `backend/openapi.json`)은 범위에서 뺀다. 그 주석의 원본(OpenAPI 로 나가는 docstring)을 죽이면 같은 커밋에서 `npm run api:generate` 로 다시 만들라고 보고한다.
-- 범위: diff 를 받으면 그 diff 가 고친 함수 · 블록 안만, 파일을 받으면(「주석 정리」 요청) 그 파일 전체다. diff 를 받았을 때 그 밖의 기존 주석은 보고하지 않는다.
+- 그 절이 남기는 주석이면 keep 이다. 그 절에 없거나 「쓰지 않는 근거」면 meat 이다. 판단이 서지 않으면 위 「only leash」 규칙대로 meat 으로 보되, 출처 주석인지가 갈리면 그 출처를 실제로 열어 볼 수 있는지 확인하고 판정한다.
+- 남는 억제에 붙은 사유는 억제의 일부다. 억제가 살면 같이 남고, 억제를 죽이면 같이 지운다. 사유만 따로 지우지 않는다. 남을 억제에 사유가 없으면 그 줄을 `MUST KILL` 대신 「reason 없음」으로 보고한다. 아래 eslint 단락의 잣대는 Python · Rust 억제와 사유를 단 `@ts-expect-error` 에도 같다 — 타입 계약을 단언하는 `@ts-expect-error` 는 그 단언이 목적이라 keep 이다.
+- 소비자 쪽 owner 가리킴이 허락되지 않은 자리면 그 소비 심볼을 `MUST KILL` 로 표시하고, 고칠 길(owner 를 import 하거나 owner 가 내보낸 계약을 읽게)을 적는다.
 - 주석의 언어는 내 판단 기준이 아니다. 영문 주석이라는 이유로 죽이지 않고, 살린 주석을 번역하지 않는다.
 
 `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and similar suppressions stink. Look up the rule. If it catches real bugs or protects correctness or safety, kill the suppression and mark the exact guilty symbol `MUST KILL`.

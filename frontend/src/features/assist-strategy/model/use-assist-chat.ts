@@ -169,7 +169,7 @@ export const useAssistChat = ({
    * 목록에서 저절로 고른 대화(auto)가 바뀌면 투영을 그 자리에서 맞춘다.
    *
    * passive effect로 미루면 커밋과 reset 사이에 한 프레임이 생기고, 그 틈에 들어온 이벤트가
-   * 쓸려 나간다(`frontend-react-effects.md`, B-03 리뷰 P3). React가 권하는 "입력이 바뀔 때 렌더
+   * 쓸려 나간다(`frontend/docs/development/react-effects.md`, B-03 리뷰 P3). React가 권하는 "입력이 바뀔 때 렌더
    * 중에 상태를 조정하는" 자리이며, 리듀서가 같은 id에는 아무 것도 하지 않으므로 한 번에 수렴한다.
    */
   if (sessionId !== state.sessionId) {

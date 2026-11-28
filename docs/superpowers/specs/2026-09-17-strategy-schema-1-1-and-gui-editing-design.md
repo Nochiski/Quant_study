@@ -286,8 +286,8 @@ D5 원시 연산으로 번역한다. 기존 DAG projection(backend execution pla
 
 | 위치 | 변경 |
 |---|---|
-| `.claude/rules/strategy-workbench-sot.md` | "전략 의미" 행을 "Form/Graph 편집은 source 트랜잭션, 별도 편집 모델 없음"으로. `x-applicable-when`과 업그레이드 변환 owner 행 추가 |
-| `.claude/rules/frontend-testing.md` | round-trip 대상에 "GUI 트랜잭션 → source → spec" property test 추가 |
+| `docs/development/strategy-workbench-sot.md` | "전략 의미" 행을 "Form/Graph 편집은 source 트랜잭션, 별도 편집 모델 없음"으로. `x-applicable-when`과 업그레이드 변환 owner 행 추가 |
+| `frontend/docs/development/testing.md` | round-trip 대상에 "GUI 트랜잭션 → source → spec" property test 추가 |
 | ADR 2026-09-04 authoring contract | 머리말에 이 문서로의 개정 링크. D2 예시를 1.1로, D5를 개정 표기 |
 | `docs/planning/strategy-workbench-yaml-ui/WORKFLOW.md` 2.2 | 예시를 1.1로 |
 | `backend/tests/fixtures/strategy_documents/*` | 1.1 fixture. `quality_momentum.v1_0.yaml`을 업그레이드 golden으로 추가 |

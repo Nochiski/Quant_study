@@ -1,0 +1,26 @@
+---
+name: no-comments
+description: "Spawn Comment Sicko, fix accepted findings, and offer encodings for claimed constraints."
+disable-model-invocation: true
+metadata:
+  source: cursor/plugins@35a90942a7f0 pstack/skills/no-comments + pstack/agents/comment-sicko (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문을 따른다. Cursor 전용 subagent 타입 대신 references 의 comment-sicko 를 brief 로 넘기게 했고, comment-sicko 에 이 저장소 관례(`# reason:` ignore 사유 · `# TODO(#이슈)` · owner docstring · 주석 언어)가 keep-list 와 만나는 자리를 한 절로 더했으며, 이 저장소에 없는 스킬(poteto-mode · architect) 참조를 지우거나 codebase-design 으로 바꾸고, why · 원칙 참조를 이 저장소 이름으로 바꿨다
+---
+
+# No comments
+
+Spawn Comment Sicko. Act on accepted findings.
+
+Defer to Comment Sicko's fresh perspective.
+
+## Scope
+
+Use the caller's files or diff. Otherwise use the current diff against the base branch, default `main`, including the working tree.
+
+## Steps
+
+1. Spawn a fresh subagent with [references/comment-sicko.md](references/comment-sicko.md) as its brief. Pass the scope. The brief's 「이 저장소의 관례」 section names the docs that own this repo's comment, suppression, and TODO rules (`docs/development/code-style.md` and the others it lists). Do not restate their rules.
+2. Inspect its report and diff. Reject application-code edits, scope escapes, exception-protected deletions, misstated `MUST KILL` reasons, and flags that treat kept intentional code as guilty. Reshape flags on our-code surprises stay actionable. Do not restore those comments. A keep survives only with proof it is about something we cannot change. Audit missed scoped lint, TypeScript, ruff (`# noqa`), and pyright (`# pyright: ignore[...]`) suppressions. Correctness or safety suppressions stay actionable `MUST KILL`s. Restore deletions only with exact exceptions and scoped proof. Before accepting thin `IMPORTANT` or `do not remove` kills or keeps, trace their symbol or run why on it. If a kill is ambiguous, do not restore. If a keep is refuted or still ambiguous, delete it. Revert and rerun one rejected report with the failure named. Reject a second, report it open, and fail `/no-comments`.
+3. Fix trivial accepted flags directly by deleting a dead path, dropping a parameter, or using the real API. Give each surviving suppression reported 「reason 없음」 a reason in Korean (Python `# reason: ...`, eslint `-- ...`), as root `AGENTS.md` 「협업 언어」 requires for any comment you write. If any fix needs a shape, sketch it once with codebase-design for the accepted set and surrounding code. Stop at the sketch. The sketch shapes. Step 4 implements.
+4. Implement the smallest root-cause fix in scope. Remove every named workaround. If the root cause is out of scope, land the smallest in-scope fix and report the rest open. The 근본 원인 고치기 and 처음부터 다시 설계하기 principles guide intent only. Neither authorizes widening the fence nor fixing instances outside it. Never bolt on symptom guards.
+5. Constraint comments say `do not remove`, `do not change wording`, or `talk to X before changing`. Leave keeps about things we cannot change. Offer the cheapest in-scope type, runtime, test, or CI lint. Wait for interactive approval. Unattended and eval require caller pre-approval. If approved, encode then delete. Otherwise delete, report the constraint open, and sketch out-of-scope work.
+6. Report the deletion count, restored comments, reruns, codebase-design sketch, fixes, encoding offers, encodings, unenforced constraints, and other open work.

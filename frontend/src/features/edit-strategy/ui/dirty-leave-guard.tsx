@@ -23,7 +23,7 @@ const canRestoreFocus = (element: HTMLElement | null): element is HTMLElement =>
  * 이동할 때만 수락 사실과 결과 보기 문구를 표시하고, 다른 이동에는 기존 이탈 경고를 유지한다.
  *
  * dirty는 `useCommittedRef`로 비추고 blocker는 마운트 때 한 번만 등록한다(Phase 5 backlog 21,
- * `.claude/rules/frontend-react-effects.md`): passive effect로 ref를 갱신하거나 `disabled: !dirty`로 등록을
+ * `frontend/docs/development/react-effects.md`): passive effect로 ref를 갱신하거나 `disabled: !dirty`로 등록을
  * 껐다 켜면, 편집으로 dirty가 켜진 commit과 그 effect 사이에 온 이동이 경고 없이 통과해 편집을 버린다.
  */
 export const DirtyLeaveGuard = ({

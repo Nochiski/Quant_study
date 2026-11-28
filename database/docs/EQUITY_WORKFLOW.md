@@ -195,7 +195,7 @@ S00·S01·S02·S03·S04·S05(축소: split·bonus·capred 만)·S06·S03B·S07 +
 
 ## 6. 기록 규약 · 범위 밖
 
-- 슬라이스 완료마다 DESIGN §기록 5항. 결함은 `.claude/rules/pr-review.md` 4요소. baseline diff 는 커밋 메시지.
+- 슬라이스 완료마다 DESIGN §기록 5항. 결함은 `.agents/skills/issue/references/defect-report.md` 4요소. baseline diff 는 커밋 메시지.
 - 범위 밖: 팩터 값·통계 정규화·정책 적용 · TR(배당락 원천 없음) · 거래비용·호가·상하한·공매도 금지 규칙표(엔진 저장소 이슈) · 관리종목 과거 상태 복원 · 코넥스 · 지수 구성 PIT · 문서층 P2~P4 자체 · 일일 증분.
 
 ---

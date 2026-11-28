@@ -102,7 +102,7 @@ test(
   opt-in spec(`workbench.real-equity.spec.ts`)에는 스토리 태그를 달지 않는다. 둘 다 릴리스 게이트에서
   스토리를 지키지 못한다.
 - 스토리 e2e는 사용자의 눈으로 쓴다. role과 label로 요소를 찾고, 화면에 보이는 한글 문구로
-  단언한다([frontend 테스트 규칙](../../../.claude/rules/frontend-testing.md)).
+  단언한다([frontend 테스트 규칙](../../../frontend/docs/development/testing.md)).
 
 스토리 몇 개만 골라 돌릴 때는 이렇게 한다. 머신 전역 잠금을 잡는 러너를 쓰고, `playwright test`를
 직접 부르지 않는다([e2e README](../../../frontend/e2e/README.md)).
@@ -155,7 +155,7 @@ traceability 표는 손으로 고치지 않는다. 스토리나 태그를 고친
 ## 스토리를 고치는 때
 
 기능을 더하거나 동작을 바꾸는 PR이 할 일은
-[user-story-harness 규칙](../../../.claude/rules/user-story-harness.md)이 정본이다. 여기에 다시 적지
+[user-story-harness 규칙](../../../docs/contributing/user-story-harness.md)이 정본이다. 여기에 다시 적지
 않는다.
 
 ## 알려진 한계

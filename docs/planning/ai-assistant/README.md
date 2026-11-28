@@ -45,5 +45,5 @@
 
 [YAML Strategy Workbench WORKFLOW 13.7절](../strategy-workbench-yaml-ui/WORKFLOW.md)의 tracker 규칙을
 따른다(IN_PROGRESS → SELF_CHECK → IN_REVIEW → APPROVED → MERGED). Phase 종료마다 별도 서브에이전트로
-SoT(`.claude/rules/strategy-workbench-sot.md`)와 책임 분리(`backend-package-boundary.md`, `frontend-fsd.md`)를
+SoT(`docs/development/strategy-workbench-sot.md`)와 책임 분리(`backend/docs/development/package-boundary.md`, `frontend/docs/development/fsd.md`)를
 점검하고 결과를 Phase exit에 기록한다.

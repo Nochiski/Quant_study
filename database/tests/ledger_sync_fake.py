@@ -1,6 +1,6 @@
 """ledger_sync 테스트용 가짜 원격 — 메모리 dict 위의 `RemoteFS` 와 서버 디렉토리 규약 생성기.
 
-서버 데이터 없이 돈다(`.claude/rules/testing.md`). MANIFEST·파티션 규약은 `EQUITY_DESIGN §2` 를
+서버 데이터 없이 돈다(`docs/development/testing.md`). MANIFEST·파티션 규약은 `EQUITY_DESIGN §2` 를
 손으로 재현한다.
 """
 from __future__ import annotations

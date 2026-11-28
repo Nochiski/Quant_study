@@ -259,3 +259,12 @@ database/data/
 database/logs/
 database/scratchpad/
 backend/.local/
+
+# 공용 스킬 데이터(ui-ux-pro-max 검색 표)는 저장소에 포함한다
+!.agents/skills/**/*.csv
+
+# 로컬 작업물 — git 에 넣지 않는다. 진행 중 spec 은 /.local/specs/, 실행 플랜 · 리뷰 패키지는 /.local/plans/ (docs/AGENTS.md)
+/.local/
+# Claude Code · OMC 세션 잔여물 — 어느 깊이에서든 제외한다. 이 저장소는 .claude/ 를 두지 않는다(AGENTS.md)
+.omc/
+.claude/

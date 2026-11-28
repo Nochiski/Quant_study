@@ -3,7 +3,7 @@
 - 범위: src/equity/* (rules_s*, sql/*, build·__main__, contract, catalog, inputs(gc_pinned), model.py RULES_VERSION), scripts/equity_rebuild_all.sh·run_equity.sh, docs/EQUITY_DESIGN.md·EQUITY_GATES.md·EQUITY_FIELD_MAP.md 대비 코드, 서버 data/equity/*/MANIFEST.json·logs/equity/, 저녁판(e_)·아침판(m_) 차이
 - 시작: 2026-10-06 02:53 KST
 - 저장소: ~/orca/workspaces/Quant_study/v3-merge/database (feat/v3-merge)
-- 읽기 전용. 결함 형식은 .claude/rules/pr-review.md
+- 읽기 전용. 결함 형식은 .agents/skills/issue/references/defect-report.md
 
 ## 결함
 

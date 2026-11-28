@@ -43,7 +43,7 @@
 - 체인 스크립트 골격(`scripts/daily_ledger.sh`·`build_chain.sh`): raw/build 락(flock) · `step` 함수 · 런로그(`daily/runlog.py`, `data/raw/daily_run.db`) · 실패는 crit, 건너뜀·완료도 info(`scripts/notify.sh`, Telegram) · 워치독(`scripts/watchdog.sh`)이 산출물로 재판정.
 - 원장 건전성 `src/daily/ledger_health.py`(소스별 REQUIRED/WARN/HALT), stage `health.py` C1~C6, equity 게이트 EG0~EG21, 카탈로그 EG5c(as-of 표본, 승인 기록 `data/equity/_asof/_approvals/`)·EG11.
 - 키·토큰: 서버 `~/kael-system-v3/.env` 를 quant-ledger `src/api.py` 가 읽는다(DART 키 폴백, 키움 앱키 **v3 와 공유**, `JEV_API_KEY`(TypeSafe Jev) 포함). 토큰 캐시는 각자(`src/.kw_token.json` vs v3 `data/.kiwoom_token.json`).
-- 문서 규약: 플랜 상태 블록은 작업 단위마다 갱신, 결함 보고는 4요소(상황·인풋·위치·위험성, `.claude/rules/pr-review.md`), 한글.
+- 문서 규약: 플랜 상태 블록은 작업 단위마다 갱신, 결함 보고는 4요소(상황·인풋·위치·위험성, `.agents/skills/issue/references/defect-report.md`), 한글.
 
 ### 1-4. 알려진 미결 (플랜이 흡수할 것)
 | ID | 내용 |

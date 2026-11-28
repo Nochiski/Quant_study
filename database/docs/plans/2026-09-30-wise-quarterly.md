@@ -62,7 +62,7 @@
 
 ### T-Q6 DART 쪽 결함 추적 (백테스트 품질, 비차단)
 - 원인 미확인 13종목(일부 분기 값 없음) · 489460 반기 누적을 3개월로 읽음 · LG에너지솔루션 2026.06 매출 3원천 불일치 · 금융지주 4분기 음수.
-- 결함 양식(`.claude/rules/pr-review.md` 4요소)으로 `docs/TECH_DEBT.md` 에 올리고 고칠 것은 별도 플랜.
+- 결함 양식(`.agents/skills/issue/references/defect-report.md` 4요소)으로 `docs/TECH_DEBT.md` 에 올리고 고칠 것은 별도 플랜.
 
 ## 3. 결정 필요 (권고 먼저)
 

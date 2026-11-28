@@ -6,7 +6,7 @@ import { t, type MessageKey } from "../../../shared/config";
  * 턴 실패 코드 → 화면 문장.
  *
  * 서버가 보낸 `Failure.message`를 그리지 않는다. 그 값은 진단용 고정 문구이고 문구의 owner는
- * frontend i18n이다(spec D2·`frontend-api-state.md`의 코드 기반 번역 규칙).
+ * frontend i18n이다(spec D2·`frontend/docs/development/api-state.md`의 코드 기반 번역 규칙).
  */
 const FAILURE_MESSAGE: Record<FailureCode, MessageKey> = {
   auth: "assistant.turn.failure.auth",

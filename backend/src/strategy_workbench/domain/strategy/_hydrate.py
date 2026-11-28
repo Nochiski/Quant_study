@@ -15,7 +15,7 @@ ADR: docs/superpowers/specs/2026-09-04-strategy-authoring-contract-adr.md (D1, D
 진단 문장은 한국어로 완성해 보낸다(P1-05). Problems panel은 `message`를 그대로 보여주고 다시
 조립하지 않으므로, 구조 진단(`structure.*`) 코드와 화면 문구의 owner가 이 모듈이다.
 문장 뒤 `—` 다음에는 기계가 읽는 디테일(`got=`·`expected=`·`allowed=`·`missing=`)이 남는다
-(`.claude/rules/error-messages.md`). 키·kind·enum 오타에는 가까운 후보를 한 개 제안한다.
+(`docs/development/error-messages.md`). 키·kind·enum 오타에는 가까운 후보를 한 개 제안한다.
 버전 줄은 현재 버전인데 본문이 1.0 문법이면 그 자리의 진단이 `structure.legacy_shape`로 바뀐다.
 """
 

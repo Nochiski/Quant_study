@@ -2,7 +2,7 @@
 
 > 대상: `EQUITY_DESIGN.md` v1.1 · `EQUITY_WORKFLOW.md` v1.1 을 stage 문서층 4테이블(P1 완료, `origin/stage/doc-p1`)과 P2·P3(미빌드)에 맞춰 고치는 안.
 > 근거 표기: **(서버 09-05)** = 이 세션에 주어진 서버 실측 · **(DOC §x)** = `DOC_DESIGN.md` v1.1 · **(DESIGN §x)**·**(WORKFLOW §x)** = equity 설계서 v1.1 · **(HANDOFF §x)** = `STAGE_HANDOFF.md` v1 · **(코드 파일:라인)** = `origin/stage/doc-p1` 또는 `origin/main` 실물.
-> 근거 없는 수치는 적지 않는다. 확인 못 한 것은 **미확인 + 검증 SQL** 로 남긴다. 결함 지적만 `.claude/rules/pr-review.md` 4요소 양식.
+> 근거 없는 수치는 적지 않는다. 확인 못 한 것은 **미확인 + 검증 SQL** 로 남긴다. 결함 지적만 `.agents/skills/issue/references/defect-report.md` 4요소 양식.
 
 ---
 

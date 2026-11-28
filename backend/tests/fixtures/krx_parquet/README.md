@@ -39,6 +39,6 @@ uv run python scripts/slice_krx_fixture.py <원장 디렉토리> --out tests/fix
 
 ## 테스트에서의 사용 규칙
 
-`.claude/rules/testing.md`에 따라 이 파일의 행 수·특정 값을 단언하는 테스트는 쓰지 않는다.
+`docs/development/testing.md`에 따라 이 파일의 행 수·특정 값을 단언하는 테스트는 쓰지 않는다.
 어댑터 동작 테스트는 테스트가 직접 만든 소형 parquet으로 하고, 이 슬라이스는
 "포트 → DataFeed → 엔진이 예외 없이 도는지" 스모크 용도로만 쓴다.

@@ -38,6 +38,6 @@
 4. 수정이 생기면 같은 리뷰어가 재검토한다.
 5. `APPROVED` 후 로컬 gate를 통과하면 merge하고 체크박스와 상태를 `MERGED`로 바꾼다.
 6. PR row와 변경 기록을 수정한 뒤 `tools/update-plan-progress.ps1`을 실행한다.
-7. Phase가 끝날 때마다 별도 서브에이전트로 SoT(`.claude/rules/strategy-workbench-sot.md`)와
-   책임 분리(`backend-package-boundary.md`, `frontend-fsd.md`)를 점검하고 결과를 Phase exit에
+7. Phase가 끝날 때마다 별도 서브에이전트로 SoT(`docs/development/strategy-workbench-sot.md`)와
+   책임 분리(`backend/docs/development/package-boundary.md`, `frontend/docs/development/fsd.md`)를 점검하고 결과를 Phase exit에
    기록한다.

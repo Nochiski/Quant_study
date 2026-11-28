@@ -42,7 +42,7 @@
    CI 전체 green 조건은 P3-03부터 예외 없이 적용한다(P2-03~P3-02 묶음의 `browser-e2e` red 허용은 끝났다,
    PLAN 현재 결정 2026-09-28 규칙 3).
 6. PR row와 변경 기록을 수정한 뒤 `tools/update-plan-progress.ps1`을 실행한다.
-7. Phase가 끝날 때마다 별도 서브에이전트로 SoT(`.claude/rules/strategy-workbench-sot.md`)와
-   책임 분리(`backend-package-boundary.md`, `frontend-fsd.md`)를 점검하고 결과를 Phase exit에
+7. Phase가 끝날 때마다 별도 서브에이전트로 SoT(`docs/development/strategy-workbench-sot.md`)와
+   책임 분리(`backend/docs/development/package-boundary.md`, `frontend/docs/development/fsd.md`)를 점검하고 결과를 Phase exit에
    기록한다.
 8. Phase 5 종료 시 완료 정의(spec 5절)의 아이디어 5개 e2e를 Phase exit에 기록한다.

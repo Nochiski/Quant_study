@@ -3,7 +3,7 @@ import type { MessageKey } from "../../../shared/config";
 
 /**
  * 수동 그리기의 화면 상태(도구·마그넷·찍은 점·고른 선)와 그 상태 바꾸기 규칙의 owner. 서버 데이터(저장 선)는
- * 담지 않는다 — 고른 선은 id만 둔다(`.claude/rules/frontend-api-state.md`).
+ * 담지 않는다 — 고른 선은 id만 둔다(`frontend/docs/development/api-state.md`).
  */
 export type DrawingTool = "select" | LineKind;
 

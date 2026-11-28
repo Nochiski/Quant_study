@@ -34,7 +34,7 @@ export {
 export const BACKEND = backendOrigin();
 export const apiClient = createClient({ baseUrl: BACKEND });
 const ownDirectory = dirname(fileURLToPath(import.meta.url));
-/** backend 소유 골든 fixture(현재 schema 버전). frontend 는 읽기만 한다(`frontend-testing.md`). */
+/** backend 소유 골든 fixture(현재 schema 버전). frontend 는 읽기만 한다(`frontend/docs/development/testing.md`). */
 export const GOLDEN = readFileSync(
   resolve(
     ownDirectory,

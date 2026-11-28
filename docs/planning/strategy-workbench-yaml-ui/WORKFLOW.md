@@ -106,7 +106,7 @@ parameters: []
 - Quick/Advanced UI는 P6-06 migration gate를 통과시켜 제거한다. `/legacy/builder`는 YAML 신규 문서로
   보내는 bookmark 호환 redirect만 유지한다.
 - P0-01과 P6-06 개정은 roadmap M6~M10의 순서와 완료 정의, `strategy-workbench-sot.md`,
-  `frontend-testing.md`, README를 함께 갱신한다. Parameter Search는 YAML route의 후속 기능이며
+  `frontend/docs/development/testing.md`, README를 함께 갱신한다. Parameter Search는 YAML route의 후속 기능이며
   legacy editor 유지 조건이 아니다.
 - 상위 제품 milestone의 SoT는 기존 roadmap이다. 이 문서와 `PLAN.md`는 본 initiative의 구현 범위와 PR 상태만 소유하며, roadmap은 상세 체크리스트를 복제하지 않고 `PLAN.md`를 링크한다.
 
@@ -196,7 +196,7 @@ P0-01 이후 P1-01과 Phase 1.5의 독립 PR을 먼저 병행할 수 있다. 기
 - YAML-first 전문 사용자 제품 전환과 Quick/Advanced deprecation 정책
 - roadmap M6~M10과 본 initiative의 선후 관계
 - roadmap을 product milestone SoT, `PLAN.md`를 initiative delivery SoT로 지정
-- `strategy-workbench-sot.md`, `frontend-testing.md`, README의 충돌 규칙 갱신 (i18n 문구는 P3-05)
+- `strategy-workbench-sot.md`, `frontend/docs/development/testing.md`, README의 충돌 규칙 갱신 (i18n 문구는 P3-05)
 
 완료 조건:
 

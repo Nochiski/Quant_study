@@ -153,7 +153,7 @@ Registry).
 - **모델이 쓰는 문장은 owner 대상이 아니다.** 모델에게는 id와 registry `label`만 가고, 모델은 자기
   말로 풀어 쓴다. 모델 답은 저장된 사실이 아니라 산출물이다. 프롬프트는 "영어 지표 이름과 쉬운
   한국어 풀이를 같이 쓴다"만 지시한다.
-- SoT 대장(`.claude/rules/strategy-workbench-sot.md`)에 "지표 화면 이름·쉬운 뜻" 행을 더한다.
+- SoT 대장(`docs/development/strategy-workbench-sot.md`)에 "지표 화면 이름·쉬운 뜻" 행을 더한다.
 
 | 대안 | 기각 이유 |
 |---|---|

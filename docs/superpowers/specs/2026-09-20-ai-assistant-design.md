@@ -7,7 +7,7 @@
 > 우측 사이드바에 AI 채팅창. LLM은 들어온 데이터 + 인터넷 검색으로 시장을 서치해 적절한 전략을
 > 준다. 추후 확장 여지가 있으니 코드 책임 분리를 잘 해 둔다")
 >
-> 관련 규칙: `backend-package-boundary.md`, `frontend-fsd.md`, `strategy-workbench-sot.md`. 병행
+> 관련 규칙: `backend/docs/development/package-boundary.md`, `frontend/docs/development/fsd.md`, `strategy-workbench-sot.md`. 병행
 > initiative: schema 1.2·그래프 표현(PR #167). 어시스턴트는 전략 언어를 runtime schema에서 읽으므로
 > 스키마 버전과 무관하게 동작하지만, 그 initiative가 머지되면 시나리오 fixture(A-07)와 e2e(B-05)를
 > 1.2 문서로 갱신해야 한다. 이 갱신은 끝났다(2026-09-28 기준): schema 1.2는 #202로 main에 머지됐고,
@@ -262,7 +262,7 @@ class ChatSessionRepository(Protocol):
 
 **의존 선언**: `application.assistant_chat` `DEPENDS_ON = ("domain.assistant", "domain.strategy",
 "domain.factor", "application.equity_workspace")`. `equity_workspace`는 outgoing port(`EquityDataPort`)
-소비다. 이 6번째 application 간 화살표를 `backend-package-boundary.md`의 선언 목록에 추가한다(A-01).
+소비다. 이 6번째 application 간 화살표를 `backend/docs/development/package-boundary.md`의 선언 목록에 추가한다(A-01).
 compile은 `StrategyCompilerPort`로 받으므로 `strategy_authoring`에 의존하지 않는다.
 
 ### D4. 공급자 adapter

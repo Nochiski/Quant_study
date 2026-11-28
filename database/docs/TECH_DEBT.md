@@ -953,7 +953,7 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
 
 09-19 전수 감사(고유 결함 45건)에서 코드로 닫은 것은 `plans/2026-09-19-pipeline-audit-fix.md` 에 있다.
 아래 6건은 **같은 판에서 닫지 않기로 한 것**이고, 이유는 항목마다 "왜 미뤘나" 에 적었다.
-형식은 `.claude/rules/pr-review.md` 의 4요소(상황·인풋·에러 위치·위험성)다 — 이게 채워져야 우선순위를
+형식은 `.agents/skills/issue/references/defect-report.md` 의 4요소(상황·인풋·에러 위치·위험성)다 — 이게 채워져야 우선순위를
 정할 수 있다. 원문 근거는 감사 보고서(`scratchpad/audit/{A,B,C,D,E}.md`)의 같은 번호 결함이다.
 
 ### B-26 — 저녁 체인이 원장 락을 3시간 15분 붙잡는다 (감사 A08)

@@ -2,7 +2,7 @@ import type { DateRange, LineKind, SwingChoice, TrendDirection } from "../../../
 
 /**
  * 자동 찾기 패널(생성 패널 3종·근거·중첩)의 화면 상태와 상태 바꾸기 규칙의 owner. 서버 응답(판정·후보)은 담지 않고
- * 요청에 실을 입력(구간·방향·첫 점·파라미터)과 고른 후보 자리만 둔다(`.claude/rules/frontend-api-state.md`).
+ * 요청에 실을 입력(구간·방향·첫 점·파라미터)과 고른 후보 자리만 둔다(`frontend/docs/development/api-state.md`).
  *
  * 패널은 레이어 칸 자리를 바꾸는 비모달 패널이다. 닫으면 레이어 칸으로 돌아가며 연 버튼의 이름(`returnKey`)을
  * 남긴다 — 레이어 칸이 다시 그려진 뒤 그 버튼으로 초점을 돌려준다.

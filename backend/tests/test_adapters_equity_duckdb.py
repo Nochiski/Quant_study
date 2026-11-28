@@ -1,7 +1,7 @@
 """워크벤치 equity 어댑터(`adapters/outbound/equity_duckdb`, S21 축소) — 손 픽스처 위 동작 검증.
 
 픽스처는 `tests/equity_fixture.build_workbench_root`(캘린더 13세션, 000660 2:1 분할·정지일, 재상장
-036220, 우선주·ETF, 정책표 2개). 산출물 parquet 에 의존하지 않는다(`.claude/rules/testing.md`).
+036220, 우선주·ETF, 정책표 2개). 산출물 parquet 에 의존하지 않는다(`docs/development/testing.md`).
 어댑터 모듈은 duckdb 를 지연 import 하므로 여기 import 는 안전하고, 실제 사용은 importorskip 뒤다.
 """
 

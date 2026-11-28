@@ -4,7 +4,7 @@
 
 원본: `portal301/michelo_backend_prototype`의 pr 커맨드와 pr-review 규칙. 이 저장소의 옛 `.claude/rules/pr-review.md` 「PR 작성 규칙」 양식(절 이름 · 설계 결정 생략 기준 · 테스트 계획 체크 항목)과 합쳤다.
 
-**제목**은 커밋 관례와 같은 `<type>(<scope>): <한글 요약> (<이슈 · 결정 · 리뷰 항목>)`이다(루트 `AGENTS.md` 「협업 언어」). 예: `fix(equity): fin_std 판본 선택 묶음에 보고서 기간 축 (N-74 · e1.36.0)`. scope 는 바뀐 노드 · slice · 파이프라인 단계 이름(`backtest_run`, `stock-chart`, `equity`)이다.
+**제목**은 커밋 관례와 같은 `<type>(<scope>): <한글 요약> (<이슈 · 결정 · 리뷰 항목>)`이다(루트 `AGENTS.md` 「협업 언어」). 예: `fix(equity): fin_std 판본 선택 묶음에 보고서 기간 축 (N-74 · e1.36.0)`. scope 는 바뀐 노드 · slice · 파이프라인 단계 이름(`backtest_run`, `stock_chart`, `equity`)이다.
 
 변경 목적과 최종 동작을 먼저 쓴다. 제약·대안·선택 이유·위험은 spec 인터뷰 결과(`database/` 작업이면 결정 장부 `database/docs/DECISIONS.md` 의 N- 항목과 플랜 `database/docs/plans/`)에서 가져온다. 다음은 기본 형식이며, 확인되지 않은 항목을 채우려고 사실을 만들지 않는다. 간단한 변경은 설명을 줄여도 구조 다이어그램·ERD 판정·테스트 계획 체크 항목·검증 결과는 남긴다.
 

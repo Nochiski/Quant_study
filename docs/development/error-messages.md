@@ -2,7 +2,7 @@
 
 코드에서 예외를 raise 하거나 `logger.warning/error/exception` 을 호출할 때, 메시지에 **재현·진단에 필요한 컨텍스트를 무조건 포함**한다. 한 줄짜리 추상 메시지(`"operation failed"`, `"X returned empty"`, `"invalid input"`) 금지.
 
-> issue/findings/PR body 에 결함을 **기술**하는 형식(4요소)은 `.agents/skills/issue/references/defect-report.md` "결함 / 이슈 보고 형식" 참고. 이 파일은 코드 안 메시지 디테일 룰이다.
+> issue/findings/PR body 에 결함을 **기술**하는 형식(4요소)은 `.agents/skills/issue/references/defect-report.md` 참고. 이 파일은 코드 안 메시지 디테일 룰이다.
 
 ## 포함해야 할 컨텍스트
 

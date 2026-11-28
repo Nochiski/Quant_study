@@ -2,7 +2,7 @@
 
 > 결함 보고 4요소의 정본이다. 이슈(issue), PR 본문 「기존 문제점」(pr), 리뷰의 🔴 finding(review-code · pre-pr-review), `database/` 관문의 결함 기록, docstring 이 모두 이 형식을 쓴다 — 다른 문서에 양식을 다시 적지 않고 여기를 가리킨다. 코드 안 예외 · 로그 메시지의 진단 디테일은 `docs/development/error-messages.md` 가 정한다.
 
-원본: `portal301/michelo_backend_prototype` 의 pr-review 규칙. 이 저장소의 옛 `.claude/rules/pr-review.md` 「결함 / 이슈 보고 형식」 절을 그대로 옮겼다.
+원본: `portal301/michelo_backend_prototype` 의 pr-review 규칙. 이 저장소의 옛 `.claude/rules/pr-review.md` 「결함 / 이슈 보고 형식」 절을 옮기고 선택 항목 「현상」 줄과 작성 주의를 더했다.
 
 결함이나 회귀 위험을 issue / findings.md / PR body / docstring 에 기술할 때는 다음 4요소를 모두 명시한다. 단순 "X 가 잘못됨" 류 한 줄 묘사 금지.
 

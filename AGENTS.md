@@ -29,7 +29,7 @@
 
 1. 편집하거나 리뷰하기 전에, 대상 파일(리뷰면 바뀐 파일)마다 그 폴더부터 저장소 루트까지 있는 `AGENTS.md`(이 파일 · 앱 · 모듈 레슨)를 대화에 없으면 직접 읽는다. 이미 대화에 있으면 다시 읽지 않는다. Claude Code 는 대상 파일을 열면 그 경로의 `CLAUDE.md`(→ `AGENTS.md`)가 자동으로 들어온다(새 파일이면 그 폴더의 기존 파일을 연다).
 2. 자동으로 들어오지 않는 경우 — Codex(저장소 루트에서 시작하면 이 파일만 들어온다), 지침 없이 시작한 서브에이전트, 파일을 열지 않고 diff 만 보는 리뷰 — 는 대상 경로의 상위 폴더마다 `AGENTS.md`가 있는지 보고(`git ls-files`) 읽는다.
-3. 코드 작업 전 앱 `AGENTS.md`의 상세 개발 규칙 표에서 「적용 내용」이 작업과 겹치는 문서를 읽는다. 겹치는지 판단할 수 없으면 읽는다. 반대 앱 규칙은 그 앱에도 영향이 있을 때 읽는다.
+3. 코드 작업 전 앱 `AGENTS.md`의 상세 개발 규칙 표에서 「적용 내용」이 작업과 겹치는 문서를 읽는다. 겹치는지 판단할 수 없으면 읽고, 표에 없는 새 문서가 있으면 그것도 확인한다. 반대 앱 규칙은 그 앱에도 영향이 있을 때 읽는다.
 4. 리뷰는 [리뷰 정책](docs/contributing/review-policy.md), 사용자 동작을 바꾸는 작업은 [유저 스토리 하네스](docs/contributing/user-story-harness.md), 모듈 README · AGENTS 작성은 [모듈 문서 규칙](docs/contributing/module-docs.md)을 읽는다. spec · 기획 작업은 `docs/` 의 AGENTS.md 를 읽는다.
 5. 두 앱을 함께 바꾸는 작업은 양쪽 규칙과 공통 계약을 모두 읽는다. 문서의 관련 경로 표시는 읽기 범위를 설명하며 자동 glob 주입 기능이 아니다.
 
@@ -101,8 +101,8 @@
 ## Git 과 리뷰
 
 - 작업 전 현재 브랜치와 작업 트리 상태를 확인한다. 기존 변경을 덮어쓰지 않는다. 다른 세션과 공유하는 stash 를 이름 없이 쓰지 않는다.
-- 작업 브랜치는 `Nochiski/<type>/<내용>`(소문자 kebab-case)으로 만든다. PR base 는 main 이고, 스택 PR 은 직전 PR 브랜치를 base 로 연다. 장기 통합 브랜치는 리드 결정 없이 만들지 않는다([리뷰 정책](docs/contributing/review-policy.md)).
-- 머지 조건은 CI 전체 job green 이다. 브랜치 보호가 없어 `gh pr merge --auto` 는 CI 전에 바로 머지되므로 쓰지 않는다 — checks 를 확인한 뒤 일반 머지한다.
+- 작업 브랜치는 `Nochiski/<type>/<내용>`(소문자 kebab-case)으로 만든다. PR base · 스택 PR · 머지 조건은 [리뷰 정책](docs/contributing/review-policy.md) 「PR base 와 머지 조건」이 정본이다.
+- 브랜치 보호가 없어 `gh pr merge --auto` 는 CI 전에 바로 머지된다. 쓰지 않는다 — checks 를 확인한 뒤 일반 머지한다.
 - push 와 force push 는 사용자가 승인한 범위에서만 실행한다. rebase 충돌이나 commit skip 이 발생하면 중단하고 해결 방향을 확인한다. 변경을 자동으로 버리지 않는다.
 - 리뷰 결함은 결함 보고 4요소(상황 · 인풋 · 에러 위치 · 위험성 — `issue` 스킬의 결함 보고 형식)로 설명한다. 기존 부채를 새 위반으로 오인하지 않는다. 리뷰 thread 처리는 실제 수정 · 검증과 일치해야 한다.
 - 원격 저장소 설정 · 배포 · 권한 변경은 사용자가 그 작업을 요청했을 때만 한다. 서버 배포는 [database/AGENTS.md](database/AGENTS.md)의 절차만 따른다.

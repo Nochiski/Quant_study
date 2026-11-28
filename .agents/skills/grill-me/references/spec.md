@@ -10,7 +10,7 @@ spec 템플릿 제목 아래 「대상」 줄에 적는다. 가장 좁은 영역
 
 - **프론트 화면**: 왼쪽 내비의 탭 id 와 그 라우트의 page slice 다. 탭 id 는 `frontend/src/widgets/app-shell/ui/app-shell.tsx` 의 `RESEARCH` 항목 `key`(지금 `home` · `stockChart` · `strategies` · `backtests` · `experiments` · `factors`)이고, 설정은 `/settings` 다. 운영 묶음(`OPERATIONS`)은 아직 화면이 없는 placeholder 다. 라우트와 page 의 대응은 `frontend/src/app/router/routes.tsx` 에서 확인한다(예: `strategies` → `/research/strategies` → `frontend/src/pages/research-strategies`). 목록이 바뀌었을 수 있으니 매번 그 파일을 읽는다.
 - **화면 없는 backend 계약**: `backend/src/strategy_workbench/<layer>/<responsibility>` 노드(예: `application/backtest_run`) 또는 실행 커널 `backend/src/backtest_engine` · `backend/rust/backtest_core` 다. 노드 · 방향 규칙은 `backend/docs/development/package-boundary.md` 다.
-- **database 계약**: `database/` 의 해당 단계(원장 → stage → equity → model)다. database 는 자기 결정 장부 `database/docs/DECISIONS.md` 와 자기 플랜 `database/docs/plans/` 를 커밋하는 관례를 그대로 쓴다 — 기본값 · 임계를 바꾸거나 인용하기 전에 그 장부에서 상태(확정 · 미확정 · 대체 · 폐기)를 확인하고, 미확정이면 grill-me 라운드로 묻는다.
+- **database 계약**: `database/` 의 해당 단계(원장 → stage → equity → factor_inputs → model → deliver)다. database 는 자기 결정 장부 `database/docs/DECISIONS.md` 와 자기 플랜 `database/docs/plans/` 를 커밋하는 관례를 그대로 쓴다 — 기본값 · 임계를 바꾸거나 인용하기 전에 그 장부에서 상태(확정 · 미확정 · 대체 · 폐기)를 확인하고, 미확정이면 grill-me 라운드로 묻는다.
 
 먼저 읽는다: 관련 스토리(`docs/product/user-stories/stories/*.md` 의 `기능 영역` 줄로 찾는다), 그 페르소나(`docs/product/user-stories/personas.md`), 대상 영역 코드와 그 영역의 규칙 문서(`docs/development/` · `<앱>/docs/development/`). 지금 동작은 코드 · 테스트 · 규칙 문서에서 확인한다 — 지난 spec · 기획(`docs/superpowers/**` · `docs/planning/**`)은 그때의 기록이라 현재 정본으로 읽거나 인용하지 않는다. 진행 중인 initiative 의 PLAN · WORKFLOW 만 예외다. 이미 있는 스토리 · 데이터 관계는 질문하지 않고 확인만 한다.
 
@@ -41,8 +41,8 @@ spec 템플릿 제목 아래 「대상」 줄에 적는다. 가장 좁은 영역
 설계보다 먼저 끝낸다. 스토리와 e2e 를 잇는 의무(태그 · 위치 · 상태 올리기 · traceability 재생성)는 `docs/contributing/user-story-harness.md`, 태그 형식과 실행 명령은 `docs/product/user-stories/README.md` 「스토리와 e2e 잇기」가 정본이다.
 
 1. **e2e 목록**: 스토리마다 덮는 브라우저 e2e 를 경로 · 테스트 제목으로 적는다. 이미 같은 흐름을 도는 e2e(`frontend/e2e/*.spec.ts` · `frontend/e2e/stories/`)가 있으면 태그만 더할 것을 적고, 없으면 새로 만들 `frontend/e2e/stories/<약자 소문자>.<주제>.spec.ts` 를 적는다 — 그 e2e 가 스토리의 수용 기준이다. opt-in project(`real-equity`)의 테스트는 수용 기준 e2e 로 세지 않는다.
-2. **기준선**: 그 e2e 를 지금 main(또는 트랙 베이스)으로 러너(`npm run test:e2e`, README 의 `--grep @US-…` 방식)로 돌리고 결과(통과 · 기존 실패와 원인 · 환경 문제)를 spec 에 남긴다. backend 전체 테스트와 동시에 돌리지 않는다. 화면 없는 계약이면 e2e 대신 그 계약을 지키는 backend · database 테스트(`docs/development/testing.md` 의 트리거 · 위치)를 적고 같은 방식으로 기준선을 남긴다.
-3. **기존 실패 처리**: 트랙 전에 고치거나, 고치지 않을 것은 이슈로 올리고 spec 에 「기존 실패」로 분리한다.
+2. **기준선**: 그 e2e 를 지금 main(또는 스택 base)으로 러너(`npm run test:e2e`, README 의 `--grep @US-…` 방식)로 돌리고 결과(통과 · 기존 실패와 원인 · 환경 문제)를 spec 에 남긴다. backend 전체 테스트와 동시에 돌리지 않는다. 화면 없는 계약이면 e2e 대신 그 계약을 지키는 backend · database 테스트(`docs/development/testing.md` 의 트리거 · 위치)를 적고 같은 방식으로 기준선을 남긴다.
+3. **기존 실패 처리**: 구현 시작 전에 고치거나, 고치지 않을 것은 이슈로 올리고 spec 에 「기존 실패」로 분리한다.
 
 이후 계약(HTTP 응답 · 오류 코드 · fixture)을 바꾸는 PR 은 영향받는 e2e 를 같은 PR 에서 고치고 머지 전에 다시 돌린다. 기대값을 깎거나 skip · fixme 로 넘기지 않는다.
 

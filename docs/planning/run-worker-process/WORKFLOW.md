@@ -26,7 +26,7 @@ W0-01 기획 패키지·측정 도구
                                           └─ W9-01 종료 리뷰
 ```
 
-- PR ID는 `W<phase>-<nn>`이다. 스택 PR은 직전 PR 브랜치를 base로 연다. 장기 통합 브랜치는 만들지 않는다(`pr-review.md`).
+- PR ID는 `W<phase>-<nn>`이다. 스택 PR은 직전 PR 브랜치를 base로 연다. 장기 통합 브랜치는 만들지 않는다(`docs/contributing/review-policy.md`).
 - 각 PR은 diff 150~450줄을 권장한다. 600줄이나 파일 10개를 넘으면 나눈다
   (`docs/planning/strategy-workbench-yaml-ui/WORKFLOW.md:1012-1022`).
 - 다른 흐름이 같은 파일(`_service.py`, `_container.py`)을 고치고 있으면, 머지 순서는 리드가 정하고 이 스택은 rebase한다.

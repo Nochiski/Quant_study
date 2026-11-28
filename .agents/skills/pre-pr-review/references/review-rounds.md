@@ -1,6 +1,6 @@
 # 리뷰 라운드 — 통과해야 하는 리뷰의 진행 구조
 
-PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 7절)가 이 구조로 돈다. 무엇을 볼지(관점)는 각 스킬이, 결함 판정(신규 · 기존, 인과 · 재현, 심각도 정의, 🔴 보고 형식, 보고 금지)은 review-code가 정한다(spec 리뷰의 🔴 정의는 grill-me spec 절차 7절) — 2단계는 그 정의로 후보의 심각도를 다시 볼 뿐 새 기준을 두지 않는다. 여기는 리뷰어 수 · 순서 · 검증 · 멈춤 조건과 그 결과를 어디에 남기는지, 메인이 돌릴 검사를 정한다.
+PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 「spec 리뷰」 절)가 이 구조로 돈다. 무엇을 볼지(관점)는 각 스킬이, 결함 판정(신규 · 기존, 인과 · 재현, 심각도 정의, 🔴 보고 형식, 보고 금지)은 review-code가 정한다(spec 리뷰의 🔴 정의는 grill-me spec 절차 「spec 리뷰」 절) — 2단계는 그 정의로 후보의 심각도를 다시 볼 뿐 새 기준을 두지 않는다. 여기는 리뷰어 수 · 순서 · 검증 · 멈춤 조건과 그 결과를 어디에 남기는지, 메인이 돌릴 검사를 정한다.
 
 ## 왜 이렇게 도는가
 
@@ -22,9 +22,9 @@ PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 7
 ## 1단계 — 넓게: 독립 리뷰어 여럿을 동시에
 
 - 리뷰어 3명을 같은 시점에 띄운다. 변경 파일이 3개 이하이고 바뀐 줄(추가 + 삭제)이 150줄 이하면 2명이다. 리뷰어끼리 결과를 보지 않는다.
-- 각자 스킬의 관점 전체를 본다. 먼저 깊게 볼 관점을 하나씩 나눠 맡긴다(pre-pr-review 는 A=P1 SoT · B=P2 책임 분리 · 경계 · C=P3 잠재 버그, spec 리뷰는 grill-me spec 절차 7절의 A · B · C). 2명이면 P1 · P3 를 한 명이 맡고 P2(영향 범위 포함)는 따로 둔다 — 작은 변경일수록 바뀐 표면의 남은 사용처를 놓치기 쉽다. spec 리뷰는 앞 두 관점을 한 명이, 마지막 관점(C)을 따로 둔다.
+- 각자 스킬의 관점 전체를 본다. 먼저 깊게 볼 관점을 하나씩 나눠 맡긴다(pre-pr-review 는 A=P1 SoT · B=P2 책임 분리 · 경계 · C=P3 잠재 버그, spec 리뷰는 grill-me spec 절차 「spec 리뷰」 절의 A · B · C). 2명이면 P1 · P3 를 한 명이 맡고 P2(영향 범위 포함)는 따로 둔다 — 작은 변경일수록 바뀐 표면의 남은 사용처를 놓치기 쉽다. spec 리뷰는 앞 두 관점을 한 명이, 마지막 관점(C)을 따로 둔다.
 - 리뷰어에게 넘길 것(리뷰 패키지):
-  - 비교 범위(`git diff <base-ref>...<리뷰 head>`, spec 리뷰는 리뷰 사본 경로 — grill-me spec 절차 7절)와 의도 · 제외 범위. 리뷰 head 는 맡길 때의 40자 SHA 다 — 리뷰 도중 메인이 커밋하거나 작업 트리의 브랜치를 바꿀 수 있으니, 리뷰어 · 검증자 · 확인 리뷰어는 읽기와 검색을 모두 그 SHA 로 한다(`git show <SHA>:<경로>`, `git diff ...<SHA>`, `git grep -n <패턴> <SHA> -- <경로>`). 작업 트리(`rg` · 파일 열기)는 그 SHA 가 체크아웃돼 있고 커밋하지 않은 변경이 없을 때만 쓴다. 스킬 · 이 문서의 명령에 쓴 `HEAD` 도 맡길 때의 SHA 로 바꿔 넘긴다.
+  - 비교 범위(`git diff <base-ref>...<리뷰 head>`, spec 리뷰는 리뷰 사본 경로 — grill-me spec 절차 「spec 리뷰」 절)와 의도 · 제외 범위. 리뷰 head 는 맡길 때의 40자 SHA 다 — 리뷰 도중 메인이 커밋하거나 작업 트리의 브랜치를 바꿀 수 있으니, 리뷰어 · 검증자 · 확인 리뷰어는 읽기와 검색을 모두 그 SHA 로 한다(`git show <SHA>:<경로>`, `git diff ...<SHA>`, `git grep -n <패턴> <SHA> -- <경로>`). 작업 트리(`rg` · 파일 열기)는 그 SHA 가 체크아웃돼 있고 커밋하지 않은 변경이 없을 때만 쓴다. 스킬 · 이 문서의 명령에 쓴 `HEAD` 도 맡길 때의 SHA 로 바꿔 넘긴다.
   - 설계 근거는 「검증할 주장」으로 적는다 — 전제로 넘기면 리뷰어가 그쪽으로 끌린다. 「이것은 지적하지 말라」는 넣지 않는다. 의도된 제외는 근거(spec · 기획 · 결정 장부 · 사용자 지시)와 함께 적는다. 4단계에서 앞 판정을 근거와 함께 넘기는 것은 예외다 — 억제 목록이 아니라 판정 이력이고, 새 증거가 있으면 다시 낸다.
   - 이번 변경에 닿는 규칙 문서 경로(반대편 앱의 영향 문서, 예: 백엔드 계약을 바꾸면 `frontend/docs/development/api-state.md` · `testing.md`, 사용자 동작이 바뀌면 `docs/contributing/user-story-harness.md`). 리뷰어는 이 목록부터 읽고, 읽기 범위 자체는 review-code Step 0 을 따른다.
   - 메인이 이미 돌린 검사 명령과 결과(최신 head 기준).
@@ -34,7 +34,7 @@ PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 7
 ## 2단계 — 검증: 🔴 후보를 반박해 본다
 
 - 메인이 후보를 모아 같은 원인끼리 합친다. 리뷰어 본문의 🔴 표식 수가 아니라 이 후보 목록으로 센다.
-- 후보마다 그 지적을 내지 않은 검증자에게 「이 지적이 틀렸음을 보여라」를 맡긴다. 후보 원문, 리뷰 패키지, 그 리뷰의 🔴 정의(review-code Step 4, spec 리뷰는 grill-me spec 절차 7절), 관련 파일을 함께 넘긴다. 같은 지적이 뒤 단계에 다시 나오면 판정 대장의 앞 판정과 근거도 넘기고, 그 근거가 지금도 맞는지 따로 확인하게 한다. 후보가 여럿이면 검증자도 동시에 띄운다.
+- 후보마다 그 지적을 내지 않은 검증자에게 「이 지적이 틀렸음을 보여라」를 맡긴다. 후보 원문, 리뷰 패키지, 그 리뷰의 🔴 정의(review-code Step 4, spec 리뷰는 grill-me spec 절차 「spec 리뷰」 절), 관련 파일을 함께 넘긴다. 같은 지적이 뒤 단계에 다시 나오면 판정 대장의 앞 판정과 근거도 넘기고, 그 근거가 지금도 맞는지 따로 확인하게 한다. 후보가 여럿이면 검증자도 동시에 띄운다.
 - 반박이 되는 근거:
   - 코드 · 계약으로 보인 도달할 수 없는 경로.
   - 이미 처리하는 위치(인용).
@@ -43,7 +43,7 @@ PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 7
   - 같은 입력으로 실행해 기대 결과가 나왔다(실행 근거).
 - **재현하지 못했다는 것은 반박도 판단 불가도 아니다.** 정적 근거로 성립하는 후보(레이스 · Windows 전용 경로 · 실데이터 의존 등)는 그 정적 경로가 틀렸음을 보여야 반박이다(review-code Step 3 의 4번). 「런타임에 실제로 그렇게 되는지 확인하지 못했다」는 말로 판단 불가로 돌리지 않는다.
 - 판정은 넷이다. 리뷰어가 붙인 심각도를 그대로 받지 않는다.
-  - **확정** — 반박하지 못했고 그 리뷰의 🔴 정의(review-code Step 4 의 머지 전 수정 필수, spec 리뷰는 grill-me spec 절차 7절)에 맞는다. 이것만 🔴 다.
+  - **확정** — 반박하지 못했고 그 리뷰의 🔴 정의(review-code Step 4 의 머지 전 수정 필수, spec 리뷰는 grill-me spec 절차 「spec 리뷰」 절)에 맞는다. 이것만 🔴 다.
   - **🟡 로 내림** — 반박하지 못했지만 🔴 정의에 맞지 않는다(review-code Step 4 로 🟡 · 🔵 인 지적). 그 정의를 적용한 예: 리뷰 · 작업 절차를 정하는 문서 · 스킬이 안전한 쪽으로 물러나는 결함(전체 재리뷰로 돌아감, 다음 단계로 가지 못하고 멈춤)의 비용 · 문구 문제는 머지 전 수정 필수가 아니다. 코드 · 워크플로 · 스크립트가 잘못 실패하거나 멈추는 것, 절차 문서가 결함을 흘리는 쪽으로 빠지는 것은 Step 4 의 버그라 내리지 않는다. 검증자가 이유를 붙이고, 확정으로 세지 않는다.
   - **반박** — 근거와 함께 버린다.
   - **판단 불가** — 검증 뒤에도 리뷰어 근거가 「가정」 수준이거나, 검증자가 리뷰어의 정적 경로 중 한 단계가 코드로 입증되지 않았음을 그 위치와 함께 보였을 때만 쓴다. 🟡 로 내려 PR 본문 「테스트 계획」의 미검증 · 확인 필요 항목에 남긴다(spec 리뷰는 spec 의 「리뷰어 판단 요청」).
@@ -52,7 +52,7 @@ PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 7
 ## 3단계 — 수정과 수정 확인
 
 - 확정 🔴 를 고친다. 반영하기로 한 🟡 도 여기서 함께 고친다. 수정을 커밋한 뒤 메인이 검사를 다시 돌린다(아래 「검사는 메인이 돌린다」). 확정 🔴 수정은 동작을 바꿔도 이 확인을 먼저 받는다.
-- 처음부터 다시 리뷰하지 않는다. 확인 리뷰어 1명에게 확정 🔴 목록, 수정 diff, 리뷰 패키지를 넘겨 아래를 본다. 수정 diff 는 수정분만 담는다(spec 리뷰는 grill-me spec 절차 7절의 리뷰 사본 diff).
+- 처음부터 다시 리뷰하지 않는다. 확인 리뷰어 1명에게 확정 🔴 목록, 수정 diff, 리뷰 패키지를 넘겨 아래를 본다. 수정 diff 는 수정분만 담는다(spec 리뷰는 grill-me spec 절차 「spec 리뷰」 절의 리뷰 사본 diff).
   - base 를 다시 받지 않았으면 `git diff <첫 수정 전 커밋>..<수정 head>`(같은 브랜치의 직선 이력이라 two-dot 이다).
   - base 를 merge 했으면 `git log -p --first-parent --no-merges <첫 수정 전 커밋>..<수정 head>`(수정 커밋들)에 더해 `git show --remerge-diff <merge 커밋>`(충돌 해결분만). 이 변형은 받아 온 쪽이 모두 PR base 일 때만 쓴다 — 그 사이 first-parent 이력의 merge 커밋마다 첫 부모를 뺀 부모(`git rev-list --parents -n 1 <merge>` 의 셋째 칸부터) 하나하나가 `git merge-base --is-ancestor <부모> origin/<base>` 를 통과해야 한다. 하나라도 아니면(다른 브랜치를 함께 받음, 예: 스택 PR 이 base 인 직전 PR 브랜치 대신 main 을 받음 · 옥토퍼스 merge) 받아 온 내용이 이 변형에 보이지 않으니 two-dot `git diff <첫 수정 전 커밋>..<수정 head>` 를 넘긴다.
   - rebase 했으면 `git range-diff <옛 base>..<옛 head> <새 base>..<수정 head>`(옛 head 는 rebase 직전 head — 충돌을 푼 커밋의 변화)와, 새 이력에서 range-diff 가 옛 마지막 리뷰 커밋과 짝지은 커밋부터 `git diff <그 커밋>..<수정 head>`(그 뒤 수정분)를 함께 넘긴다. range-diff 는 그대로 옮겨진 커밋의 본문을 보여 주지 않는다. 짝이 없으면(그 커밋이 새 base 에 이미 들어가 빠졌으면) `git diff <새 base>...<수정 head>` 전체를 넘긴다. 다른 세션의 fetch 로 `origin/main` 이 움직였을 수 있으니 옛 base 는 기록의 40자 SHA(merge-base)로 쓴다.
@@ -80,19 +80,15 @@ PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 7
 
 ### 무엇을 돌리나
 
-명령의 정본은 CI(`.github/workflows/ci.yml`)이고, 같은 명령을 앱 `AGENTS.md` 가 옮겨 둔다 — `backend/AGENTS.md` 「검증 명령과 기준」, `frontend/AGENTS.md` 「검증 명령과 e2e」. CI 는 PR diff 가 아니라 전체를 검사하므로 고른 단계는 그 범위 전체로 돌린다. 변경이 닿는 곳에 따라 고른다:
+명령의 정본은 CI(`.github/workflows/ci.yml`)이고, 로컬에서 같은 단계를 돌리는 명령은 앱 `AGENTS.md` 의 검증 절에만 둔다. 여기는 변경 위치에 따라 어느 절을 돌릴지만 정한다. CI 는 PR diff 가 아니라 전체를 검사하므로 고른 단계는 그 범위 전체로 돌린다.
 
-| 변경이 닿는 곳 | 돌릴 CI 단계(job · 실행 위치) |
+| 변경이 닿는 곳 | 돌릴 것(정본 절) |
 |---|---|
-| `backend/src` · `backend/tests` · `backend/pyproject.toml` | `backend` job 전체(`backend/`): `uv sync --locked --extra parquet --extra equity --extra llm` · `uv run maturin develop --manifest-path rust/backtest_core/Cargo.toml --release` · `uv run pytest -q` · `uv run ruff check src tests examples scripts tools` · `uv run pyright` |
-| `backend/rust/backtest_core` | 위에 더해 `cargo fmt … -- --check` · `cargo clippy … --all-targets -- -D warnings` · `cargo test … --no-default-features`(`--manifest-path rust/backtest_core/Cargo.toml`), 확장을 다시 빌드한 뒤 pytest |
-| 어시스턴트 · `llm` extra · 공급자 SDK 의존 | 「Assistant contract tests without extras」 — `uv sync --locked` 뒤 maturin 을 다시 깔고 그 step 의 파일 목록(`tests/integration/test_assistant_http_api.py` … `tests/architecture`)만 pytest. 끝나면 extra 포함 동기화로 되돌린다(`uv sync` 는 extra 와 maturin 확장을 함께 지운다) |
-| run worker · 프로세스 · 인코딩 경로 | `browser-e2e` job 의 「Windows run worker tests」(`backend/` 에서 `uv run pytest -q tests/integration/test_run_worker_process.py tests/integration/test_run_worker_spare.py tests/integration/test_run_worker_termination.py tests/test_run_worker_protocol.py`) — Linux 에서만 돌렸으면 Windows 는 미검증으로 적는다 |
-| `database/` | 루트에서 `uv run --project backend pytest database/tests -q` · `uv run --project backend python database/scripts/check_field_map.py`. 서버 확인(지난 날짜 재판정 · 임시 폴더 그림자)은 `database/AGENTS.md` 「관문」 · 「서버 운영」 절차대로, CI 밖이다 |
-| `tools/` · 루트 `pyproject.toml` · `uv.lock` | 루트에서 `uv lock --check` · `uv run --locked python -m unittest discover -s tools/tests -p 'test_*.py'` · `uv run --project backend ruff check tools` · `uv run --project backend pyright tools` |
-| 어디든(병합 · 충돌 해결 뒤 특히) | 루트에서 `uv run --locked python -m quant_study_dev.conflict_markers` |
-| `frontend/src` · 백엔드 API · 스키마 · 오류 코드 | `frontend` job 전체(`frontend/`): `npm ci` · `npm run api:generate` 뒤 `git diff --exit-code -- ../backend/openapi.json src/shared/api/generated` · `npm run typecheck` · `npm run lint` · `npm run test` · `npm run build` |
-| 화면 동작 · e2e · 유저 스토리 | `browser-e2e` job: 루트에서 `PLAYWRIGHT_JSON_OUTPUT_NAME=<임시 json> node frontend/e2e/run-playwright.mjs --list --reporter=json` 뒤 `uv run --locked python -m quant_study_dev.user_story_trace --playwright-list <임시 json>`, 그리고 `frontend/` 에서 `npm run test:e2e`. 스토리를 바꿨으면 먼저 `uv run python -m quant_study_dev.user_story_trace --write` |
+| `backend/` · `backend/rust/` · 어시스턴트 · run worker | `backend/AGENTS.md` 「검증 명령과 기준」 — Rust 는 cargo 셋까지, 어시스턴트 · `llm` extra 는 extra 없는 스위트, run worker 는 Windows 단계 |
+| `database/` · `tools/` · 루트 `pyproject.toml` · `uv.lock` | 같은 절의 「저장소 루트에서 도는 단계」. `database/` 의 서버 확인은 `database/AGENTS.md` 「관문」 · 「서버 운영」 절차대로, CI 밖이다 |
+| 어디든(병합 · 충돌 해결 뒤 특히) | 같은 절의 `quant_study_dev.conflict_markers` |
+| `frontend/` · 백엔드 API · 스키마 · 오류 코드 | `frontend/AGENTS.md` 「검증 명령과 e2e」(생성물 diff 포함) |
+| 화면 동작 · e2e · 유저 스토리 | 같은 절의 e2e 와 스토리 목록 대조 |
 | CI 워크플로 자체 | 바뀐 step 이 부르는 명령을 로컬에서 같은 위치로 돌리고, 원격 실행 결과는 PR 의 checks 로 확인한다 |
 
 - 일부 e2e 만 돌릴 때는 `frontend/AGENTS.md` 의 Windows `--grep` 주의와 `frontend/e2e/README.md` 의 잠금 · 포트 규칙을 따른다. 여러 checkout 의 e2e · 백엔드 전체 테스트 · 긴 실데이터 run 을 동시에 돌리지 않는다(결과와 측정이 서로 오염된다).

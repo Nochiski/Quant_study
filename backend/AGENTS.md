@@ -36,7 +36,8 @@ cargo test --manifest-path rust/backtest_core/Cargo.toml --no-default-features
 ```
 
 - 저장소 루트에서 도는 단계도 같은 PR 의 게이트다: `uv run --project backend pytest database/tests -q`, `uv run --project backend python database/scripts/check_field_map.py`, 루트 `tools/` 검사(`uv lock --check`, `uv run --locked python -m unittest discover -s tools/tests -p 'test_*.py'`, `uv run --project backend ruff check tools`, `uv run --project backend pyright tools`), `uv run --locked python -m quant_study_dev.conflict_markers`.
-- extra 없는 설치에서도 어시스턴트 계약 스위트가 수집 · 통과해야 한다(CI 「Assistant contract tests without extras」). 공급자 SDK 는 optional extra `llm`이다.
+- extra 없는 설치에서도 어시스턴트 계약 스위트가 수집 · 통과해야 한다(CI 「Assistant contract tests without extras」 — `uv sync --locked` 뒤 maturin 을 다시 깔고 그 step 의 파일 목록만 pytest, 끝나면 extra 포함 동기화로 되돌린다). 공급자 SDK 는 optional extra `llm`이다.
+- run worker · 프로세스 · 인코딩 경로를 바꾸면 CI `browser-e2e` job 의 「Windows run worker tests」 파일 목록을 Windows 에서 돌린다. Linux 에서만 돌렸으면 Windows 는 미검증으로 적는다.
 - API 계약(요청 · 응답 · 오류 코드)을 바꾸면 `frontend/`에서 `npm run api:generate`로 `openapi.json`과 SDK 를 다시 만들어 같은 PR 에 넣고 프론트 typecheck 와 관련 e2e 를 확인한다.
 - `[tool.pyright]` · `[tool.ruff]` 설정 변경은 사용자 확인이 필요하다(code-style).
 - 테스트가 개발자 로컬 런타임 상태(`backend/.local/`)를 열지 않게 하는 격리 fixture · 감사 훅을 우회하지 않는다(testing 「런타임 상태 경로 격리」).

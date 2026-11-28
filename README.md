@@ -131,10 +131,13 @@ backend/
 └─ reference/               # 2026-08-17 설계·Zipline 관찰 아카이브
 frontend/                   # workbench UI: FSD app→pages→widgets→features→entities→shared
 docs/
+├─ AGENTS.md                # 문서 위치·spec 저장 규칙(새 spec·플랜은 커밋하지 않는 /.local/)
+├─ contributing/            # 리뷰 정책·유저 스토리 하네스 의무·모듈 문서 규칙
+├─ development/             # Python·여러 앱 공통 개발 규칙
 ├─ manual/                  # 사용자 매뉴얼
-├─ planning/                # initiative 기획 패키지(WORKFLOW·PLAN)
+├─ planning/                # 지금까지의 initiative 기획 패키지(WORKFLOW·PLAN)
 ├─ product/user-stories/    # 페르소나·유저 스토리 하네스
-└─ superpowers/             # 설계 spec·ADR·로드맵, 구현 플랜, 스파이크
+└─ superpowers/             # 지난 설계 spec·ADR·로드맵, 구현 플랜, 스파이크 기록
 tools/quant_study_dev/      # 루트 개발 명령: `uv run dev`, `uv run server`, 스토리 검사·충돌 표식 검사
 database/                   # 원장 수집(KRX·키움·KIS·DART·WISE)·stage·equity 파이프라인 + 서버 SFTP 동기화(ledger_sync) — src·docs·tests 추적, data/·logs/ 는 git 제외
 workspace/         # 개인 작업 공간 workspace/<이름>/ — docs·src 추적, data/·logs/ 는 git 제외
@@ -153,12 +156,13 @@ Equity 층은 `backend`의 duckdb outbound adapter(`STRATEGY_WORKBENCH_EQUITY_AD
 
 ## 문서 색인
 
-Strategy Workbench의 전체 계획과 체크리스트는
-[Strategy Workbench 구현 로드맵](docs/superpowers/specs/2026-09-03-strategy-workbench-roadmap.md)이
-소유한다. 작성 계약의 출발점은
-[Strategy Authoring Contract ADR](docs/superpowers/specs/2026-09-04-strategy-authoring-contract-adr.md)이다.
+Strategy Workbench의 처음 계획과 체크리스트는
+[Strategy Workbench 구현 로드맵](docs/superpowers/specs/2026-09-03-strategy-workbench-roadmap.md)에,
+작성 계약을 처음 정한 결정은
+[Strategy Authoring Contract ADR](docs/superpowers/specs/2026-09-04-strategy-authoring-contract-adr.md)에 남아 있다.
+둘 다 지난 기록이다 — 지금 동작의 정본은 코드·테스트·규칙 문서다(`docs/AGENTS.md`).
 
-기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다.
+지금까지의 기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다. 새 initiative 의 spec·플랜은 `.local/`에 두고 커밋하지 않는다.
 
 | 기획 패키지                                                                           | 범위                                         | 상태                  |
 | ------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------- |

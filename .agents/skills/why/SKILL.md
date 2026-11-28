@@ -1,6 +1,6 @@
 ---
 name: why
-description: "Use for 'why does X work this way', 'why we picked Y', design rationale, regressions, postmortems, or data-backed thresholds. Returns a cited read on decisions and tradeoffs. Use how for runtime behavior."
+description: "Use for 'why does X work this way', 'why we picked Y', design rationale, regressions, postmortems, or data-backed thresholds. Returns a cited read on decisions and tradeoffs. For what a change could break elsewhere, use blast-radius."
 disable-model-invocation: true
 metadata:
   source: cursor/plugins@35a90942a7f0 pstack/skills/why (MIT — 고지는 THIRD-PARTY-NOTICES). 첫 문단은 원문 그대로이고, 이 저장소의 기록 위치(PR · 이슈 · git 이력 · 결정 장부 · 기획 패키지)를 찾는 순서로 더했다

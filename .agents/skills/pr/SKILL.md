@@ -9,7 +9,7 @@ metadata:
 
 ## 입력과 컨텍스트
 
-루트 `AGENTS.md` 와 변경된 폴더의 `AGENTS.md`(`backend/` · `frontend/` · `database/` · `docs/`), 관련 문서·spec을 읽는다. 현재 브랜치·작업 트리·기존 PR의 base를 확인한다. base 규칙(main, 스택 PR 은 직전 PR 브랜치)과 머지 조건(CI 전체 job green)은 `docs/contributing/review-policy.md` 가 정본이다. PR이 없고 base 지정도 없으면 `main`이다.
+루트 `AGENTS.md` 와 변경된 폴더의 `AGENTS.md`(`backend/` · `frontend/` · `database/` · `docs/`), 관련 문서·spec을 읽는다. 현재 브랜치·작업 트리·기존 PR의 base를 확인한다. base 규칙과 머지 조건은 `docs/contributing/review-policy.md` 「PR base 와 머지 조건」이 정본이다. PR이 없고 base 지정도 없으면 `main`이다.
 
 확인한 `<base-ref>`에 대해 `git diff <base-ref>...HEAD --stat`, `--name-status`, 실제 diff와 `git log <base-ref>..HEAD`를 확인한다. 최종 변경과 목적을 설명하고 커밋별 작업 일지를 본문으로 옮기지 않는다.
 
@@ -24,7 +24,7 @@ metadata:
 
 ## 검증과 실행
 
-검사는 CI(`.github/workflows/ci.yml`)와 같은 명령을 같은 디렉터리에서 돌린다 — 변경 범위별 명령 목록은 [리뷰 라운드](../pre-pr-review/references/review-rounds.md) 「검사는 메인이 돌린다」에 한 번만 적는다. 코드·설정이 없는 단계에서는 실행한 것처럼 표시하지 않는다. main 에서도 실패하던 테스트(기존 실패)와 새 회귀를 구분하고(`docs/development/code-style.md` 의 기존 실패 처리), 실제 결과와 미검증 항목을 적는다. 새 회귀를 skip·게이트 하향으로 넘기지 않는다. `database/` 변경은 서버 확인(지난 날짜 재판정 · 임시 폴더 그림자 실행)을 했는지와 그 결과를 실제 / 가짜 / 미검증으로 나눠 적는다(`database/AGENTS.md` 「관문」).
+검사는 CI(`.github/workflows/ci.yml`)와 같은 명령을 같은 디렉터리에서 돌린다 — 명령은 앱 `AGENTS.md` 의 검증 절에만 있고, 변경 범위별로 어느 절을 돌릴지는 [리뷰 라운드](../pre-pr-review/references/review-rounds.md) 「검사는 메인이 돌린다」가 정한다. 코드·설정이 없는 단계에서는 실행한 것처럼 표시하지 않는다. main 에서도 실패하던 테스트(기존 실패)와 새 회귀를 구분하고(`docs/development/code-style.md` 의 기존 실패 처리), 실제 결과와 미검증 항목을 적는다. 새 회귀를 skip·게이트 하향으로 넘기지 않는다. `database/` 변경은 서버 확인(지난 날짜 재판정 · 임시 폴더 그림자 실행)을 했는지와 그 결과를 실제 / 가짜 / 미검증으로 나눠 적는다(`database/AGENTS.md` 「관문」).
 
 **PR을 만들기 직전에 pre-pr-review로 최종 diff를 로컬 리뷰한다**(P1 SoT · P2 책임 분리 · 경계 · P3 잠재 버그). CI에는 자동 코드 리뷰가 없다. 리뷰 라운드 통과 조건을 채우기 전에는 PR을 열지 않는다. 리뷰 결과 요약과 라운드 기록은 본문 「테스트 계획」에 남기고, 검사 결과는 리뷰 라운드 「검사는 메인이 돌린다」의 기준(최종 head)으로 쓴다.
 

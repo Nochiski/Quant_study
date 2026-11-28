@@ -3,7 +3,7 @@ name: correct
 description: "Find the mistakes agents keep repeating in this repo and make each one impossible. Try architecture first, then types, then a lint whose error names the fix, then a test, and write docs last. Prove each check fails on a real past mistake. Repeat this each time the operator corrects you. Use for /correct."
 disable-model-invocation: true
 metadata:
-  source: cursor/plugins@35a90942a7f0 pstack/skills/correct (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문 그대로이고, 끝에 이 저장소의 강제 장치 · 예외 표기 · 규칙 위치를 한글로 더했다
+  source: cursor/plugins@35a90942a7f0 pstack/skills/correct (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문 그대로이고, 끝에 이 저장소의 강제 장치 · 예외 표기 · 규칙 위치를 한글로 더했다 (「이 저장소에서」 절: 강제 장치 · 실수를 찾을 곳 · 기존 위반(ratchet 대신 전체 범위 게이트) · 예외 표기(expiry · approval 대신 이 저장소 표기) · 규칙 위치)
 ---
 
 # Correct

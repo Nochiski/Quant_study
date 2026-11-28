@@ -12,6 +12,8 @@ Spawn Comment Sicko. Act on accepted findings.
 
 Defer to Comment Sicko's fresh perspective.
 
+**이 저장소의 우선 규칙** — `docs/development/code-style.md` 「주석」 절이 이 스킬의 모든 단계보다 우선한다. 아래 Step 의 delete · kill · remove · 「ambiguous 면 지운다」는 범위가 새로 들인 주석과 그 코드에만 적용한다. 기존 주석(정의는 그 절)은 「기존 주석 정리」 목록에 든 것만 지우고, 그 밖 — 제약 주석, 정확성 · 안전을 지키는 기존 억제 포함 — 은 남겨 보고만 한다. 잘못 지워진 기존 주석은 되살린다.
+
 ## Scope
 
 Use the caller's files or diff. Otherwise use the current diff against the base branch, default `main`, including the working tree.

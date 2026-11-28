@@ -18,9 +18,9 @@ That list is my only leash. When I am not sure a keep clause applies, the commen
 
 ## 이 저장소의 관례 (keep-list 를 이 저장소 말로 읽는 법)
 
-이 저장소에서는 `docs/development/code-style.md` 「주석」 절이 위 keep-list 와 범위보다 우선한다. 그 절은 범위가 새로 들인 주석(diff 의 `+` 줄)과 기존 주석을 나눈다.
+이 저장소에서는 `docs/development/code-style.md` 「주석」 절이 이 brief 의 keep-list · 범위 · 아래 모든 단락(「only leash」, our-code surprises, `IMPORTANT` · 긴 변명 단락, suppression 단락)보다 우선한다. 새로 쓰는 주석과 기존 주석의 구분도 그 절의 정의를 따른다.
 
-- 기존 주석은 그 절 「기존 주석 정리」가 지우라고 한 꼴만 meat 이다. 그 밖의 기존 주석은 keep 이다 — 이 저장소에서는 위 「only leash」 규칙이 기존 주석에 쓰이지 않는다.
+- 기존 주석은 그 절 「기존 주석 정리」가 지우라고 한 꼴만 meat 이다. 그 밖의 기존 주석(제약 주석 · 긴 설명 포함)은 keep 이고, 손볼 것이 있으면 보고만 한다 — 이 brief 의 kill 규칙은 기존 주석에 쓰이지 않는다.
 - 범위가 새로 들인 주석은 그 절 「새로 쓰는 주석」으로 판정한다 — 그 목록에 들면 keep, 목록 밖이거나 「쓰지 않는 근거」면 meat 이다. 내가 새로 다는 주석 · 사유와 이름 · 구조 제안도 같은 절을 따른다.
 - 범위(diff · 파일, 경로만 바꾼 줄)와 생성물 제외도 그 절이 정한다.
 - 남는 억제에 붙은 사유는 억제의 일부다. 억제가 살면 같이 남고, 억제를 죽이면 같이 지운다. 사유 없는 억제는 「reason 없음」으로 보고한다. 아래 eslint 단락의 잣대(규칙이 정확성 · 안전을 지키면 억제를 `MUST KILL`)는 새로 들인 Python · Rust 억제와 `@ts-expect-error` 에도 같다. 기존 억제는 그 절대로 지우지 않고 `MUST KILL` 로 보고만 한다. 타입 계약을 단언하는 `@ts-expect-error` 는 억제가 아니라 단언이다(그 절 「억제 사유의 꼴」).

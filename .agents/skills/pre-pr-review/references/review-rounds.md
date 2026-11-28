@@ -80,7 +80,7 @@ PR 직전 리뷰(pre-pr-review)와 구현 전 spec 리뷰(grill-me spec 절차 �
 
 ### 무엇을 돌리나
 
-명령의 정본은 CI(`.github/workflows/ci.yml`)이고, 로컬에서 같은 단계를 돌리는 명령은 앱 `AGENTS.md` 의 검증 절(유저 스토리 검사만 `docs/product/user-stories/README.md` 「검사 도구」)에만 둔다. 예외는 앱 밖 단계인 lang2 집계 검사 하나로, 아래 표에 명령을 직접 적는다. 여기는 변경 위치에 따라 어느 절을 돌릴지만 정한다. CI 는 PR diff 가 아니라 전체를 검사하므로 고른 단계는 그 범위 전체로 돌린다.
+명령의 정본은 CI(`.github/workflows/ci.yml`)이고, 로컬에서 같은 단계를 돌리는 명령의 정본은 앱 `AGENTS.md` 의 검증 절(유저 스토리 검사만 `docs/product/user-stories/README.md` 「검사 도구」)이다. 예외는 앱 밖 단계인 lang2 집계 검사 하나로, 아래 표에 명령을 직접 적는다. 여기는 변경 위치에 따라 어느 절을 돌릴지만 정한다. CI 는 PR diff 가 아니라 전체를 검사하므로 고른 단계는 그 범위 전체로 돌린다.
 
 | 변경이 닿는 곳 | 돌릴 것(정본 절) |
 |---|---|

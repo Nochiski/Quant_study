@@ -101,7 +101,7 @@
 ## Git 과 리뷰
 
 - 작업 전 현재 브랜치와 작업 트리 상태를 확인한다. 기존 변경을 덮어쓰지 않는다. 다른 세션과 공유하는 stash 를 이름 없이 쓰지 않는다.
-- 작업 브랜치는 `Nochiski/<type>/<내용>`(소문자 kebab-case)으로 만든다. PR base · 스택 PR · 머지 조건은 [리뷰 정책](docs/contributing/review-policy.md) 「PR base 와 머지 조건」이 정본이다.
+- 작업 브랜치는 `<type>/<내용>`(소문자 kebab-case, 예: `fix/…` · `feat/…` · `docs/…`)으로 만든다. 사용자 이름 같은 개인 접두어를 붙이지 않는다 — 대소문자를 구분하지 않는 Windows 파일시스템에서 대소문자만 다른 접두어의 ref 가 한 폴더로 겹쳐 packed-refs 를 다시 쓸 때 브랜치 이름이 바뀔 수 있다. PR base · 스택 PR · 머지 조건은 [리뷰 정책](docs/contributing/review-policy.md) 「PR base 와 머지 조건」이 정본이다.
 - 브랜치 보호가 없어 `gh pr merge --auto` 는 CI 전에 바로 머지된다. 쓰지 않는다 — checks 를 확인한 뒤 일반 머지한다.
 - push 와 force push 는 사용자가 승인한 범위에서만 실행한다. rebase 충돌이나 commit skip 이 발생하면 중단하고 해결 방향을 확인한다. 변경을 자동으로 버리지 않는다.
 - 리뷰 결함은 결함 보고 4요소(상황 · 인풋 · 에러 위치 · 위험성 — `issue` 스킬의 결함 보고 형식)로 설명한다. 기존 부채를 새 위반으로 오인하지 않는다. 리뷰 thread 처리는 실제 수정 · 검증과 일치해야 한다.

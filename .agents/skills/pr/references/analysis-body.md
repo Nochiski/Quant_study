@@ -49,7 +49,7 @@
 
 - [ ] 기존 테스트 통과 (회귀 확인)
 - [ ] 추가 테스트 통과 (새 동작 검증)
-- [ ] 문서 갱신 필요 여부 확인 — 아키텍처·스택·규칙 변경 시 `AGENTS.md`·`docs/development/`·`docs/contributing/`·README 동반 갱신 (불필요하면 체크만)
+- [ ] 문서 갱신 필요 여부 확인 — 아키텍처·스택·규칙 변경 시 `AGENTS.md`·`docs/development/`·`<앱>/docs/development/`·`docs/contributing/`·`.agents/skills/`·README 동반 갱신 (불필요하면 체크만)
 - [ ] 유저 스토리 하네스 갱신 — 움직인 스토리 ID: US-… (사용자 동작이 그대로면 "해당 없음", [규칙](https://github.com/Nochiski/Quant_study/blob/main/docs/contributing/user-story-harness.md))
 
 [PR 직전 로컬 리뷰(pre-pr-review) 요약 — P1 SoT · P2 책임 분리 · 경계 · P3 잠재 버그 — 와 리뷰 라운드 기록 한 줄]

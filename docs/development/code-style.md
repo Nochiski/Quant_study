@@ -11,17 +11,12 @@
 - 커밋 전 테스트 통과 필수
   - **기존 실패(baseline) 처리**: main에서 이미 실패하던 테스트는 게이트에서 제외. (1) 내 변경과 관련된 테스트는 통과 필수, (2) 기존 실패 여부는 **격리 재실행 우선**(해당 테스트 파일만 단독 실행 — 내 변경과 무관 영역이면 충분), main 직접 대조가 필요하면 작업 트리를 건드리는 stash/checkout 대신 `git worktree add`로 별도 트리 생성 후 확인(worktree는 가상환경 미공유 — 의존성 설치 먼저), 확인 결과를 PR body에 명시, (3) **새로 깨진 테스트만 blocker**. 기존 실패를 고치겠다고 범위 밖 파일을 같은 커밋에서 수정하지 말 것 — 고치려면 별도 커밋/PR로 분리(기능/cleanup 분리 원칙)
 - 커밋 전 lint / type check 0 오류 필수. CI(`.github/workflows/ci.yml`)는 PR diff가 아니라 **전체**를
-  검사하므로 로컬도 같은 범위로 돌린다:
-  ```bash
-  cd backend && uv run ruff check src tests examples scripts tools && uv run pyright
-  # 저장소 루트의 tools/ (CI "Verify root server contract" step)
-  uv run --project backend ruff check tools && uv run --project backend pyright tools
-  ```
+  검사하므로 로컬도 같은 범위로 돌린다. 명령(backend ruff · pyright, 저장소 루트 `tools/` 의 ruff · pyright)은
+  `backend/AGENTS.md` 「검증 명령과 기준」이 정본이다.
   - backend pyright 범위는 `backend/pyproject.toml`의 `[tool.pyright] include`다.
   - 기존 오류를 grandfather하는 diff 기준 게이트는 없다. 오류가 나면 같은 PR에서 고치거나 사유를
     단 라인별 ignore를 둔다(아래 ignore 규칙).
-- 로컬 환경은 CI와 같은 extra로 맞춘다: `cd backend && uv sync --locked --extra parquet --extra equity --extra llm`
-  뒤 `uv run maturin develop --manifest-path rust/backtest_core/Cargo.toml --release`(`uv run dev`는 코어가
+- 로컬 환경은 CI와 같은 extra로 맞춘다(sync · maturin 명령은 `backend/AGENTS.md` 「검증 명령과 기준」, `uv run dev`는 코어가
   없거나 현재 Rust 소스보다 오래됐으면 이 빌드를 자동으로 한다). extra가 빠지면 pyright가 없는 모듈을
   오류로 보고한다. 오래된 확장은 엔진이 `CoreUnavailable`로 거절하므로 Rust 소스를 바꾼 뒤에는 다시
   빌드한다.

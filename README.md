@@ -57,8 +57,8 @@ cd ..
 ```
 
 extra 목록은 CI(`.github/workflows/ci.yml`)와 같다. `equity`는 실데이터 duckdb adapter, `llm`은 AI
-어시스턴트 공급자 SDK다. extra를 빼고 `uv sync`를 다시 돌리면 설치해 둔 extra 패키지와
-`maturin develop`로 넣은 Rust 확장이 함께 빠지므로, 그때는 extra를 포함한 환경 설치를 다시 실행한다.
+어시스턴트 공급자 SDK다. `uv sync`는 정확 동기화라 다시 돌리면 `maturin develop`로 넣은 Rust 확장이 늘 빠지고, extra를 빼면
+extra 패키지도 빠진다. 그때는 extra를 포함한 환경 설치를 다시 실행한다.
 Rust 확장은 다음 `uv run dev`가 다시 빌드한다.
 
 편집기는 **전략 편집**과 **중간 결과**를 명시해서 전환하며 원문·추적 범위·결과를 유지한다.

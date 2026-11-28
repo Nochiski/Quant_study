@@ -32,14 +32,15 @@
 
 ## 주석
 
-모든 코드(Python · frontend TS · Rust)에 적용한다. no-comments 스킬의 keep-list · 범위보다 이 절이 우선한다.
+저장소의 모든 소스 주석(Python · TS/JS · Rust · 셸 · CI 워크플로 · 설정 파일)에 적용한다. no-comments 스킬의 keep-list · 범위보다 이 절이 우선한다.
 
 - **기본은 이름 · 타입 · 테스트로 설명한다.** 남기는 주석은 아래뿐이다:
   - 우리가 못 바꾸는 외부 제약 때문에 생긴 동작 — 거래소 · 브로커 API(키움 등) · 데이터 벤더 · OS(Windows 경로 · 프로세스 · 인코딩) · 라이브러리 버그 회피
-  - 공개 계약 docstring — OpenAPI 로 나가는 FastAPI 라우트 · 스키마 docstring, 다른 노드 · slice 가 쓰는 facade · port 의 Args/Returns/Raises, owner 모듈의 「무엇의 owner 인지」
+  - 공개 계약 docstring — OpenAPI 로 나가는 FastAPI 라우트 · 스키마 docstring, 다른 노드 · slice 가 쓰는 facade · port 의 Args/Returns/Raises, owner 모듈의 「무엇의 owner 인지」. 역할 한 줄과 타입이 말하지 못하는 단위 · 범위 · 실패만 쓴다
+  - 모듈 docstring 의 책임 설명 — 그 모듈이 맡는 것 · 맡지 않는 것과 그렇게 나눈 이유(이 저장소의 관례). 파일 · 심볼 목록이나 사용처는 쓰지 않는다
   - 소비자 쪽에서 owner 모듈을 가리키는 주석 — strategy-workbench-sot 「소유는 코드로 드러낸다」가 허락한 자리에서만
-  - **출처 주석** — 코드만 읽어서는 알 수 없는 결정 · 규칙의 근거를 **커밋되어 열어 볼 수 있는 출처**로 가리키는 주석. 기준은 이 한 가지이고 아래는 예다: 이슈 · PR(`#123`), PR 에 남은 리뷰 항목(`#591 리뷰 P2-1`), 결정 장부(`N-xx`), 기획 패키지(`docs/planning/<initiative>/` 의 `S07 ②` · `P2-09`)와 database 플랜(`database/docs/plans/` 의 `T1.2`), 커밋된 spec(이름 · 경로를 붙여 `run-worker spec D6`), 규칙 문서와 현재 명세의 절 · 결정 · 게이트 번호(`docs/development/error-messages.md` 「보안 예외」, `database/docs/` 의 `GATES §0-3` · `FIELD_MAP §1`). 지난 기획 · spec 은 「왜 이렇게 됐나」의 근거로만 가리키고 지금 동작의 정본으로 인용하지 않는다(`docs/AGENTS.md`). 가리킨 문서를 옮기면 같은 PR 에서 인용도 고친다. 출처가 있어도 코드가 이미 말하는 내용이면 쓰지 않는다
-  - 미룬 일의 `TODO(#123)`(그 이슈가 열려 있는 동안만), 억제의 사유, mock 이 real · fake 를 못 쓰는 이유(`# mock: …`, testing 「테스트 대역: real > fake > mock」)
+  - **출처 주석** — 코드만 읽어서는 알 수 없는 결정 · 규칙의 근거를 **커밋되어 열어 볼 수 있는 출처**로 가리키는 주석. 기준은 이 한 가지이고 아래는 예다: 이슈 · PR(`#123`), PR 에 남은 리뷰 항목(`#591 리뷰 P2-1`), 결정 장부(`N-xx`), 유저 스토리 ID(`US-SM-07`), 기획 패키지(`docs/planning/<initiative>/` — `research-to-trading S07 ②` · `lang2 P2-09`)와 database 플랜(`database/docs/plans/` 의 플랜 이름과 `T1.2`), 커밋된 spec(이름을 붙여 `run-worker spec D6`), 규칙 문서와 현재 명세의 절 · 결정 · 게이트 번호(`docs/development/error-messages.md` 「보안 예외」, `EQUITY_GATES §0-3` · `EQUITY_DESIGN §9 결정 8`). 번호가 여러 문서 · initiative 에서 겹치면 그 이름을 붙인다(GLOSSARY 의 「피할 말」도 따른다). 지난 기획 · spec 은 「왜 이렇게 됐나」의 근거로만 가리키고 지금 동작의 정본으로 인용하지 않는다(`docs/AGENTS.md`). 가리킨 문서를 옮기면 같은 PR 에서 인용도 고친다. 출처가 있어도 코드가 이미 말하는 내용이면 쓰지 않는다
+  - 미룬 일의 `TODO(#123)`(그 이슈가 열려 있는 동안만 — 이번에 못 고친 놀라운 동작은 이슈 + `TODO(#)` 로 남긴다), 억제의 사유와 도구 지시(`# fmt: skip`, `# pragma: no cover - <사유>`), mock 이 real · fake 를 못 쓰는 이유(`# mock: …`, testing 「테스트 대역: real > fake > mock」)
 - **쓰지 않는 근거**: 열어 볼 수 없는 출처 — 커밋되지 않는 `.local/specs/` 의 번호, 어느 spec 인지 이름이 없는 `spec D6`(이미 있는 것은 그대로 둔다) — 와 번호 없이 과정을 늘어놓는 서사("기존 A였는데 B로 바꿈", "리뷰 반영"). 이력은 git · PR 이 보존한다.
 - **억제 사유의 꼴**: Python `# noqa: <rule>  # reason: …` · `# pyright: ignore[<rule>]  # reason: …`(위 「lint 룰 무시 시 reason 코멘트 의무」, 아래 「Pyright 사용 룰」), TS `// eslint-disable-next-line <rule> -- 사유` · `// @ts-expect-error <사유>`(타입 계약을 단언하는 테스트 포함), Rust `#[allow(<lint>)] // 사유`. 사유 없는 억제는 새로 넣지 않는다.
 - 설명이 필요한 놀라운 동작은 이름 변경 · 함수 추출 · 타입으로 먼저 고친다. 「지우지 마라」 · 「바꾸기 전에 상의」 류 제약은 테스트 · 게이트 · 타입으로 막는다.

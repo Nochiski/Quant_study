@@ -38,7 +38,7 @@ FAILED=""
 OK_LIST=""
 KEPT=0; PURGED=0
 DEST="$BACKUP_ROOT/$D"
-SHORT="${DEST/#$HOME/~}"   # 알림에 절대 경로를 싣지 않는다(.claude/rules/error-messages.md)
+SHORT="${DEST/#$HOME/~}"   # 알림에 절대 경로를 싣지 않는다(docs/development/error-messages.md)
 {
 echo "════ [$(kst)] backup_raw 시작 D=$D dry=${DRY:-no} → $SHORT ════"
 mkdir -p "$BACKUP_ROOT" || { echo "  백업 루트를 만들 수 없다: ${BACKUP_ROOT/#$HOME/~}"; FAILED="백업루트생성실패"; }

@@ -54,7 +54,7 @@
 - **받음** `hit` = **이번 런 응답**에 `deal_date = 판정일` 행이 있던 종목(적재됐든 같은 사실이라 건너뛰었든). A06 은 그대로 막힌다 — 콜이 전멸하면 `hit` 이 비어 있다.
 - **비율** = |hit ∩ expected| / |expected| ≥ **0.98** 이고 원장의 판정일 행이 종목당 1행.
 - **첫 수집(기대 집합이 빔)**: 옛 판정 그대로 — |hit| / |요청 유니버스| ≥ 0.95. detail 에 "기대 집합 없음 — 요청 유니버스로 판정".
-- detail 에 기대·받음·비율·새로 생긴 종목 수·빠진 종목 앞 5개를 남긴다(`.claude/rules/error-messages.md`).
+- detail 에 기대·받음·비율·새로 생긴 종목 수·빠진 종목 앞 5개를 남긴다(`docs/development/error-messages.md`).
 - `FAILURE_RATIO_MAX`(콜 실패 2% 초과 → GATE_FAILED), `DUP_GROWTH`, 토큰·유량 중단은 그대로.
 
 ### 2-2. 문턱 근거 (서버 원장 재계산, `logs/` 일회성 프로브)

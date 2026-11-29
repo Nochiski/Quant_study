@@ -2,7 +2,7 @@
 
 동작 검증은 테스트가 직접 만든 소형 parquet로 한다. 레포의 `tests/fixtures/krx_parquet/`
 슬라이스는 마지막 스모크 테스트에서 "엔진까지 예외 없이 도는지"만 확인하며
-행 수·특정 값은 단언하지 않는다 (`.claude/rules/testing.md`).
+행 수·특정 값은 단언하지 않는다 (`docs/development/testing.md`).
 """
 
 from __future__ import annotations

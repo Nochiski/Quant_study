@@ -405,7 +405,7 @@ predicate가 선언에서 파생됨(행마다 `condition`으로 재계산한 결
 **Rollback**: PR revert.
 
 **Phase 1 exit**: P1-01~05 MERGED. SoT·책임분리 점검 서브에이전트(Opus) 실행·기록.
-`.claude/rules/strategy-workbench-sot.md`에 "업그레이드 변환 owner", "적용 조건표 owner" 행 추가.
+`docs/development/strategy-workbench-sot.md`에 "업그레이드 변환 owner", "적용 조건표 owner" 행 추가.
 
 ---
 
@@ -759,7 +759,7 @@ export const projectForm = (schema: JsonSchema, parse: ParsedSource | null, diag
 - Command palette에 "Form에서 편집" 없음(view 전환 명령만). 키보드: 섹션 접기/펼치기.
 - e2e: Form에서 `risk.max_name_weight` 변경 → 저장 → hash가 YAML 직접 편집과 동일; factor 추가 →
   plan 갱신.
-- `.claude/rules/strategy-workbench-sot.md` 전략 의미 행 개정, `frontend-testing.md` round-trip 문구.
+- `docs/development/strategy-workbench-sot.md` 전략 의미 행 개정, `frontend/docs/development/testing.md` round-trip 문구.
 - 구현 결정(P4-04): page가 `useSourceTransactions(document, true)` 하나를 만들어 Form과 스니펫에 공유한다
   (`useSnippetInsertion(..., view === format, transactions)`; 스니펫은 source view가 아닐 때 스스로
   `editor-inactive`를 낸다). `useFormProjection(state, schema)`가 현재 parse(없으면 같은 문서의 마지막

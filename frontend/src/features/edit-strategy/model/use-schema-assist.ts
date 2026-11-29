@@ -87,7 +87,7 @@ export const useSchemaAssist = (state: DocumentState): SchemaAssist => {
   );
   // 편집기가 한 번 등록해 두고 부르는 두 소스는 호출 시점의 문서 상태·메타데이터를 ref로 읽는다. commit과
   // 같은 시점에 비춘다 — 타이핑이 곧 completion을 부르므로 passive effect 거울이면 한 편집 전 상태로
-  // 후보가 계산됐다(backlog 21, `.claude/rules/frontend-react-effects.md`).
+  // 후보가 계산됐다(backlog 21, `frontend/docs/development/react-effects.md`).
   const deps = useMemo<AssistDeps>(
     () => ({ ...assistMetadata, getState: () => state }),
     [assistMetadata, state],

@@ -21,7 +21,7 @@ export type RemovalNotice =
  *   않는다). 지우기 응답이 종목을 바꾼 뒤에 와도 새 종목의 쌓기에 넣지 않는다(요청 때의 종목과 견준다).
  * - 지우는 요청이 나가 있는 동안 다음 지우기는 받지 않는다(Delete 키 연타). 결과 처리는 `mutateAsync`의 약속으로
  *   해서 겹친 호출이 앞 호출의 처리를 덮지 않는다.
- * - 키 리스너는 한 번만 달고 지금 쌓인 것은 commit과 같은 시점의 ref로 읽는다(`frontend-react-effects.md`).
+ * - 키 리스너는 한 번만 달고 지금 쌓인 것은 commit과 같은 시점의 ref로 읽는다(`frontend/docs/development/react-effects.md`).
  */
 export const useLineRemoval = (target: ChartTarget) => {
   const [stack, setStack] = useState<UndoStack>([]);

@@ -10,7 +10,7 @@
 uv run python -m quant_study_dev.user_story_trace --write
 ```
 
-CI의 `user-story-harness` job이 이 표와 스토리 파일·e2e 태그가 글자 하나까지 같은지 검사한다.
+CI `browser-e2e` job의 스토리 확인 단계가 이 표와 스토리 파일·e2e 태그가 글자 하나까지 같은지 검사한다.
 담당 PR ID는 계획마다 접두사가 다르다. `P1-03` 같은 `P*`는 [strategy-language-2-0 WORKFLOW](../../planning/strategy-language-2-0/WORKFLOW.md),
 `V1-01` 같은 `V*`는 [validation-lab WORKFLOW](../../planning/validation-lab/WORKFLOW.md)의 PR ID다. 계획 문서에 없는
 PR은 GitHub 번호(`#123`)로 적는다.

@@ -170,7 +170,7 @@ def _numeric_leaves(value: object, path: str = "") -> Iterator[tuple[str, float]
 
 
 def _plain_number(value: float) -> str:
-    """사용자 문장에 남기는 지금 값의 원문 표기(`.claude/rules/error-messages.md` 예외 절).
+    """사용자 문장에 남기는 지금 값의 원문 표기(`docs/development/error-messages.md` 예외 절).
 
     값은 `repr` 그대로 남기되, 정수인 실수(`20.0`)는 문서에 적은 모양(`20`)으로 `.0` 을 뗀다.
     무한대·NaN·소수는 `repr` 그대로다(`inf`·`nan`·`2.5`).

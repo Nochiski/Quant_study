@@ -1,7 +1,7 @@
 """유저 스토리 추적성 검사기(`quant_study_dev.user_story_trace`)의 동작 테스트.
 
 테스트마다 임시 디렉터리에 스토리 파일·e2e spec·traceability.md를 직접 만들어 넣는다. 저장소의 실제
-스토리 파일은 읽지 않는다(그 검사는 CI의 `user-story-harness` job이 도구를 직접 돌려 한다).
+스토리 파일은 읽지 않는다(그 검사는 CI `browser-e2e` job의 스토리 확인 단계가 도구를 직접 돌려 한다).
 """
 
 from __future__ import annotations

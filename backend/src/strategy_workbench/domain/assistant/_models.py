@@ -3,7 +3,7 @@
 공급자 SDK·HTTP·저장소를 모르는 값 타입만 둔다. 공급자 adapter는 여기 타입을 자기 형식으로
 옮기고, application은 여기 타입으로 도구 루프와 제안 검증을 돌린다.
 
-실패는 예외가 아니라 값으로 나른다(`.claude/rules/python.md` errors-as-values). `ProbeResult`는
+실패는 예외가 아니라 값으로 나른다(`docs/development/python.md` errors-as-values). `ProbeResult`는
 연결 테스트 결과를, `Failure`는 턴이 끝난 이유를, `ProposalCompileResult`는 제안 YAML의 검증
 결과를 각각 사유 enum과 함께 담는다.
 """

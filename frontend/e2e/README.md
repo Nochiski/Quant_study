@@ -113,7 +113,7 @@ npm run test:e2e -- --grep @US-CS-02
 ```
 
 태그·스토리·traceability 표의 일치는 저장소 루트의
-`uv run python -m quant_study_dev.user_story_trace`가 검사하고 CI `user-story-harness` job이 돌린다.
+`uv run python -m quant_study_dev.user_story_trace`가 검사하고 CI `browser-e2e` job의 스토리 확인 단계가 돌린다.
 
 ## AI assistant scenarios
 

@@ -1,7 +1,7 @@
 """손 픽스처 equity_root 생성기 — `MANIFEST.json` + `v=<build>/[year=YYYY/]part0.parquet`.
 
 equity 층 DESIGN §2 의 판본 골격(현재 빌드 포인터 `current_build` → `builds[].partitions[].path`)을
-테스트 안에서 pyarrow 로 만든다. 산출물 파일에 의존하지 않는다(`.claude/rules/testing.md`).
+테스트 안에서 pyarrow 로 만든다. 산출물 파일에 의존하지 않는다(`docs/development/testing.md`).
 컬럼 타입은 실물(`rules_s0*.py` 선언)과 같게 둔다 — 가격은 DECIMAL, 계수는 DOUBLE.
 """
 

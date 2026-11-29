@@ -54,7 +54,7 @@
 - 브랜치 이름은 아래 각 PR 절의 것을 쓴다. PR N의 base는 PR N-1 브랜치, PR 1의 base는 `main`.
 - 한 작업 트리(`candlefish/`)에서 순차 진행한다. PR N 착수: `git checkout -b <branch-N> <branch-N-1>`.
 - 리뷰 반영 커밋은 스택 끝에 쌓는다. 앞 PR 브랜치에 fix가 필요하면 그 브랜치에 커밋 후 뒤 브랜치들을 `git rebase --onto`로 올린다.
-- PR 본문은 `.claude/rules/pr-review.md` 양식. 설계 결정 절은 PR 4·5·6·7·9·10에 필수.
+- PR 본문은 `.agents/skills/pr/SKILL.md` 양식. 설계 결정 절은 PR 4·5·6·7·9·10에 필수.
 - 각 PR은 구현 완료 → 게이트 통과 → Opus 리뷰어 서브에이전트(읽기 전용, 이 문서 해당 절과 이슈 #98을 컨텍스트로 제공) → APPROVE → `git push -u origin <branch>` → `gh pr create --base <prev-branch>`.
 
 ### 게이트 (모든 PR 공통, `backend/`에서)

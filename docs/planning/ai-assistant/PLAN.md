@@ -130,7 +130,7 @@ B-03 행·리뷰 기록·변경 기록 어디에도 이 건의 처리나 이관 
   (NB-5), CI의 lint·type 범위와 no-extras 대상 확대(NB-6·NB-7), 비밀 누락 422와 anthropic env
   차단 전수 테스트(NB-8·NB-9)다. NB-11은 브랜치 상태라 머지 직전 rebase에서 처리한다.
 - 2026-09-21 C-01: `backend/pyproject.toml`의 pyright `include`에 `"tools"`를 더했다.
-  `.claude/rules/code-style.md`가 `[tool.pyright]` 변경에 사용자 확인을 요구하는 항목이다. 이
+  `docs/development/code-style.md`가 `[tool.pyright]` 변경에 사용자 확인을 요구하는 항목이다. 이
   변경은 룰을 끄거나 모드를 낮추는 것이 아니라 **검사 범위를 넓히는** 방향이며, 팀 리드를 통해
   확인을 받고 진행했다.
 - 2026-09-21 C-01: `MIN_CALL_OUTPUT_TOKENS`의 owner가 `domain/assistant/_models.py`로 옮겨졌다.
@@ -374,7 +374,7 @@ Phase exit:
 | A-05 | `review_ai_a_05` | 1 | REQUEST_CHANGES | P0 1(`output_format=None`이 SDK 센티널 아님 → live에서 모든 텍스트 블록 `ValidationError`, 대본이 `_client.py`를 안 지나 미검출), P1 1(검색 상한 호출당 집행), P2 3(`llm` extra 없이 수집 깨짐, 로그 키 테스트 부재, 미사용 `DEPENDS_ON`), P3 6 → 반영. SDK 표면은 설치본 1.7.0과 전부 일치 |
 | B-01 | `review_ai_b_01` | 1 | REQUEST_CHANGES | P1 1(제출한 API 키가 react-query mutation cache `variables.secret`에 잔류 → 키 실은 요청은 mutation 미사용), P2 2(고급 접힘 시 base_url 전송, 삭제 확인 포커스·announce). FSD·i18n·서버 문구 미노출·스크린샷 OK |
 | A-04 | `review_ai_a_04` | 2 | APPROVE | 1차 11건 중 10 해소·1 근거 보류. `PROVIDER_SDK_MODULES` 표·라이브 SSE 테스트가 권고보다 나음. 새 P3 4(하위 모듈 오분류, pyright ignore, 실패 시 스레드 정리, 공개 setter) → 후속 커밋 |
-| B-02 | `review_ai_b_02` | 1 | REQUEST_CHANGES | P1 2(재시도 상한 소진 뒤 진행 중 턴 스트림 영구 중단 — `streamKey`·`status`·`retry()`로 재연결 owner를 화면으로; 마지막 시도 본문 끊김이 `ended`로 분류 — `onSseError`로 계수), P2 2(이력 병합이 watermark 아래 앞선 턴 이벤트 폐기 → 적용 sequence 집합; `frontend-api-state.md` 갱신), P3 3 |
+| B-02 | `review_ai_b_02` | 1 | REQUEST_CHANGES | P1 2(재시도 상한 소진 뒤 진행 중 턴 스트림 영구 중단 — `streamKey`·`status`·`retry()`로 재연결 owner를 화면으로; 마지막 시도 본문 끊김이 `ended`로 분류 — `onSseError`로 계수), P2 2(이력 병합이 watermark 아래 앞선 턴 이벤트 폐기 → 적용 sequence 집합; `frontend/docs/development/api-state.md` 갱신), P3 3 |
 | B-01 | `review_ai_b_01` | 2 | APPROVE_WITH_COMMENTS | P1·P2·P3 전부 닫힘(캐시 단언 실효성 되돌리기 실측). 새 P2 1(`probingId` 단일 슬롯 — 동시 probe에서 버튼 조기 해제, 주석 오기), P3 1(font-size 토큰화로 h2>h1 위계) → 후속. R2-3 삭제 후 포커스·R2-4 배지 연결은 B-05 |
 | A-07 | `review_ai_a_07` | 1 | APPROVE | P0·P1 없음. P2 1(`aggregate_usage`가 A-06 상한 통지 `SearchActivity(query=SEARCH_BUDGET_EXHAUSTED_NOTICE)`를 검색 1회로 집계 → 화면 검색 횟수 상한+1; 통지 제외 + 전용 이벤트 backlog), P3 3(`_chat.py` 모델 향 문장 2개가 `MODEL_NOTICES` 골든 밖, live smoke가 `DEFAULT_MAX_SEARCH_USES` 상수 읽음, 이력 `events`==SSE 프레임 미고정). 캐시 토큰 domain·집계·wire 일관, 돌연변이 3건 골든이 포착. pytest 1957 |
 | A-07 | `review_ai_a_07` | 2 | APPROVE | `e57ec183`·`5009a03c`. 1차 4건 반영 확인, 취소 결함 2건(첫 이벤트 전 취소 사유 저장은 `state.stop is None`일 때만 → PROVIDER 덮지 않음, 중복 억제는 같은 코드만 → 이벤트 0개 턴 없음)이 spec D3·`_finish` 1회와 정합. 새 결함 없음. 돌연변이 3건 포착, 변경 모듈 pytest 206 |

@@ -185,7 +185,7 @@ export const StrategyGuide = ({
   const visitRef = useCommittedRef(visit);
   // 지금 단계가 바뀌면(버튼·뒤로/앞으로·딥링크·제안 적용 뒤 이동 무엇이든) 떠난 단계를 방문으로 남긴다. 단계는 URL
   // 이 소유하고 방문 기록은 화면(page)이 소유하므로 commit 과 같은 시점(layout effect)에 알린다 — 그리기 전이라 옛
-  // 표시가 보이지 않는다(`frontend-react-effects.md`, 가이드 재리뷰 6). 스키마가 오기 전의 임시 단계(문서 머리로
+  // 표시가 보이지 않는다(`frontend/docs/development/react-effects.md`, 가이드 재리뷰 6). 스키마가 오기 전의 임시 단계(문서 머리로
   // 떨어진 것)와 목록에서 사라져 대체된 단계는 세지 않는다(`leftStep`).
   const shownStep = useRef<string | null>(null);
   useLayoutEffect(() => {

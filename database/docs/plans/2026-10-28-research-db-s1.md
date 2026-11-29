@@ -98,7 +98,7 @@
   - `v_fin_latest` 는 사업보고서 분기값을 `fin_std.<계정>_q4_derived` 로 읽는다(`q4_derived_available_date <= as_of` 가드).
     연간 행 TTM 은 연간 값 그대로.
   - 게이트 `n_q4_negative_revenue` = 0 · `n_q4_basis_label_conflict` = 0.
-  - 문서: `EQUITY_FIELD_MAP.md`(4분기 주인), `.claude/rules/strategy-workbench-sot.md` "재무 셀의 기간 선택과 흐름 계정 TTM" 행.
+  - 문서: `EQUITY_FIELD_MAP.md`(4분기 주인), `docs/development/strategy-workbench-sot.md` "재무 셀의 기간 선택과 흐름 계정 TTM" 행.
 - **재현 테스트**: 연간 − 3분기 누계 · 음수 매출이면 손익 4분기 비움 · 영업손실 4분기는 유지 · 기준 다르면 매출만 비움 ·
   합산 기준 누계 부분합 금지 · TTM 이 fin_std 4분기를 읽고 연간 행은 연간 그대로 · 파생 공개일 전에는 안 씀 · 누계 칸 분기 ·
   게이트 부정 픽스처 · fi 회귀.

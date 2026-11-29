@@ -121,6 +121,24 @@ export type AccountReportSummary = {
 };
 
 /**
+ * ActiveWorkBody
+ */
+export type ActiveWorkBody = {
+  /**
+   * Backtests
+   */
+  backtests: number;
+  /**
+   * Evaluations
+   */
+  evaluations: number;
+  /**
+   * Experiments
+   */
+  experiments: number;
+};
+
+/**
  * AddLibraryVersionBody
  */
 export type AddLibraryVersionBody = {
@@ -145,6 +163,11 @@ export type AddLibraryVersionBody = {
     [key: string]: unknown;
   }>;
 };
+
+/**
+ * AnchorIssue
+ */
+export type AnchorIssue = "outside_window" | "not_a_pivot";
 
 /**
  * ApplicableCondition
@@ -649,37 +672,6 @@ export type BacktestRequestRetiredResponse = {
 };
 
 /**
- * BacktestResearchWindowViolationDetail
- *
- * 측정 시작일이 연구 구간 밖이다(spec D1).
- *
- * 화면 문장은 frontend 가 `code` 로 번역하되 날짜는 자리표시자로 두고 이 detail 의 값으로 채운다 —
- * 날짜 owner 는 `domain/backtest/_research_window.py` 하나다.
- */
-export type BacktestResearchWindowViolationDetail = {
-  /**
-   * Code
-   */
-  code: "backtest.run.research_window_violation";
-  /**
-   * Message
-   */
-  message: string;
-  /**
-   * Research Start
-   */
-  research_start: string;
-  /**
-   * Sealed End
-   */
-  sealed_end: string;
-  /**
-   * Sealed Start
-   */
-  sealed_start: string;
-};
-
-/**
  * BacktestResult
  */
 export type BacktestResult = {
@@ -1096,9 +1088,6 @@ export type BacktestUnprocessableResponse = {
         code: "backtest.run.environment_required";
       } & BacktestEnvironmentRequiredDetail)
     | ({
-        code: "backtest.run.research_window_violation";
-      } & BacktestResearchWindowViolationDetail)
-    | ({
         code: "backtest.run.parameter_invalid";
       } & BacktestParameterInvalidDetail)
     | ({
@@ -1136,34 +1125,6 @@ export type BinaryNode = {
  * BinaryOperator
  */
 export type BinaryOperator = "add" | "subtract" | "multiply" | "divide";
-
-/**
- * BlockedTrialAttempt
- *
- * 봉인 겹침으로 거절한 실행 요청(봉인 원장의 "차단한 시도"). 결과가 없어 N 에 들지 않는다.
- */
-export type BlockedTrialAttempt = {
-  /**
-   * Blocked At
-   */
-  blocked_at: string;
-  /**
-   * Lineage Id
-   */
-  lineage_id: string | null;
-  /**
-   * Spec Hash
-   */
-  spec_hash: string;
-  /**
-   * Start
-   */
-  start: string;
-  /**
-   * Trial Key
-   */
-  trial_key: string;
-};
 
 /**
  * BrokerErrorDetail
@@ -1332,6 +1293,23 @@ export type CapacitySweepRequest = {
 };
 
 /**
+ * CardIssueBody
+ */
+export type CardIssueBody = {
+  code: CardIssueCode;
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * CardIssueCode
+ */
+export type CardIssueCode =
+  "table_missing" | "unreadable" | "no_rows" | "coverage_low";
+
+/**
  * CellKind
  *
  * A numeric zero and unavailable data must never collapse into one value.
@@ -1378,6 +1356,913 @@ export type CellPlateau = {
  */
 export type CellVerdict =
   "recommended" | "peak" | "failed" | "unscored" | "scored";
+
+/**
+ * ChartAutoParamsBody
+ *
+ * 자동 기록의 파라미터(application `AutoParams`와 같은 칸). 피벗 민감도 둘은 모든 도구에
+ * 있고, 채널은 방향·첫 점, 되돌림은 기준 스윙, 수평 구간은 묶는 폭·최소 접촉을 쓴다. 칸이
+ * 빠지거나 다른 도구의 칸이 섞인 기록은 저장할 때 `chart.line.auto_record`로, 모르는 칸은
+ * `chart.request_invalid`로 거절된다.
+ */
+export type ChartAutoParamsBody = {
+  /**
+   * Candidate Sensitivity
+   */
+  candidate_sensitivity?: number | null;
+  direction?: TrendDirection | null;
+  /**
+   * First Anchor
+   */
+  first_anchor?: string | null;
+  /**
+   * Min Touches
+   */
+  min_touches?: number | null;
+  /**
+   * Structure Sensitivity
+   */
+  structure_sensitivity?: number | null;
+  swing?: SwingChoice | null;
+  /**
+   * Width Atr
+   */
+  width_atr?: number | null;
+};
+
+/**
+ * ChartAutoRecordBody
+ *
+ * 자동 선의 기록. 후보 응답의 `record`를 선 저장 요청에 그대로 싣는다. 판정·방향 출처는
+ * 저장할 때 서버가 다시 계산한다(요청 값은 쓰지 않는다). 구간 출처는 판정 구간이 지금 마지막
+ * 완성 봉에서 끝나면 서버가 정하고, 앞서 끝나면 요청 값을 따르되 preset은 그 끝에서 잰 제안
+ * 칩 구간일 때만 받는다.
+ */
+export type ChartAutoRecordBody = {
+  /**
+   * Algorithm Version
+   */
+  algorithm_version: string;
+  chosen_by?: ChosenBy | null;
+  /**
+   * 이 판의 형식으로 읽히지 않는 저장 기록이면 null(조건을 알 수 없다).
+   */
+  params: ChartAutoParamsBody | null;
+  regime?: ChartRegimeRecordBody | null;
+  /**
+   * Regime Window End
+   */
+  regime_window_end?: string | null;
+  /**
+   * Regime Window Start
+   */
+  regime_window_start?: string | null;
+  window_source?: WindowSource | null;
+};
+
+/**
+ * ChartCandleBody
+ */
+export type ChartCandleBody = {
+  /**
+   * Change Pct
+   *
+   * 직전 봉 종가 대비 등락률(%). 계열의 첫 봉은 null.
+   */
+  change_pct: number | null;
+  /**
+   * Close
+   */
+  close: number;
+  /**
+   * End
+   *
+   * 기간의 마지막 거래일.
+   */
+  end: string;
+  /**
+   * High
+   */
+  high: number;
+  /**
+   * In Progress
+   *
+   * 기준일이 기간 중간이라 아직 끝나지 않은 봉. 표시만 한다.
+   */
+  in_progress: boolean;
+  /**
+   * Low
+   */
+  low: number;
+  /**
+   * Open
+   */
+  open: number;
+  /**
+   * Start
+   *
+   * 기간의 첫 거래일(봉 날짜).
+   */
+  start: string;
+};
+
+/**
+ * ChartCandlesBody
+ */
+export type ChartCandlesBody = {
+  /**
+   * Candles
+   */
+  candles: Array<ChartCandleBody>;
+  context: ChartContextBody;
+  /**
+   * Last Completed
+   *
+   * 마지막 완성 봉의 날짜.
+   */
+  last_completed: string | null;
+  timeframe: Timeframe;
+};
+
+/**
+ * ChartChannelCandidateBody
+ */
+export type ChartChannelCandidateBody = {
+  /**
+   * Created
+   *
+   * 세 기준점이 모두 확정된 봉의 날짜. 그 앞은 옅게 그린다.
+   */
+  created: string;
+  drawing: ChartDrawingBody;
+  /**
+   * Outside Ratio
+   *
+   * 기준점~구간 끝 종가 중 채널 밖 비율(0~1).
+   */
+  outside_ratio: number;
+  /**
+   * Span Bars
+   */
+  span_bars: number;
+  /**
+   * Width Atr
+   *
+   * 채널 폭 ÷ 구간 끝 ATR.
+   */
+  width_atr: number;
+};
+
+/**
+ * ChartChannelsBody
+ */
+export type ChartChannelsBody = {
+  /**
+   * Anchor Choices
+   *
+   * 첫 점(`first_anchor`)으로 고를 수 있는 점 — 구간 안에서 구간 끝까지 확정된 그 방향의 피벗(up: 저점, down: 고점).
+   */
+  anchor_choices: Array<ChartPivotBody>;
+  anchor_issue: AnchorIssue | null;
+  /**
+   * Anchor Issue Message
+   */
+  anchor_issue_message: string | null;
+  /**
+   * Candidates
+   *
+   * 순위순 앞 10개까지.
+   */
+  candidates: Array<ChartChannelCandidateBody>;
+  context: ChartContextBody;
+  direction: TrendDirection;
+  recommended_direction: TrendDirection | null;
+  record: ChartAutoRecordBody;
+  timeframe: Timeframe;
+  /**
+   * Total Candidates
+   */
+  total_candidates: number;
+  window: ChartWindowBody;
+};
+
+/**
+ * ChartConfluenceBody
+ */
+export type ChartConfluenceBody = {
+  /**
+   * Caution
+   */
+  caution: string;
+  context: ChartContextBody;
+  /**
+   * Groups
+   *
+   * 낮은 가격부터.
+   */
+  groups: Array<ChartConfluenceGroupBody>;
+  /**
+   * Rules
+   *
+   * 중첩을 세는 규칙 문장(backend가 완성).
+   */
+  rules: Array<string>;
+  /**
+   * Skipped Line Ids
+   *
+   * 기준점이 지금 계열 밖이라 넣지 못한 저장 선.
+   */
+  skipped_line_ids: Array<string>;
+  /**
+   * Tolerance
+   */
+  tolerance: number;
+};
+
+/**
+ * ChartConfluenceGroupBody
+ */
+export type ChartConfluenceGroupBody = {
+  /**
+   * High
+   */
+  high: number;
+  /**
+   * Kinds
+   */
+  kinds: Array<LineKind>;
+  /**
+   * Low
+   *
+   * 넓힌 좌표의 중첩 구간 하단(화면 가격).
+   */
+  low: number;
+  /**
+   * Members
+   */
+  members: Array<ChartConfluenceMemberBody>;
+};
+
+/**
+ * ChartConfluenceLineBody
+ */
+export type ChartConfluenceLineBody = {
+  /**
+   * Anchors
+   */
+  anchors: Array<ChartPointBody>;
+  kind: LineKind;
+  /**
+   * Levels
+   */
+  levels?: Array<number> | null;
+  /**
+   * Ref
+   */
+  ref: string;
+  timeframe: Timeframe;
+};
+
+/**
+ * ChartConfluenceMemberBody
+ */
+export type ChartConfluenceMemberBody = {
+  /**
+   * High
+   */
+  high: number;
+  kind: LineKind;
+  /**
+   * Level
+   */
+  level: number | null;
+  /**
+   * Low
+   */
+  low: number;
+  /**
+   * Ref
+   *
+   * 저장 선이면 line_id, 요청에 실은 선이면 그 ref.
+   */
+  ref: string;
+};
+
+/**
+ * ChartConfluenceRequestBody
+ *
+ * 저장 선 중 보이는 것은 서버가 넣는다. `lines`에는 저장하지 않은 보이는 선(자동 후보)만
+ * 싣는다 — 저장한 후보를 다시 실으면(ref = line_id) 그 요청 선은 빠진다.
+ */
+export type ChartConfluenceRequestBody = {
+  /**
+   * Include Mine
+   *
+   * 거짓이면 저장 선 중 내 선(source ≠ auto)을 빼고 자동 선만 넣는다.
+   */
+  include_mine?: boolean;
+  /**
+   * Instrument Code
+   */
+  instrument_code: string;
+  instrument_kind: InstrumentKind;
+  /**
+   * Lines
+   */
+  lines: Array<ChartConfluenceLineBody>;
+  /**
+   * Tolerance
+   */
+  tolerance?: number;
+};
+
+/**
+ * ChartContextBody
+ *
+ * 응답 공통 머리. `notice`는 연습용 데이터 안내 문장이다(실데이터면 null).
+ */
+export type ChartContextBody = {
+  /**
+   * As Of
+   *
+   * 원장의 최신 거래일(진행 중 봉 판정의 기준일).
+   */
+  as_of: string;
+  /**
+   * Current Price
+   *
+   * 현재가 — 기준일까지 원장 마지막 일봉 종가(화면 가격). 보이는 캔들 범위와 무관하다. 일봉이 없으면 null.
+   */
+  current_price: number | null;
+  instrument: ChartInstrumentBody;
+  /**
+   * Notice
+   */
+  notice: string | null;
+  /**
+   * Practice Data
+   */
+  practice_data: boolean;
+};
+
+/**
+ * ChartDrawingBody
+ */
+export type ChartDrawingBody = {
+  /**
+   * Anchors
+   *
+   * 선을 저장할 때 그대로 보내는 기준점(채널은 a·b·폭 기준점 순).
+   */
+  anchors: Array<ChartPointBody>;
+  /**
+   * Paths
+   */
+  paths: Array<ChartLevelPathBody>;
+};
+
+/**
+ * ChartErrorDetail
+ */
+export type ChartErrorDetail = {
+  /**
+   * Code
+   */
+  code:
+    | "chart.ledger.no_confirmed_session"
+    | "chart.series.no_completed_bars"
+    | "chart.window.incomplete"
+    | "chart.window.outside_series"
+    | "chart.window.reversed"
+    | "chart.params.invalid"
+    | "chart.line.anchor_count"
+    | "chart.line.price_invalid"
+    | "chart.line.levels_invalid"
+    | "chart.line.anchor_outside_series"
+    | "chart.line.anchor_in_progress"
+    | "chart.line.anchor_order"
+    | "chart.line.auto_record"
+    | "chart.line.auto_anchors_fixed"
+    | "chart.line.memo_too_long"
+    | "chart.confluence.duplicate_ref"
+    | "chart.request_invalid"
+    | "chart.instrument.not_found"
+    | "chart.line.not_found";
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * ChartErrorResponse
+ */
+export type ChartErrorResponse = {
+  detail: ChartErrorDetail;
+};
+
+/**
+ * ChartInstrumentBody
+ */
+export type ChartInstrumentBody = {
+  /**
+   * Code
+   *
+   * 종목은 티커, 지수는 `<index_class>:<index_name>`(예: KOSPI:코스피).
+   */
+  code: string;
+  /**
+   * Group
+   *
+   * 종목은 증권 종류(common·preferred·etf …), 지수는 시장 구분(KOSPI …).
+   */
+  group: string | null;
+  kind: InstrumentKind;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Tick Steps
+   *
+   * 한 호가 표(가격 구간 오름차순). 키보드로 선을 옮길 때 화면이 읽는다.
+   */
+  tick_steps: Array<ChartTickStepBody>;
+};
+
+/**
+ * ChartInstrumentSearchBody
+ */
+export type ChartInstrumentSearchBody = {
+  /**
+   * Instruments
+   */
+  instruments: Array<ChartInstrumentBody>;
+  /**
+   * Notice
+   */
+  notice: string | null;
+  /**
+   * Practice Data
+   */
+  practice_data: boolean;
+};
+
+/**
+ * ChartLevelPathBody
+ */
+export type ChartLevelPathBody = {
+  /**
+   * 마지막 완성 봉의 점. `end.price`가 마지막 완성 봉의 레벨 가격이다.
+   */
+  end: ChartPointBody;
+  /**
+   * Level
+   *
+   * 되돌림·채널 레벨 r. 수평선·띠는 null.
+   */
+  level: number | null;
+  /**
+   * 기준 봉(첫 기준점)의 점.
+   */
+  start: ChartPointBody;
+};
+
+/**
+ * ChartLineBody
+ */
+export type ChartLineBody = {
+  /**
+   * Anchors
+   */
+  anchors: Array<ChartPointBody>;
+  auto: ChartAutoRecordBody | null;
+  /**
+   * Created
+   *
+   * 자동 선의 생긴 날 — 저장한 판정 구간·파라미터로 다시 계산한다(그 앞은 옅게). 수동 선·기준점을 옮긴 복사본·지금과 다른 알고리즘 버전의 기록은 null.
+   */
+  created: string | null;
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Extend Right
+   */
+  extend_right: boolean;
+  /**
+   * Instrument Code
+   */
+  instrument_code: string;
+  instrument_kind: InstrumentKind;
+  /**
+   * 지금 계열로 그릴 수 없는 사유(그때 paths가 빈다).
+   */
+  issue: LineIssue | null;
+  kind: LineKind;
+  /**
+   * Levels
+   *
+   * null이면 기본 레벨.
+   */
+  levels: Array<number> | null;
+  /**
+   * Line Id
+   */
+  line_id: string;
+  /**
+   * Locked
+   */
+  locked: boolean;
+  /**
+   * Memo
+   */
+  memo: string;
+  /**
+   * Paths
+   */
+  paths: Array<ChartLevelPathBody>;
+  source: LineSource;
+  /**
+   * 선을 만든 주기. 기하는 이 주기로 계산한다.
+   */
+  timeframe: Timeframe;
+  /**
+   * Updated At
+   */
+  updated_at: string;
+  /**
+   * Visible
+   */
+  visible: boolean;
+};
+
+/**
+ * ChartLineEditBody
+ */
+export type ChartLineEditBody = {
+  /**
+   * Anchors
+   *
+   * 화면 좌표 기준점. 수평선 1~2개(2개는 띠), 되돌림 2개, 채널 3개.
+   */
+  anchors: Array<ChartPointBody>;
+  /**
+   * Extend Right
+   */
+  extend_right?: boolean;
+  /**
+   * Levels
+   */
+  levels?: Array<number> | null;
+  /**
+   * Locked
+   */
+  locked?: boolean;
+  /**
+   * Memo
+   */
+  memo?: string;
+  /**
+   * Visible
+   */
+  visible?: boolean;
+};
+
+/**
+ * ChartLinePreviewBody
+ *
+ * 저장 전 미리보기 — 저장 요청과 같은 초안의 기하 칸. 저장하지 않는다.
+ */
+export type ChartLinePreviewBody = {
+  /**
+   * Anchors
+   */
+  anchors: Array<ChartPointBody>;
+  /**
+   * Instrument Code
+   */
+  instrument_code: string;
+  instrument_kind: InstrumentKind;
+  kind: LineKind;
+  /**
+   * Levels
+   */
+  levels?: Array<number> | null;
+  timeframe: Timeframe;
+};
+
+/**
+ * ChartLinesBody
+ */
+export type ChartLinesBody = {
+  context: ChartContextBody;
+  /**
+   * Level Choices
+   *
+   * 화면이 켜고 끌 수 있게 보이는 레벨 칸(기본 레벨 + 선택 레벨 2.618).
+   */
+  level_choices: Array<number>;
+  /**
+   * Lines
+   */
+  lines: Array<ChartLineBody>;
+};
+
+/**
+ * ChartPivotBody
+ */
+export type ChartPivotBody = {
+  /**
+   * Bar Date
+   */
+  bar_date: string;
+  /**
+   * Confirmed Date
+   *
+   * 이 피벗이 확정된 봉의 날짜.
+   */
+  confirmed_date: string;
+  kind: PivotKind;
+  /**
+   * Price
+   */
+  price: number;
+};
+
+/**
+ * ChartPointBody
+ */
+export type ChartPointBody = {
+  /**
+   * Bar Date
+   *
+   * 그 주기 봉의 시작일.
+   */
+  bar_date: string;
+  /**
+   * Price
+   *
+   * 화면 가격(저장 좌표 × k).
+   */
+  price: number;
+};
+
+/**
+ * ChartRegimeBody
+ */
+export type ChartRegimeBody = {
+  /**
+   * Box Ratio
+   *
+   * 박스 비율 B. 판정 불가면 null.
+   */
+  box_ratio: number | null;
+  /**
+   * 추천 채널 방향. 상승·하락 판정만 있다.
+   */
+  channel_direction: TrendDirection | null;
+  context: ChartContextBody;
+  /**
+   * Ends Near Extreme
+   */
+  ends_near_extreme: boolean;
+  /**
+   * Pivot Rule
+   *
+   * 피벗 확정 규칙 문장(backend가 완성).
+   */
+  pivot_rule: string;
+  reason: RegimeReason | null;
+  /**
+   * Rules
+   *
+   * 판정 규칙 설명 문장(backend가 완성).
+   */
+  rules: Array<string>;
+  /**
+   * Sentence
+   *
+   * 판정 한 문장(backend가 완성).
+   */
+  sentence: string;
+  /**
+   * Starts Near Extreme
+   */
+  starts_near_extreme: boolean;
+  /**
+   * Strength
+   *
+   * 강도 S. 판정 불가면 null.
+   */
+  strength: number | null;
+  structure: Structure;
+  /**
+   * Structure Highs
+   */
+  structure_highs: Array<ChartPivotBody>;
+  /**
+   * Structure Lows
+   */
+  structure_lows: Array<ChartPivotBody>;
+  /**
+   * Suggestions
+   *
+   * 자동 제안 구간 칩(짧은·기본·긴 순).
+   */
+  suggestions: Array<ChartWindowSuggestionBody>;
+  timeframe: Timeframe;
+  verdict: RegimeVerdict;
+  /**
+   * Warnings
+   */
+  warnings: Array<string>;
+  window: ChartWindowBody;
+};
+
+/**
+ * ChartRegimeRecordBody
+ */
+export type ChartRegimeRecordBody = {
+  /**
+   * Strength
+   */
+  strength: number | null;
+  structure: Structure;
+  verdict: RegimeVerdict;
+};
+
+/**
+ * ChartRetracementBody
+ */
+export type ChartRetracementBody = {
+  context: ChartContextBody;
+  /**
+   * Created
+   *
+   * 두 기준점이 모두 확정된 봉의 날짜. 그 앞은 옅게 그린다.
+   */
+  created: string | null;
+  /**
+   * 기준점은 먼저 점(레벨 1)·나중 점(레벨 0) 순. 고를 스윙이 없으면 null.
+   */
+  drawing: ChartDrawingBody | null;
+  /**
+   * Message
+   */
+  message: string | null;
+  record: ChartAutoRecordBody;
+  swing: SwingChoice;
+  /**
+   * Swing Rules
+   *
+   * 기준 스윙마다 어떤 두 점을 고르는지(서버 문장).
+   */
+  swing_rules: Array<ChartSwingRuleBody>;
+  timeframe: Timeframe;
+  window: ChartWindowBody;
+};
+
+/**
+ * ChartSwingRuleBody
+ */
+export type ChartSwingRuleBody = {
+  /**
+   * Rule
+   */
+  rule: string;
+  swing: SwingChoice;
+};
+
+/**
+ * ChartTickStepBody
+ */
+export type ChartTickStepBody = {
+  /**
+   * Below
+   *
+   * 이 화면 가격 미만에 쓰는 호가. null이면 그 위 전부.
+   */
+  below: number | null;
+  /**
+   * Tick
+   */
+  tick: number;
+};
+
+/**
+ * ChartWindowBody
+ */
+export type ChartWindowBody = {
+  /**
+   * Bars
+   */
+  bars: number;
+  /**
+   * End
+   */
+  end: string;
+  source: WindowSource;
+  /**
+   * Start
+   */
+  start: string;
+};
+
+/**
+ * ChartWindowSuggestionBody
+ */
+export type ChartWindowSuggestionBody = {
+  /**
+   * Bars
+   */
+  bars: number;
+  /**
+   * Default
+   */
+  default: boolean;
+  /**
+   * End
+   *
+   * 모든 칩이 같은 날 — 마지막 완성 봉의 시작일.
+   */
+  end: string;
+  /**
+   * Start
+   */
+  start: string;
+};
+
+/**
+ * ChartZoneBody
+ */
+export type ChartZoneBody = {
+  /**
+   * Broken
+   */
+  broken: number;
+  /**
+   * 수평 띠 선(기준점 둘: 하단·상단, 기준 봉 = 가장 이른 구성 피벗).
+   */
+  drawing: ChartDrawingBody;
+  /**
+   * Formed
+   *
+   * 구간이 생긴 봉의 날짜. 그 앞은 옅게 그린다.
+   */
+  formed: string;
+  /**
+   * Held
+   */
+  held: number;
+  /**
+   * High
+   */
+  high: number;
+  /**
+   * Low
+   */
+  low: number;
+  /**
+   * Members
+   */
+  members: Array<ChartPivotBody>;
+  /**
+   * 현재가(기준일 종가) 기준 구분. 판정 구간을 과거로 옮겨도 지금 가격으로 정한다.
+   */
+  side: ZoneSide;
+  /**
+   * Touches
+   */
+  touches: number;
+};
+
+/**
+ * ChartZonesBody
+ */
+export type ChartZonesBody = {
+  /**
+   * Basis
+   */
+  basis: string;
+  context: ChartContextBody;
+  record: ChartAutoRecordBody;
+  /**
+   * Rules
+   *
+   * 묶기·접촉·구분·생긴 날 규칙 문장(backend가 완성).
+   */
+  rules: Array<string>;
+  timeframe: Timeframe;
+  window: ChartWindowBody;
+  /**
+   * Zones
+   *
+   * 위쪽 구간(상단 내림차순)부터.
+   */
+  zones: Array<ChartZoneBody>;
+};
 
 /**
  * ChatMessageView
@@ -1429,6 +2314,13 @@ export type ChoiceParameter = {
    */
   parameter_id: string;
 };
+
+/**
+ * ChosenBy
+ *
+ * 채널 방향을 누가 정했나: 국면 판정 추천을 따랐으면 recommendation, 바꿨으면 user_override.
+ */
+export type ChosenBy = "recommendation" | "user_override";
 
 /**
  * ClosedHolding
@@ -1954,6 +2846,45 @@ export type ContinuousScheduleProvenance = {
    * Transitions
    */
   transitions: Array<SelectionTransition>;
+};
+
+/**
+ * CreateChartLineBody
+ */
+export type CreateChartLineBody = {
+  /**
+   * Anchors
+   */
+  anchors: Array<ChartPointBody>;
+  auto?: ChartAutoRecordBody | null;
+  /**
+   * Extend Right
+   */
+  extend_right?: boolean;
+  /**
+   * Instrument Code
+   */
+  instrument_code: string;
+  instrument_kind: InstrumentKind;
+  kind: LineKind;
+  /**
+   * Levels
+   */
+  levels?: Array<number> | null;
+  /**
+   * Locked
+   */
+  locked?: boolean;
+  /**
+   * Memo
+   */
+  memo?: string;
+  source: LineSource;
+  timeframe: Timeframe;
+  /**
+   * Visible
+   */
+  visible?: boolean;
 };
 
 /**
@@ -2638,9 +3569,6 @@ export type ExperimentAdmissionErrorResponse = {
     | ({
         code: "backtest.run.environment_required";
       } & BacktestEnvironmentRequiredDetail)
-    | ({
-        code: "backtest.run.research_window_violation";
-      } & BacktestResearchWindowViolationDetail)
     | ({
         code: "backtest.run.parameter_invalid";
       } & BacktestParameterInvalidDetail)
@@ -3843,6 +4771,104 @@ export type FloatParameter = {
 };
 
 /**
+ * FlowCardBody
+ */
+export type FlowCardBody = {
+  coverage: FlowCoverageBody | null;
+  /**
+   * Days
+   */
+  days: Array<FlowDayBody>;
+  issue: CardIssueBody | null;
+  market: FlowMarket;
+  /**
+   * Totals
+   */
+  totals: Array<FlowTotalBody>;
+};
+
+/**
+ * FlowCoverageBody
+ */
+export type FlowCoverageBody = {
+  /**
+   * Grid Securities
+   *
+   * 합산 대상 종목 수(ETF·우선주 제외).
+   */
+  grid_securities: number;
+  /**
+   * Measured Securities
+   *
+   * 그중 값이 있는 종목 수.
+   */
+  measured_securities: number;
+  /**
+   * Mktcap Share
+   *
+   * 측정 종목의 시가총액 비중(0~1).
+   */
+  mktcap_share: number;
+  /**
+   * Session
+   */
+  session: string;
+};
+
+/**
+ * FlowDayBody
+ */
+export type FlowDayBody = {
+  /**
+   * Amounts
+   */
+  amounts: Array<InvestorAmountBody>;
+  /**
+   * Session
+   */
+  session: string;
+};
+
+/**
+ * FlowMarket
+ */
+export type FlowMarket = "KOSPI" | "KOSDAQ";
+
+/**
+ * FlowPeriod
+ */
+export type FlowPeriod = "day" | "five_sessions" | "twenty_sessions";
+
+/**
+ * FlowTotalBody
+ */
+export type FlowTotalBody = {
+  /**
+   * Amounts
+   */
+  amounts: Array<InvestorAmountBody>;
+  /**
+   * End
+   */
+  end: string;
+  period: FlowPeriod;
+  /**
+   * Sessions
+   */
+  sessions: number;
+  /**
+   * Start
+   */
+  start: string;
+  /**
+   * Summary
+   *
+   * 누가 더 사고 팔았는지 한 문장(backend 가 완성).
+   */
+  summary: string;
+};
+
+/**
  * FrozenWindowChoice
  */
 export type FrozenWindowChoice = {
@@ -4017,6 +5043,78 @@ export type HoldingsOverview = {
 export type ImpactModel = "fixed_bps" | "sqrt";
 
 /**
+ * IndexCardBody
+ */
+export type IndexCardBody = {
+  /**
+   * Index Id
+   */
+  index_id: string;
+  /**
+   * Index Name
+   */
+  index_name: string;
+  issue: CardIssueBody | null;
+  summary: IndexSummaryBody | null;
+};
+
+/**
+ * IndexPointBody
+ */
+export type IndexPointBody = {
+  /**
+   * Close
+   */
+  close: number;
+  /**
+   * Session
+   */
+  session: string;
+};
+
+/**
+ * IndexSummaryBody
+ */
+export type IndexSummaryBody = {
+  /**
+   * Change
+   */
+  change: number | null;
+  /**
+   * Change Pct
+   */
+  change_pct: number | null;
+  /**
+   * Close
+   */
+  close: number;
+  /**
+   * High Close
+   *
+   * 선(history) 안의 종가 최고. 당일 고가가 아니다.
+   */
+  high_close: number;
+  /**
+   * History
+   */
+  history: Array<IndexPointBody>;
+  /**
+   * Low Close
+   *
+   * 선(history) 안의 종가 최저. 당일 저가가 아니다.
+   */
+  low_close: number;
+  /**
+   * Session
+   */
+  session: string;
+  /**
+   * Value Krw
+   */
+  value_krw: number | null;
+};
+
+/**
  * InlineDraft
  *
  * Use an unsaved typed spec while recording its authoring-source hash when known.
@@ -4035,6 +5133,11 @@ export type InlineDraft = {
   source_hash?: string | null;
   spec: StrategySpec;
 };
+
+/**
+ * InstrumentKind
+ */
+export type InstrumentKind = "stock" | "index";
 
 /**
  * IntegerParameter
@@ -4065,6 +5168,50 @@ export type IntegerParameter = {
    */
   step?: number;
 };
+
+/**
+ * Investor
+ */
+export type Investor =
+  | "individual"
+  | "foreign"
+  | "institution"
+  | "other_corporation"
+  | "resident_foreign"
+  | "financial_investment"
+  | "pension"
+  | "investment_trust"
+  | "private_equity"
+  | "insurance"
+  | "bank"
+  | "other_financial"
+  | "government";
+
+/**
+ * InvestorAmountBody
+ */
+export type InvestorAmountBody = {
+  /**
+   * Amount Krw
+   *
+   * 순매수(산 금액 − 판 금액), 원. 반올림하지 않은 합.
+   */
+  amount_krw: number;
+  /**
+   * 화면 묶음: 막대 네 줄(main)·기관 세부(institution_part)·각주(footnote).
+   */
+  group: InvestorGroup;
+  investor: Investor;
+};
+
+/**
+ * InvestorGroup
+ *
+ * 주체의 묶음: 네 주체(합하면 내외국인과 함께 0)·기관 세부(합이 기관)·그 밖(내외국인).
+ *
+ * 응답이 주체마다 싣는다 — 화면은 묶음을 다시 적지 않는다.
+ */
+export type InvestorGroup = "main" | "institution_part" | "footnote";
 
 /**
  * KiwoomMockConnectionBody
@@ -4099,6 +5246,79 @@ export type KiwoomMockConnectionCheckBody = {
    */
   message: string;
   outcome: ConnectionOutcome;
+};
+
+/**
+ * LedgerRefreshBody
+ */
+export type LedgerRefreshBody = {
+  active_work: ActiveWorkBody | null;
+  /**
+   * Can Start
+   */
+  can_start: boolean;
+  code: RefreshCode;
+  failure: RefreshFailure | null;
+  /**
+   * Finished At
+   */
+  finished_at: string | null;
+  /**
+   * 마지막으로 끝난 받기의 결과(finished_at 과 짝). 지금 code 와 다를 수 있다.
+   */
+  last_outcome: RefreshOutcome | null;
+  /**
+   * Message
+   *
+   * 지금 상태를 말하는 한 문장(backend 가 완성).
+   */
+  message: string;
+  /**
+   * Needs Check
+   *
+   * 서버 판 확인이 오래돼 다시 확인할 때다.
+   */
+  needs_check: boolean;
+  /**
+   * Outcome Message
+   *
+   * 그 결과의 문장(한글). 지금 상태 문장 message 와 다를 수 있다.
+   */
+  outcome_message: string | null;
+  progress: SyncProgressBody | null;
+  reason: UnavailableReason | null;
+  /**
+   * Refreshing
+   *
+   * 받거나 반영하는 중인가. 이 동안 계산 시작은 409 data.refreshing.
+   */
+  refreshing: boolean;
+  remote: RemoteCheckBody;
+  /**
+   * Started At
+   */
+  started_at: string | null;
+};
+
+/**
+ * LedgerRefreshErrorDetail
+ */
+export type LedgerRefreshErrorDetail = {
+  /**
+   * Code
+   */
+  code: "ledger_refresh.rejected" | "data.refreshing";
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * LedgerRefreshErrorResponse
+ */
+export type LedgerRefreshErrorResponse = {
+  detail: LedgerRefreshErrorDetail;
 };
 
 /**
@@ -4329,9 +5549,78 @@ export type LibraryVisibilityBody = {
 };
 
 /**
+ * LineIssue
+ *
+ * 저장 선을 지금 계열로 그릴 수 없는 사유(그때 `paths`가 빈다).
+ */
+export type LineIssue =
+  "no_completed_bars" | "anchor_outside_series" | "anchor_order";
+
+/**
+ * LineKind
+ */
+export type LineKind = "hline" | "fib_retracement" | "fib_channel";
+
+/**
+ * LineSource
+ *
+ * 선의 출처: 손으로 그었으면 manual, 자동 후보를 그대로 저장했으면 auto, 자동 후보를 내 선으로
+ * 옮겨 고칠 수 있게 했으면 auto_copied다. auto·auto_copied는 자동 기록(알고리즘 버전·파라미터·판정
+ * 구간)을 함께 저장한다.
+ */
+export type LineSource = "manual" | "auto" | "auto_copied";
+
+/**
  * Market
  */
 export type Market = "KRX";
+
+/**
+ * MarketErrorDetail
+ */
+export type MarketErrorDetail = {
+  /**
+   * Code
+   */
+  code: "market.sector.not_found";
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * MarketErrorResponse
+ */
+export type MarketErrorResponse = {
+  detail: MarketErrorDetail;
+};
+
+/**
+ * MarketOverviewBody
+ */
+export type MarketOverviewBody = {
+  /**
+   * Flows
+   */
+  flows: Array<FlowCardBody>;
+  /**
+   * Indices
+   */
+  indices: Array<IndexCardBody>;
+  /**
+   * Message
+   */
+  message: string | null;
+  sectors: SectorCardBody | null;
+  /**
+   * Session
+   *
+   * 카드 날짜 중 가장 이른 장.
+   */
+  session: string | null;
+  status: OverviewStatus;
+};
 
 /**
  * MarketReferencePoint
@@ -4400,6 +5689,31 @@ export type MarketReferenceSeries = {
  * MarketReferenceStatus
  */
 export type MarketReferenceStatus = "available" | "not_available";
+
+/**
+ * MarketSectorBody
+ */
+export type MarketSectorBody = {
+  group: SectorGroupBody | null;
+  /**
+   * Message
+   */
+  message: string | null;
+  parent: SectorGroupBody | null;
+  /**
+   * Securities
+   */
+  securities: Array<SecurityMoveBody>;
+  /**
+   * Session
+   */
+  session: string | null;
+  /**
+   * Snapshot Date
+   */
+  snapshot_date: string | null;
+  status: OverviewStatus;
+};
 
 /**
  * MetricCategory
@@ -4654,6 +5968,11 @@ export type OutputTypeRule =
   | "boolean_series";
 
 /**
+ * OverviewStatus
+ */
+export type OverviewStatus = "available" | "practice_data";
+
+/**
  * Page
  */
 export type PageBacktestRunSummary = {
@@ -4823,6 +6142,11 @@ export type ParameterNode = {
  * 쪽이라, 옛 실행 설정과 견주는 선택지로만 남기고 결과에 경고를 붙인다.
  */
 export type ParticipationBasis = "session_volume" | "adv20";
+
+/**
+ * PivotKind
+ */
+export type PivotKind = "high" | "low";
 
 /**
  * PortfolioCandidateTrace
@@ -5093,10 +6417,7 @@ export type PortfolioUnprocessableResponse = {
       } & BacktestParameterInvalidDetail)
     | ({
         code: "backtest.run.environment_required";
-      } & BacktestEnvironmentRequiredDetail)
-    | ({
-        code: "backtest.run.research_window_violation";
-      } & BacktestResearchWindowViolationDetail);
+      } & BacktestEnvironmentRequiredDetail);
 };
 
 /**
@@ -5671,6 +6992,90 @@ export type RawTrade = {
  */
 export type RebalanceFrequency =
   "every_n_sessions" | "weekly" | "monthly" | "quarterly";
+
+/**
+ * RefreshCode
+ */
+export type RefreshCode =
+  | "unavailable"
+  | "locked"
+  | "busy_work"
+  | "idle"
+  | "running"
+  | "applying"
+  | "succeeded"
+  | "failed"
+  | "partial";
+
+/**
+ * RefreshFailure
+ *
+ * `failed`(아무것도 반영하지 않음)·`partial`(일부만 바뀜)의 갈래.
+ */
+export type RefreshFailure =
+  | "connect"
+  | "transfer"
+  | "disk"
+  | "locked"
+  | "unexpected"
+  | "mismatch"
+  | "unverified"
+  | "apply"
+  | "tables_failed"
+  | "catalog";
+
+/**
+ * RefreshOutcome
+ *
+ * 끝난 받기의 결과. 지금 상태(`code`)가 바뀌어도(계산 시작·잠금) 그대로 남는다.
+ */
+export type RefreshOutcome = "succeeded" | "failed" | "partial";
+
+/**
+ * RegimeReason
+ *
+ * 판정 불가·보류의 사유.
+ */
+export type RegimeReason =
+  "too_few_bars" | "degenerate" | "weak_strength" | "structure_mismatch";
+
+/**
+ * RegimeVerdict
+ */
+export type RegimeVerdict =
+  "up" | "down" | "box" | "unclear" | "hold" | "undecidable";
+
+/**
+ * RemoteCheckBody
+ */
+export type RemoteCheckBody = {
+  /**
+   * Checked At
+   */
+  checked_at: string | null;
+  /**
+   * Download Bytes
+   */
+  download_bytes: number;
+  /**
+   * In Build Window
+   *
+   * 서버가 지금 데이터를 만드는 시간인가.
+   */
+  in_build_window: boolean;
+  /**
+   * New Tables
+   *
+   * 서버에 새 판본이 있는 데이터 수.
+   */
+  new_tables: number;
+  state: RemoteState;
+};
+
+/**
+ * RemoteState
+ */
+export type RemoteState = "behind" | "up_to_date" | "unknown";
 
 /**
  * RequestValidationIssue
@@ -6624,6 +8029,95 @@ export type SearchSpec = {
 };
 
 /**
+ * SectorCardBody
+ */
+export type SectorCardBody = {
+  issue: CardIssueBody | null;
+  sector_map: SectorMapBody | null;
+};
+
+/**
+ * SectorGroupBody
+ */
+export type SectorGroupBody = {
+  /**
+   * Code
+   */
+  code: string;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Return Pct
+   */
+  return_pct: number | null;
+  /**
+   * Return Weight Krw
+   *
+   * 등락 계산에 든(거래 있는) 종목의 같은 가중 합.
+   */
+  return_weight_krw: number;
+  /**
+   * Securities
+   */
+  securities: number;
+  /**
+   * Size Weight Krw
+   *
+   * 유동주식수 × 전날 종가의 합. 칸 크기와 등락 가중이 같은 값이다.
+   */
+  size_weight_krw: number;
+  /**
+   * Untraded
+   *
+   * 그날 거래가 없어 등락에서 뺀 종목 수.
+   */
+  untraded: number;
+};
+
+/**
+ * SectorMapBody
+ */
+export type SectorMapBody = {
+  /**
+   * Parents
+   */
+  parents: Array<SectorParentBody>;
+  /**
+   * Securities
+   */
+  securities: number;
+  /**
+   * Session
+   *
+   * 등락을 잰 장.
+   */
+  session: string;
+  /**
+   * Snapshot Date
+   *
+   * 업종 분류·유동주식수 스냅샷 날짜(주 1회).
+   */
+  snapshot_date: string;
+  /**
+   * Untraded
+   */
+  untraded: number;
+};
+
+/**
+ * SectorParentBody
+ */
+export type SectorParentBody = {
+  /**
+   * Children
+   */
+  children: Array<SectorGroupBody>;
+  group: SectorGroupBody;
+};
+
+/**
  * SecurityFillRow
  */
 export type SecurityFillRow = {
@@ -6673,6 +8167,28 @@ export type SecurityLabel = {
    * Ticker
    */
   ticker: string | null;
+};
+
+/**
+ * SecurityMoveBody
+ */
+export type SecurityMoveBody = {
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Return Pct
+   */
+  return_pct: number | null;
+  /**
+   * Size Weight Krw
+   */
+  size_weight_krw: number;
+  /**
+   * Ticker
+   */
+  ticker: string;
 };
 
 /**
@@ -8012,6 +9528,51 @@ export type StrategyValidation = {
 };
 
 /**
+ * Structure
+ */
+export type Structure = "up" | "down" | "mixed" | "insufficient";
+
+/**
+ * SwingChoice
+ */
+export type SwingChoice =
+  "range_extremes" | "latest_major" | "latest_confirmed";
+
+/**
+ * SyncProgressBody
+ */
+export type SyncProgressBody = {
+  /**
+   * Bytes Done
+   */
+  bytes_done: number;
+  /**
+   * Bytes Total
+   */
+  bytes_total: number | null;
+  stage: SyncStage;
+  /**
+   * Stage Started At
+   */
+  stage_started_at: string | null;
+  /**
+   * Tables Done
+   */
+  tables_done: number;
+  /**
+   * Tables Total
+   *
+   * 받을 데이터 수. 받기 단계만 안다.
+   */
+  tables_total: number | null;
+};
+
+/**
+ * SyncStage
+ */
+export type SyncStage = "download" | "catalog" | "verify" | "done";
+
+/**
  * SynthesizedNode
  *
  * 문서에 줄이 없는, compile 이 붙인 노드 표식(P3-01, Phase 2 감사 #13).
@@ -8194,6 +9755,11 @@ export type TimeSeriesNode = {
  */
 export type TimeSeriesOperator =
   "mean" | "std" | "momentum" | "delta" | "min" | "max";
+
+/**
+ * Timeframe
+ */
+export type Timeframe = "day" | "week" | "month";
 
 /**
  * TokenTotalsView
@@ -8434,10 +10000,7 @@ export type TraceUnprocessableResponse = {
       } & BacktestParameterInvalidDetail)
     | ({
         code: "backtest.run.environment_required";
-      } & BacktestEnvironmentRequiredDetail)
-    | ({
-        code: "backtest.run.research_window_violation";
-      } & BacktestResearchWindowViolationDetail);
+      } & BacktestEnvironmentRequiredDetail);
 };
 
 /**
@@ -8478,6 +10041,11 @@ export type TradeSessionSummary = {
 };
 
 /**
+ * TrendDirection
+ */
+export type TrendDirection = "up" | "down";
+
+/**
  * TrialAttempt
  *
  * trial 의 실행 시도 하나. 배정되면 `run_id`, 접수가 거절되면 거절 코드와 문장이 있다.
@@ -8500,7 +10068,6 @@ export type TrialAttempt = {
    */
   error_code?:
     | "backtest.run.environment_required"
-    | "backtest.run.research_window_violation"
     | "backtest.run.parameter_invalid"
     | "backtest.run.invalid"
     | "backtest.strategy.not_found"
@@ -8558,10 +10125,6 @@ export type TrialGroup = {
  * `lineage_id` 는 합친 뒤 남은 계열이고 `merged_lineage_ids` 는 거기 합쳐진 계열이다.
  */
 export type TrialLedger = {
-  /**
-   * Blocked
-   */
-  blocked: Array<BlockedTrialAttempt>;
   /**
    * Lineage Id
    */
@@ -8816,6 +10379,14 @@ export type UnaryNode = {
  * UnaryOperator
  */
 export type UnaryOperator = "negate" | "lag";
+
+/**
+ * UnavailableReason
+ *
+ * 앱에서 받을 수 없는 이유. 동기화 도구를 찾는 쪽(어댑터·조립)이 만든다.
+ */
+export type UnavailableReason =
+  "practice_data" | "not_configured" | "root_mismatch" | "sync_tool_missing";
 
 /**
  * UnitRule
@@ -9242,7 +10813,6 @@ export type WindowPick = {
    */
   error_code?:
     | "backtest.run.environment_required"
-    | "backtest.run.research_window_violation"
     | "backtest.run.parameter_invalid"
     | "backtest.run.invalid"
     | "backtest.strategy.not_found"
@@ -9303,6 +10873,19 @@ export type WindowSelection = {
  */
 export type WindowSelectionRule =
   "train_sharpe_max" | "neighbor_mean_sharpe_max";
+
+/**
+ * WindowSource
+ *
+ * 판정 구간의 출처. 자동 제안 칩 길이 그대로(마지막 완성 봉에서 끝남)면 preset, 그 밖은 모두
+ * user다 — 테두리를 끌거나 날짜를 고친 구간도, 패널이 처음 채운 화면 기간도 제안 구간이 아니다.
+ */
+export type WindowSource = "preset" | "user";
+
+/**
+ * ZoneSide
+ */
+export type ZoneSide = "resistance" | "support" | "straddle";
 
 /**
  * CreateProviderProfileRequest
@@ -11934,6 +13517,120 @@ export type GetHealthResponses = {
 
 export type GetHealthResponse = GetHealthResponses[keyof GetHealthResponses];
 
+export type GetLedgerRefreshData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/ledger-refresh";
+};
+
+export type GetLedgerRefreshResponses = {
+  /**
+   * Successful Response
+   */
+  200: LedgerRefreshBody;
+};
+
+export type GetLedgerRefreshResponse =
+  GetLedgerRefreshResponses[keyof GetLedgerRefreshResponses];
+
+export type StartLedgerRefreshData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/ledger-refresh";
+};
+
+export type StartLedgerRefreshErrors = {
+  /**
+   * Conflict
+   */
+  409: LedgerRefreshErrorResponse;
+};
+
+export type StartLedgerRefreshError =
+  StartLedgerRefreshErrors[keyof StartLedgerRefreshErrors];
+
+export type StartLedgerRefreshResponses = {
+  /**
+   * Successful Response
+   */
+  202: LedgerRefreshBody;
+};
+
+export type StartLedgerRefreshResponse =
+  StartLedgerRefreshResponses[keyof StartLedgerRefreshResponses];
+
+export type CheckLedgerRefreshData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/ledger-refresh/check";
+};
+
+export type CheckLedgerRefreshResponses = {
+  /**
+   * Successful Response
+   */
+  200: LedgerRefreshBody;
+};
+
+export type CheckLedgerRefreshResponse =
+  CheckLedgerRefreshResponses[keyof CheckLedgerRefreshResponses];
+
+export type GetMarketOverviewData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/market/overview";
+};
+
+export type GetMarketOverviewResponses = {
+  /**
+   * Successful Response
+   */
+  200: MarketOverviewBody;
+};
+
+export type GetMarketOverviewResponse =
+  GetMarketOverviewResponses[keyof GetMarketOverviewResponses];
+
+export type GetMarketSectorData = {
+  body?: never;
+  path: {
+    /**
+     * Wics L2 Cd
+     */
+    wics_l2_cd: string;
+  };
+  query?: never;
+  url: "/api/v1/market/sectors/{wics_l2_cd}";
+};
+
+export type GetMarketSectorErrors = {
+  /**
+   * Not Found
+   */
+  404: MarketErrorResponse;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetMarketSectorError =
+  GetMarketSectorErrors[keyof GetMarketSectorErrors];
+
+export type GetMarketSectorResponses = {
+  /**
+   * Successful Response
+   */
+  200: MarketSectorBody;
+};
+
+export type GetMarketSectorResponse =
+  GetMarketSectorResponses[keyof GetMarketSectorResponses];
+
 export type PreviewPortfolioData = {
   body: PortfolioPreviewRequest;
   path?: never;
@@ -12010,6 +13707,605 @@ export type GetCredentialsFileResponses = {
 
 export type GetCredentialsFileResponse =
   GetCredentialsFileResponses[keyof GetCredentialsFileResponses];
+
+export type GetChartCandlesData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * stock 또는 index.
+     */
+    kind: InstrumentKind;
+    /**
+     * Code
+     *
+     * 종목 티커 또는 지수 코드.
+     */
+    code: string;
+    timeframe: Timeframe;
+    /**
+     * Start
+     */
+    start?: string | null;
+    /**
+     * End
+     */
+    end?: string | null;
+  };
+  url: "/api/v1/stock-chart/candles";
+};
+
+export type GetChartCandlesErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type GetChartCandlesError =
+  GetChartCandlesErrors[keyof GetChartCandlesErrors];
+
+export type GetChartCandlesResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartCandlesBody;
+};
+
+export type GetChartCandlesResponse =
+  GetChartCandlesResponses[keyof GetChartCandlesResponses];
+
+export type GetChartChannelsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * stock 또는 index.
+     */
+    kind: InstrumentKind;
+    /**
+     * Code
+     *
+     * 종목 티커 또는 지수 코드.
+     */
+    code: string;
+    timeframe: Timeframe;
+    direction: TrendDirection;
+    /**
+     * First Anchor
+     *
+     * 첫 점(기준점 a) 봉 날짜. 없으면 모든 쌍을 찾는다.
+     */
+    first_anchor?: string | null;
+    /**
+     * Window Start
+     *
+     * 판정·분석 구간 시작 봉 날짜.
+     */
+    window_start?: string | null;
+    /**
+     * Window End
+     *
+     * 판정·분석 구간 끝 봉 날짜.
+     */
+    window_end?: string | null;
+    /**
+     * Candidate Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    candidate_sensitivity?: number | null;
+    /**
+     * Structure Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    structure_sensitivity?: number | null;
+    /**
+     * Levels
+     *
+     * 그릴 레벨 목록(되풀이 칸). 없으면 종류별 기본 — 채널 [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.618], 되돌림 [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0].
+     */
+    levels?: Array<number> | null;
+  };
+  url: "/api/v1/stock-chart/channels";
+};
+
+export type GetChartChannelsErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type GetChartChannelsError =
+  GetChartChannelsErrors[keyof GetChartChannelsErrors];
+
+export type GetChartChannelsResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartChannelsBody;
+};
+
+export type GetChartChannelsResponse =
+  GetChartChannelsResponses[keyof GetChartChannelsResponses];
+
+export type FindChartConfluenceData = {
+  body: ChartConfluenceRequestBody;
+  path?: never;
+  query?: never;
+  url: "/api/v1/stock-chart/confluence";
+};
+
+export type FindChartConfluenceErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type FindChartConfluenceError =
+  FindChartConfluenceErrors[keyof FindChartConfluenceErrors];
+
+export type FindChartConfluenceResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartConfluenceBody;
+};
+
+export type FindChartConfluenceResponse =
+  FindChartConfluenceResponses[keyof FindChartConfluenceResponses];
+
+export type SearchChartInstrumentsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Query
+     *
+     * 이름·티커·지수명(포함 검색).
+     */
+    query: string;
+    /**
+     * Limit
+     *
+     * 1 ~ 50.
+     */
+    limit?: number;
+  };
+  url: "/api/v1/stock-chart/instruments";
+};
+
+export type SearchChartInstrumentsErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type SearchChartInstrumentsError =
+  SearchChartInstrumentsErrors[keyof SearchChartInstrumentsErrors];
+
+export type SearchChartInstrumentsResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartInstrumentSearchBody;
+};
+
+export type SearchChartInstrumentsResponse =
+  SearchChartInstrumentsResponses[keyof SearchChartInstrumentsResponses];
+
+export type ListChartLinesData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * stock 또는 index.
+     */
+    kind: InstrumentKind;
+    /**
+     * Code
+     *
+     * 종목 티커 또는 지수 코드.
+     */
+    code: string;
+  };
+  url: "/api/v1/stock-chart/lines";
+};
+
+export type ListChartLinesErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type ListChartLinesError =
+  ListChartLinesErrors[keyof ListChartLinesErrors];
+
+export type ListChartLinesResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartLinesBody;
+};
+
+export type ListChartLinesResponse =
+  ListChartLinesResponses[keyof ListChartLinesResponses];
+
+export type CreateChartLineData = {
+  body: CreateChartLineBody;
+  path?: never;
+  query?: never;
+  url: "/api/v1/stock-chart/lines";
+};
+
+export type CreateChartLineErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type CreateChartLineError =
+  CreateChartLineErrors[keyof CreateChartLineErrors];
+
+export type CreateChartLineResponses = {
+  /**
+   * Successful Response
+   */
+  201: ChartLineBody;
+};
+
+export type CreateChartLineResponse =
+  CreateChartLineResponses[keyof CreateChartLineResponses];
+
+export type PreviewChartLineData = {
+  body: ChartLinePreviewBody;
+  path?: never;
+  query?: never;
+  url: "/api/v1/stock-chart/lines/preview";
+};
+
+export type PreviewChartLineErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type PreviewChartLineError =
+  PreviewChartLineErrors[keyof PreviewChartLineErrors];
+
+export type PreviewChartLineResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartDrawingBody;
+};
+
+export type PreviewChartLineResponse =
+  PreviewChartLineResponses[keyof PreviewChartLineResponses];
+
+export type DeleteChartLineData = {
+  body?: never;
+  path: {
+    /**
+     * Line Id
+     */
+    line_id: string;
+  };
+  query?: never;
+  url: "/api/v1/stock-chart/lines/{line_id}";
+};
+
+export type DeleteChartLineErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type DeleteChartLineError =
+  DeleteChartLineErrors[keyof DeleteChartLineErrors];
+
+export type DeleteChartLineResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type DeleteChartLineResponse =
+  DeleteChartLineResponses[keyof DeleteChartLineResponses];
+
+export type UpdateChartLineData = {
+  body: ChartLineEditBody;
+  path: {
+    /**
+     * Line Id
+     */
+    line_id: string;
+  };
+  query?: never;
+  url: "/api/v1/stock-chart/lines/{line_id}";
+};
+
+export type UpdateChartLineErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type UpdateChartLineError =
+  UpdateChartLineErrors[keyof UpdateChartLineErrors];
+
+export type UpdateChartLineResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartLineBody;
+};
+
+export type UpdateChartLineResponse =
+  UpdateChartLineResponses[keyof UpdateChartLineResponses];
+
+export type GetChartRegimeData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * stock 또는 index.
+     */
+    kind: InstrumentKind;
+    /**
+     * Code
+     *
+     * 종목 티커 또는 지수 코드.
+     */
+    code: string;
+    timeframe: Timeframe;
+    /**
+     * Window Start
+     *
+     * 판정·분석 구간 시작 봉 날짜.
+     */
+    window_start?: string | null;
+    /**
+     * Window End
+     *
+     * 판정·분석 구간 끝 봉 날짜.
+     */
+    window_end?: string | null;
+    /**
+     * Candidate Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    candidate_sensitivity?: number | null;
+    /**
+     * Structure Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    structure_sensitivity?: number | null;
+  };
+  url: "/api/v1/stock-chart/regime";
+};
+
+export type GetChartRegimeErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type GetChartRegimeError =
+  GetChartRegimeErrors[keyof GetChartRegimeErrors];
+
+export type GetChartRegimeResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartRegimeBody;
+};
+
+export type GetChartRegimeResponse =
+  GetChartRegimeResponses[keyof GetChartRegimeResponses];
+
+export type GetChartRetracementData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * stock 또는 index.
+     */
+    kind: InstrumentKind;
+    /**
+     * Code
+     *
+     * 종목 티커 또는 지수 코드.
+     */
+    code: string;
+    timeframe: Timeframe;
+    swing: SwingChoice;
+    /**
+     * Window Start
+     *
+     * 판정·분석 구간 시작 봉 날짜.
+     */
+    window_start?: string | null;
+    /**
+     * Window End
+     *
+     * 판정·분석 구간 끝 봉 날짜.
+     */
+    window_end?: string | null;
+    /**
+     * Candidate Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    candidate_sensitivity?: number | null;
+    /**
+     * Structure Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    structure_sensitivity?: number | null;
+    /**
+     * Levels
+     *
+     * 그릴 레벨 목록(되풀이 칸). 없으면 종류별 기본 — 채널 [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.618], 되돌림 [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0].
+     */
+    levels?: Array<number> | null;
+  };
+  url: "/api/v1/stock-chart/retracement";
+};
+
+export type GetChartRetracementErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type GetChartRetracementError =
+  GetChartRetracementErrors[keyof GetChartRetracementErrors];
+
+export type GetChartRetracementResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartRetracementBody;
+};
+
+export type GetChartRetracementResponse =
+  GetChartRetracementResponses[keyof GetChartRetracementResponses];
+
+export type GetChartZonesData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * stock 또는 index.
+     */
+    kind: InstrumentKind;
+    /**
+     * Code
+     *
+     * 종목 티커 또는 지수 코드.
+     */
+    code: string;
+    timeframe: Timeframe;
+    /**
+     * Window Start
+     *
+     * 판정·분석 구간 시작 봉 날짜.
+     */
+    window_start?: string | null;
+    /**
+     * Window End
+     *
+     * 판정·분석 구간 끝 봉 날짜.
+     */
+    window_end?: string | null;
+    /**
+     * Width Atr
+     *
+     * 묶는 폭 k_z(tol = k_z·ATR/종가).
+     */
+    width_atr?: number | null;
+    /**
+     * Min Touches
+     */
+    min_touches?: number | null;
+    /**
+     * Candidate Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    candidate_sensitivity?: number | null;
+    /**
+     * Structure Sensitivity
+     *
+     * 피벗 민감도 k(× ATR). 범위는 domain이 검사한다.
+     */
+    structure_sensitivity?: number | null;
+  };
+  url: "/api/v1/stock-chart/zones";
+};
+
+export type GetChartZonesErrors = {
+  /**
+   * Not Found
+   */
+  404: ChartErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ChartErrorResponse;
+};
+
+export type GetChartZonesError = GetChartZonesErrors[keyof GetChartZonesErrors];
+
+export type GetChartZonesResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChartZonesBody;
+};
+
+export type GetChartZonesResponse =
+  GetChartZonesResponses[keyof GetChartZonesResponses];
 
 export type ListStrategiesData = {
   body?: never;

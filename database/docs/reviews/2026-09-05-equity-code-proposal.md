@@ -27,7 +27,7 @@
 | 1단계 입력 stage 컬럼 실명 (RULES 덤프로 확인) | `stg_listing_daily`(date·ticker·isin·name·list_date·market·secugrp·sect_tp·stkcert_tp·par_value_krw·list_shrs + extra `par_value_kind`) · `stg_index_daily`(index_class·index_name·date·**`close_idx`**…) · `stg_corp_map`(corp_code·ticker·corp_name_current) · `stg_company`(acc_mt·`induty_code_current`) · `stg_delisted_master`(ticker·`lstg_abol_dt`…) · `stg_master_daily`(extra `is_admin_issue`·`is_trade_halt`·`is_liquidation`, coverage_from 2026-09-01) · `stg_disclosure`(rcept_no·rcept_dt·ticker·report_nm + extra `is_correction`) |
 | `origin/stage/doc-p1` 의 빌더 확장 방식 | `model.py:FileSource` 신설 + `build.py:_load_file_source()` 분기 + `gates.py:g0_declaration` 분기 + `rules.py:_MODULES` 등록 — **네 군데만 손대는 "새 소스 종류" 확장 패턴** |
 | backend 의존성에 **duckdb 가 없다** | `backend/pyproject.toml` `dependencies = [fastapi, numpy, ruamel-yaml, uvicorn]`, optional `parquet = ["pyarrow>=15"]` |
-| 워크벤치는 이미 `equity_duckdb` 이름을 예약해 뒀다 | `.claude/rules/backend-package-boundary.md` "새 `adapters/outbound/equity_duckdb` 가 port 에 맞춘다" + `bootstrap/_container.py:59` 가 `equity_adapter != "mock"` 을 거절 |
+| 워크벤치는 이미 `equity_duckdb` 이름을 예약해 뒀다 | `backend/docs/development/package-boundary.md` "새 `adapters/outbound/equity_duckdb` 가 port 에 맞춘다" + `bootstrap/_container.py:59` 가 `equity_adapter != "mock"` 을 거절 |
 
 **판정 요약**
 
@@ -707,7 +707,7 @@ stg_flow_split_daily,stg_credit_daily \
 4. `slice.json` 을 남긴다 — `backend/tests/fixtures/krx_parquet/manifest.json` 과 같은 형식(`sliced_at`, `tickers`: {코드: 왜 골랐는가}, `files`: {파일: 행수}, `source_manifest`: {build_id, 원본 행수}).
 5. 로컬로 scp → `workspace/dongmin/tests/data/stage_slice/`.
 
-**커밋 여부**: `backend/tests/fixtures/krx_parquet/*.parquet` 은 저장소에 커밋돼 있다(선례). 다만 종목 10 × 4,094 거래일이면 `stg_price_daily`·`stg_listing_daily` 만으로도 수 MB 다. 테스트는 절단본이 없으면 `pytest.skip("stage slice 없음 — scripts/equity_slice_from_stage.py")` 로 건너뛰게 만들고, 커밋 여부는 첫 절단 후 실제 크기를 재서 결정한다(작으면 커밋, 크면 서버 전용). `.claude/rules/testing.md` 는 "산출물 파일의 존재/내용을 단언하는 테스트" 를 금지하지 절단본 픽스처를 금지하지 않는다 — 절단본 위 테스트는 전부 **함수 동작**(SQL 결과) 검증이다.
+**커밋 여부**: `backend/tests/fixtures/krx_parquet/*.parquet` 은 저장소에 커밋돼 있다(선례). 다만 종목 10 × 4,094 거래일이면 `stg_price_daily`·`stg_listing_daily` 만으로도 수 MB 다. 테스트는 절단본이 없으면 `pytest.skip("stage slice 없음 — scripts/equity_slice_from_stage.py")` 로 건너뛰게 만들고, 커밋 여부는 첫 절단 후 실제 크기를 재서 결정한다(작으면 커밋, 크면 서버 전용). `docs/development/testing.md` 는 "산출물 파일의 존재/내용을 단언하는 테스트" 를 금지하지 절단본 픽스처를 금지하지 않는다 — 절단본 위 테스트는 전부 **함수 동작**(SQL 결과) 검증이다.
 
 ### 4-3. 게이트 부정 픽스처 (결함 주입)
 
@@ -889,7 +889,7 @@ T2·T6 은 T1 뒤 병렬 가능. T3 은 T1 필요(span 계산에 캘린더), T4 
 
 ### 6-1. 배치와 의존성 (먼저 결정해야 한다)
 
-- 파일: `backend/src/backtest_engine/adapters/equity_duckdb.py`. `backtest_engine/adapters/` 는 평면 파일 구조다(`csv_bars.py`·`sqlite_bars.py`·`krx_parquet.py`) — `.claude/rules/backend-package-boundary.md` 의 `facade/` 노드 규약은 `strategy_workbench` 쪽에만 걸린다. 배치 자체는 문제없다.
+- 파일: `backend/src/backtest_engine/adapters/equity_duckdb.py`. `backtest_engine/adapters/` 는 평면 파일 구조다(`csv_bars.py`·`sqlite_bars.py`·`krx_parquet.py`) — `backend/docs/development/package-boundary.md` 의 `facade/` 노드 규약은 `strategy_workbench` 쪽에만 걸린다. 배치 자체는 문제없다.
 - **이름 충돌 주의**: 같은 규칙 문서가 `adapters/outbound/equity_duckdb`(워크벤치 `EquityDataPort` 구현)를 따로 예약해 뒀고, `bootstrap/_container.py:59` 가 `equity_adapter="duckdb"` 를 아직 거절한다. 둘은 다른 것이다 — 엔진 3포트 어댑터(이 문서) vs 워크벤치 조회 포트. PR body 에 구분을 명시한다.
 - **의존성**: backend `dependencies` 에 duckdb 가 없다(`fastapi`·`numpy`·`ruamel-yaml`·`uvicorn`). `code-style.md` "새 라이브러리 추가 금지 → 기존 의존성 대안 먼저 제시".
 

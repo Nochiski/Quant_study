@@ -18,6 +18,8 @@ import type {
   CancelExperimentData,
   CancelExperimentErrors,
   CancelExperimentResponses,
+  CheckLedgerRefreshData,
+  CheckLedgerRefreshResponses,
   CompileStrategyDocumentData,
   CompileStrategyDocumentErrors,
   CompileStrategyDocumentResponses,
@@ -33,6 +35,9 @@ import type {
   CreateCapacitySweepData,
   CreateCapacitySweepErrors,
   CreateCapacitySweepResponses,
+  CreateChartLineData,
+  CreateChartLineErrors,
+  CreateChartLineResponses,
   CreateExperimentData,
   CreateExperimentErrors,
   CreateExperimentResponses,
@@ -48,6 +53,9 @@ import type {
   DeleteAssistantProviderData,
   DeleteAssistantProviderErrors,
   DeleteAssistantProviderResponses,
+  DeleteChartLineData,
+  DeleteChartLineErrors,
+  DeleteChartLineResponses,
   DeleteKiwoomMockConnectionData,
   DeleteKiwoomMockConnectionErrors,
   DeleteKiwoomMockConnectionResponses,
@@ -66,6 +74,9 @@ import type {
   ExplainStrategyData,
   ExplainStrategyErrors,
   ExplainStrategyResponses,
+  FindChartConfluenceData,
+  FindChartConfluenceErrors,
+  FindChartConfluenceResponses,
   GetAssistantSessionData,
   GetAssistantSessionErrors,
   GetAssistantSessionResponses,
@@ -102,6 +113,21 @@ import type {
   GetBacktestValidationReportData,
   GetBacktestValidationReportErrors,
   GetBacktestValidationReportResponses,
+  GetChartCandlesData,
+  GetChartCandlesErrors,
+  GetChartCandlesResponses,
+  GetChartChannelsData,
+  GetChartChannelsErrors,
+  GetChartChannelsResponses,
+  GetChartRegimeData,
+  GetChartRegimeErrors,
+  GetChartRegimeResponses,
+  GetChartRetracementData,
+  GetChartRetracementErrors,
+  GetChartRetracementResponses,
+  GetChartZonesData,
+  GetChartZonesErrors,
+  GetChartZonesResponses,
   GetContinuousAccountData,
   GetContinuousAccountErrors,
   GetContinuousAccountResponses,
@@ -138,9 +164,16 @@ import type {
   GetHealthResponses,
   GetKiwoomMockConnectionData,
   GetKiwoomMockConnectionResponses,
+  GetLedgerRefreshData,
+  GetLedgerRefreshResponses,
   GetLibraryFactorData,
   GetLibraryFactorErrors,
   GetLibraryFactorResponses,
+  GetMarketOverviewData,
+  GetMarketOverviewResponses,
+  GetMarketSectorData,
+  GetMarketSectorErrors,
+  GetMarketSectorResponses,
   GetRunEnvironmentSchemaData,
   GetRunEnvironmentSchemaErrors,
   GetRunEnvironmentSchemaResponses,
@@ -175,6 +208,9 @@ import type {
   ListBacktestsData,
   ListBacktestsErrors,
   ListBacktestsResponses,
+  ListChartLinesData,
+  ListChartLinesErrors,
+  ListChartLinesResponses,
   ListEquityUniversesData,
   ListEquityUniversesResponses,
   ListExperimentsData,
@@ -210,6 +246,9 @@ import type {
   PreviewCapacitySweepData,
   PreviewCapacitySweepErrors,
   PreviewCapacitySweepResponses,
+  PreviewChartLineData,
+  PreviewChartLineErrors,
+  PreviewChartLineResponses,
   PreviewEquityDataData,
   PreviewEquityDataErrors,
   PreviewEquityDataResponses,
@@ -249,6 +288,9 @@ import type {
   SaveStrategyDraftData,
   SaveStrategyDraftErrors,
   SaveStrategyDraftResponses,
+  SearchChartInstrumentsData,
+  SearchChartInstrumentsErrors,
+  SearchChartInstrumentsResponses,
   SelectExperimentTrialData,
   SelectExperimentTrialErrors,
   SelectExperimentTrialResponses,
@@ -261,6 +303,9 @@ import type {
   StartBacktestData,
   StartBacktestErrors,
   StartBacktestResponses,
+  StartLedgerRefreshData,
+  StartLedgerRefreshErrors,
+  StartLedgerRefreshResponses,
   StreamAssistantEventsData,
   StreamAssistantEventsErrors,
   StreamAssistantEventsResponse,
@@ -277,6 +322,9 @@ import type {
   TraceStrategyData,
   TraceStrategyErrors,
   TraceStrategyResponses,
+  UpdateChartLineData,
+  UpdateChartLineErrors,
+  UpdateChartLineResponses,
   UpgradeStrategyDocumentData,
   UpgradeStrategyDocumentErrors,
   UpgradeStrategyDocumentResponses,
@@ -1443,6 +1491,68 @@ export const getHealth = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Get Status
+ */
+export const getLedgerRefresh = <ThrowOnError extends boolean = false>(
+  options?: Options<GetLedgerRefreshData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    GetLedgerRefreshResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/ledger-refresh", ...options });
+
+/**
+ * Start
+ */
+export const startLedgerRefresh = <ThrowOnError extends boolean = false>(
+  options?: Options<StartLedgerRefreshData, ThrowOnError>,
+) =>
+  (options?.client ?? client).post<
+    StartLedgerRefreshResponses,
+    StartLedgerRefreshErrors,
+    ThrowOnError
+  >({ url: "/api/v1/ledger-refresh", ...options });
+
+/**
+ * Check
+ *
+ * 서버 판을 다시 확인한다(원격 MANIFEST 만 읽는다). 받는 중이면 지금 상태만 돌려준다.
+ */
+export const checkLedgerRefresh = <ThrowOnError extends boolean = false>(
+  options?: Options<CheckLedgerRefreshData, ThrowOnError>,
+) =>
+  (options?.client ?? client).post<
+    CheckLedgerRefreshResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/ledger-refresh/check", ...options });
+
+/**
+ * Get Overview
+ */
+export const getMarketOverview = <ThrowOnError extends boolean = false>(
+  options?: Options<GetMarketOverviewData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    GetMarketOverviewResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/market/overview", ...options });
+
+/**
+ * Get Sector
+ */
+export const getMarketSector = <ThrowOnError extends boolean = false>(
+  options: Options<GetMarketSectorData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetMarketSectorResponses,
+    GetMarketSectorErrors,
+    ThrowOnError
+  >({ url: "/api/v1/market/sectors/{wics_l2_cd}", ...options });
+
+/**
  * Portfolio Preview
  */
 export const previewPortfolio = <ThrowOnError extends boolean = false>(
@@ -1486,6 +1596,181 @@ export const getCredentialsFile = <ThrowOnError extends boolean = false>(
     unknown,
     ThrowOnError
   >({ url: "/api/v1/settings/credentials-file", ...options });
+
+/**
+ * Get Candles
+ */
+export const getChartCandles = <ThrowOnError extends boolean = false>(
+  options: Options<GetChartCandlesData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetChartCandlesResponses,
+    GetChartCandlesErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/candles", ...options });
+
+/**
+ * Get Channels
+ */
+export const getChartChannels = <ThrowOnError extends boolean = false>(
+  options: Options<GetChartChannelsData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetChartChannelsResponses,
+    GetChartChannelsErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/channels", ...options });
+
+/**
+ * Find Confluence
+ */
+export const findChartConfluence = <ThrowOnError extends boolean = false>(
+  options: Options<FindChartConfluenceData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    FindChartConfluenceResponses,
+    FindChartConfluenceErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/stock-chart/confluence",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Search Instruments
+ */
+export const searchChartInstruments = <ThrowOnError extends boolean = false>(
+  options: Options<SearchChartInstrumentsData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    SearchChartInstrumentsResponses,
+    SearchChartInstrumentsErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/instruments", ...options });
+
+/**
+ * List Lines
+ */
+export const listChartLines = <ThrowOnError extends boolean = false>(
+  options: Options<ListChartLinesData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    ListChartLinesResponses,
+    ListChartLinesErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/lines", ...options });
+
+/**
+ * Create Line
+ */
+export const createChartLine = <ThrowOnError extends boolean = false>(
+  options: Options<CreateChartLineData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    CreateChartLineResponses,
+    CreateChartLineErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/stock-chart/lines",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Preview Line
+ *
+ * 저장 전 미리보기: 저장과 같은 검사·봉 시작일 정규화와 그릴 점. 저장하지 않는다 —
+ * 수동 그리기 중 끄는 동안 frontend가 가격을 계산하지 않고 이것을 부른다.
+ */
+export const previewChartLine = <ThrowOnError extends boolean = false>(
+  options: Options<PreviewChartLineData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    PreviewChartLineResponses,
+    PreviewChartLineErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/stock-chart/lines/preview",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Delete Line
+ */
+export const deleteChartLine = <ThrowOnError extends boolean = false>(
+  options: Options<DeleteChartLineData, ThrowOnError>,
+) =>
+  (options.client ?? client).delete<
+    DeleteChartLineResponses,
+    DeleteChartLineErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/lines/{line_id}", ...options });
+
+/**
+ * Update Line
+ */
+export const updateChartLine = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateChartLineData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateChartLineResponses,
+    UpdateChartLineErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/stock-chart/lines/{line_id}",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Get Regime
+ */
+export const getChartRegime = <ThrowOnError extends boolean = false>(
+  options: Options<GetChartRegimeData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetChartRegimeResponses,
+    GetChartRegimeErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/regime", ...options });
+
+/**
+ * Get Retracement
+ */
+export const getChartRetracement = <ThrowOnError extends boolean = false>(
+  options: Options<GetChartRetracementData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetChartRetracementResponses,
+    GetChartRetracementErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/retracement", ...options });
+
+/**
+ * Get Zones
+ */
+export const getChartZones = <ThrowOnError extends boolean = false>(
+  options: Options<GetChartZonesData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetChartZonesResponses,
+    GetChartZonesErrors,
+    ThrowOnError
+  >({ url: "/api/v1/stock-chart/zones", ...options });
 
 /**
  * List Strategies

@@ -20,8 +20,8 @@
 > 적용 조건표 `FIELD_APPLICABILITY`는 `/risk/risk_factor_id` 행이 더해져 9행이다. 은퇴 revision
 > 실행 거부 코드는 422 `backtest.strategy.requires_upgrade`(추적은 `trace.strategy.requires_upgrade`)다.
 > 이 문서의 `strategy_revision_requires_upgrade`는 구현된 적이 없다. 현행 계약은
-> [schema 1.2 설계](./2026-09-20-strategy-language-2-0-and-pipeline-canvas-design.md)와
-> [SoT 대장](../../../.claude/rules/strategy-workbench-sot.md)이다. 아래는 2026-09-17 설계 기록이다.
+> [schema 1.2 설계](./2026-09-20-strategy-language-2-0-and-pipeline-canvas-design.md)와 각 owner 모듈의
+> docstring이다. 아래는 2026-09-17 설계 기록이다.
 
 ## 1. 맥락
 
@@ -286,8 +286,8 @@ D5 원시 연산으로 번역한다. 기존 DAG projection(backend execution pla
 
 | 위치 | 변경 |
 |---|---|
-| `.claude/rules/strategy-workbench-sot.md` | "전략 의미" 행을 "Form/Graph 편집은 source 트랜잭션, 별도 편집 모델 없음"으로. `x-applicable-when`과 업그레이드 변환 owner 행 추가 |
-| `.claude/rules/frontend-testing.md` | round-trip 대상에 "GUI 트랜잭션 → source → spec" property test 추가 |
+| `docs/development/strategy-workbench-sot.md` | "전략 의미" 행을 "Form/Graph 편집은 source 트랜잭션, 별도 편집 모델 없음"으로. `x-applicable-when`과 업그레이드 변환 owner 행 추가 |
+| `frontend/docs/development/testing.md` | round-trip 대상에 "GUI 트랜잭션 → source → spec" property test 추가 |
 | ADR 2026-09-04 authoring contract | 머리말에 이 문서로의 개정 링크. D2 예시를 1.1로, D5를 개정 표기 |
 | `docs/planning/strategy-workbench-yaml-ui/WORKFLOW.md` 2.2 | 예시를 1.1로 |
 | `backend/tests/fixtures/strategy_documents/*` | 1.1 fixture. `quality_momentum.v1_0.yaml`을 업그레이드 golden으로 추가 |

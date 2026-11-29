@@ -10,7 +10,7 @@ type FailureNoticeProps = {
   /** 접힌 "서버 사유"에 둘 원문(`failureReason`). 없으면 상세를 그리지 않는다. */
   reason: string | null;
   className?: string;
-  /** 본문 아래에 둘 교정 동작(예: 연구 구간 거절의 "시작일을 …로" 버튼). */
+  /** 본문 아래에 둘 교정 동작(예: "다시 조회" 버튼). */
   children?: ReactNode;
   /**
    * 경고 알림(`role="alert"`)으로 읽힌다(기본). 목록 줄마다 붙은 지난 실패처럼 화면을 열 때 이미 있던 실패는
@@ -21,7 +21,7 @@ type FailureNoticeProps = {
 
 /**
  * 실패 한 줄: 번역된 본문과 접힌 서버 사유. 서버 원문은 본문에 쓰지 않는다
- * (`.claude/rules/frontend-api-state.md`). 백테스트 시작·재실행 거절과 run 실패, 업그레이드·추적·실행
+ * (`frontend/docs/development/api-state.md`). 백테스트 시작·재실행 거절과 run 실패, 업그레이드·추적·실행
  * 계획·서버 초안 실패가 모두 이 모양을 쓴다(#270).
  */
 export const FailureNotice = ({

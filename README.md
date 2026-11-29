@@ -57,8 +57,8 @@ cd ..
 ```
 
 extra 목록은 CI(`.github/workflows/ci.yml`)와 같다. `equity`는 실데이터 duckdb adapter, `llm`은 AI
-어시스턴트 공급자 SDK다. extra를 빼고 `uv sync`를 다시 돌리면 설치해 둔 extra 패키지와
-`maturin develop`로 넣은 Rust 확장이 함께 빠지므로, 그때는 extra를 포함한 환경 설치를 다시 실행한다.
+어시스턴트 공급자 SDK다. `uv sync`는 정확 동기화라 다시 돌리면 `maturin develop`로 넣은 Rust 확장이 늘 빠지고, extra를 빼면
+extra 패키지도 빠진다. 그때는 extra를 포함한 환경 설치를 다시 실행한다.
 Rust 확장은 다음 `uv run dev`가 다시 빌드한다.
 
 편집기는 **전략 편집**과 **중간 결과**를 명시해서 전환하며 원문·추적 범위·결과를 유지한다.
@@ -104,15 +104,14 @@ schema 1.2부터 시장·기간·유니버스·체결·비용은 전략 문서�
 현재 범위와 다음 연구의 기준은 [연구→자동매매 진행 현황](docs/planning/research-to-trading/README.md)과
 [S04 연속 평가 계약](docs/planning/research-to-trading/S04-walk-forward.md)을 따른다.
 
-홀드아웃 준비의 [V6-01 사전등록·모의 검증 core](docs/planning/validation-lab/V6-01-preregistration-simulation.md)는
-동결 후보·기준과 일회성 모의 claim을 영속화한다. 합성 지표로 절차를 확인하는 범위이며 실제 봉인
-개봉·실자료 후보 통과·개봉 UI는 제공하지 않는다. 이 core는 #547로 머지된 부분 구현이며 V6 전체 완료가 아니다.
+앱은 어느 구간이든 실행한다. 홀드아웃은 실험마다 사전등록 문서로 관리하며 앱의 연구 구간 잠금·봉인 원장·
+홀드아웃 개봉(V6)은 2026-11-05 사용자 결정으로 없앴다([홀드아웃 규칙](docs/development/holdout-window.md)).
 
 키움 없이 먼저 진행하는 범위와 다음 작업은 [키움 독립 작업 인계](docs/planning/validation-lab/KIWOOM-INDEPENDENT.md)를
-따른다. 회귀 접수 상한(#546)·V6 모의 core(#547)·선택 파라미터 배선(#548)은 머지됐고 V5-02는 완료됐다.
-후보 지도(#549, main `45328d0b`)·비용/회귀 보고서(#550, main `366dc241`)·IDE 연구 진입점(#551, main `c2f46dfb`)도 머지됐다. 검증 랩은 26/28(93%)로 V5 화면을 완료했으며, 이는 전체 자동매매의 완료율이 아니다. 이후에도 사전등록 모의 화면, 데이터·회계 검산, 신호 연구·실자료 계좌 평가와 운영 준비를 진행할 수 있다.
+따른다. 회귀 접수 상한(#546)·선택 파라미터 배선(#548)은 머지됐고 V5-02는 완료됐다.
+후보 지도(#549, main `45328d0b`)·비용/회귀 보고서(#550, main `366dc241`)·IDE 연구 진입점(#551, main `c2f46dfb`)도 머지됐다. 검증 랩은 V6 폐기로 26/26 완료이며, 이는 전체 자동매매의 완료율이 아니다. 이후에도 데이터·회계 검산, 신호 연구·실자료 계좌 평가와 운영 준비를 진행할 수 있다.
 실제 모의계좌 주문·체결 대사는 브로커 연결이 필요하다. 2026-10-19 주간 예정인 실자료 수익성 평가는 기능·화면의
-기술 QA와 별도이며, 봉인 개봉·자본 투입·실거래 승인을 뜻하지 않는다.
+기술 QA와 별도이며, 자본 투입·실거래 승인을 뜻하지 않는다.
 
 ## 구조
 
@@ -132,10 +131,13 @@ backend/
 └─ reference/               # 2026-08-17 설계·Zipline 관찰 아카이브
 frontend/                   # workbench UI: FSD app→pages→widgets→features→entities→shared
 docs/
+├─ AGENTS.md                # 문서 위치·spec 저장 규칙(새 spec·플랜은 커밋하지 않는 /.local/)
+├─ contributing/            # 리뷰 정책·유저 스토리 하네스 의무·모듈 문서 규칙
+├─ development/             # Python·여러 앱 공통 개발 규칙
 ├─ manual/                  # 사용자 매뉴얼
-├─ planning/                # initiative 기획 패키지(WORKFLOW·PLAN)
+├─ planning/                # 지금까지의 initiative 기획 패키지(WORKFLOW·PLAN)
 ├─ product/user-stories/    # 페르소나·유저 스토리 하네스
-└─ superpowers/             # 설계 spec·ADR·로드맵, 구현 플랜, 스파이크
+└─ superpowers/             # 지난 설계 spec·ADR·로드맵, 구현 플랜, 스파이크 기록
 tools/quant_study_dev/      # 루트 개발 명령: `uv run dev`, `uv run server`, 스토리 검사·충돌 표식 검사
 database/                   # 원장 수집(KRX·키움·KIS·DART·WISE)·stage·equity 파이프라인 + 서버 SFTP 동기화(ledger_sync) — src·docs·tests 추적, data/·logs/ 는 git 제외
 workspace/         # 개인 작업 공간 workspace/<이름>/ — docs·src 추적, data/·logs/ 는 git 제외
@@ -154,12 +156,13 @@ Equity 층은 `backend`의 duckdb outbound adapter(`STRATEGY_WORKBENCH_EQUITY_AD
 
 ## 문서 색인
 
-Strategy Workbench의 전체 계획과 체크리스트는
-[Strategy Workbench 구현 로드맵](docs/superpowers/specs/2026-09-03-strategy-workbench-roadmap.md)이
-소유한다. 작성 계약의 출발점은
-[Strategy Authoring Contract ADR](docs/superpowers/specs/2026-09-04-strategy-authoring-contract-adr.md)이다.
+Strategy Workbench의 처음 계획과 체크리스트는
+[Strategy Workbench 구현 로드맵](docs/superpowers/specs/2026-09-03-strategy-workbench-roadmap.md)에,
+작성 계약을 처음 정한 결정은
+[Strategy Authoring Contract ADR](docs/superpowers/specs/2026-09-04-strategy-authoring-contract-adr.md)에 남아 있다.
+둘 다 지난 기록이다 — 지금 동작의 정본은 코드·테스트·규칙 문서다(`docs/AGENTS.md`).
 
-기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다.
+지금까지의 기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다. 새 initiative 의 spec·플랜 위치는 `docs/AGENTS.md`를 따른다.
 
 | 기획 패키지                                                                           | 범위                                         | 상태                  |
 | ------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------- |
@@ -181,7 +184,7 @@ Strategy Workbench의 전체 계획과 체크리스트는
 
 - [사용자 매뉴얼](docs/manual/strategy-workbench/README.md): 화면을 따라가는 사용법
 - [유저 스토리 하네스](docs/product/user-stories/README.md): 페르소나 세 명의 스토리와 e2e 추적.
-  모든 개발의 기준선이다(`.claude/rules/user-story-harness.md`).
+  모든 개발의 기준선이다(`docs/contributing/user-story-harness.md`).
 
 ## 설계 아티팩트 요약
 
@@ -365,7 +368,7 @@ uv run server
 ## 작업 규칙
 
 1. **남의 `workspace/` 폴더는 건드리지 않는다.** 개인 공간 안에서는 구조도 스타일도 자유. 이것만 지키면 충돌이 날 일이 없다.
-2. **공용 영역 변경은 상의하거나 PR 로.** `.gitignore`, `.claude/rules/`, `README.md`,
+2. **공용 영역 변경은 상의하거나 PR 로.** `.gitignore`, `AGENTS.md`·`docs/development/`·`.agents/skills/` 같은 규칙 문서, `README.md`,
    `backend/`, `frontend/`, `docs/`가 해당된다.
 3. **데이터 파일은 커밋하지 않는다.** 시세 CSV·parquet 등은 `.gitignore` 에서 막아 두었다. 저장소에는 **데이터를 만들어 내는 스크립트**를 넣고, 데이터는 각자 로컬에서 재현한다.
 4. **API 토큰·키는 절대 커밋하지 않는다.** `*_token.json`, `*.token` 은 `.gitignore` 에서 막아 두었다.
@@ -376,22 +379,17 @@ uv run server
 
 ## 코딩 규칙
 
-`CLAUDE.md`, `AGENTS.md`와 `.claude/rules/`에 정리되어 있다. 코드 주석과 GitHub Issue·PR의
-제목, 본문, 댓글, 리뷰는 한글로 작성하며 세부 예외는 `collaboration-language.md`만 정본으로 삼는다.
+에이전트(Claude · Codex)와 사람이 같은 규칙을 읽는다. 정책 정본은 폴더마다의 `AGENTS.md`이고, 각 폴더의
+`CLAUDE.md`는 그 `AGENTS.md`를 import하는 한 줄이다. 저장소에는 `.claude/` 폴더를 두지 않는다. 코드 주석과
+GitHub Issue·PR의 제목, 본문, 댓글, 리뷰는 한글로 작성하며 세부 예외는 루트 `AGENTS.md`의 「협업 언어」 절이 정본이다.
 
-| 파일                          | 범위                                 | 내용                                                               |
-| ----------------------------- | ------------------------------------ | ------------------------------------------------------------------ |
-| `code-style.md`               | `**/*.py`                            | 기존 헬퍼 재사용, 기능/정리 커밋 분리, ruff·pyright 게이트, 네이밍 |
-| `python.md`                   | `**/*.py`                            | 성공/실패는 튜플 대신 Result 값 타입으로                           |
-| `error-messages.md`           | `**/*.py`                            | 예외·로그에 재현 가능한 컨텍스트 포함                              |
-| `testing.md`                  | `{backend,database,tools}/**/*.py`, `backend/rust/` | 테스트를 언제 쓰나·어떻게 쓰나·언제 지우나(커버리지는 기준 아님), real > fake > mock, 산출물 단언 금지, 런타임 상태 경로 격리 |
-| `pr-review.md`                | 전체                                 | PR 본문 양식, 결함 보고 4요소                                      |
-| `collaboration-language.md`   | 전체                                 | 코드 주석·Issue·PR 한글 작성 규칙의 단일 정본                      |
-| `backend-package-boundary.md` | `backend/**/*.py`                    | 헥사고날 방향, facade, `DEPENDS_ON`, mock adapter 경계             |
-| `strategy-workbench-sot.md`   | `backend/`, `frontend/`, `database/src/equity/`, 관련 spec·기획 패키지 | 전략·팩터·지표·상태의 단일 owner |
-| `user-story-harness.md`       | `backend/`, `frontend/`, `docs/{product/user-stories,planning,manual}/` | 사용자 동작을 바꾸는 PR은 관련 유저 스토리와 e2e 태그를 같은 PR에서 갱신 |
-| `frontend-fsd.md`             | `frontend/src/`                      | FSD 단방향, slice 격리, public API                                 |
-| `frontend-api-state.md`       | frontend API/state                   | 생성 SDK, 서버·draft·UI 상태 소유권                                |
-| `frontend-ui-quality.md`      | frontend UI                          | primitive, token, 접근성, i18n, raw metric                         |
-| `frontend-testing.md`         | frontend test/e2e                    | 사용자 동작·wire 경계 테스트, 프론트 경로의 쓰나·지우나 기준          |
-| `frontend-react-effects.md`   | `frontend/src/`                      | React 밖 콜백이 읽는 상태는 commit 시점에 동기화(`useCommittedRef`) |
+| 위치                                   | 내용                                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `AGENTS.md`                            | 공통 정책: 작업 영역, 규칙 읽는 순서, 공용 스킬 선택, 협업 언어, 계약·검증, Git·리뷰    |
+| `backend/AGENTS.md`, `frontend/AGENTS.md`, `database/AGENTS.md`, `docs/AGENTS.md` | 앱·영역 정책(앱은 검증 명령과 상세 개발 규칙 표 포함)         |
+| `docs/development/`                    | Python·여러 앱 공통 규칙: code-style, python, error-messages, testing, strategy-workbench-sot, holdout-window |
+| `backend/docs/development/`            | 헥사고날 방향, facade, `DEPENDS_ON`, equity adapter 경계(package-boundary)              |
+| `frontend/docs/development/`           | FSD, API·상태 소유, React 밖 콜백 동기화, UI 품질, 프론트 테스트                         |
+| `docs/contributing/`                   | 리뷰 정책(PR base·머지 조건), 유저 스토리 하네스 의무, 모듈 문서 규칙                    |
+| `.agents/skills/`                      | 공용 에이전트 스킬: PR 본문 형식(`pr`), 결함 보고 4요소(`issue`), spec 인터뷰(`grill-me`), 리뷰(`pre-pr-review`·`review-code`) 등 |
+| `.local/` (커밋하지 않음)              | 진행 중 spec(`specs/`)·실행 플랜(`plans/`)                                              |

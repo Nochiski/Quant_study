@@ -34,6 +34,7 @@ from datetime import datetime, timedelta
 BASE = os.environ.get("QL_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "src"))
 import api
+from doc_targets import PRIORITIES  # 우선순위 술어의 정본 — 일일 게이트 · 원장 건전성이 같은 술어를 센다
 
 DB    = os.path.join(BASE, "data", "raw", "dart.db")
 DOCS  = os.path.join(BASE, "data", "raw", "documents")
@@ -42,19 +43,7 @@ URL   = "https://opendart.fss.or.kr/api/document.xml?crtfc_key={key}&rcept_no={r
 PACE  = 0.3               # 응답이 평균 0.5MB 라 조회 API 보다 한 박자 느리게
 QUOTA_LIMIT = 40_000      # 평일 실측 한도. 주말 완화는 미검증이라 기대하지 않는다
 RETRY_MAX, RETRY_BASE = 3, 5.0
-
-# 사업보고서 LIKE 매칭이 "사업보고서제출기한연장신고서" 를 물지 않게 막는다.
-NOT_REPORT = "report_nm NOT LIKE '%연장신고%'"
-# 연결·별도 잠정실적과 그 정정·첨부추가. 자회사 실적 공시는 상장사 본인 숫자가 아니라 뺀다(dart_daily 게이트도 같은 술어)
-PRELIM = "(report_nm LIKE '%영업(잠정)실적(공정공시)%' AND report_nm NOT LIKE '%자회사%')"
-PRIORITIES = {
-    1: ("분할·병합", ("(report_nm LIKE '%주식분할결정%' OR report_nm LIKE '%주식병합결정%') "
-                    "AND stock_code <> ''")),
-    2: ("사업보고서", f"report_nm LIKE '%사업보고서%' AND {NOT_REPORT} AND stock_code <> ''"),
-    3: ("반기·분기", ("(report_nm LIKE '%반기보고서%' OR report_nm LIKE '%분기보고서%') "
-                    f"AND {NOT_REPORT} AND stock_code <> ''")),
-    4: ("잠정실적", f"{PRELIM} AND stock_code <> '' AND rcept_dt >= '20260701'"),
-}
+RETRY_014_DAYS = 7        # 접수 뒤 이 일수 안의 014(문서 없음)는 다시 부른다 — 그 뒤에만 영구 실패로 본다
 
 DDL = """CREATE TABLE IF NOT EXISTS doc_store (
   rcept_no    TEXT PRIMARY KEY,
@@ -130,17 +119,40 @@ def fetch(key: str, rno: str) -> tuple[str, bytes]:
     return "exc", b""
 
 
+def record_failure(con: sqlite3.Connection, rno: str, status: str, n_bytes: int) -> None:
+    """실패도 doc_store 에 남긴다(zip_ok=0) — 재실행 시 재시도 대상이 되고, "안 받은 것"과 "받았는데 깨진 것"이
+    로그에서 갈린다.
+
+    같은 실패가 되풀이되면 행을 다시 쓰지 않는다(2026-11-18). 접수 `RETRY_014_DAYS` 일 안의 014 는 매 런 다시
+    부르는데, `fetched_at` 은 stage `stg_doc_index` 의 관측일이다 — 매 런 옮기면 (rcept_no, observed_date) 가
+    날마다 바뀌어 조용한 손실 검사가 '행 삭제'로 센다. 그 답을 처음 본 시각이 남는다. 콜은 `dart_call_log` 에 남는다.
+    """
+    same = con.execute("SELECT 1 FROM doc_store WHERE rcept_no = ? AND zip_ok = 0 AND http_status = ? "
+                       "AND bytes = ?", (rno, status, n_bytes)).fetchone()
+    if same is not None:
+        return
+    con.execute("INSERT OR REPLACE INTO doc_store VALUES (?,?,?,?,?,?,?)",
+                (rno, n_bytes, "", 0, 0, status, now_utc()))
+
+
 def build_plan(con: sqlite3.Connection, priorities: list[int],
-               retry_014: bool = False) -> list[tuple[int, str]]:
+               retry_014: bool = False, today: str | None = None) -> list[tuple[int, str]]:
     """(우선순위, rcept_no) 리스트. zip_ok=1 로 이미 받은 것은 뺀다.
 
     2026-09-09: `http_status='014'`(DART "해당 문서 없음")도 뺀다 — 영구 실패라 재시도해도 같은 답이 오는데
     3,130건이 매 실행 3,000콜·18분을 태웠다(P2 실측). `retry_014=True` 로만 다시 시도한다.
+
+    2026-11-14: 단, 접수 `RETRY_014_DAYS` 일 안의 014 는 다시 부른다 — 본문 파일은 접수 뒤 1~3시간 지나 열려
+    접수 당일 저녁의 014 는 일시 응답이다(11-13 실측: 299건 014, 자정에 20건 중 19건 000). `today` 는 KST
+    YYYYMMDD(기본 = 지금).
     """
     done = {r[0] for r in con.execute("SELECT rcept_no FROM doc_store WHERE zip_ok = 1")}
     if not retry_014:
+        day = datetime.strptime(today, "%Y%m%d") if today else datetime.utcnow() + timedelta(hours=9)  # noqa: DTZ003, DTZ007  # reason: 접수번호 앞 8자리(KST 날짜)와 견주는 naive KST 날짜
+        cutoff = (day - timedelta(days=RETRY_014_DAYS)).strftime("%Y%m%d")
         done |= {r[0] for r in con.execute(
-            "SELECT rcept_no FROM doc_store WHERE zip_ok = 0 AND http_status = '014'")}
+            "SELECT rcept_no FROM doc_store WHERE zip_ok = 0 AND http_status = '014' "
+            "AND substr(rcept_no, 1, 8) < ?", (cutoff,))}
     plan, seen = [], set()
     for p in priorities:
         label, cond = PRIORITIES[p]
@@ -220,10 +232,7 @@ def main() -> None:
             saved += 1
             nbytes += len(blob)
         else:
-            # 실패도 doc_store 에 남긴다(zip_ok=0) — 재실행 시 재시도 대상이 되고,
-            # "안 받은 것"과 "받았는데 깨진 것"이 로그에서 갈린다
-            con.execute("INSERT OR REPLACE INTO doc_store VALUES (?,?,?,?,?,?,?)",
-                        (rno, len(blob), "", 0, 0, st, now_utc()))
+            record_failure(con, rno, st, len(blob))
         con.commit()
 
         if i % 200 == 0:

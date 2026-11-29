@@ -115,7 +115,7 @@
 - 서버 쪽 코드·크론은 손대지 않는다(읽기 전용 계정). 수신 기록은 서버 로그에 남는다.
 - `raw` 는 받지 않는다(운영자 요청). `stage` 는 같은 규약이라 `--layer stage` 로 지원하되 기본은 equity.
 - `database/` 는 코드·문서만 추적한다(`data/`·`logs/` 는 git 제외). 로컬 루트 기본값은 저장소 밖 `~/quant-ledger/data`.
-- 테스트는 산출물 파일에 의존하지 않는다(`.claude/rules/testing.md`) — `RemoteFS` 가짜 구현과 임시 디렉토리로 검증한다.
+- 테스트는 산출물 파일에 의존하지 않는다(`docs/development/testing.md`) — `RemoteFS` 가짜 구현과 임시 디렉토리로 검증한다.
 - Windows 우선(사용자 환경). 경로는 `pathlib`, 하드링크 실패 시 복사로 폴백.
 
 ## 설계 결정

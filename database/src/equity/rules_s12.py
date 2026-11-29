@@ -41,7 +41,10 @@ API 가 최신 정정본 하나만 줬다) 증거가 없으므로 정정일이�
 일찍 보였다(디와이에이 2026 반기 ×1000). 낱말은 이제 fin_std 가 읽지 않는다.
 일일 수집은 같은 (corp, bsns_year, reprt_code, fs_div) 에 원본 뒤에 정정을 덧붙이므로 그룹의
 판본은 **최신 접수(max `rcept_no`)** 하나다(G-21, N-25 Q2 — 백필 구간과 같은 '최신 판본 값 +
-그 판의 공개일'). 공개일의 날짜 원천은 stage 공개일 `stg_disclosure.available_date`(원천 rcept_dt
+그 판의 공개일'). 그룹은 그 요청 키에 **보고서 기간**(`disclosure_version.period_label` — 공시 보고서명 끝
+'(YYYY.MM)')을 더한 것이다(e1.36.0 · N-74): 결산 주기가 6개월 · 3개월인 법인(리츠)과 결산기를 바꾼 법인은 한 해에
+같은 종류의 정기보고서를 두 번 이상 내 요청 키가 겹치고, 기간 축이 없으면 뒤 보고서가 들어온 날 앞 보고서 행이
+사라진다. 원본과 정정은 기간 표기가 같아 한 그룹이다. 공개일의 날짜 원천은 stage 공개일 `stg_disclosure.available_date`(원천 rcept_dt
 와 접수번호 날짜 중 늦은 쪽 — J-41 재제출본은 `available_date > rcept_dt`)이고 `rcept_dt` 는
 원천 그대로 기간 판정 축이다.
 
@@ -431,28 +434,36 @@ def _inferred_recent(ctx: EquityGateContext) -> dict[str, object]:
     baseline 에 없으면 `over_max = 0` 으로 두어 **기록형**으로만 남는다 — 상수를 등재하는 순간
     폐기형이 된다. **배포 순서 주의**: 문서층이 뒤처진 상태에서 임계를 켜면 최근 구간이 100%
     `inferred` 라 `fin_std` 가 매일 폐기된다.
+
+    가장 최근 접수일(`available_date = max`)의 추정 행은 **본문 대기**로 보고 분자에서 뺀다(`n_pending`,
+    기록형). 본문 파일은 접수 뒤 1~3시간 지나 열려 접수 당일 저녁에는 정상적으로 없다 — 분기보고서가 몰린
+    2026-11-13 저녁에 그날 접수분만으로 22.5% 가 되어 저녁 판이 전 거래일 공시로 나갔다. 수집기는 접수 7일
+    안의 014 를 다시 부르므로(`backfill_docs.RETRY_014_DAYS`) 하루 지나서도 추정으로 남은 행은 그대로 센다.
     """
     v = ctx.out_view
     days = ctx.baseline.get(ctx.rule.name, "inferred_recent_days")
     n_days = int(str(days)) if days is not None else _INFERRED_RECENT_DAYS_DEFAULT
     ratio_max = ctx.baseline.get(ctx.rule.name, "fin_std_inferred_recent_ratio_max")
     row = ctx.con.execute(
-        f'WITH w AS (SELECT max(available_date) - INTERVAL {n_days} DAY AS lo '
-        f'FROM "{v}") '
+        f'WITH w AS (SELECT max(available_date) - INTERVAL {n_days} DAY AS lo, '
+        f'max(available_date) AS hi FROM "{v}") '
         'SELECT CAST((SELECT CAST(lo AS DATE) FROM w) AS VARCHAR), '
         'count(*) FILTER (WHERE o.available_date > (SELECT lo FROM w)), '
         'count(*) FILTER (WHERE o.available_date > (SELECT lo FROM w) '
+        "AND o.available_date < (SELECT hi FROM w) AND o.period_end_basis = 'inferred'), "
+        'count(*) FILTER (WHERE o.available_date = (SELECT hi FROM w) '
         "AND o.period_end_basis = 'inferred') "
         f'FROM "{v}" o').fetchone()
     if row is None:
         raise RuntimeError(f"gate query returned no row — table={ctx.rule.name} "
                            "metric=inferred_recent")
     recent_from, n_recent, n_inferred = str(row[0]), int(str(row[1])), int(str(row[2]))
+    n_pending = int(str(row[3]))
     ratio = (n_inferred / n_recent) if n_recent else None
     over = int(ratio_max is not None and ratio is not None
                and ratio > float(str(ratio_max)))
     return {"recent_from": recent_from, "days": n_days, "n_recent": n_recent,
-            "n_inferred": n_inferred, "ratio": ratio,
+            "n_inferred": n_inferred, "n_pending": n_pending, "ratio": ratio,
             "ratio_max": None if ratio_max is None else float(str(ratio_max)),
             "over_max": over}
 
@@ -625,6 +636,7 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
         "inferred_recent_days": inferred["days"],
         "n_recent_rows": inferred["n_recent"],
         "n_period_end_inferred_recent": inferred["n_inferred"],
+        "n_period_end_inferred_pending": inferred["n_pending"],
         "ratio_period_end_inferred_recent": inferred["ratio"],
         "fin_std_inferred_recent_ratio_max": inferred["ratio_max"],
         "n_by_revenue_basis": _counts(ctx, "revenue_basis"),
@@ -724,6 +736,7 @@ def _coverage_source_sql(ctx: EquityGateContext) -> str:
     flags = ",\n           ".join(
         f"coalesce(bool_or({concept} = '{tag}') FILTER (WHERE sj_div IN ('IS', 'CIS')), FALSE)"
         f" AS has_{name}" for name, tag in TEMPLATE_TAGS)
+    group_flags = ", ".join(f"bool_or(r.has_{name}) AS has_{name}" for name, _ in TEMPLATE_TAGS)
     case = " ".join(f"WHEN t.has_{name} THEN '{name}'" for name, _ in TEMPLATE_TAGS)
     cols = ", ".join(f'o."{m}"' for m in COVERAGE_METRICS)
     parts = [
@@ -738,11 +751,18 @@ def _coverage_source_sql(ctx: EquityGateContext) -> str:
         if view is not None]
     # `tg` 의 키는 `.sql` 의 `grp`(그룹당 최신 접수 max(rcept_no), G-21)과 같은 자리다 — 산출에는
     # `reprt_code` 가 없고(1Q·3Q 는 `doc_acode` 로 다시 갈린다) `rcept_no` 가 그 그룹의 이름표다.
-    return ("WITH tg AS (\n"
-            "    SELECT corp_code, bsns_year, fs_div, max(rcept_no) AS rcept_no,\n"
+    # 그룹 = 요청 키 + 보고서 기간(`disclosure_version.period_label`, e1.36.0 · N-74) — `grp` 처럼 접수마다 먼저 접는다.
+    return ("WITH tr AS (\n"
+            "    SELECT corp_code, bsns_year, reprt_code, fs_div, rcept_no,\n"
             f"           {flags}\n"
             "    FROM stg_fin\n"
-            "    GROUP BY corp_code, bsns_year, reprt_code, fs_div\n"
+            "    GROUP BY corp_code, bsns_year, reprt_code, fs_div, rcept_no\n"
+            "), tg AS (\n"
+            "    SELECT r.corp_code, r.bsns_year, r.fs_div, max(r.rcept_no) AS rcept_no,\n"
+            f"           {group_flags}\n"
+            "    FROM tr r\n"
+            "    LEFT JOIN disclosure_version p ON p.rcept_no = r.rcept_no\n"
+            "    GROUP BY r.corp_code, r.bsns_year, r.reprt_code, r.fs_div, coalesce(p.period_label, '')\n"
             ")\n" + "\nUNION ALL\n".join(parts))
 
 
@@ -1111,10 +1131,13 @@ FIN_STD = register(EquityTable(
                     " rcept_dt 와 접수번호 날짜 중 늦은 쪽). 원장의 원본 판 줄과 값이 같은 정정본은"
                     " 원본 공개일(available_date < rcept_dt 로 드러난다). 파생 컬럼은 구성 행 max 를"
                     " 동반"),
-    # GATES §3-⑫ — 표준계정 행이 하나라도 있는 (corp, bsns_year, reprt_code, fs_div) 그룹 수
+    # GATES §3-⑫ — 표준계정 행이 하나라도 있는 (corp, bsns_year, reprt_code, fs_div, 보고서 기간) 그룹 수.
+    # 보고서 기간 = 그 접수의 `disclosure_version.period_label`(없으면 빈 값) — `sql/fin_std.sql` `grp` 와 같은 축이다
+    # (e1.36.0 · N-74: 한 해에 같은 종류의 정기보고서를 두 번 이상 내는 법인은 요청 키에 기간이 다른 보고서가 겹친다)
     eg1_lhs_sql='SELECT count(*) FROM "out_pq"',
-    eg1_rhs_sql=("SELECT count(*) FROM (SELECT DISTINCT corp_code, bsns_year, reprt_code, fs_div "
-                 "FROM stg_fin WHERE account_std)"),
+    eg1_rhs_sql=("SELECT count(*) FROM (SELECT DISTINCT f.corp_code, f.bsns_year, f.reprt_code, f.fs_div, "
+                 "coalesce(p.period_label, '') FROM stg_fin f "
+                 "LEFT JOIN disclosure_version p ON p.rcept_no = f.rcept_no WHERE f.account_std)"),
     sql_path=SQL_PATH,
     input_columns={
         # `account_detail`·`ord`·`observed_date` 는 재수집 판본을 접는 축이다(자연키 8열 +

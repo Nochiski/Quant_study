@@ -1098,6 +1098,8 @@ SELECT (SELECT count(*) FROM fin_std)
            FROM stg_fin WHERE account_std))
         - eg1_tail('fin_std')) AS delta;
 ```
+e1.36.0(DECISIONS N-74)부터 그룹 축에 보고서 기간이 든다 — 구현의 우변은 `DISTINCT corp_code, bsns_year, reprt_code,
+fs_div, coalesce(disclosure_version.period_label, '')`(`rules_s12.FIN_STD.eg1_rhs_sql`)이다.
 
 ### ⑬ `disclosure_version`
 ```sql
@@ -1762,7 +1764,7 @@ stage `build.py:498-502` 의 형식을 계승하고 조인층 필드를 더한�
 }
 ```
 
-- `failed_predicates[].sample_path` — 차집합 키 최대 200행을 parquet 으로 남긴다. **본문에 값을 싣지 않는다**(로그 폭주 방지, `.claude/rules/error-messages.md` 규약).
+- `failed_predicates[].sample_path` — 차집합 키 최대 200행을 parquet 으로 남긴다. **본문에 값을 싣지 않는다**(로그 폭주 방지, `docs/development/error-messages.md` 규약).
 - `sql` 은 실제로 실행한 문자열 그대로. 재현이 가능해야 한다(baseline 의 `sql` 필드와 같은 이유).
 - 실패 시 `_tmp` 를 지우고 MANIFEST 는 건드리지 않는다 → 구 버전 무손(stage 와 동일).
 
@@ -1789,7 +1791,7 @@ K1-7a(2026-10-10) 전에는 '첫 빌드 skip(no_baseline) → 승인 → 2회차
 롤백한다(§0-2).
 
 **승인 없이 통과시키지 않는다.** `skip(no_baseline)` 이 남아 있는 테이블은 7단계 통과 조건(§7-4)에서 걸린다.
-**baseline 을 느슨하게 고치는 것으로 실패를 해소하지 않는다** — WORKFLOW §3-3 판단 열의 "EG9 커버율 미달 시 임계를 낮추지 않고 한계로 기록" 을 전 게이트로 확장한다. 임계를 바꾸려면 PR body 에 `.claude/rules/pr-review.md` 4요소 양식으로 근거를 적는다.
+**baseline 을 느슨하게 고치는 것으로 실패를 해소하지 않는다** — WORKFLOW §3-3 판단 열의 "EG9 커버율 미달 시 임계를 낮추지 않고 한계로 기록" 을 전 게이트로 확장한다. 임계를 바꾸려면 PR body 에 `.agents/skills/issue/references/defect-report.md` 4요소 양식으로 근거를 적는다.
 
 `growing=true` metric(수집이 계속 자라는 축 — 컨센서스·문서 인덱스)은 "값이 달라졌다"가 실패가 아니다. stage `baseline.py:Metric.growing` 규약을 그대로 쓴다.
 
@@ -2539,8 +2541,8 @@ EG20(원주가 불변)은 **`basis='krx'` 행만** 대조한다 — 저녁 행�
 | 항목 | 내용 |
 |---|---|
 | 왜 | 문서층(`stg_doc_meta`)이 뒤처지면 신규 재무 그룹이 `period_end` 정본을 잃고 `corp.fiscal_month` 추정으로 폴백한다. 결산월이 어긋나거나 없는 법인은 후보가 0개가 되어 `period_unresolved` 로 격리 — `fin_std` 에서 **행째로 사라진다**. 기존 게이트는 전부 못 잡는다(EG7 격리 비율 1.28% < 임계 3% · `n_by_period_end_basis` 는 임계 없음 · `n_period_end_not_document` 는 정의상 0) |
-| 폐기형 | `ratio_period_end_inferred_recent` > `fin_std.fin_std_inferred_recent_ratio_max`(= 0.2) 이면 FAIL. 분모는 `available_date > D − recent_days`(30일) 인 채택 행, 분자는 그중 `period_end_basis='inferred'` |
-| 기록형 | `n_period_end_inferred_recent` · `n_recent_rows` · `recent_from` |
+| 폐기형 | `ratio_period_end_inferred_recent` > `fin_std.fin_std_inferred_recent_ratio_max`(= 0.2) 이면 FAIL. 분모는 `available_date > D − recent_days`(30일) 인 채택 행, 분자는 그중 `period_end_basis='inferred'` 이고 `available_date < D` 인 행 — 가장 최근 접수일(D)의 추정 행은 **본문 대기**로 보고 뺀다(2026-11-14: 본문 파일은 접수 뒤 1~3시간 지나 열린다. 11-13 저녁 22.5% 로 저녁 판이 전 거래일 공시로 나감. 수집기가 접수 7일 안의 014 를 다시 부르므로 하루 지난 추정 행은 그대로 센다) |
+| 기록형 | `n_period_end_inferred_recent`(분자) · `n_period_end_inferred_pending`(가장 최근 접수일의 추정 행 — 분자 밖) · `n_recent_rows` · `recent_from` |
 | 상수 | `fin_std.fin_std_inferred_recent_ratio_max` = 0.2 · `fin_std.inferred_recent_days` = 30. 미등재면 `skip(no_baseline)` |
 | **배포 순서** | 문서층 따라잡기(프리패스 전량 재생성 → `stg_doc_*` 4표 재빌드) **뒤에** 서버에 반영해야 한다. 문서층이 8/31 에 멈춘 상태에서 이 게이트를 켜면 최근 구간이 100% `inferred` 라 `fin_std` 가 매일 폐기된다 |
 
@@ -2733,7 +2735,7 @@ CLI 출력은 그대로다(로컬 price_daily 두 판 JSON 보고서가 바꾸�
 |---|---|
 | 대상 | 모델 폐포 — fi 직접 원천 `factor_inputs.queries.TABLE_SOURCES` 에서 equity `RULES[t].inputs` 를 거꾸로 따라 닫은 stage·equity 표(원장 제외, `closure_tables`). 10-10 코드 기준 **53표 = equity 18 + stage 35**(정본 문구 '27표'와 다르다 — stage 입력까지 닫으면 35표가 붙는다). 목록은 박지 않는다 |
 | 판 | 오늘 아침 인계 이력 `data/deliver/history/<D>_morning.json` 의 stage_builds·equity_builds 대 직전 거래일(판정 달력) 아침 인계 이력의 판. 판이 MANIFEST·디스크에서 사라졌으면(stage keep 3 · equity keep 10) 그 표는 **판정 불가**(P1) |
-| grain | equity 는 선언 grain. stage 는 `key_unique` 면 자연키, 판본 표(append_only — G6 이 유일성 보장)면 자연키 + `observed_date`, 판본 없는 로그면 선언 열 전부 + `observed_date`. NULL 키는 막지 않는다(조인이 NULL 안전 — equity 격자 flow_daily 의 not_collected 셀은 src NULL 이 설계, 로컬 10-03 판 25,685행). 중복 키만 판정 불가 |
+| grain | equity 는 선언 grain — 격자 표는 선언 셀 축 `cell_key`(flow_daily = (date, ticker), 11-05: 수집 전 셀 src NULL 이 다음 판에 채워지면 grain (date, ticker, src) 조인으로는 삭제 1 + 추가 1 이라 미설명으로 셌다 — 11-03 4행 · 11-04 10행 오경보. 셀 축이면 src · 값 칸의 NULL→값이고, 셀이 통째로 사라질 때만 행 삭제다). stage 는 `key_unique` 면 자연키, 판본 표(append_only — G6 이 유일성 보장)면 자연키 + `observed_date`, 판본 없는 로그면 선언 열 전부 + `observed_date`. NULL 키는 막지 않는다(조인이 NULL 안전 — equity 격자 flow_daily 의 not_collected 셀은 src NULL 이 설계, 로컬 10-03 판 25,685행). 중복 키만 판정 불가 |
 | 건너뛰기 | 같은 판 id → 읽지 않음(`same_build`). 표 content_hash·행 수가 같음 → 읽지 않음(`same_content`). equity 는 **파티션 content_hash 가 같은 파티션을 양쪽에서 함께 뺀다** — 같은 해시 = 같은 행 집합이고 grain 이 표 전체에서 유일하므로 남은 파티션끼리의 조인이 표 전체 조인과 같은 숫자를 낸다. stage 판 기록에는 파티션 해시가 없어 표 전체를 조인한다 |
 
 **갈래**(기록형 첫 판 — 보수적으로, 설명 못 하면 미설명):

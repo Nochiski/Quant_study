@@ -10,7 +10,7 @@
 uv run python -m quant_study_dev.user_story_trace --write
 ```
 
-CI의 `user-story-harness` job이 이 표와 스토리 파일·e2e 태그가 글자 하나까지 같은지 검사한다.
+CI `browser-e2e` job의 스토리 확인 단계가 이 표와 스토리 파일·e2e 태그가 글자 하나까지 같은지 검사한다.
 담당 PR ID는 계획마다 접두사가 다르다. `P1-03` 같은 `P*`는 [strategy-language-2-0 WORKFLOW](../../planning/strategy-language-2-0/WORKFLOW.md),
 `V1-01` 같은 `V*`는 [validation-lab WORKFLOW](../../planning/validation-lab/WORKFLOW.md)의 PR ID다. 계획 문서에 없는
 PR은 GitHub 번호(`#123`)로 적는다.
@@ -20,10 +20,10 @@ PR은 GitHub 번호(`#123`)로 적는다.
 
 | 페르소나 | `구현됨-e2e` | `구현됨-e2e없음` | `예정` | `미계획` | 합계 |
 |---|---:|---:|---:|---:|---:|
-| 김철수 | 13 | 0 | 1 | 0 | 14 |
-| 정동민 | 16 | 0 | 0 | 0 | 16 |
-| 한상목 | 17 | 0 | 0 | 1 | 18 |
-| 합계 | 46 | 0 | 1 | 1 | 48 |
+| 김철수 | 16 | 1 | 0 | 1 | 18 |
+| 정동민 | 20 | 0 | 0 | 0 | 20 |
+| 한상목 | 17 | 1 | 0 | 1 | 19 |
+| 합계 | 53 | 2 | 0 | 2 | 57 |
 
 ### 스토리별 추적
 
@@ -41,8 +41,12 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-CS-10 | 김철수 | 파라미터 지도에서 고원을 확인하고 후보를 고른다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.candidate-map.spec.ts` :: US-CS-10 좁고 낮은 다크 화면에서 키보드로 후보를 기록하고 결과 근거를 읽는다<br>`frontend/e2e/stories/cs.candidate-map.spec.ts` :: US-CS-10 지도에서 설정을 비교하고 이유와 후보를 기록한 뒤 결과 검증 카드로 이동한다 |
 | US-CS-11 | 김철수 | 비용을 현실적으로 잡고 운용 금액별 용량을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.validation-reports.spec.ts` :: US-CS-11 용량 확인은 시도 수를 늘리지 않고 금액별 비용과 한계 사유를 보인다 |
 | US-CS-12 | 김철수 | 팩터 회귀로 진짜 알파가 남는지 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.validation-reports.spec.ts` :: US-CS-12 실제 mock의 관측 부족과 별도 합성 회귀 숫자·근거를 구별해 읽는다 |
-| US-CS-13 | 김철수 | 기준을 먼저 적고 홀드아웃을 한 번만 연다 | `예정` | V6-01, V6-02 | V6-02 | — |
+| US-CS-13 | 김철수 | 기준을 먼저 적고 홀드아웃을 한 번만 연다 | `미계획` | — | — | — |
 | US-CS-14 | 김철수 | 빈 칸을 정한 값으로 채워 결측 규칙을 팩터 안에 적는다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.fill-node.spec.ts` :: US-CS-14 빈 칸은 채운 값으로, 원장이 가린 칸은 채우지 않은 채로 추적에서 본다 |
+| US-CS-15 | 김철수 | 홈 시장 숫자가 어떤 정의로 계산됐는지 확인한다 | `구현됨-e2e없음` | — | — | — |
+| US-CS-16 | 김철수 | 판정 구간을 끌어 국면을 보고 채널을 첫 점부터 만든다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-16 판정 구간을 끌거나 Shift+끌기로 새로 그어 국면 판정을 보고, 박스권이면 수평 구간을 권받고, 하락 판정에서 첫 점을 골라 추천 채널을 추가한다 |
+| US-CS-17 | 김철수 | 자동 수평 구간·되돌림을 만들고 근거를 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-17 수평 구간과 되돌림을 만들어 구간별로 켜고 끄고, 근거 패널에서 기준점·생긴 날·레벨을 보고 내 선으로 복사한다 |
+| US-CS-18 | 김철수 | 내 선과 자동 후보가 겹치는 가격대를 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-18 내가 그은 수평선과 자동 되돌림이 겹치는 가격대를 중첩 근거로 보고, 내 선을 빼면 그 중첩이 사라진다 |
 | US-DM-01 | 정동민 | AI 공급자를 한 번 연결해 둔다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 설정에서 공급자를 등록하면 활성이 되고 키는 꼬리 4자리만 남는다 |
 | US-DM-02 | 정동민 | 모르는 말을 전략 화면에서 바로 묻는다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 사이드바 질문에 답이 스트리밍되고 새로고침해도 이력과 진행 중 턴이 이어진다 |
 | US-DM-03 | 정동민 | 말로 한 아이디어를 AI가 전략으로 바꿔 주고 바로 백테스트한다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 제안 카드를 미리 보고 적용하고 실행 취소·다시 실행한 뒤 적용 후 백테스트가 실행 화면까지 간다<br>`frontend/e2e/stories/dm.ai-new-strategy.spec.ts` :: US-DM-03 AI 창과 계약 서랍을 어느 입구로 펼쳐도 머리 줄이 펼친 자리에서 눌린다<br>`frontend/e2e/stories/dm.ai-new-strategy.spec.ts` :: US-DM-03 빈 새 전략에서 AI에게 아이디어를 말해 받은 전략을 적용하고 백테스트한다<br>`frontend/e2e/stories/dm.sidebar-scrollbar.spec.ts` :: US-DM-03 스크롤바가 폭을 차지하는 창에서도 AI 창이 흔들리지 않는다 |
@@ -59,6 +63,10 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-DM-14 | 정동민 | 화면 테마를 설정에서 고른다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.settings-theme.spec.ts` :: US-DM-14 설정에서 어둡게를 고르면 바로 바뀌고 새로고침 뒤에도 유지된다 |
 | US-DM-15 | 정동민 | 앱을 열면 이어서 할 일과 돌고 있는 일을 먼저 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.research-home.spec.ts` :: US-DM-15 연구 홈은 최근 결과와 작업 기록을 보이고 계좌 칸에는 숫자 없이 미연결만 말한다 |
 | US-DM-16 | 정동민 | 백테스트 결과에서 무엇을 샀고 무엇을 들고 있었는지 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.backtest-holdings.spec.ts` :: US-DM-16 결과 화면에서 매매한 날을 골라 그날 들고 있던 종목을 보고, 종목별 체결 기록을 연다 |
+| US-DM-17 | 정동민 | 홈에서 마지막 장이 어땠는지 쉬운 말로 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.home-market.spec.ts` :: US-DM-17 연습용 데이터로 켜진 홈은 시장 숫자 없이 실제 데이터 연결 안내만 보이고 연구 카드가 그 아래에 있다 |
+| US-DM-18 | 정동민 | 버튼 하나로 최신 시장 데이터를 받는다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.home-market.spec.ts` :: US-DM-18 받을 실제 데이터가 없는 연습용 데이터에서는 DB 새로고침 버튼이 보이지 않는다 |
+| US-DM-19 | 정동민 | 종목 차트에 직접 선을 긋고 다음에 열어도 남아 있다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.stock-chart.spec.ts` :: US-DM-19 마우스로 되돌림(끌어서)·채널을 긋고 차트에서 Delete로 지웠다 되살리며, 카드에서 메모·잠금·레벨·연장을 고치고 손잡이를 끌어 옮기고 다른 주기에서는 손잡이가 없다<br>`frontend/e2e/stories/dm.stock-chart.spec.ts` :: US-DM-19 코스피 차트에 마우스로 수평선을 긋고 다시 열어도 남아 있으며, 지운 선을 되돌리고 좌표로 되돌림을 더한다 |
+| US-DM-20 | 정동민 | 종목 차트를 트레이딩뷰처럼 확대·이동해 보고 싶은 구간을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.stock-chart-zoom.spec.ts` :: US-DM-20 오른쪽 축 배지는 현재가와 고른 선(없으면 포인터를 올린 선)의 레벨만 보인다<br>`frontend/e2e/stories/dm.stock-chart-zoom.spec.ts` :: US-DM-20 휠·끌기·키보드로 코스피 일봉을 확대·이동하면 날짜 칸이 따라오고 더블클릭·Home·주기 변경·빈 기간 안내가 고른 기간으로 되돌린다 |
 | US-SM-01 | 한상목 | YAML을 붙여 넣고 오타를 필드 경로로 찾아 고친다 | `구현됨-e2e` | — | — | `frontend/e2e/workbench.workflow.spec.ts` :: creates, recovers, validates, versions, traces and backtests |
 | US-SM-02 | 한상목 | 필드의 단위·범위·기본값을 계약 패널에서 확인한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.field-contract.spec.ts` :: US-SM-02 전략 구조에서 필드를 고르면 계약 패널이 단위·범위·표시 값을 알려 준다 |
 | US-SM-03 | 한상목 | 저장할 때마다 새 버전이 쌓이고 버전끼리의 차이와 충돌을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/workbench.workflow.spec.ts` :: creates, recovers, validates, versions, traces and backtests |
@@ -70,11 +78,12 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-SM-09 | 한상목 | 모르는 금융 개념을 편집 흐름 안에서 설명받는다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.finance-terms.spec.ts` :: US-SM-09 편집 중에 AI와 계약 패널로 금융 개념의 뜻을 확인한다 |
 | US-SM-10 | 한상목 | 실행 설정 항목 옆에서 용어 뜻을 바로 본다 | `미계획` | — | — | — |
 | US-SM-11 | 한상목 | 백테스트를 다시 눌러도 같은 계산이 겹쳐 돌지 않는다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.experiments.spec.ts` :: US-SM-11 실험이 도는 실행을 같은 요청으로 다시 시작하면 같은 실행으로 가고, 내 취소는 내 몫만 빼 실험을 취소해야 멈춘다 |
-| US-SM-12 | 한상목 | 시도 수가 자동으로 쌓이고 지울 수 없다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.ide-research.spec.ts` :: US-SM-12 좁고 낮은 편집기에서 레시피와 미저장 안내를 읽고 실험을 준비한다<br>`frontend/e2e/stories/sm.ide-research.spec.ts` :: US-SM-12 편집기의 계열과 선택값을 확인하고 현재 환경으로 실험을 준비한다<br>`frontend/e2e/stories/sm.trial-ledger.spec.ts` :: US-SM-12 시도 원장은 설정을 바꾼 실행만 새 시도로 세고 재확인·결과 없는 요청을 따로 보이며 합치기만 있다 |
-| US-SM-13 | 한상목 | 봉인 구간과 겹치는 실행이 이유와 교정 버튼과 함께 막힌다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.research-window.spec.ts` :: US-SM-13 봉인 구간과 겹치는 시작일은 이유와 교정 버튼과 함께 막히고, 실행 전에 시도 수 영향을 알려 준다 |
+| US-SM-12 | 한상목 | 시도 수가 자동으로 쌓이고 지울 수 없다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.ide-research.spec.ts` :: US-SM-12 좁고 낮은 편집기에서 레시피와 미저장 안내를 읽고 실험을 준비한다<br>`frontend/e2e/stories/sm.ide-research.spec.ts` :: US-SM-12 편집기의 계열과 선택값을 확인하고 현재 환경으로 실험을 준비한다<br>`frontend/e2e/stories/sm.trial-ledger.spec.ts` :: US-SM-12 시도 원장은 설정을 바꾼 실행만 새 시도로 세고 재확인을 묶어 보이며 합치기만 있다 |
+| US-SM-13 | 한상목 | 과거 어느 구간이든 백테스트할 수 있다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.run-window.spec.ts` :: US-SM-13 2020년 이전 시작일도 막히지 않고 실행되며, 실행 전에 시도 수 영향을 알려 준다 |
 | US-SM-14 | 한상목 | 실험 설정을 표로 보고 같은 실험을 다시 만든다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.experiments.spec.ts` :: US-SM-14 US-SM-15 실험을 표로 보고 같은 설정으로 다시 만들며, 대기열의 두 실험을 조작하고 완료 알림으로 후보를 연다 |
 | US-SM-15 | 한상목 | 여러 실험을 대기열에 넣고 창을 닫아도 계속 돈다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.experiments.spec.ts` :: US-SM-14 US-SM-15 실험을 표로 보고 같은 설정으로 다시 만들며, 대기열의 두 실험을 조작하고 완료 알림으로 후보를 연다 |
-| US-SM-16 | 한상목 | 실행 전에 이 실행이 시도 수를 늘리는지 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.research-window.spec.ts` :: US-SM-13 봉인 구간과 겹치는 시작일은 이유와 교정 버튼과 함께 막히고, 실행 전에 시도 수 영향을 알려 준다 |
+| US-SM-16 | 한상목 | 실행 전에 이 실행이 시도 수를 늘리는지 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.run-window.spec.ts` :: US-SM-13 2020년 이전 시작일도 막히지 않고 실행되며, 실행 전에 시도 수 영향을 알려 준다 |
 | US-SM-17 | 한상목 | 전략 하나의 버전·백테스트·실험을 세션 화면에서 한 흐름으로 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.strategy-session.spec.ts` :: US-SM-17 세션 화면은 버전마다 그 버전으로 돌린 백테스트를 묶고 의도·시도 원장·버전 지문을 함께 보인다 |
 | US-SM-18 | 한상목 | 내 PC에서 내 키움 모의 계좌를 연결하고 확인한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.kiwoom-mock-connection.spec.ts` :: US-SM-18 설정에서 키움 모의 키를 저장하면 계좌 끝 4자리만 보이고 연결 확인이 계좌 대조 결과를 말한다 |
+| US-SM-19 | 한상목 | 데이터를 새로 받아도 진행 중인 실행과 실험의 데이터가 섞이지 않는다 | `구현됨-e2e없음` | — | — | — |
 <!-- USER-STORY-TRACE:END -->

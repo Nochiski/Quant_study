@@ -33,7 +33,7 @@ import {
 
 const ownDirectory = dirname(fileURLToPath(import.meta.url));
 
-/** backend 소유 은퇴 버전 fixture 원문. frontend는 읽기만 한다(`frontend-testing.md`). */
+/** backend 소유 은퇴 버전 fixture 원문. frontend는 읽기만 한다(`frontend/docs/development/testing.md`). */
 const retiredFixture = (name: string): string =>
   readFileSync(
     resolve(

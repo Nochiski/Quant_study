@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.35.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.37.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -373,6 +373,15 @@ RULES_VERSION = "e1.35.0"                # BuildRecord.rules_version 에 실린�
 # e1.35.0: S27 `fin_prelim` 새 표(N-64 PR ②-1) — 잠정실적 공정공시 판본(stage `stg_doc_prelim` ⋈ `stg_disclosure`).
 #          행을 버리지 않고 `prelim_status` 로 가른다. 메인 엑셀 Earnings 'P' 칸 원천(fi `fi_fin_prelim`), 점수 밖.
 #          다른 표 산출 불변.
+# e1.36.0: `fin_std` 판본 선택 그룹에 보고서 기간 축(N-74) — 그룹 = (corp_code, bsns_year, reprt_code, fs_div) +
+#          `disclosure_version.period_label`. 결산 주기가 6개월 · 3개월인 법인(리츠 22사)과 결산기를 바꾼 법인은 한 해에 같은
+#          종류의 정기보고서를 두 번 이상 내 요청 키가 겹친다 — 옛 식은 최신 접수 하나만 골라 뒤 보고서가 들어온 날 앞
+#          보고서 행이 사라졌다(11-13~11-19 조용한 손실 `fin_std` 행 삭제 미설명). 산출: 겹친 그룹의 앞 기간 행이 더해진다
+#          (원장 `stg_fin` 에 줄이 남은 2026년분). 다른 법인의 행 · 값은 불변 기대(서버 그림자로 확인). grain 은 그대로다.
+# e1.37.0: `corp_event` 가 stage 사건 표 다섯(`stg_event_fric` · `pifric` · `cr` · `tsstk_aq` · `cvbd_is`)의 재수집 판본을 접수
+#          (rcept_no, corp_code)마다 가장 이른 판본 하나로 접는다(N-75). 회사명이 바뀐 뒤 다시 받은 결정공시는 내용이 같고
+#          `corp_name_current` · `observed_date` 만 다른 행으로 쌓인다 — 옛 식은 격리 행이 판본 수만큼 불고 `n_src_rows` 가
+#          판본까지 셌다. 산출: 통과 사건의 값은 그대로이고 `n_src_rows` 와 격리 행 수만 준다(하류 `adj_factor` 는 통과 사건만 읽는다).
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -394,6 +403,10 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.34.0": frozenset({"fin_std"}),
     # S27 새 표 — 다른 표는 그대로다
     "e1.35.0": frozenset({"fin_prelim"}),
+    # 판본 선택 그룹에 보고서 기간 축 — 겹친 그룹의 앞 기간 행이 더해진다(N-74)
+    "e1.36.0": frozenset({"fin_std"}),
+    # 사건 표 재수집 판본 접기 — `n_src_rows` 와 격리 행 수만 준다(N-75)
+    "e1.37.0": frozenset({"corp_event"}),
 }
 
 
@@ -548,6 +561,9 @@ class EquityTable:
     """stage 테이블 → 선언 컬럼. 비어 있으면 전 컬럼 투영. EG0-P02 의 대조축이다."""
     available_basis: tuple[str, ...] = ()       # 이 테이블이 쓰는 basis. 비면 BASIS_VOCAB 전체
     content_date_column: str | None = None      # EG2-P02 `available_date >= 내용일` 축
+    cell_key: tuple[str, ...] = ()
+    """격자 표의 셀 축 — grain 에서 NULL 이 설계인 원천 열을 뺀 것(셀마다 행 하나). 판 대조(`daily.silent_loss`)가
+    이 축으로 조인해 수집 전 셀(원천 NULL)의 채움을 행 삭제 + 추가가 아니라 값 칸의 NULL→값으로 본다. 비면 grain."""
     reject_reasons: tuple[str, ...] = ()        # `_reject/` 로 나갈 사유 어휘 (EG3 폐쇄)
     consts: tuple[str, ...] = ()                # baseline 에서 `_const` 로 주입할 metric 키
     extra_gates: tuple[ExtraGate, ...] = ()     # 테이블 특화 술어 (EG6·EG8·EG9·EG10~)
@@ -571,6 +587,10 @@ class EquityTable:
         if missing:
             raise ValueError(f"grain column not declared in columns: table={self.name} "
                              f"missing={missing} columns={sorted(self.columns)}")
+        outside = [c for c in self.cell_key if c not in self.grain]
+        if outside:
+            raise ValueError(f"cell_key outside grain: table={self.name} "
+                             f"got={outside} grain={list(self.grain)}")
         if self.partition_class not in PARTITION_CLASSES:
             raise ValueError(f"unknown partition_class: table={self.name} "
                              f"got={self.partition_class!r} allowed={list(PARTITION_CLASSES)}")

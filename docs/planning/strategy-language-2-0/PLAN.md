@@ -173,7 +173,7 @@ tracker의 `MERGED`·생성 집계는 코드 병합률이다. CS-05·06 수용 �
 | Non-goals | 의미 오류 문구 손질(이미 한글), 그래프 새 화면(P4·P5), 실행 설정 UI(P2·P3) |
 | Branch/worktree | `feat/lang2-p1-05-structure-errors-ko` / `wt-lang2-p1-05` |
 | Base SHA | `e6fb10b0` (P1-04 tip, PR #181. 2026-09-26 P1-02 표식 수정 `ac3a3d0e` 위로 cascade rebase — 직전 base `0ce311bb`) |
-| 문장 소유 | backend. `.claude/rules/strategy-workbench-sot.md` authoring 진단 코드 행("compile 진단의 `message`는 backend가 한글 문장으로 완성해 보내고 Problems panel은 그대로 보여준다")을 따른다. `messages.ts`에 진단 문장 템플릿을 두지 않는다 — P1-04와 겹치는 파일이 없다 |
+| 문장 소유 | backend. `docs/development/strategy-workbench-sot.md` authoring 진단 코드 행("compile 진단의 `message`는 backend가 한글 문장으로 완성해 보내고 Problems panel은 그대로 보여준다")을 따른다. `messages.ts`에 진단 문장 템플릿을 두지 않는다 — P1-04와 겹치는 파일이 없다 |
 | 변경 파일 | backend 문장: `domain/strategy/_hydrate.py`(`structure.*` 전부 + 오타 제안 + `LEGACY_SHAPE_CODE`), `adapters/outbound/document_codec/_codec.py`(`document.*`·`yaml.*`·`<format>.syntax`) |
 | | backend 1.0 힌트: `domain/strategy/_upgrade.py`(`legacy_shape_hints` — 판정은 `UPGRADE_STEPS`와 같은 조건), `application/strategy_authoring/_service.py`(키 범위 코드 집합), `domain/strategy/facade/document.py` |
 | | backend 네임스페이스: `domain/factor/_validation.py`(`FACTOR_GRAPH_CODES` 게이트, 순환·중복에 `node_id`), `domain/factor/facade/validation.py`, `domain/strategy/_constraints.py`(`EXPRESSION_CODES` 20개 확장·`expression_code()`), `domain/strategy/facade/constraints.py`, `domain/strategy/_validation.py`(`semantic_issue`가 `factor.` 접두사 거절), `application/portfolio_design/_service.py` |
@@ -199,7 +199,7 @@ tracker의 `MERGED`·생성 집계는 코드 병합률이다. CS-05·06 수용 �
 | Non-goals | 코드 변경. 매뉴얼 재촬영(N1)은 담당만 정하고 실행하지 않는다 |
 | Branch/worktree | `docs/lang2-p1-06-phase1-records` / `wt-lang2-p1-06` |
 | Base SHA | `45f1c4a3` (P1-05 tip, cascade rebase 뒤) |
-| 변경 파일 | `docs/planning/strategy-language-2-0/PLAN.md`, `WORKFLOW.md`, `.claude/rules/strategy-workbench-sot.md` |
+| 변경 파일 | `docs/planning/strategy-language-2-0/PLAN.md`, `WORKFLOW.md`, `docs/development/strategy-workbench-sot.md` |
 | Focused tests | `tools/update-plan-progress.ps1 -Check`, `uv run --locked python -m quant_study_dev.conflict_markers` |
 | Full gate | 문서만 바뀐다. 코드 게이트는 base `45f1c4a3`의 결과(`검증 기록`)와 같다 |
 
@@ -380,7 +380,7 @@ P2-09 결정 11건(WORKFLOW 원문이 비워 둔 곳과 원문 밖으로 나간 
 5. **실행 설정 변환의 owner 는 `domain/backtest` 다.** 업그레이더는 떼어 낸 원문 값을
    `RetiredExecutionSettings` 로 돌려주기만 한다 — `domain.strategy → domain.backtest` 화살표는 기존 반대
    방향과 순환이 된다(P2-01 브리지와 같은 배치). `environment_from_retired_settings` 는 Result 값을 돌려주고
-   (`.claude/rules/python.md`), 하나라도 읽히지 않으면 `environment` 전체를 비운다 — 일부만 채운 실행
+   (`docs/development/python.md`), 하나라도 읽히지 않으면 `environment` 전체를 비운다 — 일부만 채운 실행
    설정은 사용자가 지정한 적 없는 값을 사실처럼 보인다. 원문 필드 이름은 `data_section`·`execution_section`
    이다(`settings.data.x` 는 `test_run_environment_ownership.py` 의 옛 섹션 읽기 가드에 걸린다).
 6. **팩터별 결측 정책 충돌은 spec 대로 첫 값 + warning 이다.** P2-02 의 런타임 브리지는 같은 충돌을
@@ -926,10 +926,8 @@ P3-02 결정과 확인(WORKFLOW 원문이 비워 둔 곳):
    스키마의 범위·필수·enum 과 칸 적용 조건(`x-applicable-when` — 지금 모드에서 읽히지 않는 칸은 끄고 요청에
    싣지 않으며 읽히는 칸은 비울 수 없다, #352)을 빠른 피드백으로 먼저 막아, 필드 옆 오류는 패널이 스스로
    낸다. 스키마 밖 규칙은 둘이다. 기간 순서(`start <= end`)는 스키마에 두 칸을 견주는 표기가 없어 패널이 같은
-   규칙을 옮겨 적는다(`validateRunEnvironment`). 연구 하한(측정 시작일 ≥ 2020-01-02, V1-01)은
-   `RunEnvironment` 가 아니라 실행 관문(`require_research_window`)의 규칙이라 스키마에 없다 — 서버가
-   `backtest.run.research_window_violation`(detail 에 `research_start`)으로 거절하면 툴바가 그 날짜로
-   시작일을 옮기는 교정 버튼을 보인다(V5-05). 날짜 칸의 1900-01-01 ~ 9999-12-31 은 backend 규칙이 아니라
+   규칙을 옮겨 적는다(`validateRunEnvironment`). 연구 하한(측정 시작일 ≥ 2020-01-02, V1-01)과 그 교정
+   버튼(V5-05)은 2026-11-05 사용자 결정으로 앱 관문을 없애며 지웠다(#679). 날짜 칸의 1900-01-01 ~ 9999-12-31 은 backend 규칙이 아니라
    브라우저 날짜 입력의 연도를 4자리로 묶는 화면 범위다(#264). 그 밖의 요청 본문 검증 실패는
    `backtest.run.field_invalid`(`field` = 본문 점 경로)로 코드화돼 툴바가 패널 칸 이름으로 말한다(#260,
    추적·미리보기도 같은 코드 #351). 같은 패널의 실행 옵션(`BacktestRunSpec`)도 backend 규칙(초기 자본 > 0,
@@ -1510,7 +1508,7 @@ Phase exit:
   체크아웃의 backend를 테스트하고도 통과할 수 있었다. 머신 단위 잠금으로 직렬화하고, 포트를
   환경 변수로 열고, 포트가 막혀 있으면 조용히 재사용하지 않고 즉시 실패하게 했다.
 - 2026-09-21 — P1-05 구현: 구조·codec 진단이 backend에서 한글 문장으로 완성돼 나가고
-  (`.claude/rules/strategy-workbench-sot.md` authoring 진단 코드 행), `structure.legacy_shape`·
+  (`docs/development/strategy-workbench-sot.md` authoring 진단 코드 행), `structure.legacy_shape`·
   `STRUCTURE_CODES`·`FACTOR_GRAPH_CODES`·`expression_code()` 세 레지스트리 게이트가 생겼다.
   `factor.*`는 더 이상 전략 문서 진단으로 나가지 않는다. 문장 golden이 레지스트리와 1:1이다.
   리드 브리핑의 "진단 문장을 frontend i18n 템플릿으로" 방향은 SoT·WORKFLOW 원문과 충돌해 철회됐다.
@@ -1524,8 +1522,8 @@ Phase exit:
   `git add -A` + `rebase --continue` 반복 스크립트로 돌리면서 각 단계의 남은 표식을
   확인하지 않았다. 출력도 `tail -3`으로 잘라 봐 SoT 파일의 CONFLICT 줄을 놓쳤다.
   **인풋**: 3번째 커밋 `a9121667`(원본 `86ce099c`) replay — PLAN.md와 함께
-  `.claude/rules/strategy-workbench-sot.md`도 충돌했는데 PLAN만 해소하고 staging했다.
-  **에러 위치**: `.claude/rules/strategy-workbench-sot.md:27-39` — 정본 대장 안에
+  `docs/development/strategy-workbench-sot.md`도 충돌했는데 PLAN만 해소하고 staging했다.
+  **에러 위치**: `docs/development/strategy-workbench-sot.md:27-39` — 정본 대장 안에
   `<<<<<<< HEAD`/`=======`/`>>>>>>> 86ce099c` 표식과 함께 5행(실행 설정·그래프 표현 투영·
   편집 이력·authoring schema 버전·업그레이드 변환)이 두 벌로 남았다. `a9121667`부터
   P1-02 tip `db3bc079`, 이어받은 P1-03~P1-05 tip `a55e7a67`까지 전파됐다.

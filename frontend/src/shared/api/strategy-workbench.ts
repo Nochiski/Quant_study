@@ -35,6 +35,11 @@ import {
   getBacktestResult,
   getBacktestAccountReport,
   getBacktestMarketReference,
+  checkLedgerRefresh,
+  getLedgerRefresh,
+  getMarketOverview,
+  getMarketSector,
+  startLedgerRefresh,
   getBacktestHoldings,
   getBacktestSecurityTrades,
   getBacktestSessionHoldings,
@@ -69,6 +74,18 @@ import {
   streamExperimentEvents,
   traceStrategy as postStrategyTrace,
   upgradeStrategyDocument,
+  createChartLine,
+  deleteChartLine,
+  findChartConfluence,
+  getChartCandles,
+  getChartChannels,
+  getChartRegime,
+  getChartRetracement,
+  getChartZones,
+  listChartLines,
+  previewChartLine,
+  searchChartInstruments,
+  updateChartLine,
 } from "./generated/sdk.gen";
 import type {
   RunFactorRegression,
@@ -125,6 +142,9 @@ import type {
   PageRevisionSummary,
   PageStrategySummary,
   SavedStrategy,
+  LedgerRefreshBody,
+  MarketOverviewBody,
+  MarketSectorBody,
   MarketReferenceReport,
   MarketReferenceSeries,
   AddLibraryVersionBody,
@@ -169,6 +189,75 @@ import type {
   ExperimentSelectionRequest,
   CellVerdict,
   SearchAxis,
+  ChartCandlesBody,
+  ChartChannelsBody,
+  ChartConfluenceBody,
+  ChartConfluenceRequestBody,
+  ChartInstrumentSearchBody,
+  ChartDrawingBody,
+  ChartLineBody,
+  ChartLineEditBody,
+  ChartLinePreviewBody,
+  ChartLinesBody,
+  ChartRegimeBody,
+  ChartRetracementBody,
+  ChartZonesBody,
+  CreateChartLineBody,
+  GetChartCandlesData,
+  GetChartChannelsData,
+  GetChartRegimeData,
+  GetChartRetracementData,
+  GetChartZonesData,
+  InstrumentKind,
+} from "./generated/types.gen";
+
+// 개별종목차트 응답의 부품 타입(생성 SDK 그대로). 가격은 모두 화면 가격이고 레벨 선은 backend 가
+// 준 두 점을 잇기만 한다 — frontend 는 가격·레벨을 계산하지 않는다.
+export type {
+  AnchorIssue,
+  ChartAutoRecordBody,
+  ChartCandleBody,
+  ChartChannelCandidateBody,
+  ChartConfluenceGroupBody,
+  ChartConfluenceLineBody,
+  ChartConfluenceMemberBody,
+  ChartContextBody,
+  ChartErrorDetail,
+  ChartInstrumentBody,
+  ChartLevelPathBody,
+  ChartPivotBody,
+  ChartPointBody,
+  ChartWindowBody,
+  ChartWindowSuggestionBody,
+  ChartTickStepBody,
+  ChartZoneBody,
+  ChosenBy,
+  LineIssue,
+  LineKind,
+  LineSource,
+  RegimeReason,
+  RegimeVerdict,
+  Structure,
+  SwingChoice,
+  Timeframe,
+  TrendDirection,
+  WindowSource,
+  ZoneSide,
+} from "./generated/types.gen";
+
+// 홈 시장 블록·DB 새로고침 응답의 부품 타입(생성 SDK 그대로).
+export type {
+  FlowCardBody,
+  FlowMarket,
+  FlowPeriod,
+  IndexCardBody,
+  Investor,
+  InvestorAmountBody,
+  InvestorGroup,
+  RefreshOutcome,
+  SectorCardBody,
+  SectorGroupBody,
+  SectorMapBody,
 } from "./generated/types.gen";
 
 export const configureStrategyWorkbenchApi = (baseUrl: string): void => {
@@ -196,7 +285,7 @@ export class ApiRequestError extends Error {
    * 상세에만 쓴다 — 저장 상태 줄(409·422)은 `detail` 을 본문으로 그린다(#268 리뷰 P3-4).
    */
   readonly diagnostic: string | undefined;
-  /** detail 의 문자열 칸(`message` 제외). 거절 문장의 `{이름}` 자리표시자를 채운다(예: 연구 구간 날짜). */
+  /** detail 의 문자열 칸(`message` 제외). 거절 문장의 `{이름}` 자리표시자를 채운다(예: `parameter_invalid` 의 `{parameter_id}`). */
   readonly values: Readonly<Record<string, string>>;
 
   constructor(
@@ -229,7 +318,7 @@ export class ApiRequestError extends Error {
  * 실패한 요청의 서버 사유 — 화면이 접힌 진단 상세("서버 사유")에 두는 원문의 유일한 출처다. backend가 보낸
  * 문장(`detail`)이나 코드 없는 422 요약(`diagnostic`)만 싣고, `ApiRequestError.message`(`API request
  * failed: …`)는 개발자 진단이라 싣지 않는다. 응답 없이 난 오류(네트워크 등)는 그 오류 문장을 남긴다. 화면
- * 본문은 코드 번역이 맡는다(`.claude/rules/frontend-api-state.md`, #270).
+ * 본문은 코드 번역이 맡는다(`frontend/docs/development/api-state.md`, #270).
  */
 export const failureReason = (error: unknown): string | null =>
   error instanceof ApiRequestError
@@ -734,6 +823,113 @@ export const strategyWorkbenchApi = {
     return unwrap(response, "getBacktestAccountReport");
   },
 
+  /** 홈 시장 블록. 연습용 원천이면 숫자 없이 `practice_data` 상태다. */
+  async getMarketOverview(): Promise<MarketOverviewBody> {
+    return unwrap(await getMarketOverview(), "getMarketOverview");
+  },
+
+  async getMarketSector(sectorCode: string): Promise<MarketSectorBody> {
+    return unwrap(
+      await getMarketSector({ path: { wics_l2_cd: sectorCode } }),
+      "getMarketSector",
+    );
+  },
+
+  /** 개별종목차트 종목·지수 검색. 연습용 원천이면 `practice_data`와 안내 문장이 실린다. */
+  async searchChartInstruments(
+    query: string,
+    limit?: number,
+  ): Promise<ChartInstrumentSearchBody> {
+    return unwrap(
+      await searchChartInstruments({ query: { query, limit } }),
+      "searchChartInstruments",
+    );
+  },
+
+  /** 화면 가격 캔들. 마지막 봉은 진행 중(`in_progress`, 표시만)일 수 있다. */
+  async getChartCandles(query: ChartCandlesQuery): Promise<ChartCandlesBody> {
+    return unwrap(await getChartCandles({ query }), "getChartCandles");
+  },
+
+  /** 판정 구간의 국면 판정(판정 문장·제안 구간 칩 포함). 구간을 주지 않으면 기본 구간이다. */
+  async getChartRegime(query: ChartRegimeQuery): Promise<ChartRegimeBody> {
+    return unwrap(await getChartRegime({ query }), "getChartRegime");
+  },
+
+  async getChartChannels(query: ChartChannelsQuery): Promise<ChartChannelsBody> {
+    return unwrap(await getChartChannels({ query }), "getChartChannels");
+  },
+
+  async getChartRetracement(
+    query: ChartRetracementQuery,
+  ): Promise<ChartRetracementBody> {
+    return unwrap(await getChartRetracement({ query }), "getChartRetracement");
+  },
+
+  async getChartZones(query: ChartZonesQuery): Promise<ChartZonesBody> {
+    return unwrap(await getChartZones({ query }), "getChartZones");
+  },
+
+  /** 보이는 저장 선은 서버가 넣는다. `lines` 에는 저장하지 않은 보이는 선(자동 후보)만 싣는다. */
+  async findChartConfluence(
+    body: ChartConfluenceRequestBody,
+  ): Promise<ChartConfluenceBody> {
+    return unwrap(await findChartConfluence({ body }), "findChartConfluence");
+  },
+
+  /** 그 종목·지수의 선 전부(주기와 무관, 만든 순). */
+  async listChartLines(
+    kind: InstrumentKind,
+    code: string,
+  ): Promise<ChartLinesBody> {
+    return unwrap(
+      await listChartLines({ query: { kind, code } }),
+      "listChartLines",
+    );
+  },
+
+  /**
+   * 저장 전 미리보기(저장하지 않는다). 수동 그리기 중 끄는 동안 frontend 는 가격을 계산하지 않고
+   * 이것을 부른다 — 호출은 rAF/디바운스로 묶는다. 응답은 봉 시작일로 맞춘 기준점과 그릴 점이다.
+   */
+  async previewChartLine(body: ChartLinePreviewBody): Promise<ChartDrawingBody> {
+    return unwrap(await previewChartLine({ body }), "previewChartLine");
+  },
+
+  /** 기준점은 화면 좌표(봉 날짜, 화면 가격)로 보낸다 — 저장 좌표 변환은 backend 가 한다. */
+  async createChartLine(body: CreateChartLineBody): Promise<ChartLineBody> {
+    return unwrap(await createChartLine({ body }), "createChartLine");
+  },
+
+  async updateChartLine(
+    lineId: string,
+    body: ChartLineEditBody,
+  ): Promise<ChartLineBody> {
+    return unwrap(
+      await updateChartLine({ path: { line_id: lineId }, body }),
+      "updateChartLine",
+    );
+  },
+
+  async deleteChartLine(lineId: string): Promise<void> {
+    const response = await deleteChartLine({ path: { line_id: lineId } });
+    if (response.error !== undefined)
+      throw requestError(response, "deleteChartLine", lineId);
+  },
+
+  async getLedgerRefresh(): Promise<LedgerRefreshBody> {
+    return unwrap(await getLedgerRefresh(), "getLedgerRefresh");
+  },
+
+  /** 서버 판을 다시 확인한다(원격 목록만 읽는다). */
+  async checkLedgerRefresh(): Promise<LedgerRefreshBody> {
+    return unwrap(await checkLedgerRefresh(), "checkLedgerRefresh");
+  },
+
+  async startLedgerRefresh(): Promise<LedgerRefreshBody> {
+    return unwrap(await startLedgerRefresh(), "startLedgerRefresh");
+  },
+
   async backtestMarketReference(runId: string): Promise<MarketReferenceReport> {
     const response = await getBacktestMarketReference({
       path: { run_id: runId },
@@ -1066,9 +1262,32 @@ export const strategyWorkbenchApi = {
 };
 
 export type EquityCatalogQuery = NonNullable<GetEquityCatalogData["query"]>;
+export type ChartCandlesQuery = GetChartCandlesData["query"];
+export type ChartRegimeQuery = GetChartRegimeData["query"];
+export type ChartChannelsQuery = GetChartChannelsData["query"];
+export type ChartRetracementQuery = GetChartRetracementData["query"];
+export type ChartZonesQuery = GetChartZonesData["query"];
 export type FactorCatalogQuery = NonNullable<GetFactorCatalogData["query"]>;
 
 export type {
+  ChartCandlesBody,
+  ChartChannelsBody,
+  ChartConfluenceBody,
+  ChartConfluenceRequestBody,
+  ChartInstrumentSearchBody,
+  ChartLineBody,
+  ChartDrawingBody,
+  ChartLineEditBody,
+  ChartLinePreviewBody,
+  ChartLinesBody,
+  ChartRegimeBody,
+  ChartRetracementBody,
+  ChartZonesBody,
+  CreateChartLineBody,
+  InstrumentKind,
+  LedgerRefreshBody,
+  MarketOverviewBody,
+  MarketSectorBody,
   RunFactorRegression,
   CapacitySweepRequest,
   CapacityReport,

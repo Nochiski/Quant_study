@@ -412,8 +412,8 @@ schema(`x-description-key`, `x-operator`)로 내려준다. **레지스트리 키
 
 | 위치 | 변경 |
 |---|---|
-| `.claude/rules/strategy-workbench-sot.md` (P0-01) | "전략 의미" 행에 "표현은 YAML과 그래프 둘" 명시, "실행 설정"·"연산자 정의"·"그래프 표현 투영" 행 신설(owner는 실제 파일, 미구현은 괄호 표기), 업그레이드 행 제목을 "1.0 → 1.1 → 1.2"로 예약, `paths:` frontmatter에 이 패키지 추가, 금지 절 캐시 키 문장에 `environment_hash`. 금지 절의 DSL 문장 유지 |
-| `.claude/rules/strategy-workbench-sot.md` (후속 PR) | 실행 설정·연산자·투영 행의 "(아직 없음)" 표기 해제는 각 구현 PR(P2-01·P1-03·P4-01·P5-01). 금지 절은 두 문장이 각각 주체를 갖는다 — "1.0 → 1.1 업그레이드 규칙" 문장을 "1.0 → 1.1 → 1.2"로 고치는 것은 P2-09, "JSON/Form/Graph/Diff projection" 문장 갱신은 P4-04. 1.2 업그레이드 step 반영도 P2-09 |
+| `docs/development/strategy-workbench-sot.md` (P0-01) | "전략 의미" 행에 "표현은 YAML과 그래프 둘" 명시, "실행 설정"·"연산자 정의"·"그래프 표현 투영" 행 신설(owner는 실제 파일, 미구현은 괄호 표기), 업그레이드 행 제목을 "1.0 → 1.1 → 1.2"로 예약, `paths:` frontmatter에 이 패키지 추가, 금지 절 캐시 키 문장에 `environment_hash`. 금지 절의 DSL 문장 유지 |
+| `docs/development/strategy-workbench-sot.md` (후속 PR) | 실행 설정·연산자·투영 행의 "(아직 없음)" 표기 해제는 각 구현 PR(P2-01·P1-03·P4-01·P5-01). 금지 절은 두 문장이 각각 주체를 갖는다 — "1.0 → 1.1 업그레이드 규칙" 문장을 "1.0 → 1.1 → 1.2"로 고치는 것은 P2-09, "JSON/Form/Graph/Diff projection" 문장 갱신은 P4-04. 1.2 업그레이드 step 반영도 P2-09 |
 | ADR 2026-09-04 | D8 대상 사용자·완료 정의 개정 링크 |
 | 1.1 spec | 머리말에 이 문서로의 확장 링크 |
 | 로드맵 | 완료 정의 원문 복귀, M8 "custom formula editor"는 여전히 non-goal |

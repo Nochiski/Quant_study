@@ -26,7 +26,7 @@ W0-01 기획 패키지·측정 도구
                                           └─ W9-01 종료 리뷰
 ```
 
-- PR ID는 `W<phase>-<nn>`이다. 스택 PR은 직전 PR 브랜치를 base로 연다. 장기 통합 브랜치는 만들지 않는다(`pr-review.md`).
+- PR ID는 `W<phase>-<nn>`이다. 스택 PR은 직전 PR 브랜치를 base로 연다. 장기 통합 브랜치는 만들지 않는다(`docs/contributing/review-policy.md`).
 - 각 PR은 diff 150~450줄을 권장한다. 600줄이나 파일 10개를 넘으면 나눈다
   (`docs/planning/strategy-workbench-yaml-ui/WORKFLOW.md:1012-1022`).
 - 다른 흐름이 같은 파일(`_service.py`, `_container.py`)을 고치고 있으면, 머지 순서는 리드가 정하고 이 스택은 rebase한다.
@@ -92,7 +92,7 @@ Phase가 끝날 때마다 작업분 SoT·책임 분리 점검을 하고, W9-01�
   monkeypatch처럼 전송 세부에 묶인 단언"일 때만 고치고, 그 목록을 PR 본문에 적는다.
 
 - 계약은 spec D13(`start`·`cancel`·listener·`shutdown`)이고 잠금 규율은 D12다. 진행률 구간 상수는 계산 함수 모듈이 소유한다(D10).
-- 새 노드 `run_thread`를 `.claude/rules/backend-package-boundary.md`에 적는다.
+- 새 노드 `run_thread`를 `backend/docs/development/package-boundary.md`에 적는다.
 
 **Non-goal**: 프로세스, 동작 변경, API 변경.
 
@@ -117,7 +117,7 @@ Phase가 끝날 때마다 작업분 SoT·책임 분리 점검을 하고, W9-01�
 - 하위 프로세스 경로는 테스트가 직접 격리한다(`testing.md`).
 - 잠금 규율(D12): 부팅 중인 worker에 큰 job을 보내는 동안에도 `GET /health`가 막히지 않는다(테스트로 확인).
 - CI에 Windows backend job을 더한다. worker 통합 테스트만 돌리며 예산은 10분 이하다(opt-in 단계부터 Windows 경로를 밟는다).
-- 새 노드 `run_worker_process`·`bootstrap/run_worker`를 `backend-package-boundary.md`에 적는다.
+- 새 노드 `run_worker_process`·`bootstrap/run_worker`를 `backend/docs/development/package-boundary.md`에 적는다.
 
 **Non-goal**: 취소, 고장, 예비 worker, 기본값 변경.
 
@@ -192,8 +192,8 @@ Phase가 끝날 때마다 작업분 SoT·책임 분리 점검을 하고, W9-01�
   V-2 측정에는 배정 시점의 가용 메모리와 메모리 가드 판정(대기 여부)을 함께 남겨, 실패했을 때 병렬성 문제인지 가드인지 가른다.
 - 최장 허용 구간(2020-01-02~) 실데이터 V-3: 스레드 방식과 프로세스 방식(예비 worker)의 결과 전체가 같다. W2-01은 1년 구간만 쟀다
   (run 하나 약 7GB, 같은 PC에 다른 작업이 돌았다).
-- `strategy-workbench-sot.md` 75·87·90행과 "백테스트 run 접수" 행, validation-lab spec D6 개정 링크, `backend/README.md`, `README.md`,
-  `.claude/rules/testing.md`(하위 프로세스 경로 격리 예)를 고친다.
+- 바뀐 기본값을 말하는 owner 모듈 docstring(`application/backtest_run`·`bootstrap/_http.py`), validation-lab spec D6 개정 링크, `backend/README.md`, `README.md`,
+  `docs/development/testing.md`(하위 프로세스 경로 격리 예)를 고친다.
 - 실험 남은 시간 어림을 슬롯 병렬로 나눌지는 V-2 결과로 정한다. 사용자 문구가 바뀌면 US-SM-15 수용 기준과 e2e를 고친다.
 - 전체 e2e가 green이다.
 

@@ -40,7 +40,7 @@ Python 루프라 실행 내내 GIL을 쥔다. 그래서 같은 프로세스의 H
   5년 구간에서는 각각 724초까지 늘었다. 메모리 압박과 다른 부하가 함께 있던 측정이다.
   검증 랩 D6의 제품 의도("여러 실험을 비동기 대기열에 넣어 병렬로 돌린다", `docs/planning/validation-lab/PLAN.md:63`)가
   실제로는 직렬보다 느린 실행으로 구현돼 있다. 실험 남은 시간 어림도 이 전제("run 이 한 프로세스의 스레드")를 깔고
-  있다(`.claude/rules/strategy-workbench-sot.md:75`). 카테고리: 처리량 역전(성능), 남은 시간 어림이 틀어짐.
+  있다(`docs/development/strategy-workbench-sot.md:75`). 카테고리: 처리량 역전(성능), 남은 시간 어림이 틀어짐.
 
 ### DEFECT-RW-03: 끊을 수 없는 단계에 걸린 run은 취소해도 끝까지 돈다
 
@@ -283,7 +283,7 @@ run마다 부모에 **감독 스레드** 하나가 있다(D12). 그 run의 종�
   - 실패 분류 `_failure_code`·`_describe_failure`
   - 진행률 구간 상수(tape 0.02~0.8, data 0.82, engine 0.84~0.92, artifact 0.93)
 - 서비스(`BacktestRunService`)는 접수·대기열·슬롯·잇기·공유 취소·상태 전이·완료와 취소 선형화·부팅 복구를 계속 소유한다.
-- concrete 선택은 `bootstrap`만 한다(`backend-package-boundary.md`). 새 노드(`run_thread`, `run_worker_process`, `bootstrap/run_worker`)를
+- concrete 선택은 `bootstrap`만 한다(`backend/docs/development/package-boundary.md`). 새 노드(`run_thread`, `run_worker_process`, `bootstrap/run_worker`)를
   더하는 PR이 같은 PR에서 그 규칙 문서에 노드를 적는다.
 - worker 쪽 composition root는 `bootstrap/run_worker`다. 부모가 해석한 설정(equity 어댑터 종류·루트, 산출물 루트, hold 여부)을 `boot`
   줄로 받는다(D3). worker는 환경 변수를 다시 해석하지 않는다(설정 해석의 정본은 `bootstrap/_http.py`). equity 어댑터와 실행기는 `bootstrap/_container.py`의
@@ -361,7 +361,7 @@ adapter는 둘이다. `adapters/outbound/run_thread`(현행 동작)와 `adapters
 
 ## 7. 함께 고칠 SoT·규칙
 
-- `.claude/rules/strategy-workbench-sot.md`
+- `docs/development/strategy-workbench-sot.md`
   - 75행: 실험 남은 시간 어림의 "run 이 한 프로세스의 스레드" 전제를 프로세스 모드에 맞게 고친다. 병렬로 나눌지는 V-2
     측정 값으로 정한다.
   - 87행: 끊을 수 없는 호출의 한계를 프로세스 모드에서 지운다.
@@ -370,9 +370,9 @@ adapter는 둘이다. `adapters/outbound/run_thread`(현행 동작)와 `adapters
 - `docs/superpowers/specs/2026-09-29-validation-lab-design.md` D6과 non-goal에 개정 링크를 단다(원문은 남긴다).
 - `backend/README.md` 실행 모델 절, `README.md` 실행 절에 `STRATEGY_WORKBENCH_RUN_ISOLATION`·
   `STRATEGY_WORKBENCH_RUN_MEMORY_RESERVE_GB`를 더한다.
-- `.claude/rules/testing.md`: 하위 프로세스가 여는 파일은 감사 훅이 보지 못하므로, worker 통합 테스트가 경로를 직접 격리한다는
+- `docs/development/testing.md`: 하위 프로세스가 여는 파일은 감사 훅이 보지 못하므로, worker 통합 테스트가 경로를 직접 격리한다는
   예를 더한다.
-- `.claude/rules/backend-package-boundary.md`: 새 노드(`run_thread`, `run_worker_process`, `bootstrap/run_worker`)는 그 노드를 더하는
+- `backend/docs/development/package-boundary.md`: 새 노드(`run_thread`, `run_worker_process`, `bootstrap/run_worker`)는 그 노드를 더하는
   PR이 같은 PR에서 적는다(D10).
 - `docs/product/user-stories/stories/sm.md` US-SM-15 비고: 메모리 가드로 슬롯이 비어도 `queued`로 기다릴 수 있다(W2-02).
 

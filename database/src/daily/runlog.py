@@ -28,13 +28,21 @@ POSTCLOSE_DART = "postclose_dart"
 WARN_STATUSES: dict[str, frozenset[str]] = {
     # 16:00 컷오프 · 16:00 뒤 시작(콜 0) · 세션 예외일 건너뜀 — 남은 종목은 QL-D 가 21:05 저녁 값
     "kiwoom_postclose": frozenset({"cutoff", "late", "session_exception"}),
-    # 두 판 대조(PR-7) rc 1 — 미설명 차이·Spearman 하한 미달. 실패가 아니라 기록이고 판정은 연속 창 집계 몫
-    POSTCLOSE_COMPARE: frozenset({"mismatch"}),
+    # 두 판 대조(PR-7) rc 1 — 미설명 차이·Spearman 하한 미달. 실패가 아니라 기록이고 판정은 연속 창 집계 몫.
+    # rules_changed — fi 규칙을 올린 배포 다음 날 연구 판 D' 만 옛 규칙이라 대조를 못 한 날(체인이 대조 rc 2 ·
+    # 판정 파일 `rules_changed_day` 를 이 상태로 남긴다)
+    POSTCLOSE_COMPARE: frozenset({"mismatch", "rules_changed"}),
     # 조용한 손실 기록형(N-42 Q4 — 그림자 시작 10-14 부터 2주 기록) — 미설명 > 0 · 판정 불가 표. 차단형으로 바꾸면
     # 같은 경우가 blocked(이 목록 밖 — 일일 리포트 crit)다
     SILENT_LOSS: frozenset({"unexplained", "undecidable"}),
     # 저녁 DART 판 실패·DART 갈래 실패 — 장 마감 판은 전 거래일 공시로 나간다(D13 갈래 1)
     POSTCLOSE_DART: frozenset({"fallback"}),
+    # 낮 분할 수집(`daily.dart_daily --intraday`) — 받지 못한 유닛 · 도구 실패는 18:05 저녁 런이 다시 부른다.
+    # 한도 초과 · v3 키 사용은 그대로 실패(crit)다
+    "dart_intraday": frozenset({"gate_failed", "tool_failed"}),
+    # 신용잔고 일일 수집 — 일부 종목만 못 받고 완료 기준(판정일 행 비율)은 통과. 빠진 종목은 다음 날 40일 창 재수집이
+    # 채운다(N-71 · N-73). 완료 기준을 못 넘긴 gate_failed 는 그대로 실패(crit)다
+    "kis_credit": frozenset({"partial"}),
 }
 # 장 마감 판(`scripts/postclose_chain.sh`, 컷오버 PR-8)이 ①(수집 — 수집기가 `kiwoom_postclose` 로 남김) 뒤 단계마다 남기는
 # source, 체인 순서. D13(N-62)부터 15:41 close 는 stage 까지(`POSTCLOSE_CLOSE_STEPS` — 16:30 워치독 postclose_board 가 본다),

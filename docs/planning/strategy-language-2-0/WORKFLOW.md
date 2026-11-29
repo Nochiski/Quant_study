@@ -92,7 +92,7 @@ PR 크기는 [YAML Strategy Workbench WORKFLOW 12절](../strategy-workbench-yaml
 - `docs/superpowers/specs/2026-09-20-strategy-language-2-0-and-pipeline-canvas-design.md`.
 - ADR 2026-09-04 머리말에 개정 링크(D8 대상 사용자). 1.1 spec 머리말에 확장 링크.
 - 로드맵 완료 정의 문장을 원문("코드를 몰라도 …")으로 되돌리고 이 initiative 링크.
-- `.claude/rules/strategy-workbench-sot.md`(spec D11 표와 같은 목록):
+- `docs/development/strategy-workbench-sot.md`(spec D11 표와 같은 목록):
   - "실행 설정", "연산자 정의", "그래프 표현 투영" owner 행 예약. owner는 실제 파일을 적고 미구현은
     괄호로 표시한다. 그래프 투영 행에는 "필드 → 단계 배정은 runtime schema `x-stage`(backend)".
   - "전략 의미" 행에 "표현은 YAML과 그래프 둘" 문장.
@@ -678,7 +678,7 @@ PR 수가 29 에서 30 이 된다. 감사 NB-1(현재 판 문서 업그레이드
   낸다. 연산자 집합과 "원주가" 판정은 손으로 적지 않는다 — 연산자 카탈로그(`OperatorDefinition`)와 어댑터
   필드 계약에 성질을 두고 읽는다(없으면 이 PR 이 더한다). 코드를 `SEMANTIC_ONLY_CODES` 에 등록하고, 문장
   golden·해당 문서만 warning 이 나는 테스트·BACKLOG-017 로 옮긴 아이디어 fixture 가 warning 0 인 테스트를 둔다.
-- **SoT 대장 eligibility 행(Phase 2 감사 NB-2(a))**: `.claude/rules/strategy-workbench-sot.md` 에 eligibility
+- **SoT 대장 eligibility 행(Phase 2 감사 NB-2(a))**: `docs/development/strategy-workbench-sot.md` 에 eligibility
   연산자 행을 더한다. owner 는 `domain/strategy/_models.py` 의 `EligibilityOperator`·
   `CROSS_SECTIONAL_ELIGIBILITY_OPERATORS`(절대/횡단면 갈림), 판정은 `domain/portfolio/_compiler.py` 의
   exhaustive `_compare`·`_cross_sectional_cut`, 값 범위는 validator `strategy.eligibility.rule_value` 다. 이
@@ -888,7 +888,7 @@ PR(선행 코드 PR 머지 뒤), 선행 코드 PR `impl-prep`(#259). P3-03 에 �
   경고 문장 인라인, 선택·리밸런스·비중·한도 필드는 Form 컨트롤 재사용. 적용 조건 경고는 카드
   안에서 필드를 흐리게.
 - 실행 설정 띠(P3-02)가 캔버스 위. "여기 없는 것" 안내 카드.
-- 키보드 조작·ARIA(`frontend-ui-quality.md`).
+- 키보드 조작·ARIA(`frontend/docs/development/ui-quality.md`).
 
 ### P4-03 — 알파 팩터 단계(팩터 카드·점수 합치기), 빈 팩터 추가, 기준일 미리보기 패널
 
@@ -904,8 +904,8 @@ PR(선행 코드 PR 머지 뒤), 선행 코드 PR `impl-prep`(#259). P3-03 에 �
   backend 가 완성한다.
 - 미리보기는 trace 응답의 `summary` 블록을 읽는다. `security_ids` 없이도 부를 수 있다. N 은 전략 자신의 선정
   결과(그 기준일의 targets)이고 종목마다 이름을 backend 가 붙인다. 기준일 기본값은 실행 설정의 종료일이다 —
-  기준일을 비워 보내면 backend 가 그 구간의 마지막 리밸런스 신호 프레임을 고르고 응답 `as_of` 로 알린다(연구
-  구간·홀드아웃은 trace 가 이미 거는 실행 설정 관문 그대로). 수는 유니버스·규칙 탈락·순위 탈락·결측 제외·순위에
+  기준일을 비워 보내면 backend 가 그 구간의 마지막 리밸런스 신호 프레임을 고르고 응답 `as_of` 로 알린다(실행
+  설정 관문은 trace 가 이미 거는 그대로). 수는 유니버스·규칙 탈락·순위 탈락·결측 제외·순위에
   든 수이고 모두 backend 가 센다 — 프론트는 다시 계산하지 않는다. 결측 중 원장이 가린 몫(#350)은 비용 대비
   효용이 낮아 따로 세지 않는다(리드 결정 수정, 종목별 가림은 디버거가 보인다).
 - 미리보기 패널은 캔버스 아래에 두고 버튼으로 갱신한다(compile ok 일 때만 켜짐). stale 배지를 두고 자동 갱신은
@@ -1024,7 +1024,7 @@ PR(선행 코드 PR 머지 뒤), 선행 코드 PR `impl-prep`(#259). P3-03 에 �
 **Acceptance**
 
 - `docs/superpowers/specs/<date>-graph-canvas-adr.md`: 후보(react-flow + dagre, elkjs, 자체 SVG)
-  비교 — 번들 크기, 키보드·스크린리더 조작(`frontend-ui-quality.md` 완료 조건), 라이선스, 좌표
+  비교 — 번들 크기, 키보드·스크린리더 조작(`frontend/docs/development/ui-quality.md` 완료 조건), 라이선스, 좌표
   local state 유지. `docs/superpowers/spikes/`에 스파이크 결과.
 - 결정: 하나. 기존 `factor-graph-panel` DAG 카드 스트립과 `factor-graph-editor` 목록형을 대체한다.
 

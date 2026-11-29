@@ -66,9 +66,11 @@ export const SectorLegend = () => (
     <span className="market-legend__scale">
       <span>{t("market.sector.legend.scale")}</span>
       <span className="market-legend__ramp">
-        {LEGEND_STEPS.map((name) => (
-          <span key={name} className={`market-legend__step market-legend__step--${name}`} />
-        ))}
+        <span className="market-legend__steps">
+          {LEGEND_STEPS.map((name) => (
+            <span key={name} className={`market-legend__step market-legend__step--${name}`} />
+          ))}
+        </span>
         {LEGEND_TICKS.map((tick, index) => (
           <span
             key={tick}

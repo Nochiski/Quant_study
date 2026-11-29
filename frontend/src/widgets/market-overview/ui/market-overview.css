@@ -343,13 +343,18 @@
   gap: var(--space-2);
 }
 
-/* 색 단계 띠와 경계 눈금(눈금은 띠 아래 칸 사이에 선다). */
+/* 색 단계 띠와 경계 눈금(눈금은 띠 아래 칸 사이에 선다). 단계 수는 `STEP_BOUNDS` 를 따른다. */
 .market-legend__ramp {
   position: relative;
-  display: inline-grid;
-  grid-template-columns: repeat(9, 1.75rem);
-  gap: 1px;
+  display: inline-block;
   padding-bottom: 0.9rem;
+}
+
+.market-legend__steps {
+  display: grid;
+  grid-auto-columns: 1.75rem;
+  grid-auto-flow: column;
+  gap: 1px;
 }
 
 .market-legend__step {
@@ -361,7 +366,7 @@
   border-end-start-radius: 2px;
 }
 
-.market-legend__step:nth-child(9) {
+.market-legend__step:last-child {
   border-start-end-radius: 2px;
   border-end-end-radius: 2px;
 }

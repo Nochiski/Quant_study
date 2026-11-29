@@ -16,7 +16,7 @@ HTTP/기존 bootstrap 연결은 없다. 이 구현을 실제 브로커에 연결
 
 노드 밖의 import는 각 `facade`를 사용한다. 유스케이스는 concrete adapter를 import하지 않는다.
 기존 `domain/portfolio`·`backtest_engine`·`database/src/api.py`에는 실행 책임을 추가하지 않는다.
-선언 owner는 `.claude/rules/strategy-workbench-sot.md`와 `backend-package-boundary.md`를 따른다.
+선언 owner는 `docs/development/strategy-workbench-sot.md`와 `backend/docs/development/package-boundary.md`를 따른다.
 
 ## 범위와 값의 의미
 

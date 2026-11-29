@@ -1,7 +1,7 @@
 """Outgoing port: 공급자 비밀 저장소 (설계 spec D1/D5).
 
 비밀은 backend를 떠나지 않는다. 이 포트를 지나는 값은 로그·응답·DB 덤프·OpenAPI 어디에도
-나오면 안 되며, 예외 메시지에도 profile_id만 적는다(`.claude/rules/error-messages.md` 보안 예외).
+나오면 안 되며, 예외 메시지에도 profile_id만 적는다(`docs/development/error-messages.md` 보안 예외).
 """
 
 from __future__ import annotations

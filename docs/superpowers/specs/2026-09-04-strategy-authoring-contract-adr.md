@@ -194,8 +194,8 @@ cleanup을 완료로 표시하지 않고 P6-06 안에서 수정한다.
 
 | 위치 | 변경 |
 |---|---|
-| `.claude/rules/strategy-workbench-sot.md` | 전략 의미 row와 금지 항목을 source/projection 표현으로 갱신 |
-| `.claude/rules/frontend-testing.md` | round-trip property test 대상을 source ↔ StrategySpec ↔ projection으로 갱신 |
+| `docs/development/strategy-workbench-sot.md` | 전략 의미 row와 금지 항목을 source/projection 표현으로 갱신 |
+| `frontend/docs/development/testing.md` | round-trip property test 대상을 source ↔ StrategySpec ↔ projection으로 갱신 |
 | `README.md`, `frontend/README.md`, `backend/FACTORS.md` | YAML-first 단일 authoring surface와 M6 후속 관계로 갱신 |
 | 로드맵 | 결론·시스템 한 컷·7.1·9.1·M8 gate·완료 정의 갱신, 16절에서 이 tracker 링크 |
 

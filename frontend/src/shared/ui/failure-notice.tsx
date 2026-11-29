@@ -21,7 +21,7 @@ type FailureNoticeProps = {
 
 /**
  * 실패 한 줄: 번역된 본문과 접힌 서버 사유. 서버 원문은 본문에 쓰지 않는다
- * (`.claude/rules/frontend-api-state.md`). 백테스트 시작·재실행 거절과 run 실패, 업그레이드·추적·실행
+ * (`frontend/docs/development/api-state.md`). 백테스트 시작·재실행 거절과 run 실패, 업그레이드·추적·실행
  * 계획·서버 초안 실패가 모두 이 모양을 쓴다(#270).
  */
 export const FailureNotice = ({

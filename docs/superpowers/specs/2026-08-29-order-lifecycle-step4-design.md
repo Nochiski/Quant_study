@@ -228,7 +228,7 @@ Capability를 IMPLEMENTED로 승격하는 것이다.
 - 위 테스트 전부 통과, Capability 표에서 4단계 사유 문자열이 남아 있지 않음
   (남는 NOT_IMPLEMENTED는 5단계 사유만).
 - README "현재 브랜치 구현 범위" 갱신, `.claude/rules/`에 규칙 변경이 있으면 동반 갱신.
-- 발견된 결함은 `.claude/rules/pr-review.md`의 4요소 양식으로 PR body에 기록.
+- 발견된 결함은 `.agents/skills/issue/references/defect-report.md`의 4요소 양식으로 PR body에 기록.
 
 ## 구현 결과와 스펙 차이 (2026-08-29 구현 완료)
 

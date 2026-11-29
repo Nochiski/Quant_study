@@ -2,7 +2,7 @@
 
 > **상태: 폐기(2026-11-05).** 사용자 결정("홀드아웃은 개별 실험 중에 할 일이지 앱이 할 일이 아니다")으로
 > V6를 계획에서 뺐고, 이 문서가 정한 core(#547)와 연구 DB 모의 표는 #679에서 지웠다. 아래는 당시 계약
-> 기록이다. 현재 원칙은 [홀드아웃 규칙](../../../.claude/rules/holdout-window.md)이다.
+> 기록이다. 현재 원칙은 [홀드아웃 규칙](../../../docs/development/holdout-window.md)이다.
 
 2026-10-18 리드가 승인한 계약이다. 동결 등록·모의 claim·기준 비교·SQLite 영속 core를 구현했으며,
 테스트가 제공하는 합성 executor로만 조립한다. HTTP·bootstrap·실제 원천 연결·개봉 화면은 범위 밖이다.
@@ -10,7 +10,7 @@
 통과시켰다고 표시하지 않는다. 이 범위는 V6-01 전체·V6-02 화면·실제 봉인 개봉·실자료 성과 검증의 완료가 아니다.
 
 정본은 [설계 D11](../../superpowers/specs/2026-09-29-validation-lab-design.md),
-[WORKFLOW](./WORKFLOW.md), [홀드아웃 규칙](../../../.claude/rules/holdout-window.md)이다.
+[WORKFLOW](./WORKFLOW.md), [홀드아웃 규칙](../../../docs/development/holdout-window.md)이다.
 이 문서의 전역 권위·불확실 소모·모의 namespace·기준 결합 방식은 기존 D11을 구현하기 위해 명시하는 신규 정책이다.
 기존 실행의 연구 하한이나 실제 개봉 권한을 변경하는 예외가 아니다.
 

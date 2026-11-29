@@ -953,7 +953,7 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
 
 09-19 전수 감사(고유 결함 45건)에서 코드로 닫은 것은 `plans/2026-09-19-pipeline-audit-fix.md` 에 있다.
 아래 6건은 **같은 판에서 닫지 않기로 한 것**이고, 이유는 항목마다 "왜 미뤘나" 에 적었다.
-형식은 `.claude/rules/pr-review.md` 의 4요소(상황·인풋·에러 위치·위험성)다 — 이게 채워져야 우선순위를
+형식은 `.agents/skills/issue/references/defect-report.md` 의 4요소(상황·인풋·에러 위치·위험성)다 — 이게 채워져야 우선순위를
 정할 수 있다. 원문 근거는 감사 보고서(`scratchpad/audit/{A,B,C,D,E}.md`)의 같은 번호 결함이다.
 
 ### B-26 — 저녁 체인이 원장 락을 3시간 15분 붙잡는다 (감사 A08)
@@ -1269,6 +1269,8 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
 - **위험성**: 같은 D 가 두 번 나간다(K0-1 위반, 정정 표시 없음). 반대 순서(기록 → 발송)는 발송 실패 시 '보낸 것으로 기록된 미발송'이 되어 더 나쁘다 — 지금 순서가 맞고, 재실행 전 rc 3 로그를 보는 절차로 막는다. 배포 직후 장부가 비어 있어 이미 손으로 보낸 D 를 체인이 다시 보내는 경우도 같은 결과다(배포 뒤 첫 체인 D 가 손으로 보낸 적 없는 날인지 배포 점검에서 확인).
 
 ### B-59: fin_std 의 '그룹'은 정정 사슬이 아니라 API 요청 축이다 — 서로 다른 보고서가 한 그룹이면 하나만 남는다
+
+**해결(2026-11-25 · e1.36.0 · DECISIONS N-74)**: 그룹에 보고서 기간(`disclosure_version.period_label`)을 더했다 — 기간이 다른 보고서는 따로 한 행이다. `is_krw_group` · `currency` · 모집단 판정 · EG8 템플릿 플래그도 같은 축으로 본다. 서버 그림자: 운영 판에서 없어지거나 바뀐 행 0 · 앞 기간 행 +14. 아래는 고치기 전 기록이다.
 
 - **상황**: fin_std 그룹 = stg_fin (corp_code, bsns_year, reprt_code, fs_div). 한 사업연도·보고서 종류에 서로 다른 보고서가 둘인 법인(한화리츠 01669226 2026 반기 11012 의 2026.01·2026.07, 결산월 변경 법인)이 한 그룹에 묶인다.
 - **인풋**: 그런 법인의 일일 수집 → equity 빌드.

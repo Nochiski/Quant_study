@@ -151,6 +151,7 @@ uv run --project backend pytest database/tests -q
 | 07:10 | (08:10 체인 안) | 키움 외국인 보유 ka10008 — `daily_build.sh` 의 `--not-before 07:10` 하한 (결정 7) | 가동 |
 | 08:10 | `10 23 * * *` | `daily_build.sh` — KRX → ka10008 → 머지 → `ledger_health` → `build_morning.sh`(**확정 빌드 포함**, 실측 종료 09:23~09:51) → `model_daily.sh`(확정판 rc 0·1 일 때만 fi → 모델 → 일간 엑셀 발송, 발송 장부로 D 당 1건 — N-25 Q0 임시, 실패는 notify.log crit 만·체인 rc 불변. 원천 전환 뒤(PR-9 — `config/postclose_chain.env` 의 `POSTCLOSE_ENABLED=1` 그리고 `POSTCLOSE_SEND=1`, 판정 `scripts/postclose_conf.sh`)엔 짓기만 하고, 장 마감 발송 장부 `data/model_db/deliver/sent_model_daily.jsonl` 에 그 D 의 basis=evening 줄이 없을 때만 대체 발송 + warn. 줄이 없는데 런 로그의 그 D 장 마감 엑셀(`postclose_excel`) 런 중 보냈을 수 있는 런(rc 3 — 발송 뒤 장부 기록 실패일 수 있다, B-58 · rc 0 발송 on · rc 를 모름)이 하나라도 있거나 장부·런 로그를 못 읽으면 보내지 않고 crit · rc 5. 상세 `docs/MODEL_DELIVER.md` §2) → `daily_report.py`. 06:00 체인이 아직 원장 락을 쥐고 있으면 끝날 때까지 기다렸다가 이어서 돈다(P9, 시간 한도 없음 — 대기 시작은 notify.log 에 info). 06:00 체인이 일찍 끝나도 08:10 전엔 시작하지 않는다 — KRX 확정 데이터(전날 애프터마켓까지 반영) 공개·T-1 정정(07시 전후)을 기다리는 시각이다. 모델 단계 뒤 장 마감 판 아침 잇기(`postclose_chain.sh morning` — v3 아침 KRX 재반영·두 판 대조, 컷오버 PR-8 ⑧. 확정판 rc 0·1 일 때, 모델 단계 성패와 무관). 그 뒤 체인 맨 끝에 조용한 손실 검사(`python -m daily.silent_loss check`, 컷오버 K1-4a — 모델 폐포 표를 직전 거래일 아침 확정판과 대조, 기록형이라 체인 rc 불변, 아래 '조용한 손실 검사'). [설정 `config/supplement.env` 의 `SUPPLEMENT_ENABLED=1` · 오늘이 휴장 연속 첫 휴일 · 그 직전 거래일 = D · 오늘 06:00 보강 WISE ok 일 때만] 그 뒤 체인 맨 끝에 주말 보강판 `weekend_supplement.sh`(N-45 — 확정판을 건너뛴 날도. 실패 알림은 그 스크립트 몫이고 체인 rc 불변, 아래 '주말 보강판') | 가동 (09-17 00:45 `--no-build` 제거 — 결정 11 뒤 사용자 "전체 체인을 켜보자") · 아침 잇기는 PR-8 배포 때 · 아침판 짓기만은 **예정**(원천 전환 10-19, PR-9 설정) |
 | 10:30 | `30 1 * * *` | `watchdog.sh morning_build` — 직전 거래일 원장 건전성 + `latest_morning.json`(D+1 08:00 이후·health ok) 없음/실패면 crit. 확정판이 정상이면 그 D 의 엑셀 발송 장부 줄(`data/deliver/sent_model_daily.jsonl`, basis=morning)까지 보고, 없거나 장부를 못 읽으면 crit(B-57, 배포 묶음 5-1 — 손 발송은 사용자 승인 뒤 `scripts/model_daily.sh --date D`). 원천 전환 뒤(PR-9)엔 장 마감 장부(`data/model_db/deliver/sent_model_daily.jsonl`, basis=evening) 줄 또는 아침 장부 줄(대체 발송)을 발송 기록으로 보고, 둘 다 없으면 crit, 어느 장부든 못 읽으면 crit. 매일(금요일 판은 토요일에 지어진다). 09:45 → 10:00(DEFECT-D03: 실측 종료 09:30 에 `krx_step` 재시도 1회 +10분까지 흡수) → 10:30(F-11, 10-06: 빌드가 거래일마다 약 2분씩 길어져 10-03 종료 09:49). 08:10 체인이 원장 락을 기다리는 날엔 이 crit 은 예상된 것이다 — 아래 'DART 완료 판정 실패 · 놓친 확정판' 2번 | 가동 |
+| 12:30 · 14:30 · 16:15 · 17:15 | `30 3,5 * * 1-5` · `15 7,8 * * 1-5` | `dart_intraday.sh` — 낮 분할 수집: 그날 접수된 DART 공시를 미리 받는다(`daily.dart_daily --intraday` — 스윕 → 상세 → 본문, 물량 관문 판정 없음, 런 로그 `dart_intraday`). 원장 락이 쥐여 있으면(앞 회차 · 배포) 끝날 때까지 기다렸다 이어서 돈다 — 회차를 건너뛰지 않는다(P9). 기다리는 사이 그날 18:05 저녁 수집이 먼저 돌았으면 수집 없이 끝낸다. 저녁 인계 파일 · 저녁 판 훅은 18:05 체인 몫 그대로. 실패는 warn(18:05 가 다시 부른다). 플랜 `docs/plans/2026-11-14-dart-intraday-split.md` | 예정 (11-17 배포 때 등록) |
 | 15:41 | `41 6 * * 1-5` | `postclose_chain.sh close` — 장 마감 수집(키움 ka10060 KRX, 15:41~16:00) → stage 단독 빌드에서 끝난다(D13 · N-62 — fi~v3 는 18:05 DART 갈래 끝의 evening 이 한 번 짓는다). 아래 "장 마감 체인" | **가동 (10-14 10:57 등록)** · stage 까지로 줄이는 것은 D13 배포 때 |
 | 16:30 | `30 7 * * 1-5` | `watchdog.sh postclose_board` — 오늘 장 마감 수집·stage 런 로그(`daily.runlog.POSTCLOSE_CLOSE_STEPS` — D13 전에는 단계 5개)가 없거나 실패·미완이면 crit. 세션 예외일·휴장은 정상. 저녁 판은 `watchdog.sh evening_board`(서버 전용 크론 줄 — 받는 시각은 저장소에 적지 않는다): 늦으면 warn · 실패 crit · 판 없는 날 정상 | **가동 (10-14 10:57 등록)** · evening_board 는 D13 배포 때 서버에만 등록 |
 | 18:05 | `5 9 * * 1-5` | `QL_KW_EVENING_HHMM=2105 daily_evening.sh` — DART 즉시(WISE 는 06:00 체인으로 옮김 — N-53) · DART 갈래가 끝나면 그 갈래 안에서 저녁 판 훅(`postclose_chain.sh evening --dart-rc <rc>` — D13 · N-62, 그날 공시를 반영한 장 마감 판을 지어 보낸다), 키움 ka10060·ka10014 는 **21:05 까지 기다렸다** 원장 직행(결정 11: KRX 애프터마켓 20:00 마감, 키움 집계 20:15 정착, kael-v3 20:05 앱키 공유 회피). 체인 끝(키움 rc 0)에 원장 락을 놓고 장 마감 재반영 훅(`postclose_chain.sh refill` — 점수 없는 7표, 컷오버 PR-8 ⑦ · T-38) | 가동 · 재반영 훅은 PR-8 배포 때 |
@@ -165,7 +166,7 @@ uv run --project backend pytest database/tests -q
 | 일요일 04:30 | `30 19 * * 6` | `gc.sh --apply` — 빌드 락을 잡고 캐시·`_failed` 정리, 끝에서 `rotate_logs.sh` 호출, 완료 info / 실패 warn | 가동 (09-11 18:50 등록) |
 | ~~매시~~ | — | ~~키움 확정 시각 프로브~~ (09-16 제거 — 09-14 촘촘 프로브로 20:15 정착 확인, `data/evidence/after_market_20260914.db`) | 제거 |
 
-crontab 복구용 원문 14줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2줄 `#` — 이 표와 같은 값이다. 경로는 `~/` 로 적었다 — 크론은 /bin/sh 로 돌고 HOME 이 있어 그대로 넣어도 된다(서버의 실제 줄은 펼친 경로라 글자 대조는 다르게 나온다, F-13 10-06). WICS 3줄은 10-06 에 빠진 것을 채웠다. 서버가 초기화되면 이대로 넣는다 — 예전 표는 잠정 빌드를
+crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2줄 `#` · 낮 분할 수집 2줄은 11-17 배포 때 등록 — 이 표와 같은 값이다. 경로는 `~/` 로 적었다 — 크론은 /bin/sh 로 돌고 HOME 이 있어 그대로 넣어도 된다(서버의 실제 줄은 펼친 경로라 글자 대조는 다르게 나온다, F-13 10-06). WICS 3줄은 10-06 에 빠진 것을 채웠다. 서버가 초기화되면 이대로 넣는다 — 예전 표는 잠정 빌드를
 18:15 로 적어 두어 그대로 복구하면 매 평일 crit 이 났다). 수집 체인 3개의 `>> logs/cron_*.log` 는
 알림 전송 실패를 사후에 확인하기 위한 것이다(DEFECT-D04, `logs/notify_failed.log` 와 짝):
 
@@ -177,6 +178,8 @@ crontab 복구용 원문 14줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 30 1 * * * cd ~/quant-ledger && /bin/bash scripts/watchdog.sh morning_build >> logs/watchdog.log 2>&1
 #20 12 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/build_evening.sh >> logs/build_evening.log 2>&1
 #55 14 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/watchdog.sh evening_build >> logs/watchdog.log 2>&1
+30 3,5 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/dart_intraday.sh >> logs/cron_dart_intraday.log 2>&1
+15 7,8 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/dart_intraday.sh >> logs/cron_dart_intraday.log 2>&1
 41 6 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/postclose_chain.sh close >> logs/cron_postclose_chain.log 2>&1
 30 7 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/watchdog.sh postclose_board >> logs/watchdog.log 2>&1
 30 18 * * 5 cd ~/quant-ledger && /bin/bash scripts/backup_raw.sh >> logs/backup_raw.log 2>&1
@@ -242,7 +245,7 @@ crontab 복구용 원문 14줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
   `bash scripts/postclose_chain.sh close --date T`. 계획만 보려면 `--dry-run`(락·단계·런 로그·알림 없음, 꺼져 있어도 계획은 보인다).
   원천 전환 뒤(PR-9)에는 손으로 다시 돌리기 전에 두 장부(장 마감 `data/model_db/deliver/sent_model_daily.jsonl`·아침
   `data/deliver/sent_model_daily.jsonl`)와 텔레그램을 먼저 확인한다. ⑤ 는 아침 장부를 보지 않아 이미 대체 발송된 D 를 다시 보낸다.
-- 알림은 `notify.sh`(기록만): 준비 info · 단계 실패 crit · 휴장·꺼짐 info · 세션 예외일 warn · 락 경합 warn · 게이트 경고 warn ·
+- 알림은 `notify.sh`: 준비 info · 단계 실패 crit · 휴장·꺼짐 info · 세션 예외일 warn · 락 경합 warn · 게이트 경고 warn ·
   설정 오류 crit.
 
 ### 주말 보강판 — `scripts/weekend_supplement.sh` (N-45 · DECISIONS §7 #8 · 엑셀 확정분 E5)
@@ -284,7 +287,7 @@ crontab 복구용 원문 14줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 - 손 재실행: `bash scripts/weekend_supplement.sh --date D --wise-asof W [--force]`(W = D 다음 첫 휴일 = 그 휴일 수집일, 체인과 같은
   환경). `--force`(또는 `QL_FORCE=1`)는 이미 완료한 D 를 다시 짓고 W 검사도 건너뛴다(손 복구) — 엑셀을 다시 보낼지는 deliver 발송
   장부가 정한다.
-- 알림(`notify.sh` — 기록만): 수집 실패·일부 실패·대상일 판정 불가 warn · 보강판 완료 info · 단계 실패 crit · D 확정판 없음 warn ·
+- 알림(`notify.sh`): 수집 실패·일부 실패·대상일 판정 불가 warn · 보강판 완료 info · 단계 실패 crit · D 확정판 없음 crit(막힌 것 · 23:00 마감 · 복구 명령, N-73) ·
   빌드 락 실패 crit · 이미 완료·꺼짐 info · fi 게이트 경고 warn · 스크립트가 0·1·3 밖 rc(인자·홈 이동 오류 — 스스로 알림을
   못 남김)로 끝나면 `daily_build` 가 warn(한 사건에 한 줄).
 
@@ -341,7 +344,7 @@ crontab 복구용 원문 14줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 
 ### DART 완료 판정 실패 · 놓친 확정판 (배포 묶음 3, 10-07)
 
-DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지분 2종)이 '받았는지'(수집 기록이 ok·자료 없음이고, 계기 공시를 처음 본 뒤) 보고, 공시 목록 건수(filings)·문서·미해석 공시도 본다. 같은 D 의 두 번째 이후 런(06:00·주말 재실행·아래 수동 실행)은 못 받은 유닛과 재무 재확인(저장 재무 행이 계기 공시보다 옛것이거나 재무 자료 없음)만 다시 부른다(`plans/2026-10-07-batch3-dart-deadline.md`).
+DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지분 2종)이 '받았는지'(수집 기록이 ok·자료 없음이고, 계기 공시를 처음 본 뒤) 보고, 공시 목록을 다 받았는지(filings — 건수가 아니라 목록 스윕이 DART 총건수와 대조를 통과했는지, `daily.dart_list` · N-67)·문서·미해석 공시도 본다. 08:10 원장 건전성 `dart.disclosure.rows` 도 같은 판정이다. 판정은 그 창이 마지막으로 대조를 통과한 시각으로 한다 — 스윕이 도중에 멈춰도 앞선 통과는 남는다(N-68). 같은 D 의 두 번째 이후 런(06:00·주말 재실행·아래 수동 실행)은 못 받은 유닛과 재무 재확인(저장 재무 행이 계기 공시보다 옛것이거나 재무 자료 없음)만 다시 부른다(`plans/2026-10-07-batch3-dart-deadline.md`).
 
 손으로 돌리는 작업은 **18:05 저녁 체인 전에 끝나야 한다** — 원장 락을 쥔 채 18:05 를 넘기면 `daily_evening.sh` 가 그 끝을 기다리느라 그날 저녁 슬롯 전체(키움 소멸성 수급·DART 첫 런)가 늦어지고, 자정을 넘기면 crit 후 그 회차를 멈춘다(위 '원장 락' — 배포 묶음 5-3 전에는 아예 건너뛰었다). 그래서 체인끼리의 연결(P9, 한도 없음)과 달리 수동 실행은 `flock -w <초>` 로 대기 상한을 두고, 끝낼 수 없으면 그날 저녁 체인이 끝난 뒤(≈22:45 이후)부터 자정 사이에 한다. 저녁 슬롯이 건너뛰어졌으면(대기 실패 · 체인 crit) 자정 전에 `bash scripts/daily_evening.sh` 를 다시 돌린다.
 
@@ -352,7 +355,7 @@ DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지�
    | 실패 줄 | 조치 |
    |---|---|
    | `periodic_followed`·`major_followed`·`holder_followed` 의 missing(수신) | 아래 명령으로 못 받은 유닛만 다시 부른다 |
-   | `filings`(공시 목록 미달) | 스윕 문제다 — `--skip-sweep` 없이 다시 돌린다 |
+   | `filings`(공시 목록 스윕이 대조를 못 마침 — 실패 줄에 창 · 상태 partial/mismatch/none · 기록 시각) | 스윕 문제다 — `--skip-sweep` 없이 다시 돌린다. `--dry-run` 은 스윕을 콜 상한에서 멈춰 그 창을 partial 로 남기므로 06:00 체인 뒤 08:10 전에는 돌리지 않는다(다음 실제 스윕이 되돌린다) |
    | `periodic_followed` 의 unresolved(미해석 공시) · `documents` | 다시 돌려도 안 풀린다 — 라벨 매핑·문서 원인을 조사한다 |
    | TOOL_FAILED · BUDGET_EXCEEDED · KAEL_KEY_USED | 다시 돌리지 말고 원인부터(kael 키 사용은 멈추고 조사) |
 
@@ -403,9 +406,14 @@ DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지�
 
 | 등급 | 조건 | 행동 |
 |---|---|---|
-| crit (즉시) | 수집 실패(런 `failed`·저녁 원장 rc≠0) · 게이트 폐기(stage·빌드 health 실패) · `kael` 키 사용(건전성 halt) · 디스크 여유 < 50 GB. 단 같은 D 의 dart 는 **마지막 런**으로 판정한다 — 앞 런 실패가 뒤 런 ok 로 회복됐으면 '회복'으로 표시하고 crit 이 아니다(kael 키 런이 있으면 회복 아님). DART 하나로만 실패한 `evening_chain`(그 런 detail 의 다른 `*_rc` 가 모두 0)과 저녁 원장 dart_rc 도 같다(N-24 3.15). 장 마감 수집(`kiwoom_postclose`)·장 마감 체인 단계(`postclose_*`, PR-8)도 마지막 런으로 판정한다 | `notify.sh crit` (쿨다운 없음) |
-| warn | 건전성 warn 항목 실패, 아직 `running` 인 런, 러너가 정한 주의 상태(`daily.runlog.WARN_STATUSES` — 장 마감 수집 cutoff·late·session_exception · 두 판 대조 mismatch). WISE 부분 실패는 06:00 체인이 직접 warn 을 남긴다(N-53 — 일일 리포트는 원장 `wise.*` 로 본다) | `notify.sh warn` |
+| crit (즉시) | 수집 실패(런 `failed`·저녁 원장 rc≠0) · 게이트 폐기(stage·빌드 health 실패) · `kael` 키 사용(건전성 halt) · 디스크 여유 < 50 GB. 단 같은 D 의 dart 는 **마지막 런**으로 판정한다 — 앞 런 실패가 뒤 런 ok 로 회복됐으면 '회복'으로 표시하고 crit 이 아니다(kael 키 런이 있으면 회복 아님). DART 하나로만 실패한 `evening_chain`(그 런 detail 의 다른 `*_rc` 가 모두 0)과 저녁 원장 dart_rc 도 같다(N-24 3.15). 장 마감 수집(`kiwoom_postclose`)·장 마감 체인 단계(`postclose_*`, PR-8)도 마지막 런으로 판정한다 | `notify.sh crit` |
+| warn | 건전성 warn 항목 실패, 아직 `running` 인 런, 러너가 정한 주의 상태(`daily.runlog.WARN_STATUSES` — 장 마감 수집 cutoff·late·session_exception · 두 판 대조 mismatch · 신용잔고 일부 종목 실패 partial). WISE 부분 실패는 06:00 체인이 직접 warn 을 남긴다(N-53 — 일일 리포트는 원장 `wise.*` 로 본다) | `notify.sh warn` |
 | info | 그 밖의 일일 요약 | `notify.sh info` |
+
+`notify.sh` 는 모든 등급을 `logs/notify.log` 에 적는다. 텔레그램은 서버 전용 `local/notify.env`(배포가 건드리지 않는 자리)가 고른
+등급만 보낸다(N-73): `QL_NOTIFY_TELEGRAM_LEVELS`(보낼 등급) · `QL_NOTIFY_CHAT_VAR`(비밀 파일에서 읽을 채팅 변수 이름) ·
+`QL_NOTIFY_SKIP_TITLES`(보내지 않을 제목 정규식 — 일일 리포트 crit 은 다른 crit 의 요약이라 뺀다). 같은 제목은 30분에 한 번만
+보낸다. 파일을 지우면 곧바로 기록만 하는 상태로 돌아간다. 전송 실패는 `logs/notify_failed.log` 에 남고 일일 리포트 제목에 건수가 붙는다.
 
 입력 파일이 없거나 날짜가 D 와 다르면 메시지 끝 "없음" 목록에만 적고 **등급을 올리지 않는다** —
 보고 누락 판정은 워치독(`watchdog.sh`)의 몫이다(플랜 v2 §2-1).
@@ -521,6 +529,8 @@ daily_insight 크론 줄의 리다이렉트 대상과 같게 둔다. 연구 리�
   (`--skip-tests` 로 생략 가능하며 생략 사실이 서버에 남는다).
 - 그다음 서버 쪽 검사(K1-1e): ⑤ 서버 빌드 락(`/tmp/quant_ledger_build.lock`)을 비차단으로 잡아 rsync 와
   DEPLOYED.json 기록을 마칠 때까지 쥔다 — 못 잡으면 "다른 빌드·배포가 실행 중" 으로 거부하고 기다리지 않는다(P9).
+  원장 락(`/tmp/quant_ledger_raw.lock`)도 같이 잡고 쥔다 — 수집(06:00 · 18:05 체인, DART 낮 분할 수집 12:30 · 14:30)이
+  도는 중이면 "수집이 실행 중" 으로 거부한다. 배포가 쥔 동안 시작한 낮 수집은 기다렸다 이어서 돈다.
   ⑦ 서버 `DEPLOYED.json` 의 rev 가 HEAD 의 조상인가 — main 을 역병합한 브랜치는 ② 를 늘 통과하므로
   다른 브랜치에서 먼저 민 핫픽스는 이 검사가 지킨다. 알고 되돌릴 때만 `--allow-rollback <서버 rev>`
   (서버 rev 와 정확히 같아야 한다). dry-run 은 ⑤·⑦ 판정만 출력한다(락은 잡았다가 바로 놓는다).
@@ -547,7 +557,7 @@ quant-ledger 는 API 키·텔레그램 토큰을 **자기 파일 하나**에서�
 - 경로 = 환경변수 `QL_ENV`. 크론 진입점(`daily_ledger`·`daily_build`·`daily_evening`·`build_evening`·`watchdog`·`backup_raw`·`gc`·`wics_weekly`·`postclose_chain`)과
   손으로 단독 실행하는 `model_daily.sh`·`daily_wise.sh`·`dart_company_gap.sh` 가 `cd` 직후 `export QL_ENV="$HOME/quant-ledger/.env"` 로 **고정**한다(바깥 값을 물려받지 않는다). 크론 줄은 그대로다.
   그 밖의 손 명령(`python -m daily.dart_daily`·`python -m deliver`·`daily_dart.sh` 등)은 앞에 `QL_ENV="$HOME/quant-ledger/.env"` 를 붙인다.
-- 읽는 곳: `src/api.py`(import 시점) · `src/deliver/telegram.py`(`--env-file` > `QL_ENV`) · `scripts/notify.sh`(`QL_NOTIFY_TELEGRAM=1` 분기만 — 기본 로그 분기는 파일 없이 돈다).
+- 읽는 곳: `src/api.py`(import 시점) · `src/deliver/telegram.py`(`--env-file` > `QL_ENV`) · `scripts/notify.sh`(텔레그램으로 보낼 때만 — 기록만 하는 호출은 파일 없이 돈다).
   경로가 비었거나 가리킨 파일이 없으면 셋 다 실패한다 — `import api`·`telegram.env_path` 는 FileNotFoundError, `python -m deliver` 는 설정 오류 rc 2, notify 텔레그램 분기는 rc 2.
 - 배포 순서: 이 파일을 **먼저** 만든 뒤 배포한다 — `deploy.sh` 가 rsync 전에 원격 파일의 존재·권한 600·소유자를 확인하고, 아니면 멈춘다(아래 "배포").
 - 위치: 운영 루트 바로 아래 — `deploy.sh` 의 `rsync --delete` 대상(`src/`·`scripts/`·`config/`·`_engine/`) 밖이라 배포가 지우지 않는다. `config/` 아래에 두지 않는다.
@@ -568,7 +578,7 @@ quant-ledger 는 API 키·텔레그램 토큰을 **자기 파일 하나**에서�
   | `DART_API_KEY_2` ~ `DART_API_KEY_5` | `api.dart_keys()` — 번호순이 소진 순서 | 지금 쓰는 번호 그대로(하나 이상) |
   | `BOT_TOKEN` · `CHAT_ID_AIPLAYGROUND` | `deliver/telegram.py` — 모델 엑셀 발송 | 필수 |
   | `KRX_ID` · `KRX_PW` | `api.py` 가 환경변수로 내보내기만 한다(저장소 코드에 소비처 없음) | 선택 |
-  | `CHAT_ID_LOG` | `notify.sh` 텔레그램 분기만(`QL_NOTIFY_TELEGRAM=1` — 로그 알림 텔레그램 금지, 10-01) | 넣지 않아도 된다 |
+  | `CHAT_ID_LOG` | `notify.sh` 옛 스위치(`QL_NOTIFY_TELEGRAM=1` — 모든 등급)만. 평소 알림은 서버 전용 `local/notify.env` 의 `QL_NOTIFY_CHAT_VAR` 가 가리키는 변수를 쓴다(N-73) | 넣지 않아도 된다 |
   | `DART_API_KEY` | v3 프로덕션 키 — `api.dart_keys()` 가 쓰지 않는다 | **넣지 않는다** |
 
   `DART_API_KEY_2`~`_5` 의 **값**도 v3 프로덕션 `DART_API_KEY` 값과 달라야 한다 — 이름만 바꾼 같은 키 금지(그 키를 쓰면 v3 한도를 같이 태운다).

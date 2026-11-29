@@ -4,7 +4,7 @@
 보관한다. 연구 구간 잠금(봉인), 시도 원장과 전략 계열, 실험(그리드·워크포워드)과 비동기 대기열, 비용
 현실화(매도 거래세·√ 충격·평균 거래대금 한도), 검증 통계(PSR·DSR·고원·팩터 회귀·용량), 결과 화면 검증
 카드를 다룬다. 홀드아웃 1회 개봉(V6)과 연구 구간 잠금·봉인 원장은 2026-11-05 사용자 결정으로 폐기·제거했다
-(#679, [홀드아웃 규칙](../../../.claude/rules/holdout-window.md)).
+(#679, [홀드아웃 규칙](../../../docs/development/holdout-window.md)).
 
 ## 문서 구성
 
@@ -42,5 +42,5 @@ S03 신호/S04 비용 후 수익성 연구를 구분하며, 어느 테스트 통
 
 [YAML Strategy Workbench WORKFLOW 13.7절](../strategy-workbench-yaml-ui/WORKFLOW.md)의 tracker 규칙을 따른다
 (IN_PROGRESS → SELF_CHECK → IN_REVIEW → APPROVED → MERGED). Phase 종료마다 별도 서브에이전트로
-SoT(`.claude/rules/strategy-workbench-sot.md`)와 책임 분리(`backend-package-boundary.md`, `frontend-fsd.md`)를
+SoT(`docs/development/strategy-workbench-sot.md`)와 책임 분리(`backend/docs/development/package-boundary.md`, `frontend/docs/development/fsd.md`)를
 점검하고 결과를 PLAN의 Phase exit에 기록한다.

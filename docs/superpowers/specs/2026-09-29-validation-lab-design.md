@@ -188,7 +188,7 @@
 | 알파 t 기준 | 계열 | `domain/experiment`의 상수 하나: 계열 N이 20 이상이면 3.0, 아니면 2.0(Harvey·Liu·Zhu 2016) |
 | 용량 한계 금액 | 실험(용량 스윕) | `domain/experiment` |
 
-- 종합 점수는 만들지 않는다. 항목별 원 수치·쉬운 뜻·기준을 나란히 보인다(`frontend-ui-quality.md`).
+- 종합 점수는 만들지 않는다. 항목별 원 수치·쉬운 뜻·기준을 나란히 보인다(`frontend/docs/development/ui-quality.md`).
 
 ### D9. 후보 선택은 기록이다
 

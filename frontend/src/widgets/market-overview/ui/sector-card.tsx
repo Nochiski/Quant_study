@@ -1,11 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type RefObject,
 } from "react";
 
 import {
@@ -26,6 +24,7 @@ import {
 } from "../../../entities/market";
 import { ApiRequestError, type MarketSectorBody } from "../../../shared/api";
 import { t, tFill } from "../../../shared/config";
+import { useElementWidth } from "../../../shared/lib/react";
 import { Button } from "../../../shared/ui";
 import { Change, SectorLegend, SectorMap, type MapLayer } from "./sector-map";
 
@@ -37,22 +36,6 @@ const MAP_HEIGHT = 400;
 const MOVER_FLOOR_KRW = 10_000_000_000_000;
 
 type View = "map" | "table";
-
-const useWidth = (ref: RefObject<HTMLElement | null>): number => {
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (element === null) return;
-    setWidth(element.getBoundingClientRect().width);
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) =>
-      setWidth(entry.contentRect.width),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-};
 
 const GroupTable = ({
   rows,
@@ -236,7 +219,7 @@ export const SectorCard = ({
 }) => {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
-  const width = useWidth(box);
+  const width = useElementWidth(box);
   const queryClient = useQueryClient();
   const [view, setView] = useState<View>("map");
   const [shownSector, setShownSector] = useState(sector);

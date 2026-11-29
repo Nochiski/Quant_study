@@ -39,7 +39,7 @@ const backendUrl =
 const headed = process.env.WORKBENCH_MANUAL_HEADED === "1";
 // backend 가 쓰는 SQLite 파일(`STRATEGY_WORKBENCH_DB_PATH`와 같은 값). 업그레이드 배너(17)는 은퇴
 // 버전(1.1) revision 이 있어야 뜨는데, 그 row 는 공개 API 로 만들 수 없어 backend 테스트 헬퍼 CLI 로
-// 이 파일에 직접 심는다(`frontend-testing.md`의 은퇴 row seeding 규칙).
+// 이 파일에 직접 심는다(`frontend/docs/development/testing.md`의 은퇴 row seeding 규칙).
 const databasePath = process.env.WORKBENCH_MANUAL_DB_PATH;
 
 /** 결과 설명(19)의 AI 공급자. backend 대본 공급자(`STRATEGY_WORKBENCH_ASSISTANT_FAKE_PROVIDER=1`)는 키를 검사하지 않는다. */

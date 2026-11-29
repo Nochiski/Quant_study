@@ -38,6 +38,10 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.account impo
     AccountState,
     AccountUnavailableError,
 )
+from strategy_workbench.application.weekly_rebalance.ports.outgoing.exclusions import (
+    ExclusionSource,
+    ExclusionsUnavailableError,
+)
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.market import (
     MarketError,
     MarketSource,
@@ -88,6 +92,10 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.risk_report 
     PriceHistoryStatus,
     RiskReportStore,
 )
+from strategy_workbench.application.weekly_rebalance.ports.outgoing.session import (
+    MarketPhase,
+    MarketSession,
+)
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.signal import (
     EarlierClose,
     SignalBasis,
@@ -111,6 +119,8 @@ __all__ = [
     "DayOrder",
     "DayRecord",
     "EarlierClose",
+    "ExclusionSource",
+    "ExclusionsUnavailableError",
     "ExecuteResult",
     "ExecuteStatus",
     "ExecutionEvent",
@@ -120,6 +130,8 @@ __all__ = [
     "LedgerRepairService",
     "LedgerRepairState",
     "MarketError",
+    "MarketPhase",
+    "MarketSession",
     "MarketSource",
     "NoticeError",
     "NoticeSender",

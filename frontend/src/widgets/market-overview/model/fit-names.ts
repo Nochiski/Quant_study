@@ -9,7 +9,8 @@
  * 6. 이름 한 줄과 등락을 함께 못 넣으면 이름을 우선하고 등락을 숨긴다(등락은 툴팁·색·낭독 이름에 남는다)
  *
  * 줄 수와 높이는 상자 높이(getBoundingClientRect)로 잰다. scrollHeight 는 정수 올림인 데다 한글 글꼴의 글자 윗·아랫
- * 넘침까지 더해 딱 한 줄인 이름도 넘친다로 읽힌다(011cf377 회귀).
+ * 넘침까지 더해 딱 한 줄인 이름도 넘친다로 읽힌다(011cf377 회귀). 상자 높이에는 조상의 transform(줌 전환의 확대·축소)이
+곱해지므로 칸의 그려진 높이 ÷ 배치 높이로 나눠 배치 크기로 되돌린다 — 줄 높이·칸 안쪽 높이는 배치 크기라서다.
  */
 
 /** 이름 상자와 칸의 측정값(px). */
@@ -85,12 +86,13 @@ const measureOf = (
   change: HTMLElement | null,
 ): NameMeasure => {
   const tileStyle = getComputedStyle(tile);
-  const nameHeight = name.getBoundingClientRect().height;
+  const scale = tile.getBoundingClientRect().height / tile.offsetHeight || 1;
+  const nameHeight = name.getBoundingClientRect().height / scale;
   return {
     nameWidthOverflow: name.scrollWidth - name.clientWidth,
     nameHeight,
     lineHeight: px(getComputedStyle(name).lineHeight) || nameHeight,
-    changeHeight: change?.getBoundingClientRect().height ?? 0,
+    changeHeight: (change?.getBoundingClientRect().height ?? 0) / scale,
     gap: change === null ? 0 : px(tileStyle.rowGap),
     innerHeight:
       tile.clientHeight - px(tileStyle.paddingTop) - px(tileStyle.paddingBottom),

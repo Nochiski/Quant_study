@@ -101,6 +101,20 @@ describe("fitNames", () => {
     expect(name.style.getPropertyValue("--name-lines")).toBe("");
   });
 
+  it("measures the laid-out size even while a zoom transform scales the layer", () => {
+    // 나오기 줌의 첫 프레임: 층이 세로 3배로 그려진다. 배치 크기로는 이름 한 줄과 등락이 넉넉히 들어간다.
+    const { root, tile, name, change } = tileWithName(false);
+    const scaled = (height: number) => () => ({ height: height * 3 }) as DOMRect;
+    Object.defineProperty(tile, "offsetHeight", { value: 58 });
+    tile.getBoundingClientRect = scaled(58);
+    name.getBoundingClientRect = scaled(13.2);
+    change.getBoundingClientRect = scaled(14.4);
+    name.style.lineHeight = "13.2px";
+    fitNames(root);
+    expect(tile.dataset.fit).toBe("regular");
+    expect(change.hidden).toBe(false);
+  });
+
   it("measures each step with that step applied", () => {
     const { root, tile } = tileWithName(true);
     const seen: (string | undefined)[] = [];

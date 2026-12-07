@@ -594,22 +594,7 @@ def _write_jsonl_by_company(con: duckdb.DuckDBPyConnection, bs: BlobSource,
                 for r in res.rows:
                     f.write(json.dumps({c: r[c] for c in cols}, ensure_ascii=False))
                     f.write("\n")
-                for k, v in res.metrics.items():
-                    if k not in metrics:
-                        raise RuntimeError(
-                            f"parse metric missing from parser([]) — key={k!r} value={v!r} "
-                            f"parser={bs.parser} known={sorted(metrics)} "
-                            f"cmp_cd={part[0]}..{part[-1]}")
-                    acc = metrics[k]
-                    if isinstance(v, dict) and isinstance(acc, dict):
-                        for kk, n in v.items():
-                            acc[kk] = acc.get(kk, 0) + n
-                    elif isinstance(v, int) and isinstance(acc, int):
-                        metrics[k] = acc + v
-                    else:
-                        raise TypeError(
-                            f"cannot sum parse metric — key={k!r} acc={acc!r} new={v!r} "
-                            f"parser={bs.parser} cmp_cd={part[0]}..{part[-1]}")
+                sum_metrics(metrics, res.metrics, f"parser={bs.parser} cmp_cd={part[0]}..{part[-1]}")
                 del res          # 다음 묶음 전에 놓는다 — 두 묶음의 행이 겹쳐 살지 않게
     finally:
         lite.close()
@@ -661,6 +646,69 @@ def _baseline_entry(rule: TableRule, stage_root: Path, baseline_path: Path | Non
 
 def _fixtures_file(rule: TableRule, stage_root: Path, fixtures_path: Path | None) -> Path:
     return fixtures_path or (stage_root / "fixtures" / f"{rule.name}.json")
+
+
+def _create_stage_views(con: duckdb.DuckDBPyConnection, rule: TableRule, src_cols: list[str],
+                        tmp_root: Path, avail_sel: str, avail_join: str,
+                        year_lo: int, year_hi: int, content_lo: int, content_hi: int) -> None:
+    """`src_all` → `stage_all`(임시 표) · `stage_ok`(채택 행) · `stage_rej`(격리 행). 일반 빌드와 조각 빌드
+    (`slice_build.py`)가 같은 SQL 을 쓴다."""
+    _load_norm_maps(con, rule, "src_all", tmp_root)
+    con.execute("CREATE OR REPLACE TEMP TABLE stage_all AS "
+                + _stage_sql(rule, "src_all", src_cols, year_lo, year_hi, content_lo, content_hi))
+    out_cols = ", ".join(f"a.{_q(c)}" for c in _output_columns(rule))
+    year_sel = ", a.year" if _is_partitioned(rule) else ""
+    con.execute(f"""CREATE OR REPLACE TEMP VIEW stage_ok AS
+        SELECT {out_cols}, {avail_sel}, a.observed_date, a.observed_n, a._src,
+               CASE WHEN len(a._cast_fail_cols) > 0 THEN 'partial' ELSE 'ok' END AS _src_flag,
+               a._cast_fail_cols, a.miss_kind{year_sel}
+        FROM stage_all a {avail_join}
+        WHERE a.rn = 1 AND a.rn_day <= 1 AND a.reject_reason IS NULL""")
+    raw_cols = ", ".join(f"{_q('raw__' + c)} AS {_q(c)}" for c in src_cols)
+    con.execute(f"""CREATE OR REPLACE TEMP VIEW stage_rej AS
+        SELECT {raw_cols}, _src, 'G7' AS reject_gate, reject_reason
+        FROM stage_all WHERE rn = 1 AND rn_day <= 1 AND reject_reason IS NOT NULL""")
+
+
+def partition_meta(rule: TableRule, build_id: str, label: str, n_rows: int, snap: Snapshot, *,
+                   n_src: int, n_dedup: int, n_dedup_same_day: int, n_reject: int,
+                   n_out_of_range: object, lookup_miss: int | None, content_hash: str,
+                   parse_metrics: dict[str, object] | None, inputs: dict[str, object],
+                   gate_dicts: list[dict[str, object]]) -> dict[str, object]:
+    """파티션 `_meta.json` 한 장 — 계수 · 게이트는 표 단위 값이다(전 파티션에 같은 값)."""
+    src_files = [snap.files[s.db] for s in rule.sources if s.db in snap.files]
+    return {
+        "table": rule.name, "build_id": build_id, "partition": label or "whole",
+        "n_rows": n_rows, "n_src": n_src, "fanout": rule.fanout, "n_dedup": n_dedup,
+        "n_dedup_same_day": n_dedup_same_day,
+        "n_reject": n_reject, "n_out_of_range": n_out_of_range,
+        "src_bytes": sum(f.bytes for f in src_files),
+        "src_mtime": max((f.src_mtime for f in src_files), default=0.0),
+        "snapshot_id": snap.snapshot_id, "rules_version": RULES_VERSION,
+        "coverage_from": rule.coverage_from,
+        "version_loss_upstream": rule.write_mode != "append_only",
+        "observed_date_exempt": rule.observed_src is None, "rcept_map_miss": lookup_miss,
+        "lag_known": rule.lag_known, "content_hash": content_hash,
+        "doc_input_hash": (parse_metrics or {}).get("input_hash"),   # D5 (문서층만)
+        "build_inputs": inputs,                                       # 묶음 7-3 ⑥
+        "gates": gate_dicts}
+
+
+def sum_metrics(acc: dict[str, object], new: dict[str, object], where: str) -> None:
+    """파싱 지표를 `acc` 에 더한다 — 정수는 더하고 dict(ep 별 계수)는 키별로 더한다. `acc` 에 없는 키는 오류다
+    (`parser([])` 가 모든 키를 낸다는 계약)."""
+    for k, v in new.items():
+        if k not in acc:
+            raise RuntimeError(f"parse metric missing from parser([]) — key={k!r} value={v!r} "
+                               f"known={sorted(acc)} {where}")
+        cur = acc[k]
+        if isinstance(v, dict) and isinstance(cur, dict):
+            for kk, n in v.items():
+                cur[kk] = cur.get(kk, 0) + n
+        elif isinstance(v, int) and isinstance(cur, int):
+            acc[k] = cur + v
+        else:
+            raise TypeError(f"cannot sum parse metric — key={k!r} acc={cur!r} new={v!r} {where}")
 
 
 def build_inputs(rule: TableRule, stage_root: Path, fixtures_path: Path | None,
@@ -723,22 +771,8 @@ def build_table(rule: TableRule, snap: Snapshot, stage_root: Path, build_id: str
         else:
             src_cols, union = _union_sql(con, rule)
             con.execute(f"CREATE OR REPLACE TEMP VIEW src_all AS {union}")
-        _load_norm_maps(con, rule, "src_all", tmp_root)
-        con.execute("CREATE OR REPLACE TEMP TABLE stage_all AS "
-                    + _stage_sql(rule, "src_all", src_cols, year_lo, year_hi,
-                                 content_lo, content_hi))
-        out_cols = ", ".join(f"a.{_q(c)}" for c in _output_columns(rule))
-        year_sel = ", a.year" if partitioned else ""
-        con.execute(f"""CREATE OR REPLACE TEMP VIEW stage_ok AS
-            SELECT {out_cols}, {avail_sel}, a.observed_date, a.observed_n, a._src,
-                   CASE WHEN len(a._cast_fail_cols) > 0 THEN 'partial' ELSE 'ok' END AS _src_flag,
-                   a._cast_fail_cols, a.miss_kind{year_sel}
-            FROM stage_all a {avail_join}
-            WHERE a.rn = 1 AND a.rn_day <= 1 AND a.reject_reason IS NULL""")
-        raw_cols = ", ".join(f"{_q('raw__' + c)} AS {_q(c)}" for c in src_cols)
-        con.execute(f"""CREATE OR REPLACE TEMP VIEW stage_rej AS
-            SELECT {raw_cols}, _src, 'G7' AS reject_gate, reject_reason
-            FROM stage_all WHERE rn = 1 AND rn_day <= 1 AND reject_reason IS NOT NULL""")
+        _create_stage_views(con, rule, src_cols, tmp_root, avail_sel, avail_join,
+                            year_lo, year_hi, content_lo, content_hi)
         n_src = _count(con, "SELECT count(*) FROM src_all")
         n_reject = _count(con, "SELECT count(*) FROM stage_rej")
         n_dedup_same_day = _count(con, "SELECT count(*) FROM stage_all WHERE rn = 1 AND rn_day > 1")
@@ -811,27 +845,17 @@ def build_table(rule: TableRule, snap: Snapshot, stage_root: Path, build_id: str
             part_dirs = [(f"year={y}", int(n), tmp_table / f"year={y}") for y, n in parts]
         else:
             part_dirs = [("", n_stage, tmp_table)]
-        src_files = [snap.files[s.db] for s in rule.sources if s.db in snap.files]
         inputs = build_inputs(rule, stage_root, fixtures_path, baseline_path, now_year,
                               gate_thresholds)
         g7 = next(g for g in results if g.name == "G7")
         partitions: list[dict[str, object]] = []
         for label, n, pdir in part_dirs:
-            meta: dict[str, object] = {
-                "table": rule.name, "build_id": bid, "partition": label or "whole",
-                "n_rows": n, "n_src": n_src, "fanout": rule.fanout, "n_dedup": n_dedup,
-                "n_dedup_same_day": n_dedup_same_day,
-                "n_reject": n_reject, "n_out_of_range": g7.metrics.get("n_out_of_range"),
-                "src_bytes": sum(f.bytes for f in src_files),
-                "src_mtime": max((f.src_mtime for f in src_files), default=0.0),
-                "snapshot_id": snap.snapshot_id, "rules_version": RULES_VERSION,
-                "coverage_from": rule.coverage_from,
-                "version_loss_upstream": rule.write_mode != "append_only",
-                "observed_date_exempt": rule.observed_src is None, "rcept_map_miss": lookup_miss,
-                "lag_known": rule.lag_known, "content_hash": content_hash,
-                "doc_input_hash": (parse_metrics or {}).get("input_hash"),   # D5 (문서층만)
-                "build_inputs": inputs,                                       # 묶음 7-3 ⑥
-                "gates": gate_dicts}
+            meta = partition_meta(
+                rule, bid, label, n, snap, n_src=n_src, n_dedup=n_dedup,
+                n_dedup_same_day=n_dedup_same_day, n_reject=n_reject,
+                n_out_of_range=g7.metrics.get("n_out_of_range"), lookup_miss=lookup_miss,
+                content_hash=content_hash, parse_metrics=parse_metrics, inputs=inputs,
+                gate_dicts=gate_dicts)
             _write_json(pdir / "_meta.json", meta)
             partitions.append({"path": f"v={bid}" + (f"/{label}" if label else ""), "n_rows": n})
     finally:

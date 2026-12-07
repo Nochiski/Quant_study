@@ -391,7 +391,11 @@ class WeeklyRebalanceService:
             missing = [symbol for symbol in new if symbol not in found]
             if missing:
                 raise MarketError(f"flags missing — symbols={missing}")
-            unknown += [symbol for symbol in new if SecurityFlag.UNKNOWN in found[symbol]]
+            unknown += [
+                symbol
+                for symbol in new
+                if SecurityFlag.UNKNOWN in found[symbol] and not found[symbol] & stop
+            ]
             flagged = {symbol: found[symbol] & stop for symbol in new if found[symbol] & stop}
             if not flagged:
                 return plan, tuple(unknown)

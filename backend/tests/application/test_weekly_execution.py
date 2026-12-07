@@ -368,6 +368,20 @@ def test_chase_rounds_cancel_the_remainder_and_resend_at_the_current_book() -> N
     assert len(r.gateway.submitted) == count
 
 
+def test_chase_leaves_the_refill_plans_live_orders_alone() -> None:
+    # 보충 주문안(`<주문안>.r1`)의 주문은 앞 주문안의 추적이 제 것으로 보지 않는다(12-07 리뷰)
+    r = rig()
+    r.service.execute(PLAN, Phase.OPEN, send=True)
+    for intent in (f"{PLAN}-00000A-buy", f"{PLAN}-00000B-buy"):
+        order = r.gateway.orders[intent]
+        r.gateway.fill(intent, order.quantity - order.filled_quantity, order.limit_price_krw)
+    refill = f"{PLAN}.r1-00000C-buy"
+    r.gateway.submit(OrderRequest(refill, "00000C", "buy", 10, 10_020, 100))
+    r.service.execute(PLAN, Phase.CHASE, send=True)
+    assert refill not in r.gateway.cancelled
+    assert r.gateway.orders[refill].terminal is False
+
+
 def test_chase_leaves_unknown_orders_alone() -> None:
     r = rig()
     r.service.execute(PLAN, Phase.OPEN, send=True)

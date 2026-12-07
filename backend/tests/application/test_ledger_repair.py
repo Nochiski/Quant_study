@@ -22,6 +22,7 @@ INTENT = "weekly-2026-10-23-005930-buy"
 
 @dataclass
 class Repair:
+    intent: str = INTENT
     latch: str | None = None
     candidates: tuple[str, ...] = ("0000007",)
     matched_after: bool = True
@@ -29,7 +30,7 @@ class Repair:
 
     def state(self) -> LedgerRepairState:
         order = UnresolvedOrder(
-            INTENT,
+            self.intent,
             "005930",
             "buy",
             5,
@@ -80,6 +81,14 @@ def test_binding_a_lost_order_records_who_did_it_and_resumes() -> None:
         INTENT,
     )
     assert "주문번호 0000007" in event.detail and "동민" in event.detail
+
+
+def test_a_refill_plans_repair_is_recorded_under_the_refill_plan() -> None:
+    intent = "weekly-2026-10-23.r1-005930-buy"
+    repairs, log = service(Repair(intent=intent))
+    assert repairs.bind(intent, "0000007", "동민", "").status is RepairStatus.OK
+    [event] = log.events_
+    assert event.plan_id == "weekly-2026-10-23.r1"
 
 
 def test_a_refused_repair_changes_and_records_nothing() -> None:

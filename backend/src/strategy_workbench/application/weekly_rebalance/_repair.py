@@ -23,7 +23,8 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.repair impor
     ResumeOutcome,
 )
 
-_PLAN_PREFIX = re.compile(r"^(weekly-\d{4}-\d{2}-\d{2})-")
+# 보충 주문안(`weekly-<신호일>.r1`)의 주문도 그 보충 주문안으로 남긴다
+_PLAN_PREFIX = re.compile(r"^(weekly-\d{4}-\d{2}-\d{2}(?:\.r\d+)?)-")
 
 
 class RepairStatus(StrEnum):

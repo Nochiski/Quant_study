@@ -371,6 +371,11 @@ def test_limits_keep_version_and_fingerprint() -> None:
     assert SecurityFlag.UNKNOWN in LIMITS.blocked_buy_flags
 
 
+def test_every_security_flag_has_a_korean_label() -> None:
+    # 주문안 건너뜀 사유가 이 이름을 쓴다 — 표시가 늘면 이름도 함께 단다
+    assert all(flag.label for flag in SecurityFlag)
+
+
 @pytest.mark.parametrize(
     "broken",
     [

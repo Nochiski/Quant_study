@@ -2,7 +2,7 @@
 
     prepare  --workdir <폴더> --model-root <모델 루트> --signal-date YYYY-MM-DD
              [--basis evening|supplement] [--accept-anomalies]
-             [--refill]   # 같은 신호로 빈 자리만 채우는 보충 주문안(weekly-YYYY-MM-DD-r1…)
+             [--refill]   # 같은 신호로 빈 자리만 채우는 보충 주문안(weekly-YYYY-MM-DD.r1…)
     show     --workdir <폴더> --plan weekly-YYYY-MM-DD
     approve  --workdir <폴더> --plan weekly-YYYY-MM-DD --approver <이름> [--note <메모>]
              [--no-trade <종목> ...]   # 이번 주 매매에서 뺄 종목
@@ -47,7 +47,9 @@
 보류·실패 알림을 보낸다(주문지 흐름의 알림만 보내고 로그성 알림은 보내지 않는다).
 
 `execute`는 `--send`가 있어야 주문을 보낸다. 없으면 무엇을 보낼지만 보인다. 승인한 주문안만
-보낸다(매주 승인). 주문안은 신호 날짜마다 한 번만 쓰인다.
+보낸다(매주 승인). 주문안은 신호 날짜마다 한 번만 쓰인다. 예외는 `prepare --refill`의 보충
+주문안(`weekly-YYYY-MM-DD.r1`)이다 — 앞 주문안을 낸 뒤 주문 직전에 막힌 매수의 빈 자리를 같은 빌드
+신호로 채운다. 예약 실행은 보충 주문안을 내지 않는다(`execute --plan`으로 사람이 낸다).
 """
 
 from __future__ import annotations

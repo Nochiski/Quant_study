@@ -28,7 +28,7 @@ from .parsers import RawBlob
 Unit = tuple[str, str, str]          # (cmp_cd, ep, pkey)
 
 
-def _label(ep: str, pkey: str) -> str:
+def unit_label(ep: str, pkey: str) -> str:
     return f"{ep}:{pkey}"
 
 
@@ -48,7 +48,7 @@ def fold_consecutive(blobs: Iterable[RawBlob]) -> Folded:
     prev_sha = ""
     for b in sorted(blobs, key=lambda x: (x.cmp_cd, x.ep, x.pkey, x.fetched_date)):
         unit = (b.cmp_cd, b.ep, b.pkey)
-        label = _label(b.ep, b.pkey)
+        label = unit_label(b.ep, b.pkey)
         folded.setdefault(label, 0)
         if unit == prev_unit and b.sha256 == prev_sha:
             folded[label] += 1
@@ -80,11 +80,11 @@ def keys_stale(last_date: dict[Unit, str]) -> dict[str, int]:
     """
     newest: dict[str, str] = {}
     for (_, ep, pkey), d in last_date.items():
-        label = _label(ep, pkey)
+        label = unit_label(ep, pkey)
         newest[label] = max(newest.get(label, d), d)
     out = dict.fromkeys(sorted(newest), 0)
     for (_, ep, pkey), d in last_date.items():
-        label = _label(ep, pkey)
+        label = unit_label(ep, pkey)
         if d < newest[label]:
             out[label] += 1
     return out

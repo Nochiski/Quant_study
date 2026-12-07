@@ -107,3 +107,22 @@ def test_refill_runs_after_a_plan_whose_only_buy_was_blocked_before_sending() ->
     assert refill.record.plan_id == f"{base.plan_id}.r1"
     sent = rig.run(refill.record.plan_id, NOON)
     assert [(symbol, side) for symbol, side, _ in sent] == [("00000C", "buy")]
+
+
+def test_a_plan_run_only_by_chase_counts_as_run_and_a_halted_open_does_not() -> None:
+    rig = Rig({"00000D": 100, "00000E": 100})
+    base = rig.planning(SATURDAY).prepare(DAY).record
+    assert base is not None
+    # 장 시작 주문이 대사 불일치로 멈췄다 — 주문 판정이 없으니 아직 낸 것이 아니다
+    rig.gateway.matched = False
+    rig.run(base.plan_id, OPEN)
+    unsent = rig.planning(NOON).prepare(DAY, refill=True)
+    assert unsent.status is PrepareStatus.INVALID_INPUT
+    assert "run the plan before refilling" in unsent.detail
+    # 대사가 돌아온 뒤 예약 추적만으로 냈다 — 이제 보충할 수 있다
+    rig.gateway.matched = True
+    rig.market.statuses["00000B"] = WARNING
+    rig.now = NOON
+    rig.executor.execute(base.plan_id, Phase.CHASE, send=True)
+    refill = rig.planning(NOON).prepare(DAY, refill=True)
+    assert refill.status is PrepareStatus.OK and refill.record is not None

@@ -76,6 +76,12 @@ from strategy_workbench.domain.risk.facade.risk import (
     review_day,
 )
 
+# 주문 한 줄을 판정하고 남기는 사건 종류(`_order`). 이 가운데 하나라도 있으면 그 주문안을 실제로
+# 돌린 것이다 — 정지·오류·기준 잔고·이번 주 뺀 종목 기록은 주문 판정이 아니다
+ORDER_DECISIONS = frozenset(
+    {"submit", "waiting", "skipped", "limit", "no_quote", "no_status", "risk_blocked", "risk_hold"}
+)
+
 
 class Phase(StrEnum):
     OPEN = "open"

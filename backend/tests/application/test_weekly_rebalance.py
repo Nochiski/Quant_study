@@ -362,7 +362,7 @@ def test_refill_refuses_before_the_plan_is_sent_or_when_it_would_also_sell() -> 
     service(plans=plans, log=log).prepare(DAY)
     unsent = service(plans=plans, log=log).prepare(DAY, refill=True)
     assert unsent.status is PrepareStatus.INVALID_INPUT
-    assert "run the plan's open before refilling" in unsent.detail
+    assert "run the plan before refilling" in unsent.detail
     log.append(sent("weekly-2026-10-23"))
     # 신호에 없는 종목을 들고 있으면 파는 줄이 생긴다 — 보충 주문안은 빈 자리 매수만 한다
     holding = Account(AccountState(1_060_000, {"000002": 97, "000009": 97}, None))

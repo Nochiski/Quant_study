@@ -16,7 +16,7 @@
 더 생길 수 있다. 보충 주문안은 빈 자리 매수만 한다 — 주문안 줄이나 리스크 판정 목표에 매도·조정이
 나오면 만들지 않는다. 앞 주문안 승인에서 이번 주 매매에서 뺀 종목은 보충 주문안에서도 매매하지
 않고, 앞 주문안들에서 주문 직전에 막힌 매수 종목도 다시 고르지 않는다. 앞 주문안(또는 마지막
-보충)의 장 시작 주문을 실제로 돌리기 전에는 만들지 않고, 아직 돌리지 않은 보충 주문안이 있으면
+보충)으로 주문 판정을 실제로 남기기 전에는 만들지 않고, 아직 돌리지 않은 보충 주문안이 있으면
 그것을 돌려준다. 실행기는 보충 주문안의 새 매수 줄만 사고 팔지 않는다(`_execution._deltas`).
 ID 형식은 `_plan_ids`가 소유한다.
 """
@@ -28,6 +28,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from enum import StrEnum
 
+from strategy_workbench.application.weekly_rebalance._execution import ORDER_DECISIONS
 from strategy_workbench.application.weekly_rebalance._plan_ids import (
     MAX_REFILLS,
     plan_id_for,
@@ -173,9 +174,10 @@ class WeeklyRebalanceService:
                 )
             chain = [plan_id, *refill_ids(plan_id, self._plans.plan_ids())]
             events = [event for event in self._log.events() if not event.preview]
-            # 장 시작 주문을 실제로 돌렸으면 냈다고 본다 — 매수가 모두 주문 직전에 막혀 보낸 주문이
-            # 없어도 그 자리를 채우는 것이 보충이다
-            ran = {event.plan_id for event in events if event.phase == "open"}
+            # 주문 판정을 실제로 남겼으면(장 시작이든 추적이든) 냈다고 본다 — 매수가 모두 주문
+            # 직전에 막혀 보낸 주문이 없어도 그 자리를 채우는 것이 보충이다. 정지·오류로 끝난 실행은
+            # 아니다
+            ran = {event.plan_id for event in events if event.kind in ORDER_DECISIONS}
             if chain[-1] not in ran:
                 last = self._plans.load(chain[-1])
                 if len(chain) > 1 and last is not None:
@@ -183,7 +185,7 @@ class WeeklyRebalanceService:
                     return self._existing(last, signal_date, base.signal.basis, "refill not sent")
                 return PrepareResult(
                     PrepareStatus.INVALID_INPUT,
-                    detail=f"run the plan's open before refilling it — plan_id={chain[-1]}",
+                    detail=f"run the plan before refilling it — plan_id={chain[-1]}",
                 )
             if len(chain) > MAX_REFILLS:
                 return PrepareResult(

@@ -115,6 +115,9 @@ COUNTED_CRIT_PREFIXES: tuple[str, ...] = (
     # 연구 아침 빌드 — daily_build.sh(실패·중단·원장 락 날짜 바뀜) · build_morning.sh · build_chain.sh(확정판) ·
     # model_daily.sh(아침 fi·모델·엑셀)
     "daily_build ", "확정 빌드 시작 불가", "확정판 빌드 실패", "모델 단계 실패",
+    # 연구 아침 stage 의 조각 빌드(scripts/stage_slice_notify.sh — N-77): 앞 판에서 이은 조각이 다시 지은 값 · 앞 판
+    # 파일과 달랐다. 그 표는 다시 지어 통과하지만 앞 판들이 틀렸을 수 있어 센다(모호하면 실패 쪽, P1)
+    "stage 조각 빌드 무결성 실패",
     # 연구 아침 빌드 끝 조용한 손실 검사의 차단형 crit — 파이썬 `daily.silent_loss.TITLE_BLOCK`(K1-4a, 지금은 기록형이라
     # 나오지 않는다). 셸 훑기 테스트에 안 잡혀 `tests/test_silent_loss.py` 가 상수로 대조한다
     "조용한 손실 차단",

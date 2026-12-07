@@ -44,7 +44,8 @@ VERIFY_NORMAL = 1               # 매 빌드 다시 지어 대조하는 지난 �
 VERIFY_AFTER_CODE_CHANGE = 10   # stage 코드가 바뀐 뒤 첫 빌드
 ALL = "*"                       # `SlicePlan.reasons` 에서 전 수집일을 짓는 사유의 키
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_SCAN_DDL = ("CREATE TABLE scan (cmp_cd TEXT NOT NULL, ep TEXT NOT NULL, pkey TEXT NOT NULL, "
+# 캐시 표는 원장 표와 같은 이름 · 같은 열 이름이다(본문만 없다) — `fold.input_fingerprint` 를 그대로 캐시에 돌린다
+_SCAN_DDL = ('CREATE TABLE "{table}" (cmp_cd TEXT NOT NULL, ep TEXT NOT NULL, pkey TEXT NOT NULL, '
              "fetched_date TEXT NOT NULL, sha256 TEXT NOT NULL, fetched_at TEXT NOT NULL, "
              "src_rowid INTEGER NOT NULL, PRIMARY KEY (cmp_cd, ep, pkey, fetched_date)) WITHOUT ROWID")
 
@@ -83,10 +84,11 @@ def scan_cache(snap: Snapshot, stage_root: Path, db: str = "wise", table: str = 
     tmp.unlink(missing_ok=True)
     con = sqlite3.connect(tmp.absolute().as_uri(), uri=True)
     try:
-        con.execute(_SCAN_DDL)
+        con.execute(_SCAN_DDL.format(table=table))
         con.execute("ATTACH DATABASE ? AS src", (snap.files[db].path.absolute().as_uri() + "?mode=ro",))
         # NOT INDEXED = rowid 순서 순차 읽기. ORDER BY 는 캐시 표(PK 순서)에 차례로 넣기 위한 정렬이다
-        con.execute("INSERT INTO scan SELECT cmp_cd, ep, pkey, fetched_date, sha256, fetched_at, rowid "
+        con.execute(f'INSERT INTO main."{table}" '
+                    "SELECT cmp_cd, ep, pkey, fetched_date, sha256, fetched_at, rowid "
                     f'FROM src."{table}" NOT INDEXED ORDER BY cmp_cd, ep, pkey, fetched_date')
         con.commit()
         con.execute("DETACH DATABASE src")
@@ -110,12 +112,12 @@ def scan_table(cache: Path, bs: BlobSource) -> LedgerScan:
     accs: dict[str, _Acc] = {}
     companies: list[str] = []
     last_date: dict[fold.Unit, str] = {}
-    table_h = (hashlib.sha256(f"{RULES_VERSION}\t{bs.parser}\t{','.join(bs.eps)}\n".encode())
-               if bs.fold_consecutive else None)
     con = sqlite3.connect(cache.absolute().as_uri() + "?mode=ro", uri=True)
     try:
+        # 접는 표의 표 지문(아침 재사용 7-3 판정 ⑤ 의 기록) — 식은 fold.input_fingerprint 한 곳이다
+        table_fingerprint = fold.input_fingerprint(con, bs) if bs.fold_consecutive else None
         cur = con.execute(
-            "SELECT cmp_cd, ep, pkey, fetched_date, sha256, fetched_at, src_rowid FROM scan "
+            f'SELECT cmp_cd, ep, pkey, fetched_date, sha256, fetched_at, src_rowid FROM "{bs.table}" '
             f"WHERE ep IN ({', '.join('?' * len(eps))}) ORDER BY cmp_cd, ep, pkey, fetched_date", eps)
         for cmp_cd, rows in groupby(cur, key=lambda r: r[0]):
             chunk = [tuple(str(v) for v in r[:6]) + (int(r[6]),) for r in rows]
@@ -136,15 +138,13 @@ def scan_table(cache: Path, bs: BlobSource) -> LedgerScan:
                 if kept is not None:
                     label = fold.unit_label(ep, pkey)
                     acc.folded[label] = acc.folded.get(label, 0) + (0 if keep else 1)
-                if table_h is not None:
-                    table_h.update(f"{cmp}\t{ep}\t{pkey}\t{day}\t{sha}\t{at}\n".encode())
     finally:
         con.close()
     return LedgerScan(
         slices={d: LedgerSlice(d, a.h.hexdigest(), a.n, a.rowids, dict(sorted(a.folded.items())))
                 for d, a in sorted(accs.items())},
         companies=tuple(companies), last_date=last_date,
-        table_fingerprint=table_h.hexdigest() if table_h is not None else None,
+        table_fingerprint=table_fingerprint,
         bad_dates=tuple(sorted(d for d in accs if not _ISO_DATE.match(d))))
 
 

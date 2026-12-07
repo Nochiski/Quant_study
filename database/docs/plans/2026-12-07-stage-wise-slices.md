@@ -19,9 +19,9 @@
 |---|---|---|---|---|---|---|---|
 | W-0 | 측정(서버 읽기만): 표별 소요 추세 · 시간 분해 · 하루 타임라인 · 전제 확인 5건 | 완료(12-07) | — | — | — | — | 식은 캐시에서 원장 훑기 시간(W-4 ④) |
 | 검토 | 계획 병렬 검토 6갈래(등가 · 게이트 · 소비자 · 운영 · 작업/장부 · 성능) | 완료(12-07, 2판 반영) | — | — | — | — | — |
-| W-1 | 원장 훑기 · 조각 계획 `stage/slices.py` | 2판 | 대기 | 대기 | — | — | — |
-| W-2 | 조각 짓기 · 합치기 · 판정 `stage/build.py` · `stage/gates.py` | 2판 | 대기 | 대기 | — | — | — |
-| W-3 | CLI 연결 · 거절 알림 · 끄기 파일 · 문서 | 2판 | 대기 | 대기 | — | — | — |
+| W-1 | 원장 훑기 · 조각 계획 `stage/slices.py` | 2판 | 완료(76e650f9f — 테스트 30) | 대기 | — | — | — |
+| W-2 | 조각 짓기 · 합치기 · 판정 `stage/slice_build.py` · `stage/gates.py` | 2판 | 완료(da6b93034 — 8표 전부 조각 판 = 일반 빌드 판, 표본 뮤테이션 6종 잡힘) | 대기 | — | — | — |
+| W-3 | CLI 연결 · 거절 알림 · 끄기 파일 · 문서 | 2판 | 완료(테스트 12) | 대기 | — | — | — |
 | W-4 | 서버 재연(임시 폴더, 운영 불변): 전체 빌드와 해시 동일 · 하류 동일 · 소요 · 거절 연습 | 2판 | 대기 | — | — | — | — |
 | W-5 | 배포 · 같은 스냅샷 손 대조 · 첫 아침 관측 | 2판 | — | — | 대기 | 대기 | 배포 뒤 5거래일 stage 소요 |
 | 구조 검토 | 단계 끝 전체 검토 1회 | — | — | 대기 | — | — | — |
@@ -227,6 +227,16 @@
 - 하지 않는 것: 표마다 `python -m stage --table T` 를 스냅샷 id 없이 부르기(표마다 4.8GB 스냅샷을 새로 뜬다). 손 빌드가 표별 아침 로그(`logs/stage_all/<표>.log`)를 덮어쓰므로 그날 아침 소요는 먼저 적어 둔다.
 - 다음 날 아침: 8표 결과 줄 `slice=built slices=<N>/1/1`(주말 뒤 화요일은 지음 2), stage 소요, 건전성, 두 판 대조. 5거래일 소요를 진행률 표에 적는다.
 - WISE 표 규칙을 바꾸는 배포 · 서버 duckdb/파이썬 갱신 때는 같은 손 빌드를 낮에 해 둔다 — README 운영 절과 배포 점검 목록에 적는다.
+
+## 구현 메모(12-07 — 계획과 달라진 것)
+- 조각 빌드 본체는 `build.py` 가 아니라 새 모듈 `src/stage/slice_build.py` 다(`build_sliced` · `SliceOutcome` · `SliceStatus`). `build.py` 를 더 키우지 않고 build ↔ slices 순환 import 를 피했다. `build.py` 에서는 조각 빌드와 같이 쓰는 세 조각(`_create_stage_views` · `partition_meta` · `sum_metrics`)만 동작 불변으로 뗐다.
+- 훑기 캐시는 파켓이 아니라 작은 sqlite 다(`_tmp/wise_scan/<snapshot_id>.sqlite`, 원장 표와 같은 이름 · 같은 열에 본문만 없음). 서버 venv 에 pyarrow 가 없을 수 있고, 같은 표 이름이라 `fold.input_fingerprint` 를 그대로 캐시에 돌린다(지문 식 한 곳).
+- `LedgerSlice.kept` 대신 `rowids`(읽을 blob 의 원장 rowid). `plan()` 은 앞 판 규칙 판본을 조각 기록 머리에서 읽는다.
+- G0 길이 검사는 조각 계수로 나르지 않는다 — 게이트를 이번에 지은 행에서 그대로 돌리면 새 행에서 재진다. `GateContext` 에 더한 것은 `carried_partial` · `carried_oor_rows` · `carried_oor_cells` · `fixture_view` 넷이다.
+- `SliceOutcome.integrity` — 무결성 실패를 봤으면 다시 지어 통과했어도 사유를 싣는다(결과 줄 앞에 `slice_integrity detail=…`).
+- 알림은 `scripts/run_stage_all.sh` 안이 아니라 새 스크립트 `scripts/stage_slice_notify.sh` 가 낸다(맥에서도 테스트되게 — `run_stage_all.sh` 는 끝에서 한 줄로 부른다). 새 crit 제목 `stage 조각 빌드 무결성 실패` 는 연속 창 판정(`daily/window_judge.py`)의 세는 목록에 넣었다(모호하면 실패 쪽).
+- 아침 재사용(7-3)이 거절되면 두 재무 표는 이제 일반 빌드가 아니라 조각 길로 간다 — `tests/test_stage_reuse.py` 의 '다시 지었다' 기록이 두 길을 다 적도록 고쳤다.
+- `test_커밋_뒤_예외는_판을_지우지_않는다` 는 쓰지 않았다 — `build_sliced` 는 MANIFEST 커밋 뒤에 return 뿐이라 주입할 자리가 없다(결과 객체를 커밋 전에 만든다). 커밋 뒤에 코드를 더하면 이 보장이 깨진다 — 검토 초점 3.
 
 ## 검토 초점
 구현 뒤 검토가 먼저 볼 것 — 테스트는 위 작업 칸에 넣었다.

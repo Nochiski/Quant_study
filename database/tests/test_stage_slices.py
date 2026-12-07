@@ -9,11 +9,13 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
 import duckdb
 import pytest
+from stage import __main__ as stage_main
 from stage import (
     build,
     fold,
@@ -29,7 +31,7 @@ from stage import (
 )
 from test_stage_consensus import UNCOVERED_5001
 from test_stage_fold import UNFOLDED, _body, _r, snap_of
-from test_stage_reuse import _hash_of
+from test_stage_reuse import _hash_of, _stage_all_parse
 
 WISE_8 = {"stg_consensus_monthly", "stg_consensus_annual", "stg_consensus_quarterly",
           "stg_consensus_matrix", "stg_fin_wise", "stg_fin_wise_q", "stg_analyst_summary",
@@ -678,3 +680,163 @@ def test_조각_판은_건전성_C1_C3_C4_C6_을_통과하고_앞_판이_지워�
     status = {c.name: c for c in rep.checks}
     for name in ("C1", "C2", "C3", "C4", "C6"):
         assert status[name].status is health.Status.PASS, (name, status[name].detail)
+
+
+# ══ W-3: CLI 연결 · 거절 알림 · 끄기 ═════════════════════════════════════════════════════════════
+NOTIFY_SH = Path(__file__).resolve().parents[1] / "scripts" / "stage_slice_notify.sh"
+CLI_TABLE = "stg_consensus_matrix"      # 골든 픽스처가 없는 표 — CLI 는 코드와 함께 사는 픽스처로 G4 를 돈다
+
+
+def _cli(tmp_path: Path, rows: list[tuple], sid: str, table: str = CLI_TABLE) -> int:
+    """`python -m stage --table … --snapshot-id …` 를 프로세스 안에서 — 스냅샷 · stage 루트는 tmp/cli 아래."""
+    snap_of(tmp_path / "cli", rows, sid=sid)
+    return stage_main.main(["--table", table, "--snapshot-root", str(tmp_path / "cli" / "snapshots"),
+                            "--snapshot-id", sid, "--stage-root", str(tmp_path / "cli" / "stage"),
+                            "--basis", "morning"])
+
+
+def _result_line(out: str) -> str:
+    return next(ln for ln in reversed(out.splitlines()) if ln.startswith(("ok ", "gate_failed ")))
+
+
+def test_CLI_는_조각_표를_조각_길로_짓고_결과_줄에_이음_지음_재검증_수를_싣는다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2)), "s1") == 0
+    first = _result_line(capsys.readouterr().out)
+    assert " slice=built slices=0/2/0 " in first
+    assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2, D3)), "s2") == 0
+    out = capsys.readouterr().out
+    line = _result_line(out)
+    assert " slice=built slices=1/2/1 " in line and "slice_declined" not in out
+    full = _full(tmp_path, CLI_TABLE, _ledger(CLI_TABLE, (D1, D2, D3)))
+    assert f" hash={full.content_hash} " in line
+    log = tmp_path / "stage_all.log"                       # run_stage_all.sh 의 결과 줄 해석이 그대로다
+    log.write_text(out, encoding="utf-8")
+    got = _stage_all_parse(log)
+    assert got["status"] == "ok" and got["rows"] == f"{full.n_rows:,}" and float(got["elapsed"]) >= 0
+
+
+@pytest.mark.parametrize("why", ["off_file", "bad_date", "error"])
+def test_조각_길이_못_서면_사유_한_줄_뒤_일반_빌드이고_산출은_같다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+        why: str) -> None:
+    rows = _ledger(CLI_TABLE, (D1, D2))
+    if why == "off_file":
+        (tmp_path / "cli" / "stage").mkdir(parents=True)
+        (tmp_path / "cli" / "stage" / slices.OFF_FILE).write_text("")
+    elif why == "bad_date":
+        rows = [*rows, _raw(*UNFOLDED[CLI_TABLE][0], "2026-10-5")]
+    else:
+        def boom(*a: object, **kw: object) -> slice_build.SliceOutcome:
+            raise RuntimeError("slice path died")
+
+        monkeypatch.setattr(slice_build, "build_sliced", boom)
+    assert _cli(tmp_path, rows, "s1") == 0
+    out = capsys.readouterr().out
+    assert "slice_declined reason=" in out and " slice=declined " in _result_line(out)
+    cur = _current(tmp_path, "cli", CLI_TABLE)
+    assert cur.content_hash == _full(tmp_path, CLI_TABLE, rows).content_hash
+    assert not (tmp_path / "cli" / "stage" / CLI_TABLE / f"v={cur.build_id}" / slices.RECORD_FILE).exists()
+
+
+def test_조각_기록이_깨져_있으면_전_수집일을_조각으로_다시_짓는다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rows = _ledger(CLI_TABLE, (D1, D2))
+    assert _cli(tmp_path, rows, "s1") == 0
+    cur = _current(tmp_path, "cli", CLI_TABLE)
+    (tmp_path / "cli" / "stage" / CLI_TABLE / f"v={cur.build_id}" / slices.RECORD_FILE).write_text("{")
+    capsys.readouterr()
+    assert _cli(tmp_path, rows, "s2") == 0
+    assert " slice=built slices=0/2/0 " in _result_line(capsys.readouterr().out)
+
+
+def test_끈_다음_켜면_전_수집일을_짓고_그다음_날부터_잇는다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    off = tmp_path / "cli" / "stage" / slices.OFF_FILE
+    assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2)), "s1") == 0
+    off.write_text("")
+    assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2, D3)), "s2") == 0
+    assert " slice=declined " in _result_line(capsys.readouterr().out)
+    off.unlink()                                           # 켜기 — 사람이 손으로 지어 둘 것이 없다
+    assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2, D3)), "s3") == 0
+    assert " slice=built slices=0/3/0 " in _result_line(capsys.readouterr().out)
+    assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2, D3, D4)), "s4") == 0
+    assert " slice=built slices=2/2/1 " in _result_line(capsys.readouterr().out)
+
+
+def test_무결성_실패는_사유_줄을_남기고_그_빌드는_통과한다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rows = _ledger(CLI_TABLE, (D1, D2, D3))
+    assert _cli(tmp_path, rows, "s1") == 0
+    cur = _current(tmp_path, "cli", CLI_TABLE)
+    path = tmp_path / "cli" / "stage" / CLI_TABLE / f"v={cur.build_id}" / slices.RECORD_FILE
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["slices"][0]["row_xor"] ^= 1
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    capsys.readouterr()
+    assert _cli(tmp_path, rows, "s2") == 0
+    out = capsys.readouterr().out
+    assert any(ln.startswith("slice_integrity detail=") for ln in out.splitlines())
+    assert " slice=built slices=0/3/0 " in _result_line(out)
+
+
+def test_조각_대상이_아닌_표는_조각_길을_타지_않는다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*a: object, **kw: object) -> slice_build.SliceOutcome:
+        raise AssertionError("build_sliced called for a table that is not sliced")
+
+    monkeypatch.setattr(slice_build, "build_sliced", boom)
+    monkeypatch.setitem(rules.RULES, CLI_TABLE, dataclasses.replace(rules.RULES[CLI_TABLE], sliced=False))
+    assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2)), "s1") == 0
+    out = capsys.readouterr().out
+    assert " slice=" not in _result_line(out) and "slice_declined" not in out
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash 필요")
+def test_조각_알림_스크립트는_거절은_warn_무결성은_crit_으로_한_번씩_올린다(tmp_path: Path) -> None:
+    """조각 길이 매일 거절돼 전체 빌드로 돌아가도 결과 줄은 `ok` 다 — 아무도 모르는 일이 없어야 한다."""
+    root = tmp_path / "ql"
+    (root / "scripts").mkdir(parents=True)
+    logs = root / "logs" / "stage_all"
+    logs.mkdir(parents=True)
+    shutil.copy(NOTIFY_SH, root / "scripts" / "stage_slice_notify.sh")
+    fake = root / "scripts" / "notify.sh"
+    fake.write_text('#!/usr/bin/env bash\nprintf \'%s\\t%s\\t%s\\n\' "$1" "$2" "$3" >> "$(dirname "$0")/../sent.tsv"\n',
+                    encoding="utf-8")
+    fake.chmod(0o755)
+    ok = "ok table=T build=m_x basis=morning rows=1 src=1 dedup=0 reject=0 hash=1:a"
+    for name, body in {
+            "t_declined": f"slice_declined reason=off_file\n{ok} slice=declined 1.0s\n",
+            "t_integrity": f"slice_integrity detail=verify fetched_date=2026-10-01\n{ok} slice=built slices=0/3/0 1.0s\n",
+            "t_gate_only_slice": f"slice_gate_failed G7: ratio\n{ok} slice=gate_failed 1.0s\n",
+            "t_gate_both": "slice_gate_failed G7: ratio\ngate_failed table=T build=m_x rows=1 src=1 dedup=0 reject=0 hash=1:a slice=gate_failed 1.0s\n",
+            "t_clean": f"{ok} slice=built slices=3/1/1 1.0s\n",
+            "t_plain": f"{ok} 1.0s\n"}.items():
+        (logs / f"{name}.log").write_text(body, encoding="utf-8")
+    tables = ["t_declined", "t_integrity", "t_gate_only_slice", "t_gate_both", "t_clean", "t_plain", "t_no_log"]
+    p = subprocess.run(["bash", str(root / "scripts" / "stage_slice_notify.sh"), "logs/stage_all", *tables],
+                       capture_output=True, text=True, timeout=60, check=False)
+    assert p.returncode == 0, p.stdout + p.stderr
+    sent = [ln.split("\t") for ln in (root / "sent.tsv").read_text(encoding="utf-8").splitlines()]
+    assert [s[0] for s in sent] == ["crit", "warn"]
+    assert "t_integrity" in sent[0][2] and "t_gate_only_slice" in sent[0][2]
+    assert "t_declined" in sent[1][2]
+    for quiet in ("t_gate_both", "t_clean", "t_plain", "t_no_log"):
+        assert quiet not in sent[0][2] + sent[1][2]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash 필요")
+def test_조각_알림_스크립트는_아무_일_없으면_알림을_내지_않는다(tmp_path: Path) -> None:
+    root = tmp_path / "ql"
+    (root / "scripts").mkdir(parents=True)
+    (root / "logs" / "stage_all").mkdir(parents=True)
+    shutil.copy(NOTIFY_SH, root / "scripts" / "stage_slice_notify.sh")
+    fake = root / "scripts" / "notify.sh"
+    fake.write_text('#!/usr/bin/env bash\necho sent >> "$(dirname "$0")/../sent.tsv"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    (root / "logs" / "stage_all" / "t.log").write_text(
+        "ok table=T build=m_x rows=1 src=1 dedup=0 reject=0 hash=1:a slice=built slices=3/1/1 1.0s\n",
+        encoding="utf-8")
+    p = subprocess.run(["bash", str(root / "scripts" / "stage_slice_notify.sh"), "logs/stage_all", "t"],
+                       capture_output=True, text=True, timeout=60, check=False)
+    assert p.returncode == 0 and not (root / "sent.tsv").exists()

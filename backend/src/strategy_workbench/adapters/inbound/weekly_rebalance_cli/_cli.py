@@ -2,6 +2,7 @@
 
     prepare  --workdir <폴더> --model-root <모델 루트> --signal-date YYYY-MM-DD
              [--basis evening|supplement] [--accept-anomalies]
+             [--refill]   # 같은 신호로 빈 자리만 채우는 보충 주문안(weekly-YYYY-MM-DD-r1…)
     show     --workdir <폴더> --plan weekly-YYYY-MM-DD
     approve  --workdir <폴더> --plan weekly-YYYY-MM-DD --approver <이름> [--note <메모>]
              [--no-trade <종목> ...]   # 이번 주 매매에서 뺄 종목
@@ -193,6 +194,11 @@ def _parser() -> argparse.ArgumentParser:
         help="직전 빌드와 견준 데이터 누락 의심을 사람이 확인했을 때만",
     )
     prepare.add_argument(
+        "--refill",
+        action="store_true",
+        help="그 날짜 주문안을 낸 뒤 같은 신호로 빈 자리만 채우는 보충 주문안을 만든다",
+    )
+    prepare.add_argument(
         "--notify", action="store_true", help="주문지(또는 보류·실패)를 텔레그램으로 보낸다"
     )
     prepare.add_argument("--execute-on", type=date.fromisoformat, help="주문지에 적을 실행일")
@@ -333,7 +339,10 @@ def run_cli(factories: CliFactories, argv: Sequence[str] | None = None) -> int:
     planning = factories.planning(args.workdir, getattr(args, "model_root", None))
     if args.command == "prepare":
         result = planning.prepare(
-            args.signal_date, basis=args.basis, accept_anomalies=args.accept_anomalies
+            args.signal_date,
+            basis=args.basis,
+            accept_anomalies=args.accept_anomalies,
+            refill=args.refill,
         )
         if result.record is not None:
             print(render(result.record, planning.plan(result.record.plan_id)[1]))

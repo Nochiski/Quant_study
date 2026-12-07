@@ -324,6 +324,38 @@ def test_prepare_refuses_when_security_flags_are_unreadable() -> None:
     assert plans.load("weekly-2026-10-23") is None
 
 
+def test_refill_buys_only_the_slot_a_blocked_buy_left_with_the_same_ranks() -> None:
+    # 2026-12-07 사용자 결정: 주문 직전에 막혀 빈 자리는 같은 신호(지난 토요일 순위)의
+    # 다음 종목으로 채운다
+    plans, risk = Plans(), Risk()
+    first = service(plans=plans, risk=risk).prepare(DAY).record
+    assert first is not None
+    assert {line.symbol for line in first.plan.lines} == {"000001", "000002", "000003"}
+    # 1위 매수가 투자경고로 막히고 2·3위만 샀다
+    after = Account(AccountState(1_060_000, {"000002": 97, "000003": 97}, None))
+    flags = Flags({"000001": frozenset({SecurityFlag.INVESTMENT_WARNING})})
+    result = service(account=after, plans=plans, risk=risk, flags=flags).prepare(DAY, refill=True)
+    assert result.status is PrepareStatus.OK and result.record is not None
+    assert result.record.plan_id == "weekly-2026-10-23-r1"
+    trades = {line.symbol: line.action for line in result.record.plan.lines if line.delta_shares}
+    assert trades == {"000004": RebalanceAction.BUY}
+    assert plans.load("weekly-2026-10-23") == first  # 앞 주문안은 그대로다
+
+
+def test_refill_refuses_without_a_plan_or_when_it_would_also_sell() -> None:
+    plans = Plans()
+    missing = service(plans=plans).prepare(DAY, refill=True)
+    assert missing.status is PrepareStatus.INVALID_INPUT
+    assert "no plan to refill" in missing.detail
+    service(plans=plans).prepare(DAY)
+    # 신호에 없는 종목을 들고 있으면 파는 줄이 생긴다 — 보충 주문안은 빈 자리 매수만 한다
+    holding = Account(AccountState(1_060_000, {"000002": 97, "000009": 97}, None))
+    result = service(account=holding, plans=plans).prepare(DAY, refill=True)
+    assert result.status is PrepareStatus.INVALID_INPUT
+    assert "000009:sell" in result.detail
+    assert plans.plan_ids() == ("weekly-2026-10-23",)
+
+
 def test_prepare_reads_the_requested_build_and_records_which() -> None:
     # 예약 실행은 휴장 첫날 주말 보강판으로 만든다(2026-10-23 사용자 결정).
     # 주문안에 어느 빌드였는지 남는다

@@ -8,6 +8,10 @@
 붙었으면 건너뛰고 다음 순위로 채운다(2026-12-07 사용자 결정). 표시는 주문안을 만들 때 키움에서
 읽고, 주문 직전 판정(실행기)은 그대로 둔다 — 그 사이에 새로 지정된 종목은 그때 막히고 자리는
 현금으로 남는다.
+
+그렇게 막혀 빈 자리는 같은 신호(같은 빌드)로 만드는 보충 주문안(`<주문안>-r1`, `-r2`…)으로 채운다
+(2026-12-07 사용자 결정 — "저번주 토요일 기준 순위로 다음 종목"). 보충 주문안은 빈 자리 매수만 한다.
+매도·조정이 나오면 만들지 않는다.
 """
 
 from __future__ import annotations
@@ -108,6 +112,15 @@ def plan_id_for(signal_date: date) -> str:
     return f"weekly-{signal_date.isoformat()}"
 
 
+def refill_id_for(plan_id: str, existing: tuple[str, ...]) -> str:
+    """그 주문안의 다음 보충 주문안 ID(`-r1`부터 비어 있는 번호)."""
+    taken = set(existing)
+    number = 1
+    while f"{plan_id}-r{number}" in taken:
+        number += 1
+    return f"{plan_id}-r{number}"
+
+
 class WeeklyRebalanceService:
     def __init__(
         self,
@@ -138,20 +151,39 @@ class WeeklyRebalanceService:
         *,
         basis: SignalBasis = SignalBasis.EVENING,
         accept_anomalies: bool = False,
+        refill: bool = False,
     ) -> PrepareResult:
         """그 날짜 `basis` 빌드 신호로 주문안을 만들어 남긴다. 이미 있으면 그대로 돌려준다.
 
         직전 빌드와 견줘 데이터 누락이 의심되면 만들지 않는다. 사람이 확인하고
         `accept_anomalies`로 다시 부를 때만 사유를 함께 남기고 만든다.
+
+        `refill`이면 그 날짜 주문안을 실행한 뒤의 계좌로 같은 빌드 신호를 다시 계산해 빈 자리만
+        채우는 보충 주문안을 새로 남긴다.
         """
         plan_id = plan_id_for(signal_date)
-        existing = self._plans.load(plan_id)
-        if existing is not None:
-            return self._existing(existing, signal_date, basis, "plan already recorded")
+        base = None
+        if refill:
+            base = self._plans.load(plan_id)
+            if base is None:
+                return PrepareResult(
+                    PrepareStatus.INVALID_INPUT, detail=f"no plan to refill — plan_id={plan_id}"
+                )
+            plan_id = refill_id_for(plan_id, self._plans.plan_ids())
+        else:
+            existing = self._plans.load(plan_id)
+            if existing is not None:
+                return self._existing(existing, signal_date, basis, "plan already recorded")
         read = self._signals.read(signal_date, basis)
         if not read.ok or read.snapshot is None:
             return PrepareResult(PrepareStatus.SIGNAL_UNAVAILABLE, detail=read.detail)
         signal = read.snapshot
+        if base is not None and signal.build_id != base.signal.build_id:
+            return PrepareResult(
+                PrepareStatus.INVALID_INPUT,
+                detail=f"refill needs the same build — plan={base.signal.build_id} "
+                f"signal={signal.build_id} plan_id={plan_id}",
+            )
         anomalies = (
             ()
             if signal.previous_ranks is None
@@ -218,6 +250,17 @@ class WeeklyRebalanceService:
             return PrepareResult(
                 PrepareStatus.RISK_UNAVAILABLE, detail=f"{error} — plan_id={plan_id}"
             )
+        if refill:
+            trades = [line for line in plan.lines if line.delta_shares]
+            if not any(line.action is RebalanceAction.BUY for line in trades) or any(
+                line.action is not RebalanceAction.BUY for line in trades
+            ):
+                listed = [f"{line.symbol}:{line.action.value}" for line in trades]
+                return PrepareResult(
+                    PrepareStatus.INVALID_INPUT,
+                    detail=f"refill must only buy into empty slots — trades={listed} "
+                    f"plan_id={plan_id}",
+                )
         skipped = (
             None
             if signal.previous_ranks is not None

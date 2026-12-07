@@ -61,6 +61,13 @@ class GateContext:
     n_dedup_same_day: int = 0     # n_dedup 에 포함된 "같은 날 판본 접기" 건수(build._stage_sql rn_day)
     # 판정하지 않는 기록형 지표 — G3 metrics 에 그대로 실린다 (build._recorded_metrics)
     recorded_metrics: dict[str, object] | None = None
+    # 조각 빌드(slice_build.py) — `stage_view` · `reject_view` 가 이번에 지은 수집일만 담을 때, 앞 판에서 이은
+    # 조각의 기록 계수를 더해 비율 게이트(G2 · G7)를 표 전체로 판정한다. 0 이어야 통과하는 검사(G0 길이 · G3 ·
+    # G6)는 이은 조각이 커밋될 때 0 이었으므로 나르지 않는다. 기본값이면 일반 빌드 동작 그대로다
+    carried_partial: int = 0
+    carried_oor_rows: int = 0
+    carried_oor_cells: int = 0
+    fixture_view: str | None = None         # G4 골든 픽스처를 찾을 뷰(합친 폴더 전체). None = stage_view
 
 
 def _one(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[object, ...]:
@@ -116,7 +123,7 @@ def g1_row_equation(ctx: GateContext) -> GateResult:
 
 def g2_cast_loss(ctx: GateContext) -> GateResult:
     n_partial = _count(ctx.con, f"SELECT count(*) FROM {ctx.stage_view} "
-                                  f"WHERE _src_flag = 'partial'")
+                                  f"WHERE {PARTIAL_PREDICATE}") + ctx.carried_partial
     ratio = n_partial / ctx.n_stage if ctx.n_stage else 0.0
     lim = ctx.thresholds["G2"]
     ok = ratio <= lim
@@ -179,8 +186,8 @@ def g4_fixtures(ctx: GateContext) -> GateResult:
             raise ValueError(f"fixture key must be a dict: {fx}")
         where = " AND ".join(f'CAST("{k}" AS VARCHAR) = \'{v}\'' for k, v in key.items())
         col = str(fx["column"])
-        row = ctx.con.execute(f'SELECT CAST("{col}" AS VARCHAR) FROM {ctx.stage_view} '
-                              f"WHERE {where}").fetchone()
+        row = ctx.con.execute(f'SELECT CAST("{col}" AS VARCHAR) FROM '
+                              f"{ctx.fixture_view or ctx.stage_view} WHERE {where}").fetchone()
         got = None if row is None else row[0]
         expect = fx["expect"]        # JSON null = SQL NULL 기대, 그 외는 문자열 비교
         ok_one = (got is None and expect is None) or (
@@ -222,16 +229,26 @@ def g6_version_keep(ctx: GateContext) -> GateResult:
                       f"(natural_key, observed_date) duplicates={n}", {"n_dup": n})
 
 
+PARTIAL_PREDICATE = "_src_flag = 'partial'"      # G2 — 캐스팅 실패 열이 있는 산출 행
+
+
+def oor_cells_terms(rule: TableRule) -> str | None:
+    """G7 의 '범위 밖이라 NULL 이 된 칸' 수 식(stage 뷰 위 집계식). 비키 날짜 열이 없으면 None."""
+    date_cols = [c.name for c in rule.columns if c.kind in DATE_FORMATS and not c.key]
+    if not date_cols:
+        return None
+    return " + ".join(f"count(*) FILTER (WHERE miss_kind.\"{c}\" = 'out_of_range')"
+                      for c in date_cols)
+
+
 def g7_range(ctx: GateContext) -> GateResult:
     """행 격리형. 관측일 축 위반 = reject 행, 내용일 축 위반 = NULL 셀. 합산 비율로 임계 비교."""
     n_rows = _count(ctx.con, f"SELECT count(*) FROM {ctx.reject_view} "
-                             f"WHERE reject_reason = 'out_of_range'")
-    date_cols = [c.name for c in ctx.rule.columns if c.kind in DATE_FORMATS and not c.key]
-    n_cells = 0
-    if date_cols:
-        terms = " + ".join(f"count(*) FILTER (WHERE miss_kind.\"{c}\" = 'out_of_range')"
-                           for c in date_cols)
-        n_cells = _count(ctx.con, f"SELECT {terms} FROM {ctx.stage_view}")
+                             f"WHERE reject_reason = 'out_of_range'") + ctx.carried_oor_rows
+    terms = oor_cells_terms(ctx.rule)
+    n_cells = ctx.carried_oor_cells
+    if terms is not None:
+        n_cells += _count(ctx.con, f"SELECT {terms} FROM {ctx.stage_view}")
     n = n_rows + n_cells
     ratio = n / ctx.n_src if ctx.n_src else 0.0
     lim = ctx.thresholds["G7"]

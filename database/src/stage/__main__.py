@@ -7,6 +7,15 @@
 아침(m_) 빌드에서 `morning_reuse` 표(stg_fin_wise·_q)는 먼저 저녁 판 재사용을 시도한다(`reuse.py`, 묶음 7-3).
 재사용이면 결과 줄에 `reused_from=<e_ id>` 가 붙고(끝은 그대로 `<초>s` — `run_stage_all.sh` 해석 불변),
 아니면 `reuse_declined reason=…` 한 줄 뒤 일반 빌드다. 끄기: `<stage-root>/REUSE_OFF` 파일.
+
+조각 대상 표(`TableRule.sliced` — WISE blob 8표, 플랜 2026-12-07-stage-wise-slices.md)는 그다음에 조각 길
+(`slice_build.py`)을 탄다: 원장이 그대로인 지난 수집일은 앞 판 파일을 잇고 바뀐 수집일만 짓는다. 결과 줄에
+`slice=<built|declined|gate_failed|integrity> slices=<이음>/<지음>/<재검증>` 이 붙는다(끝은 그대로 `<초>s`).
+조각 길이 못 서면 사유 한 줄(`slice_declined reason=…` · `slice_gate_failed …` · `slice_integrity detail=…`) 뒤
+일반 빌드다 — 최종 판정은 일반 빌드가 낸다(P1). 지난 수집일을 다시 지었거나(`slice_rebuilt fetched_date=… reason=…`)
+전 수집일을 지었으면(`slice_all_dates reason=…`) 그 까닭도 한 줄씩 찍는다. 그 줄들은 `scripts/stage_slice_notify.sh` 가
+알림으로 올린다.
+끄기: `<stage-root>/SLICE_OFF` 파일.
 """
 from __future__ import annotations
 
@@ -15,7 +24,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import build, model, reuse, rules, snapshot
+from . import build, model, reuse, rules, slice_build, snapshot
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,6 +71,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"reuse_declined reason={e.reason}", flush=True)
         except Exception as e:  # noqa: BLE001  # reason: 재사용 실패는 사유만 남기고 일반 빌드로 간다(P1)
             print(f"reuse_declined reason=error {type(e).__name__}: {e}", flush=True)
+    sliced = ""
+    if r is None and rule.sliced:
+        status = slice_build.SliceStatus
+        try:
+            out = slice_build.build_sliced(
+                rule, snap, a.stage_root, build_id=bid, gate_thresholds=thr,
+                fixtures_path=fx if fx.exists() else None, baseline_path=a.baseline,
+                memory_limit=a.memory_limit, threads=a.threads, code_rev=code_rev)
+        except Exception as e:  # noqa: BLE001  # reason: 조각 길 실패는 사유만 남기고 일반 빌드로 간다(P1)
+            out = slice_build.SliceOutcome(status.DECLINED, f"error {type(e).__name__}: {e}")
+        for note in out.notes:
+            print(note, flush=True)
+        if out.integrity is not None:
+            print(f"slice_integrity detail={out.integrity}", flush=True)
+        if out.status is status.BUILT:
+            r = out.result
+            sliced = f" slice=built slices={out.n_reused}/{out.n_built}/{out.n_verified}"
+        elif out.status is status.DECLINED:
+            print(f"slice_declined reason={out.reason}", flush=True)
+            sliced = " slice=declined"
+        elif out.status is status.GATE_FAILED:
+            print(f"slice_gate_failed {out.reason}", flush=True)
+            sliced = " slice=gate_failed"
+        else:
+            sliced = " slice=integrity"
     if r is None:
         r = build.build_table(rule, snap, a.stage_root, build_id=bid, gate_thresholds=thr,
                               fixtures_path=fx if fx.exists() else None, baseline_path=a.baseline,
@@ -69,7 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     reused = f" reused_from={r.reused_from}" if r.reused_from else ""
     print(f"{r.status.value} table={r.table} build={r.build_id} "
           f"basis={model.basis_of_build_id(r.build_id)} rows={r.n_rows:,} src={r.n_src:,} "
-          f"dedup={r.n_dedup:,} reject={r.n_reject:,} hash={r.content_hash}{reused} {r.elapsed_s}s")
+          f"dedup={r.n_dedup:,} reject={r.n_reject:,} hash={r.content_hash}{reused}{sliced} "
+          f"{r.elapsed_s}s")
     for g in r.gates:
         print(f"  {g.name} {g.status.value:5s} {g.detail}  {g.metrics}")
     if r.failed_report:

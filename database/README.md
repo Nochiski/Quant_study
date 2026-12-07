@@ -342,6 +342,14 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 - **끄기**: `touch ~/quant-ledger/data/stage/REUSE_OFF` → 다음 아침부터 일반 빌드(코드·크론 변경 없음). 되살리기는 파일 삭제. 접기 자체를 되돌리는 절차는 플랜 `docs/plans/2026-10-09-batch7-wise-dedup.md` '7-4'.
 - 재사용 정합의 독립 확인은 하드링크한 parquet 의 content_hash 재계산(판정 ⑦)이다. 재사용 판은 m_ 판이라 건전성 C1 이 그대로 통과하고, C4 는 계수·해시를 저녁 판에서 옮겨 적으므로 구조상 통과한다(따로 확인하는 것이 아니다).
 
+### WISE 8표 — 조각 빌드 (결정 N-77, 2026-12)
+
+WISE blob 8표(`stg_consensus_monthly`·`_annual`·`_quarterly`·`_matrix`·`stg_fin_wise`·`_q`·`stg_analyst_summary`·`_broker`)는 원장 수집일 하나가 파일 하나다(`src/stage/slices.py`·`slice_build.py`, STAGE_DESIGN §2 조각 빌드). 원장이 그대로인 지난 수집일은 앞 판 파일을 잇고 새 수집일만 짓는다. 산출 행은 일반 빌드와 같다.
+- 로그(`logs/stage_all/<표>.log`) 결과 줄에 `slice=built slices=<이음>/<지음>/<재검증>` 이 붙는다. 평일은 지음 1 · 재검증 1, 주말 뒤 화요일은 지음 2 · 재검증 1 이 정상이다. `summary.tsv` 해석은 그대로다. 지난 수집일을 다시 지었으면 그 까닭이 `slice_rebuilt fetched_date=… reason=ledger_changed|file_missing|year_range`, 전 수집일을 지었으면 `slice_all_dates reason=…` 로 찍힌다.
+- 조각 길이 못 서면 그 표는 일반 빌드로 지어지고(`slice=declined`) `stage 조각 빌드 거절` warn 이 온다. 이은 조각이 다시 지은 값과 다르면 `stage 조각 빌드 무결성 실패` crit 이 오고 그 표는 전 수집일을 다시 지어 통과한다(앞 판 조각 파일이 없거나 조각 기록이 깨진 것도 같은 crit) — 사유는 그 표 로그의 `slice_declined` · `slice_integrity` · `slice_gate_failed` 줄. 전 수집일을 지어 느렸던 아침(첫 실행 제외)은 `stage 조각 빌드 전 수집일 재빌드` warn 이 온다.
+- **끄기**: `touch ~/quant-ledger/data/stage/SLICE_OFF` → 다음 빌드부터 일반 빌드(켜 둔 동안 매일 warn). **켜기**: 파일 삭제 — 다음 빌드가 전 수집일을 조각으로 짓고(지금 전체 빌드와 같은 시간) 그 뒤부터 잇는다. 손으로 지어 둘 것은 없다.
+- 전 수집일을 짓는 아침은 원장과 함께 길어진다. 미리 아는 경우(WISE 표 규칙을 바꾸는 배포 · 서버 duckdb/파이썬 갱신)에는 낮 배포 창에서 그날 아침 스냅샷으로 한 번 지어 둔다: `scripts/run_stage_all.sh <그날 아침 스냅샷 id> <WISE 8표>`(`--basis` 없이 = `b_` 판, 15:41 전에 끝낸다). 표마다 `python -m stage --table T` 를 스냅샷 id 없이 부르지 않는다(표마다 원장 사본을 새로 뜬다). 손 빌드는 표별 아침 로그를 덮어쓴다.
+
 ### DART 완료 판정 실패 · 놓친 확정판 (배포 묶음 3, 10-07)
 
 DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지분 2종)이 '받았는지'(수집 기록이 ok·자료 없음이고, 계기 공시를 처음 본 뒤) 보고, 공시 목록을 다 받았는지(filings — 건수가 아니라 목록 스윕이 DART 총건수와 대조를 통과했는지, `daily.dart_list` · N-67)·문서·미해석 공시도 본다. 08:10 원장 건전성 `dart.disclosure.rows` 도 같은 판정이다. 판정은 그 창이 마지막으로 대조를 통과한 시각으로 한다 — 스윕이 도중에 멈춰도 앞선 통과는 남는다(N-68). 같은 D 의 두 번째 이후 런(06:00·주말 재실행·아래 수동 실행)은 못 받은 유닛과 재무 재확인(저장 재무 행이 계기 공시보다 옛것이거나 재무 자료 없음)만 다시 부른다(`plans/2026-10-07-batch3-dart-deadline.md`).

@@ -273,6 +273,27 @@ class TableRule:
     # 행이 없어 골든 행을 둘 수 없는 표(장 마감 원장)만 쓴다. 수집 뒤 그 표 자기 골든 픽스처를 다는 일은
     # 후속이다. stg_flow_postclose_kiwoom 만
     golden_from: TableRule | None = None
+    # 조각 빌드(`slices.py` — 플랜 2026-12-07-stage-wise-slices.md): 원장 `fetched_date` 값 하나가 산출 파일 하나이고,
+    # 원장이 그대로인 지난 수집일은 앞 판 파일을 잇는다. 접기 · 중복 판정 창이 수집일을 넘지 않는 표만 선언할 수
+    # 있다 — 전제는 아래 `__post_init__` 이 확인한다. WISE blob 8표만
+    sliced: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.sliced:
+            return
+        bad: list[str] = []
+        if self.blob_source is None or self.blob_source.select_sql is not None:
+            bad.append("blob_source 가 ws_raw 모양이 아니다")
+        if "fetched_date" not in self.natural_key:
+            bad.append("natural_key 에 fetched_date 가 없다")
+        if self.partition_src != "fetched_date":
+            bad.append(f"partition_src={self.partition_src!r} (fetched_date 여야 한다)")
+        if self.available.kind != "column" or self.available.column != "fetched_date":
+            bad.append(f"available={self.available.kind}:{self.available.column} (fetched_date 열이어야 한다)")
+        if self.cross_check is not None:
+            bad.append("cross_check 가 있다")
+        if bad:
+            raise ValueError(f"sliced table precondition failed — table={self.name}: " + "; ".join(bad))
 
     def column(self, name: str) -> ColumnRule:
         for c in self.columns:

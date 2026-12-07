@@ -52,9 +52,10 @@ class SliceOutcome:
     reason: str | None = None               # DECLINED · GATE_FAILED · INTEGRITY_FAILED 의 사유
     result: BuildResult | None = None       # BUILT(커밋된 판) · GATE_FAILED(게이트 결과)
     n_reused: int = 0
-    n_built: int = 0                        # 다시 지은 수집일(재검증 표본 포함)
-    n_verified: int = 0
+    n_built: int = 0                        # 새로 받았거나 원장 · 환경이 바뀌어 지은 수집일(재검증 표본은 빼고)
+    n_verified: int = 0                     # 다시 지어 기록과 대조한 재검증 표본
     integrity: str | None = None            # 무결성 실패를 봤으면 그 내용(다시 지어 통과했어도 싣는다)
+    notes: tuple[str, ...] = ()             # 결과 줄 앞에 찍을 사유 줄(slice_all_dates · slice_rebuilt · …)
 
 
 @dataclass(frozen=True)
@@ -84,20 +85,62 @@ def build_sliced(rule: TableRule, snap: Snapshot, stage_root: Path, build_id: st
     if not rule.sliced or bs is None:
         raise ValueError(f"build_sliced called for a table that is not sliced: table={rule.name}")
     if (stage_root / slices.OFF_FILE).exists():
-        return SliceOutcome(SliceStatus.DECLINED, "off_file")
-    scan = slices.scan_table(slices.scan_cache(snap, stage_root, bs.db, bs.table), bs)
+        return SliceOutcome(SliceStatus.DECLINED, f"off_file={stage_root / slices.OFF_FILE}")
+    cache = slices.scan_cache(snap, stage_root, bs.db, bs.table)
+    scan = slices.scan_table(cache, bs)
     if scan.bad_dates:
         return SliceOutcome(SliceStatus.DECLINED,
                             f"bad_fetched_date n={len(scan.bad_dates)} first={scan.bad_dates[0]!r}")
+    # 훑기와 독립으로 원장 행 수를 센다 — 접지 않는 표에는 G8 의 원장 보존 등식이 없어, 훑기가 원장과 어긋나면
+    # (캐시 손상 · 다른 원장의 캐시) 수집일이 빠진 판이 게이트를 전부 통과한다
+    n_ledger = _ledger_blob_count(snap.files[bs.db].path, bs)
+    n_scan = sum(s.n_ledger_blobs for s in scan.slices.values())
+    if n_ledger != n_scan:
+        cache.unlink(missing_ok=True)
+        return SliceOutcome(SliceStatus.DECLINED,
+                            f"scan_mismatch ledger={n_ledger} scan={n_scan} table={rule.name} cache={cache.name}")
     a = _Args(rule, bs, snap, stage_root,
               build_id or datetime.now(UTC).strftime("b_%Y%m%dT%H%M%S_%fZ"), extra_ledgers,
               fixtures_path, baseline_path, gate_thresholds, memory_limit, threads, code_rev,
               time.time())
     out = _attempt(a, scan, reuse)
-    if out.status is SliceStatus.INTEGRITY_FAILED and reuse:
-        again = _attempt(a, scan, False)        # 이은 조각을 믿을 수 없다 — 전 수집일을 다시 짓는다
-        return replace(again, integrity=out.reason)
-    return replace(out, integrity=out.reason) if out.status is SliceStatus.INTEGRITY_FAILED else out
+    if out.status is not SliceStatus.INTEGRITY_FAILED:
+        return out
+    if not reuse or out.n_reused + out.n_verified == 0:
+        return replace(out, integrity=out.reason)       # 이미 전 수집일을 지은 시도다 — 같은 일을 다시 하지 않는다
+    again = _attempt(a, scan, False)            # 이은 조각을 믿을 수 없다 — 전 수집일을 다시 짓는다
+    both = out.reason if again.status is not SliceStatus.INTEGRITY_FAILED else f"{out.reason}; retry: {again.reason}"
+    return replace(again, integrity=f"{both}; {again.integrity}" if again.integrity else both)
+
+
+def _ledger_blob_count(path: Path, bs: BlobSource) -> int:
+    eps = list(bs.eps)
+    lite = build._sqlite_ro(path)
+    try:
+        row = lite.execute(f'SELECT count(*) FROM "{bs.table}" '
+                           f"WHERE ep IN ({', '.join('?' * len(eps))})", eps).fetchone()
+    finally:
+        lite.close()
+    return int(row[0]) if row else 0
+
+
+NOTE_DAYS_MAX = 20           # 사유 줄에 수집일을 하나씩 적는 한도 — 넘으면 수만 적는다
+
+
+def _plan_notes(plan: slices.SlicePlan) -> tuple[tuple[str, ...], str | None]:
+    """(결과 줄 앞에 찍을 사유 줄, 무결성으로 알릴 내용). 새 수집일 · 재검증 표본은 사유 줄에 넣지 않는다 —
+    지난 수집일을 다시 짓는 까닭(원장 변경 · 앞 판 파일 없음 · 해 바뀜)과 전 수집일을 짓는 까닭만 남긴다."""
+    if plan.all_dates:
+        why = plan.reasons.get(slices.ALL, "")
+        return ((f"slice_all_dates reason={why}",),
+                f"slice record {why}" if why.startswith(slices.RECORD_UNREADABLE) else None)
+    past = [(d, r) for d, r in sorted(plan.reasons.items()) if r not in ("new", "verify")]
+    notes = [f"slice_rebuilt fetched_date={d} reason={r}" for d, r in past[:NOTE_DAYS_MAX]]
+    if len(past) > NOTE_DAYS_MAX:
+        notes.append(f"slice_rebuilt more={len(past) - NOTE_DAYS_MAX}")
+    missing = [d for d, r in past if r == slices.FILE_MISSING]
+    return tuple(notes), (f"slice file missing or resized in previous build — fetched_date="
+                          f"{','.join(missing[:NOTE_DAYS_MAX])} n={len(missing)}" if missing else None)
 
 
 def _fresh(metrics: dict[str, object]) -> dict[str, object]:
@@ -106,8 +149,10 @@ def _fresh(metrics: dict[str, object]) -> dict[str, object]:
 
 def _company_days(lite: sqlite3.Connection, bs: BlobSource, cmp_cd: str, days: tuple[str, ...] | None
                   ) -> Iterator[tuple[str, list[tuple[int, parsers.RawBlob]]]]:
-    """회사 하나의 blob 을 PK 순서로 읽어 수집일별로 묶는다. `days` 가 있으면 그 수집일만 읽는다."""
+    """회사 하나의 blob 을 원장 적재 순서(rowid)로 읽어 수집일별로 묶는다. `days` 가 있으면 그 수집일만 읽는다."""
     eps = list(bs.eps)
+    # rowid 순서로 읽는다 — 일반 빌드가 원장을 rowid 순서로 훑고, 파서에는 '같은 좌표는 먼저 본 blob 이 남는다'
+    # (월간 unit · 애널리스트 요약)가 있다. 같은 순서로 읽어야 같은 행이 나온다
     sql = (f'SELECT rowid, {build._blob_columns(bs)} FROM "{bs.table}" '
            f"WHERE cmp_cd = ? AND ep IN ({', '.join('?' * len(eps))})")
     params: list[object] = [cmp_cd, *eps]
@@ -115,7 +160,7 @@ def _company_days(lite: sqlite3.Connection, bs: BlobSource, cmp_cd: str, days: t
         sql += f" AND fetched_date IN ({', '.join('?' * len(days))})"
         params += list(days)
     by_day: dict[str, list[tuple[int, parsers.RawBlob]]] = {}
-    for r in lite.execute(sql + " ORDER BY cmp_cd, ep, pkey, fetched_date", params):
+    for r in lite.execute(sql + " ORDER BY rowid", params):
         blob = build._raw_blob(r[1:])
         by_day.setdefault(blob.fetched_date, []).append((int(r[0]), blob))
     yield from by_day.items()
@@ -151,10 +196,12 @@ def _attempt(a: _Args, scan: slices.LedgerScan, reuse: bool) -> SliceOutcome:
     prev = (slices.load_record(prev_dir) if reuse and prev_dir is not None
             else slices.RecordLoad(slices.RecordStatus.MISSING, None, {}, None))
     plan = slices.plan(scan, prev, header, prev_dir, now_year, rule.name)
+    notes, damaged = _plan_notes(plan)
+    counts = (len(plan.reuse), len(plan.rebuild) - len(plan.verify), len(plan.verify))
 
     def fail(status: SliceStatus, reason: str, result: BuildResult | None = None) -> SliceOutcome:
         shutil.rmtree(tmp_root, ignore_errors=True)
-        return SliceOutcome(status, reason, result, len(plan.reuse), len(plan.rebuild), len(plan.verify))
+        return SliceOutcome(status, reason, result, *counts, integrity=damaged, notes=notes)
 
     # ── 다시 지을 수집일의 blob 을 (회사, 수집일)마다 파싱 ──
     parser = parsers.PARSERS[bs.parser]
@@ -355,7 +402,8 @@ def _attempt(a: _Args, scan: slices.LedgerScan, reuse: bool) -> SliceOutcome:
             whole = build._content_hash(con, all_glob)
             if whole != content_hash:
                 return fail(SliceStatus.INTEGRITY_FAILED,
-                            f"composed content_hash {content_hash} != recomputed {whole}")
+                            f"composed content_hash {content_hash} != recomputed {whole} "
+                            f"table={rule.name} build={bid}")
 
         # ── 메타 · 조각 기록 ──
         by_year: dict[str, int] = {}
@@ -389,7 +437,7 @@ def _attempt(a: _Args, scan: slices.LedgerScan, reuse: bool) -> SliceOutcome:
         SliceStatus.BUILT, None,
         BuildResult(BuildStatus.OK, rule.name, bid, snap.snapshot_id, n_stage, n_src, n_dedup, n_reject,
                     content_hash, results, elapsed, final_dir, None),
-        len(plan.reuse), len(plan.rebuild), len(plan.verify))
+        *counts, integrity=damaged, notes=notes)
     record = manifest.BuildRecord(
         build_id=bid, snapshot_id=snap.snapshot_id, rules_version=RULES_VERSION,
         built_at_utc=datetime.now(UTC).isoformat(timespec="seconds"), n_rows=n_stage,
@@ -402,5 +450,13 @@ def _attempt(a: _Args, scan: slices.LedgerScan, reuse: bool) -> SliceOutcome:
         shutil.rmtree(final_dir)
     shutil.move(str(tmp_table), str(final_dir))
     shutil.rmtree(tmp_root, ignore_errors=True)
-    manifest.commit(table_root, record)
+    try:
+        manifest.commit(table_root, record)
+    except Exception as e:  # 포인터가 이미 바뀌었으면 옛 판 청소 실패로 새 판을 무르지 않는다(아니면 다시 올린다)
+        # commit 은 MANIFEST 를 바꾼 뒤 keep 밖 옛 판 폴더를 지운다. 그 청소가 실패해 예외가 올라가면 호출자가 같은
+        # id 로 일반 빌드를 하며 방금 현재 판이 된 v=<id> 를 지운다 — 새 판이 현재 판이면 사유만 남기고 끝낸다
+        if manifest.load(table_root / "MANIFEST.json").current_build != bid:
+            raise
+        outcome = replace(outcome, notes=(*outcome.notes,
+                                          f"slice_commit_cleanup_failed {type(e).__name__}: {e}"))
     return outcome

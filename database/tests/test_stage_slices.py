@@ -29,7 +29,8 @@ from stage import (
     slices,
     snapshot,
 )
-from test_stage_consensus import UNCOVERED_5001
+from test_stage_consensus import L1, UNCOVERED_5001, c5001, c5002
+from test_stage_consensus import _blob as cons_blob
 from test_stage_fold import UNFOLDED, _body, _r, snap_of
 from test_stage_reuse import _hash_of, _stage_all_parse
 
@@ -191,21 +192,45 @@ def test_날짜가_통째로_지워지면_뒤_날짜의_접기가_다시_판정�
 
 
 def test_날짜_꼴이_아닌_fetched_date_는_bad_dates_에_실린다(tmp_path: Path) -> None:
-    rows = [_r("005930", "cF5001", "202612", A, D1), _r("005930", "cF5001", "202612", A, "2026-12-5"),
-            _r("000020", "cF5001", "202612", A, "")]
-    assert _scan(tmp_path, rows, "stg_consensus_monthly").bad_dates == ("", "2026-12-5")
+    """캐스팅하면 다른 수집일과 같은 날짜가 되거나(같은 날 접기 창이 조각을 넘는다) 날짜가 아닌 값 — 달력에 없는
+    날짜 · 꼬리 개행 · 전각 숫자도 걸러야 한다."""
+    bad = ["", "2026-12-5", "2026-02-30", "2026-10-01\n", "２０２６-10-01"]
+    rows = [_r("005930", "cF5001", "202612", A, D1)]
+    rows += [_r(f"{i:06d}", "cF5001", "202612", A, d) for i, d in enumerate(bad)]
+    assert _scan(tmp_path, rows, "stg_consensus_monthly").bad_dates == tuple(sorted(bad))
 
 
 def test_훑기_캐시는_같은_스냅샷에서_한_번만_만든다(tmp_path: Path) -> None:
     snap = snap_of(tmp_path, MONTHLY_ROWS)
     cache = slices.scan_cache(snap, tmp_path / "stage")
-    first = slices.scan_table(cache, _bs("stg_consensus_monthly"))
-    snap.files["wise"].path.unlink()                    # 두 번째 표는 원장을 다시 읽지 않는다
-    again = slices.scan_cache(snap, tmp_path / "stage")
-    second = slices.scan_table(again, _bs("stg_consensus_monthly"))
-    assert again == cache
-    assert {k: s.fingerprint for k, s in first.slices.items()} == {
-        k: s.fingerprint for k, s in second.slices.items()}
+    made = (cache.stat().st_ino, cache.stat().st_mtime_ns)
+    again = slices.scan_cache(snap, tmp_path / "stage")           # 두 번째 표는 원장을 다시 읽지 않는다
+    assert again == cache and (again.stat().st_ino, again.stat().st_mtime_ns) == made
+
+
+def test_같은_id_의_다른_스냅샷이면_훑기_캐시를_다시_만든다(tmp_path: Path) -> None:
+    """캐시는 어느 원장 파일에서 나왔는지 적어 두고 대조한다 — id 만 믿으면 최신 수집일이 빠진 판이 게이트를
+    전부 통과해 커밋된다(재연 · 손 빌드에서 같은 id 의 다른 스냅샷을 쓸 때)."""
+    stage = tmp_path / "sl" / "stage"
+    old_rows, new_rows = _ledger(MONTHLY, (D1, D2)), _ledger(MONTHLY, (D1, D2, D3))
+    rule = rules.RULES[MONTHLY]
+    first = slice_build.build_sliced(rule, snap_of(tmp_path / "a", old_rows, sid="same"), stage)
+    assert first.status is BUILT
+    out = slice_build.build_sliced(rule, snap_of(tmp_path / "b", new_rows, sid="same"), stage)
+    assert _ok(out).content_hash == _full(tmp_path, MONTHLY, new_rows).content_hash
+
+
+def test_훑기_캐시가_원장과_행_수가_다르면_거절하고_캐시를_지운다(tmp_path: Path) -> None:
+    """훑기와 독립으로 원장 행 수를 센다 — 접지 않는 표에는 G8 의 원장 보존 등식이 없다."""
+    snap = snap_of(tmp_path / "sl", _ledger(MONTHLY, (D1, D2, D3)), sid="s")
+    cache = slices.scan_cache(snap, tmp_path / "sl" / "stage")
+    con = sqlite3.connect(cache)
+    con.execute("DELETE FROM ws_raw WHERE fetched_date = ?", (D3,))      # 캐시에서 최신 수집일이 빠졌다
+    con.commit()
+    con.close()
+    out = slice_build.build_sliced(rules.RULES[MONTHLY], snap, tmp_path / "sl" / "stage")
+    assert out.status is slice_build.SliceStatus.DECLINED and "scan_mismatch" in str(out.reason)
+    assert not cache.exists()
 
 
 def test_사라진_스냅샷의_훑기_캐시는_새_캐시를_만들_때_지운다(tmp_path: Path) -> None:
@@ -447,7 +472,7 @@ def test_둘째_날은_새_수집일만_짓고_결과는_전체_빌드와_같다
     broken = [(*r[:4], b"garbage", *r[5:]) if r[3] == D2 else r for r in day2]
     out = _sliced(tmp_path, MONTHLY, broken, "s2")
     r, full = _ok(out), _full(tmp_path, MONTHLY, day2)
-    assert (out.n_reused, out.n_built, out.n_verified) == (1, 2, 1) and out.integrity is None
+    assert (out.n_reused, out.n_built, out.n_verified) == (1, 1, 1) and out.integrity is None
     assert (r.content_hash, r.n_rows, r.n_src) == (full.content_hash, full.n_rows, full.n_src)
     assert _gates_but(r, "G5") == _gates_but(full, "G5")
     g5 = _gate(r, "G5")                                   # 앞 판(첫날) 대비 등식 — 새 수집일 몫만 늘었다
@@ -464,7 +489,7 @@ def test_지난_날짜_원장이_바뀌면_그_조각만_다시_짓고_결과는
                if (r[0], r[1], r[3]) == ("000020", "cF5001", D2) else r for r in rows]
     out = _sliced(tmp_path, MONTHLY, changed, "s2")
     r, full = _ok(out), _full(tmp_path, MONTHLY, changed)
-    assert (out.n_reused, out.n_built, out.n_verified) == (1, 2, 1)      # D2 + 재검증 D1
+    assert (out.n_reused, out.n_built, out.n_verified) == (1, 1, 1)      # 지음 D2 · 재검증 D1
     assert r.content_hash == full.content_hash and _gates_but(r, "G5") == _gates_but(full, "G5")
 
 
@@ -493,7 +518,7 @@ def test_산출_행이_0_인_조각은_파일_없이_계수만_남고_다음_빌
     more = [*rows, _r("005930", "cF3002", "Y", B, D3)]
     out = _sliced(tmp_path, "stg_fin_wise", more, "s2")
     r, full = _ok(out), _full(tmp_path, "stg_fin_wise", more)
-    assert (out.n_reused, out.n_built, out.n_verified) == (1, 2, 1)      # D2(0행)를 잇는다
+    assert (out.n_reused, out.n_built, out.n_verified) == (1, 1, 1)      # D2(0행)를 잇는다
     assert r.content_hash == full.content_hash and _gate(r, "G8").metrics == _gate(full, "G8").metrics
 
 
@@ -611,7 +636,7 @@ def test_끄기_파일이_있거나_날짜_꼴이_아닌_수집일이_있으면_
     (tmp_path / "sl" / "stage").mkdir(parents=True)
     (tmp_path / "sl" / "stage" / slices.OFF_FILE).write_text("")
     off = _sliced(tmp_path, MONTHLY, rows, "s1")
-    assert off.status is slice_build.SliceStatus.DECLINED and off.reason == "off_file"
+    assert off.status is slice_build.SliceStatus.DECLINED and str(off.reason).startswith("off_file=")
     (tmp_path / "sl" / "stage" / slices.OFF_FILE).unlink()
     bad = _sliced(tmp_path, MONTHLY, [*rows, _raw("005930", "cF5001", "202612", UNFOLDED[MONTHLY][0][3],
                                                   "2026-10-5")], "s2")
@@ -687,12 +712,12 @@ NOTIFY_SH = Path(__file__).resolve().parents[1] / "scripts" / "stage_slice_notif
 CLI_TABLE = "stg_consensus_matrix"      # 골든 픽스처가 없는 표 — CLI 는 코드와 함께 사는 픽스처로 G4 를 돈다
 
 
-def _cli(tmp_path: Path, rows: list[tuple], sid: str, table: str = CLI_TABLE) -> int:
+def _cli(tmp_path: Path, rows: list[tuple], sid: str, *extra: str, table: str = CLI_TABLE) -> int:
     """`python -m stage --table … --snapshot-id …` 를 프로세스 안에서 — 스냅샷 · stage 루트는 tmp/cli 아래."""
     snap_of(tmp_path / "cli", rows, sid=sid)
     return stage_main.main(["--table", table, "--snapshot-root", str(tmp_path / "cli" / "snapshots"),
                             "--snapshot-id", sid, "--stage-root", str(tmp_path / "cli" / "stage"),
-                            "--basis", "morning"])
+                            "--basis", "morning", *extra])
 
 
 def _result_line(out: str) -> str:
@@ -707,7 +732,7 @@ def test_CLI_는_조각_표를_조각_길로_짓고_결과_줄에_이음_지음_
     assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2, D3)), "s2") == 0
     out = capsys.readouterr().out
     line = _result_line(out)
-    assert " slice=built slices=1/2/1 " in line and "slice_declined" not in out
+    assert " slice=built slices=1/1/1 " in line and "slice_declined" not in out
     full = _full(tmp_path, CLI_TABLE, _ledger(CLI_TABLE, (D1, D2, D3)))
     assert f" hash={full.content_hash} " in line
     log = tmp_path / "stage_all.log"                       # run_stage_all.sh 의 결과 줄 해석이 그대로다
@@ -739,15 +764,39 @@ def test_조각_길이_못_서면_사유_한_줄_뒤_일반_빌드이고_산출�
     assert not (tmp_path / "cli" / "stage" / CLI_TABLE / f"v={cur.build_id}" / slices.RECORD_FILE).exists()
 
 
-def test_조각_기록이_깨져_있으면_전_수집일을_조각으로_다시_짓는다(
+def test_전_수집일을_지으면_사유_줄이_찍히고_조각_기록_손상은_무결성으로_알린다(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """전 수집일을 짓는 아침은 느리다 — 왜 그랬는지가 로그에 있어야 한다."""
     rows = _ledger(CLI_TABLE, (D1, D2))
     assert _cli(tmp_path, rows, "s1") == 0
+    assert "slice_all_dates reason=no_record" in capsys.readouterr().out      # 첫 실행
     cur = _current(tmp_path, "cli", CLI_TABLE)
     (tmp_path / "cli" / "stage" / CLI_TABLE / f"v={cur.build_id}" / slices.RECORD_FILE).write_text("{")
-    capsys.readouterr()
     assert _cli(tmp_path, rows, "s2") == 0
-    assert " slice=built slices=0/2/0 " in _result_line(capsys.readouterr().out)
+    out = capsys.readouterr().out
+    assert " slice=built slices=0/2/0 " in _result_line(out)
+    line = next(ln for ln in out.splitlines() if ln.startswith("slice_all_dates reason=record_unreadable"))
+    assert slices.RECORD_FILE in line                                          # 어느 파일인지
+    assert any(ln.startswith("slice_integrity detail=") for ln in out.splitlines())
+
+
+def test_지난_수집일을_다시_지으면_수집일과_사유가_찍힌다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rows = _ledger(CLI_TABLE, (D1, D2, D3))
+    assert _cli(tmp_path, rows, "s1") == 0
+    cur = _current(tmp_path, "cli", CLI_TABLE)
+    (tmp_path / "cli" / "stage" / CLI_TABLE / f"v={cur.build_id}" / "year=2026" / f"s_{D2}.parquet").unlink()
+    capsys.readouterr()
+    assert _cli(tmp_path, rows, "s2") == 0                 # 앞 판 조각 파일이 없다 — 다시 짓고 무결성으로 알린다
+    out = capsys.readouterr().out
+    assert f"slice_rebuilt fetched_date={D2} reason=file_missing" in out
+    assert any(ln.startswith("slice_integrity detail=") and D2 in ln for ln in out.splitlines())
+    assert "slice_rebuilt fetched_date=" + D1 not in out   # 재검증 표본은 사유 줄에 넣지 않는다
+    again = [(*r[:7], f"{D3}T09:00:00") if r[3] == D3 else r for r in rows]     # D3 을 같은 날 다시 받았다
+    assert _cli(tmp_path, again, "s3") == 0
+    out = capsys.readouterr().out
+    assert f"slice_rebuilt fetched_date={D3} reason=ledger_changed" in out
+    assert not any(ln.startswith("slice_integrity") for ln in out.splitlines())
 
 
 def test_끈_다음_켜면_전_수집일을_짓고_그다음_날부터_잇는다(
@@ -761,7 +810,7 @@ def test_끈_다음_켜면_전_수집일을_짓고_그다음_날부터_잇는다
     assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2, D3)), "s3") == 0
     assert " slice=built slices=0/3/0 " in _result_line(capsys.readouterr().out)
     assert _cli(tmp_path, _ledger(CLI_TABLE, (D1, D2, D3, D4)), "s4") == 0
-    assert " slice=built slices=2/2/1 " in _result_line(capsys.readouterr().out)
+    assert " slice=built slices=2/1/1 " in _result_line(capsys.readouterr().out)
 
 
 def test_무결성_실패는_사유_줄을_남기고_그_빌드는_통과한다(
@@ -810,19 +859,25 @@ def test_조각_알림_스크립트는_거절은_warn_무결성은_crit_으로_�
             "t_integrity": f"slice_integrity detail=verify fetched_date=2026-10-01\n{ok} slice=built slices=0/3/0 1.0s\n",
             "t_gate_only_slice": f"slice_gate_failed G7: ratio\n{ok} slice=gate_failed 1.0s\n",
             "t_gate_both": "slice_gate_failed G7: ratio\ngate_failed table=T build=m_x rows=1 src=1 dedup=0 reject=0 hash=1:a slice=gate_failed 1.0s\n",
-            "t_clean": f"{ok} slice=built slices=3/1/1 1.0s\n",
+            "t_all_dates": f"slice_all_dates reason=duckdb 1.5.5->1.6.0\n{ok} slice=built slices=0/76/0 9.0s\n",
+            "t_first_run": f"slice_all_dates reason=no_record\n{ok} slice=built slices=0/76/0 9.0s\n",
+            "t_cleanup": f"slice_commit_cleanup_failed OSError: busy\n{ok} slice=built slices=3/1/1 1.0s\n",
+            "t_fine": f"{ok} slice=built slices=3/1/1 1.0s\n",
             "t_plain": f"{ok} 1.0s\n"}.items():
         (logs / f"{name}.log").write_text(body, encoding="utf-8")
-    tables = ["t_declined", "t_integrity", "t_gate_only_slice", "t_gate_both", "t_clean", "t_plain", "t_no_log"]
+    tables = ["t_declined", "t_integrity", "t_gate_only_slice", "t_gate_both", "t_all_dates", "t_first_run",
+              "t_cleanup", "t_fine", "t_plain", "t_no_log"]
     p = subprocess.run(["bash", str(root / "scripts" / "stage_slice_notify.sh"), "logs/stage_all", *tables],
                        capture_output=True, text=True, timeout=60, check=False)
     assert p.returncode == 0, p.stdout + p.stderr
     sent = [ln.split("\t") for ln in (root / "sent.tsv").read_text(encoding="utf-8").splitlines()]
-    assert [s[0] for s in sent] == ["crit", "warn"]
+    assert [s[0] for s in sent] == ["crit", "warn", "warn"]
     assert "t_integrity" in sent[0][2] and "t_gate_only_slice" in sent[0][2]
     assert "t_declined" in sent[1][2]
-    for quiet in ("t_gate_both", "t_clean", "t_plain", "t_no_log"):
-        assert quiet not in sent[0][2] + sent[1][2]
+    assert "t_all_dates" in sent[2][2] and "t_cleanup" in sent[2][2]      # 느린 아침 · 옛 판 청소 실패
+    everything = "".join(s[2] for s in sent)
+    for quiet in ("t_gate_both", "t_first_run", "t_fine", "t_plain", "t_no_log"):
+        assert quiet not in everything
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash 필요")
@@ -840,3 +895,191 @@ def test_조각_알림_스크립트는_아무_일_없으면_알림을_내지_않
     p = subprocess.run(["bash", str(root / "scripts" / "stage_slice_notify.sh"), "logs/stage_all", "t"],
                        capture_output=True, text=True, timeout=60, check=False)
     assert p.returncode == 0 and not (root / "sent.tsv").exists()
+
+
+# ══ 독립 검토(12-07) 뒤 더한 것 ══════════════════════════════════════════════════════════════════
+def test_월간_단위는_원장_적재_순서와_무관하게_일반_빌드와_같다(tmp_path: Path) -> None:
+    """같은 좌표에 cF5002 가 먼저 적재되고(rowid) 두 원문의 단위 문자열이 다르면, 일반 빌드는 먼저 읽은 5002 의
+    단위를 남긴다(rowid 순서로 읽는다). 조각 길도 같은 순서로 읽어야 같은 행이 나온다."""
+    b5001 = cons_blob({"chart1": c5001("EPS", "원", [L1], [100.0], [5000.0], [6000.0])})
+    b5002 = cons_blob({"chart1": c5002("EPS", "KRW", [L1], [100.0], [[90.0, 110.0]])})
+    rows = [_raw("005930", "cF5002", "202612", b5002, D1), _raw("005930", "cF5001", "202612", b5001, D1)]
+    full = _full(tmp_path, MONTHLY, rows)
+    assert full.ok, [g for g in full.gates if g.status is gates.GateStatus.FAIL]
+    assert _ok(_sliced(tmp_path, MONTHLY, rows, "s")).content_hash == full.content_hash
+
+
+def test_골든_픽스처_행이_이은_조각에_있어도_조각_빌드가_G4_를_통과한다(tmp_path: Path) -> None:
+    rows = _ledger(MONTHLY, (D1, D2, D3))
+    first = _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    con = duckdb.connect()
+    key = con.execute(
+        "SELECT ticker, CAST(fetched_date AS VARCHAR), target_period, metric, obs_label, "
+        f"CAST(consensus AS VARCHAR) FROM read_parquet('{first.out_dir}/year=*/*.parquet') "
+        f"WHERE fetched_date = DATE '{D3}' AND consensus IS NOT NULL ORDER BY ALL LIMIT 1").fetchone()
+    con.close()
+    assert key is not None
+    fx = tmp_path / "fx.json"
+
+    def write(expect: str) -> None:
+        fx.write_text(json.dumps([{"key": dict(zip(("ticker", "fetched_date", "target_period", "metric",
+                                                    "obs_label"), key[:5], strict=True)),
+                                   "column": "consensus", "expect": expect}]), encoding="utf-8")
+
+    write(str(key[5]))
+    out = _sliced(tmp_path, MONTHLY, rows, "s2", fixtures_path=fx)      # 재검증 D1 — 픽스처 행(D3)은 이은 조각에 있다
+    assert out.n_reused == 2 and _gate(_ok(out), "G4").status is gates.GateStatus.PASS
+    write("-1")
+    bad = _sliced(tmp_path, MONTHLY, rows, "s3", fixtures_path=fx)
+    assert bad.status is slice_build.SliceStatus.GATE_FAILED and bad.result is not None
+    assert _gate(bad.result, "G4").status is gates.GateStatus.FAIL
+
+
+def test_접는_표의_sha_불일치는_조각_길에서도_G8_실패다(tmp_path: Path) -> None:
+    """남긴 blob 의 원장 sha256 이 원문과 다르면(열 뜻 오류 방어 — D7-3) 조각 길도 같은 수로 센다."""
+    rows = [_r("005930", "cF3002", "Y", A, D1), _r("005930", "cF3002", "Y", B, D2, sha="0" * 64)]
+    full = _full(tmp_path, "stg_fin_wise", rows)
+    assert not full.ok and _gate(full, "G8").metrics["n_sha_mismatch"] == 1
+    out = _sliced(tmp_path, "stg_fin_wise", rows, "s")
+    assert out.status is slice_build.SliceStatus.GATE_FAILED and out.result is not None
+    assert _gate(out.result, "G8").metrics == _gate(full, "G8").metrics
+
+
+def test_범위_밖_칸이_있던_조각을_이어도_G7_은_전체_빌드와_같다(tmp_path: Path) -> None:
+    far = cons_blob({"chart1": c5001("EPS", "원", ["2190/06/30"], [100.0], [5000.0], [6000.0])})
+    day1 = [*_ledger(MONTHLY, (D1, D2)), _raw("000020", "cF5001", "202712", far, D2)]
+    first = _ok(_sliced(tmp_path, MONTHLY, day1, "s1", gate_thresholds=THR))
+    assert first.out_dir is not None
+    assert slices.load_record(first.out_dir).records[D2].n_oor_cells > 0     # 해가 바뀌면 다시 지을 조각
+    day2 = [*day1, *_ledger(MONTHLY, (D3,))]
+    out = _sliced(tmp_path, MONTHLY, day2, "s2", gate_thresholds=THR)        # 재검증 D1 — D2 는 잇는다
+    full = _full(tmp_path, MONTHLY, day2, gate_thresholds=THR)
+    g7 = _gate(_ok(out), "G7")
+    assert out.n_reused == 1 and g7.metrics == _gate(full, "G7").metrics
+    assert int(str(g7.metrics["n_out_of_range_cells"])) > 0
+
+
+def test_최신_조각을_이은_빌드의_max_날짜는_일반_빌드와_같다(tmp_path: Path) -> None:
+    rows = _ledger(MONTHLY, (D1, D2, D3))
+    _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    out = _sliced(tmp_path, MONTHLY, rows, "s2")                           # 재검증 D1 — D2 · D3 을 잇는다
+    assert _ok(out) and out.n_reused == 2
+    _full(tmp_path, MONTHLY, rows)
+    fm, sm = _current(tmp_path, "full", MONTHLY), _current(tmp_path, "sl", MONTHLY)
+    assert (sm.max_available_date, sm.max_observed_date) == (fm.max_available_date, fm.max_observed_date)
+    assert sm.max_available_date == D3
+
+
+def test_이은_조각의_격리_행은_합친_판에_그대로_있다(tmp_path: Path) -> None:
+    rows = _ledger(MONTHLY, (BAD_Y, D1, D2))
+    _ok(_sliced(tmp_path, MONTHLY, rows, "s1", gate_thresholds=THR))
+    _ok(_sliced(tmp_path, MONTHLY, rows, "s2", gate_thresholds=THR))        # 재검증 = BAD_Y
+    more = [*rows, *_ledger(MONTHLY, (D3,))]
+    out = _sliced(tmp_path, MONTHLY, more, "s3", gate_thresholds=THR)        # 재검증 = D1, BAD_Y 는 잇는다
+    r, full = _ok(out), _full(tmp_path, MONTHLY, more, gate_thresholds=THR)
+    assert r.out_dir is not None and full.out_dir is not None
+    assert slices.load_record(r.out_dir).records[BAD_Y].built_by != r.build_id
+    con = duckdb.connect()
+    got = con.execute(f"SELECT * FROM read_parquet('{r.out_dir}/_reject/*.parquet', "
+                      "hive_partitioning=false) ORDER BY ALL").fetchall()
+    want = con.execute(f"SELECT * FROM read_parquet('{full.out_dir}/_reject/*.parquet', "
+                       "hive_partitioning=false) ORDER BY ALL").fetchall()
+    con.close()
+    assert got == want and len(got) == full.n_reject > 0
+
+
+def test_커밋이_포인터를_바꾼_뒤_예외를_내도_새_판을_무르지_않는다(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`manifest.commit` 은 포인터를 바꾼 뒤 옛 판 폴더를 지운다 — 그 청소가 실패해 예외가 나도 새 판은 이미
+    현재 판이다. 호출자가 같은 id 로 일반 빌드를 하면 현재 판 폴더를 지운다."""
+    real = manifest.commit
+
+    def commit_then_fail(table_root: Path, record: manifest.BuildRecord, keep: int = 3) -> manifest.Manifest:
+        real(table_root, record, keep)
+        raise OSError("stale build dir is busy")
+
+    # mock: 옛 판 폴더 청소 실패(rmtree)를 실물로 낼 방법이 없다
+    monkeypatch.setattr(manifest, "commit", commit_then_fail)
+    out = _sliced(tmp_path, MONTHLY, _ledger(MONTHLY, (D1, D2)), "s1")
+    r = _ok(out)
+    assert any(n.startswith("slice_commit_cleanup_failed OSError") for n in out.notes)
+    assert _current(tmp_path, "sl", MONTHLY).build_id == r.build_id
+    assert r.out_dir is not None and (r.out_dir / slices.RECORD_FILE).exists()
+
+
+def test_전_수집일을_지은_시도가_무결성_실패면_같은_일을_다시_하지_않는다(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def wrong(con: object, glob: str) -> str:
+        calls.append(glob)
+        return "1:dead"
+
+    # mock: 합성 해시가 재계산과 어긋나는 입력을 실물로 만들 수 없다
+    monkeypatch.setattr(build, "_content_hash", wrong)
+    out = _sliced(tmp_path, MONTHLY, _ledger(MONTHLY, (D1, D2)), "s1")
+    assert out.status is slice_build.SliceStatus.INTEGRITY_FAILED and len(calls) == 1
+    assert out.integrity is not None and "composed content_hash" in out.integrity and MONTHLY in out.integrity
+    assert not (tmp_path / "sl" / "stage" / MONTHLY / "MANIFEST.json").exists()
+
+
+def test_무결성_실패가_두_번_이어지면_두_사유를_다_싣는다(tmp_path: Path,
+                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = _ledger(MONTHLY, (D1, D2, D3))
+    first = _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    assert first.out_dir is not None
+    path = first.out_dir / slices.RECORD_FILE
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["slices"][0]["row_xor"] ^= 1                       # 첫 시도: 재검증 표본(D1) 불일치
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    # mock: 합성 해시가 재계산과 어긋나는 입력을 실물로 만들 수 없다 — 둘째 시도(전 수집일)를 실패시킨다
+    monkeypatch.setattr(build, "_content_hash", lambda con, glob: "1:dead")
+    out = _sliced(tmp_path, MONTHLY, rows, "s2")
+    assert out.status is slice_build.SliceStatus.INTEGRITY_FAILED and out.integrity is not None
+    assert "verify fetched_date=" + D1 in out.integrity and "composed content_hash" in out.integrity
+    assert _current(tmp_path, "sl", MONTHLY).build_id == first.build_id      # 현재 판은 그대로
+
+
+def _notify_root(tmp_path: Path) -> Path:
+    """알림 스크립트를 돌릴 가짜 루트 — notify.sh 는 받은 인자를 sent.tsv 에 적는다."""
+    root = tmp_path / "ql"
+    (root / "scripts").mkdir(parents=True)
+    (root / "logs" / "stage_all").mkdir(parents=True)
+    shutil.copy(NOTIFY_SH, root / "scripts" / "stage_slice_notify.sh")
+    fake = root / "scripts" / "notify.sh"
+    fake.write_text('#!/usr/bin/env bash\nprintf \'%s\\t%s\\t%s\\n\' "$1" "$2" "$3" >> "$(dirname "$0")/../sent.tsv"\n',
+                    encoding="utf-8")
+    fake.chmod(0o755)
+    return root
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash 필요")
+def test_CLI_가_찍은_조각_실패_줄을_알림_스크립트가_그대로_읽는다(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """CLI 의 사유 줄 접두어와 알림 스크립트의 grep 이 어긋나면 두 쪽 테스트가 다 통과한 채 crit 경로가 끊긴다."""
+    root = _notify_root(tmp_path)
+    rows = _ledger(CLI_TABLE, (BAD_Y, D1, D2))
+    # ① 조각 길과 일반 빌드가 같이 게이트에 걸린다(실물) — 확정 빌드 실패 경로가 알리므로 여기서는 조용하다
+    assert _cli(tmp_path, rows, "s1", "--g7", "0.9") == 0
+    capsys.readouterr()
+    assert _cli(tmp_path, rows, "s2", "--g7", "0.0001") == 1
+    both = capsys.readouterr().out
+    assert "slice_gate_failed G7" in both and " slice=gate_failed " in _result_line(both)
+    assert _result_line(both).startswith("gate_failed ")
+    (root / "logs" / "stage_all" / "t_both.log").write_text(both, encoding="utf-8")
+
+    # ② 조각 길만 무결성 실패 — mock: 다시 지어도 어긋나는 무결성 실패를 실물로 낼 방법이 없다
+    def integrity(*a: object, **kw: object) -> slice_build.SliceOutcome:
+        return slice_build.SliceOutcome(slice_build.SliceStatus.INTEGRITY_FAILED, "composed x != y",
+                                        integrity="composed x != y")
+
+    monkeypatch.setattr(slice_build, "build_sliced", integrity)
+    assert _cli(tmp_path, rows, "s3", "--g7", "0.9") == 0
+    only = capsys.readouterr().out
+    assert " slice=integrity " in _result_line(only) and _result_line(only).startswith("ok ")
+    (root / "logs" / "stage_all" / "t_integrity.log").write_text(only, encoding="utf-8")
+    p = subprocess.run(["bash", str(root / "scripts" / "stage_slice_notify.sh"), "logs/stage_all", "t_both",
+                        "t_integrity"], capture_output=True, text=True, timeout=60, check=False)
+    assert p.returncode == 0, p.stdout + p.stderr
+    sent = [ln.split("\t") for ln in (root / "sent.tsv").read_text(encoding="utf-8").splitlines()]
+    assert [s[0] for s in sent] == ["crit"] and "t_integrity" in sent[0][2] and "t_both" not in sent[0][2]

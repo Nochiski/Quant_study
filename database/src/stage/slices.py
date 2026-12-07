@@ -24,7 +24,7 @@ import sys
 from array import array
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 from itertools import groupby
 from pathlib import Path
@@ -38,12 +38,15 @@ from .snapshot import Snapshot
 
 OFF_FILE = "SLICE_OFF"          # `<stage_root>/SLICE_OFF` 가 있으면 조각 길을 타지 않는다(코드 · 크론 변경 없음)
 RECORD_FILE = "_slices.json"    # `v=<build_id>/_slices.json`
-SLICE_FORMAT = 1                # 조각 기록 · 파일 배치의 형식 판 — 바꾸면 전 수집일을 다시 짓는다
+SLICE_FORMAT = 1                # 조각 기록 · 파일 배치의 형식 판 — 바꾸면 전 수집일을 다시 짓는다.
+#                                 파서가 지표 키를 더하는 변경도 올린다(이은 조각 기록에 그 키가 없어 표 합이 덜 세어진다)
 SCAN_DIR = "wise_scan"          # `<stage_root>/_tmp/wise_scan/<snapshot_id>.sqlite`
 VERIFY_NORMAL = 1               # 매 빌드 다시 지어 대조하는 지난 조각 수
 VERIFY_AFTER_CODE_CHANGE = 10   # stage 코드가 바뀐 뒤 첫 빌드
 ALL = "*"                       # `SlicePlan.reasons` 에서 전 수집일을 짓는 사유의 키
-_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+RECORD_UNREADABLE = "record_unreadable"    # 전 수집일 사유 — 앞 판 조각 기록이 깨졌다(무결성으로 알린다)
+FILE_MISSING = "file_missing"   # 수집일 사유 — 앞 판 조각 파일이 없거나 크기가 기록과 다르다(무결성으로 알린다)
+_ISO_DATE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")      # ASCII 숫자만 · 꼬리 개행 불가
 # 캐시 표는 원장 표와 같은 이름 · 같은 열 이름이다(본문만 없다) — `fold.input_fingerprint` 를 그대로 캐시에 돌린다
 _SCAN_DDL = ('CREATE TABLE "{table}" (cmp_cd TEXT NOT NULL, ep TEXT NOT NULL, pkey TEXT NOT NULL, '
              "fetched_date TEXT NOT NULL, sha256 TEXT NOT NULL, fetched_at TEXT NOT NULL, "
@@ -74,8 +77,12 @@ def scan_cache(snap: Snapshot, stage_root: Path, db: str = "wise", table: str = 
     """그 스냅샷의 훑기 캐시 경로. 없으면 원장을 rowid 순서로 한 번 읽어 만든다."""
     root = stage_root / "_tmp" / SCAN_DIR
     path = root / f"{snap.snapshot_id}.sqlite"
+    src = snap.files[db].path.absolute()
+    origin = (str(src), src.stat().st_size, src.stat().st_mtime_ns)
     if path.exists():
-        return path
+        if _cache_origin(path) == origin:
+            return path
+        path.unlink()           # 같은 id 의 다른 스냅샷(재연 · 손 빌드) — id 만 믿으면 다른 원장의 훑기를 쓴다
     root.mkdir(parents=True, exist_ok=True)
     for old in root.glob("*.sqlite*"):          # 스냅샷이 사라진 캐시 · 죽은 실행의 임시 파일
         if not (snap.dir.parent / old.name.split(".sqlite")[0]).is_dir():
@@ -85,7 +92,9 @@ def scan_cache(snap: Snapshot, stage_root: Path, db: str = "wise", table: str = 
     con = sqlite3.connect(tmp.absolute().as_uri(), uri=True)
     try:
         con.execute(_SCAN_DDL.format(table=table))
-        con.execute("ATTACH DATABASE ? AS src", (snap.files[db].path.absolute().as_uri() + "?mode=ro",))
+        con.execute("CREATE TABLE _scan_origin (src_path TEXT, src_bytes INTEGER, src_mtime_ns INTEGER)")
+        con.execute("INSERT INTO _scan_origin VALUES (?, ?, ?)", origin)
+        con.execute("ATTACH DATABASE ? AS src", (src.as_uri() + "?mode=ro",))
         # NOT INDEXED = rowid 순서 순차 읽기. ORDER BY 는 캐시 표(PK 순서)에 차례로 넣기 위한 정렬이다
         con.execute(f'INSERT INTO main."{table}" '
                     "SELECT cmp_cd, ep, pkey, fetched_date, sha256, fetched_at, rowid "
@@ -96,6 +105,19 @@ def scan_cache(snap: Snapshot, stage_root: Path, db: str = "wise", table: str = 
         con.close()
     os.replace(tmp, path)
     return path
+
+
+def _cache_origin(cache: Path) -> tuple[str, int, int] | None:
+    """캐시가 적어 둔 출처(원장 파일 경로 · 크기 · mtime). 못 읽으면 None — 다시 만든다."""
+    try:
+        con = sqlite3.connect(cache.absolute().as_uri() + "?mode=ro", uri=True)
+        try:
+            row = con.execute("SELECT src_path, src_bytes, src_mtime_ns FROM _scan_origin").fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    return None if row is None else (str(row[0]), int(row[1]), int(row[2]))
 
 
 @dataclass
@@ -145,7 +167,19 @@ def scan_table(cache: Path, bs: BlobSource) -> LedgerScan:
                 for d, a in sorted(accs.items())},
         companies=tuple(companies), last_date=last_date,
         table_fingerprint=table_fingerprint,
-        bad_dates=tuple(sorted(d for d in accs if not _ISO_DATE.match(d))))
+        bad_dates=tuple(sorted(d for d in accs if not is_iso_date(d))))
+
+
+def is_iso_date(value: str) -> bool:
+    """원문이 `YYYY-MM-DD` 꼴의 **실재하는 날짜**인가. 아니면 캐스팅 결과가 다른 수집일과 겹치거나 NULL 이 되어
+    같은 날 접기 창(자연키 + observed_date)이 조각을 넘는다 — 그런 원장은 조각으로 나누지 않는다."""
+    if not _ISO_DATE.match(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 # ── 조각 기록 ──────────────────────────────────────────────────────────────────────────────────
@@ -246,7 +280,8 @@ class SlicePlan:
 
 def _all_dates_reason(prev: RecordLoad, header: SliceHeader, year_utc: int, table: str) -> str | None:
     if not prev.ok or prev.header is None:
-        return "no_record" if prev.status is RecordStatus.MISSING else "record_unreadable"
+        return ("no_record" if prev.status is RecordStatus.MISSING
+                else f"{RECORD_UNREADABLE} {prev.detail or ''}".rstrip())
     h = prev.header
     for name, was, now in (("format", h.format, header.format), ("duckdb", h.duckdb, header.duckdb),
                            ("python", h.python, header.python)):
@@ -292,7 +327,7 @@ def plan(scan: LedgerScan, prev: RecordLoad, header: SliceHeader, prev_dir: Path
         elif year_utc > rec.year_utc and rec.n_oor_rows + rec.n_oor_cells > 0:
             reasons[day] = "year_range"         # 범위 상한이 늘어 격리됐던 행 · 칸이 풀릴 수 있다
         elif not _file_ok(prev_dir, rec):
-            reasons[day] = "file_missing"
+            reasons[day] = FILE_MISSING
         else:
             keep.append(rec)
     k = VERIFY_AFTER_CODE_CHANGE if prev.header.code_hash != header.code_hash else VERIFY_NORMAL

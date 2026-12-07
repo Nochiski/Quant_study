@@ -12,7 +12,9 @@
 (`slice_build.py`)을 탄다: 원장이 그대로인 지난 수집일은 앞 판 파일을 잇고 바뀐 수집일만 짓는다. 결과 줄에
 `slice=<built|declined|gate_failed|integrity> slices=<이음>/<지음>/<재검증>` 이 붙는다(끝은 그대로 `<초>s`).
 조각 길이 못 서면 사유 한 줄(`slice_declined reason=…` · `slice_gate_failed …` · `slice_integrity detail=…`) 뒤
-일반 빌드다 — 최종 판정은 일반 빌드가 낸다(P1). 그 줄들은 `scripts/stage_slice_notify.sh` 가 알림으로 올린다.
+일반 빌드다 — 최종 판정은 일반 빌드가 낸다(P1). 지난 수집일을 다시 지었거나(`slice_rebuilt fetched_date=… reason=…`)
+전 수집일을 지었으면(`slice_all_dates reason=…`) 그 까닭도 한 줄씩 찍는다. 그 줄들은 `scripts/stage_slice_notify.sh` 가
+알림으로 올린다.
 끄기: `<stage-root>/SLICE_OFF` 파일.
 """
 from __future__ import annotations
@@ -79,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
                 memory_limit=a.memory_limit, threads=a.threads, code_rev=code_rev)
         except Exception as e:  # noqa: BLE001  # reason: 조각 길 실패는 사유만 남기고 일반 빌드로 간다(P1)
             out = slice_build.SliceOutcome(status.DECLINED, f"error {type(e).__name__}: {e}")
+        for note in out.notes:
+            print(note, flush=True)
         if out.integrity is not None:
             print(f"slice_integrity detail={out.integrity}", flush=True)
         if out.status is status.BUILT:

@@ -695,8 +695,8 @@ def partition_meta(rule: TableRule, build_id: str, label: str, n_rows: int, snap
 
 
 def sum_metrics(acc: dict[str, object], new: dict[str, object], where: str) -> None:
-    """파싱 지표를 `acc` 에 더한다 — 정수는 더하고 dict(ep 별 계수)는 키별로 더한다. `acc` 에 없는 키는 오류다
-    (`parser([])` 가 모든 키를 낸다는 계약)."""
+    """파싱 지표를 `acc` 에 더한다 — 정수는 더하고 dict(ep 별 계수)는 키별로 더하고 문자열(연간 · 분기 파서의
+    `pkey`)은 값이 같아야 한다. `acc` 에 없는 키는 오류다(`parser([])` 가 모든 키를 낸다는 계약)."""
     for k, v in new.items():
         if k not in acc:
             raise RuntimeError(f"parse metric missing from parser([]) — key={k!r} value={v!r} "
@@ -707,6 +707,8 @@ def sum_metrics(acc: dict[str, object], new: dict[str, object], where: str) -> N
                 cur[kk] = cur.get(kk, 0) + n
         elif isinstance(v, int) and isinstance(cur, int):
             acc[k] = cur + v
+        elif isinstance(v, str) and v == cur:
+            continue
         else:
             raise TypeError(f"cannot sum parse metric — key={k!r} acc={cur!r} new={v!r} {where}")
 

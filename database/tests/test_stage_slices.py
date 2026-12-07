@@ -4,13 +4,32 @@ WISE blob 표 8개는 원장 수집일(`fetched_date`) 하나가 조각(파일) 
 파일을 잇고 바뀐 수집일만 다시 짓는다. 이 파일은 W-1(원장 훑기 · 조각 기록 · 재사용 계획)부터 싣는다.
 """
 import dataclasses
+import datetime as dt
+import hashlib
+import json
+import shutil
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
 
+import duckdb
 import pytest
-from stage import fold, model, parsers, rules, slices, snapshot
-from test_stage_fold import _body, _r, snap_of
+from stage import (
+    build,
+    fold,
+    gates,
+    health,
+    manifest,
+    model,
+    parsers,
+    rules,
+    slice_build,
+    slices,
+    snapshot,
+)
+from test_stage_consensus import UNCOVERED_5001
+from test_stage_fold import UNFOLDED, _body, _r, snap_of
+from test_stage_reuse import _hash_of
 
 WISE_8 = {"stg_consensus_monthly", "stg_consensus_annual", "stg_consensus_quarterly",
           "stg_consensus_matrix", "stg_fin_wise", "stg_fin_wise_q", "stg_analyst_summary",
@@ -188,7 +207,6 @@ def test_훑기_캐시는_같은_스냅샷에서_한_번만_만든다(tmp_path: 
 
 
 def test_사라진_스냅샷의_훑기_캐시는_새_캐시를_만들_때_지운다(tmp_path: Path) -> None:
-    import shutil
     old = snap_of(tmp_path, MONTHLY_ROWS, sid="s_old")
     old_cache = slices.scan_cache(old, tmp_path / "stage")
     shutil.rmtree(old.dir)
@@ -315,3 +333,348 @@ def test_파일_크기가_기록과_다르면_다시_짓는다(tmp_path: Path) -
     (prev_dir / str(prev.records[D1].file)).write_bytes(b"truncated!")
     p = slices.plan(scan, prev, slices.current_header(), prev_dir, 2026, "stg_consensus_monthly")
     assert p.reasons[D1] == "file_missing" and D1 in p.rebuild
+
+
+# ══ W-2: 조각 짓기 · 합치기 · 판정 ═══════════════════════════════════════════════════════════════
+OLD_Y, NEW_Y, BAD_Y = "2025-12-31", "2026-01-02", "1990-01-02"      # BAD_Y 는 관측 범위(1999~) 밖 — 행 격리
+BUILT = slice_build.SliceStatus.BUILT
+THR = {"G7": 0.9}                                                    # 격리 행이 있는 작은 원장을 통과시키는 임계
+MONTHLY = "stg_consensus_monthly"
+
+
+def _raw(c: str, ep: str, pk: str, body: bytes, d: str) -> tuple:
+    """접지 않는 표의 원장 행 — 픽스처 원문이 zlib 이 아닐 수 있어 sha 를 본문에서 바로 낸다."""
+    return _r(c, ep, pk, body, d, sha=hashlib.sha256(body).hexdigest())
+
+
+def _ledger(name: str, days: tuple[str, ...]) -> list[tuple]:
+    """표 하나를 채우는 원장 — 접는 표는 A,A,B,A 꼴 · 수집 공백 · 중간에 들어온 종목을 섞는다."""
+    if name in ("stg_fin_wise", "stg_fin_wise_q"):
+        pat = [A, A, B, A, B, B]
+        rows: list[tuple] = []
+        for i, d in enumerate(days):
+            rows += [_r("005930", "cF3002", "Y", pat[i % 6], d),
+                     _r("005930", "cF3002", "Q:IS", pat[(i + 1) % 6], d)]
+            if i % 2 == 0:
+                rows.append(_r("005930", "cF4002", "Y", A, d))               # 수집 공백 + 전부 접힘
+            if i >= 1:
+                rows += [_r("000020", "cF3002", "Y", B, d),                   # 중간에 들어온 종목
+                         _r("000020", "cF3002", "Q:IS", pat[i % 6], d)]
+        return rows
+    rows = [_raw(c, ep, pk, body, d) for c, ep, pk, body in UNFOLDED[name] for d in days]
+    if name == MONTHLY:
+        rows += [_raw("000020", "cF5001", "202612", UNCOVERED_5001, d) for d in days[1:]]
+    return rows
+
+
+def _full(tmp_path: Path, name: str, rows: list[tuple], root: str = "full", sid: str = "s",
+          **kw: object) -> build.BuildResult:
+    return build.build_table(rules.RULES[name], snap_of(tmp_path / root, rows, sid=sid),
+                             tmp_path / root / "stage", **kw)  # pyright: ignore[reportArgumentType]  # reason: 테스트가 빌드 인자를 이름으로 넘긴다
+
+
+def _sliced(tmp_path: Path, name: str, rows: list[tuple], sid: str, root: str = "sl",
+            **kw: object) -> slice_build.SliceOutcome:
+    return slice_build.build_sliced(rules.RULES[name], snap_of(tmp_path / root, rows, sid=sid),
+                                    tmp_path / root / "stage", **kw)  # pyright: ignore[reportArgumentType]  # reason: 테스트가 빌드 인자를 이름으로 넘긴다
+
+
+def _ok(out: slice_build.SliceOutcome) -> build.BuildResult:
+    assert out.status is BUILT, (out.status, out.reason)
+    assert out.result is not None and out.result.ok and out.result.out_dir is not None
+    return out.result
+
+
+def _gate(r: build.BuildResult, name: str) -> gates.GateResult:
+    return next(g for g in r.gates if g.name == name)
+
+
+def _gates_but(r: build.BuildResult, *skip: str) -> list[tuple[str, gates.GateStatus, dict]]:
+    return [(g.name, g.status, g.metrics) for g in r.gates if g.name not in skip]
+
+
+def _current(tmp_path: Path, root: str, name: str) -> manifest.BuildRecord:
+    m = manifest.load(tmp_path / root / "stage" / name / "MANIFEST.json")
+    return next(b for b in m.builds if b.build_id == m.current_build)
+
+
+def test_파싱_지표_합산은_문자열이_같으면_두고_다르면_오류다() -> None:
+    """연간 · 분기 컨센서스 파서는 지표에 문자열 `pkey` 를 싣는다 — 수집일마다 같은 값이어야 한다."""
+    acc: dict[str, object] = {"pkey": "T2Y", "n": 1, "by": {"a": 1}}
+    build.sum_metrics(acc, {"pkey": "T2Y", "n": 2, "by": {"a": 1, "b": 3}}, "where")
+    assert acc == {"pkey": "T2Y", "n": 3, "by": {"a": 2, "b": 3}}
+    with pytest.raises(TypeError, match="pkey"):
+        build.sum_metrics(acc, {"pkey": "T2Q"}, "where")
+
+
+@pytest.mark.parametrize("name", sorted(WISE_8))
+def test_조각_빌드는_전체_빌드와_행_해시_게이트_결과가_같다(tmp_path: Path, name: str) -> None:
+    """연도가 걸친 수집일 4개 + 범위 밖 수집일(전 행 격리) — 전 수집일을 조각으로 지은 판 = 일반 빌드 판."""
+    rows = _ledger(name, (BAD_Y, OLD_Y, NEW_Y, D1, D2))
+    full = _full(tmp_path, name, rows, gate_thresholds=THR)
+    assert full.ok, [g for g in full.gates if g.status is gates.GateStatus.FAIL]
+    out = _sliced(tmp_path, name, rows, "s", gate_thresholds=THR)
+    r = _ok(out)
+    assert (r.content_hash, r.n_rows, r.n_src, r.n_dedup, r.n_reject) == (
+        full.content_hash, full.n_rows, full.n_src, full.n_dedup, full.n_reject)
+    assert full.n_reject > 0 and full.n_rows > 0
+    assert _gates_but(r) == _gates_but(full)
+    assert (out.n_reused, out.n_built, out.n_verified) == (0, 5, 0)
+    assert r.out_dir is not None and full.out_dir is not None
+    assert _hash_of(r.out_dir, tmp_path / "work") == full.content_hash      # 합친 폴더를 독립으로 다시 잰다
+    fm, sm = _current(tmp_path, "full", name), _current(tmp_path, "sl", name)
+    assert (sm.n_rows, sm.max_available_date, sm.max_observed_date, sm.input_fingerprint) == (
+        fm.n_rows, fm.max_available_date, fm.max_observed_date, fm.input_fingerprint)
+    parts_f = {str(p["path"]).split("/", 1)[1]: p["n_rows"] for p in fm.partitions}
+    assert {str(p["path"]).split("/", 1)[1]: p["n_rows"] for p in sm.partitions} == parts_f
+    assert set(parts_f) == {"year=2025", "year=2026"}
+    for year in parts_f:
+        ms = json.loads((r.out_dir / year / "_meta.json").read_text(encoding="utf-8"))
+        mf = json.loads((full.out_dir / year / "_meta.json").read_text(encoding="utf-8"))
+        for k in ("partition", "n_rows", "n_src", "n_dedup", "n_dedup_same_day", "n_reject",
+                  "n_out_of_range", "content_hash", "lag_known", "rules_version", "gates"):
+            assert ms[k] == mf[k], (year, k)
+        assert ms["build_id"] == r.build_id
+
+
+def test_둘째_날은_새_수집일만_짓고_결과는_전체_빌드와_같다(tmp_path: Path) -> None:
+    """지난 수집일(D2)의 원장 본문을 깨뜨려도 통과한다 — 지문(sha256 · fetched_at)이 같으면 본문을 읽지 않는다.
+    D1 은 재검증 표본(가장 오래 검증 안 된 조각)이라 다시 읽으므로 그대로 둔다."""
+    day2 = _ledger(MONTHLY, (D1, D2, D3))
+    _ok(_sliced(tmp_path, MONTHLY, _ledger(MONTHLY, (D1, D2)), "s1"))
+    broken = [(*r[:4], b"garbage", *r[5:]) if r[3] == D2 else r for r in day2]
+    out = _sliced(tmp_path, MONTHLY, broken, "s2")
+    r, full = _ok(out), _full(tmp_path, MONTHLY, day2)
+    assert (out.n_reused, out.n_built, out.n_verified) == (1, 2, 1) and out.integrity is None
+    assert (r.content_hash, r.n_rows, r.n_src) == (full.content_hash, full.n_rows, full.n_src)
+    assert _gates_but(r, "G5") == _gates_but(full, "G5")
+    g5 = _gate(r, "G5")                                   # 앞 판(첫날) 대비 등식 — 새 수집일 몫만 늘었다
+    assert g5.status is gates.GateStatus.PASS and int(str(g5.metrics["d_src"])) > 0
+    assert r.out_dir is not None
+    assert _hash_of(r.out_dir, tmp_path / "work") == full.content_hash
+
+
+def test_지난_날짜_원장이_바뀌면_그_조각만_다시_짓고_결과는_전체_빌드와_같다(tmp_path: Path) -> None:
+    rows = _ledger(MONTHLY, (D1, D2, D3))
+    _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    samsung = UNFOLDED[MONTHLY][0][3]
+    changed = [_raw("000020", "cF5001", "202612", samsung, D2)
+               if (r[0], r[1], r[3]) == ("000020", "cF5001", D2) else r for r in rows]
+    out = _sliced(tmp_path, MONTHLY, changed, "s2")
+    r, full = _ok(out), _full(tmp_path, MONTHLY, changed)
+    assert (out.n_reused, out.n_built, out.n_verified) == (1, 2, 1)      # D2 + 재검증 D1
+    assert r.content_hash == full.content_hash and _gates_but(r, "G5") == _gates_but(full, "G5")
+
+
+@pytest.mark.parametrize(("name", "pkey"), [("stg_fin_wise", "Y"), ("stg_fin_wise_q", "Q:IS")])
+def test_접는_표는_앞_날짜_blob_이_끼어들어도_전체_빌드와_같다(tmp_path: Path, name: str,
+                                                  pkey: str) -> None:
+    """A(D1) · A(D3) 은 D3 이 접힌다. D2 에 B 가 끼어들면 D3 의 A 가 남아야 한다."""
+    base = [_r("005930", "cF3002", pkey, A, D1), _r("005930", "cF3002", pkey, A, D3),
+            _r("000020", "cF3002", pkey, B, D1)]
+    first = _ok(_sliced(tmp_path, name, base, "s1"))
+    assert first.out_dir is not None
+    assert slices.load_record(first.out_dir).records[D3].file is None      # D3 은 접혀 산출 0행
+    after = [*base, _r("005930", "cF3002", pkey, B, D2)]
+    r, full = _ok(_sliced(tmp_path, name, after, "s2")), _full(tmp_path, name, after)
+    assert (r.content_hash, r.n_rows) == (full.content_hash, full.n_rows)
+    assert _gate(r, "G8").metrics == _gate(full, "G8").metrics
+
+
+def test_산출_행이_0_인_조각은_파일_없이_계수만_남고_다음_빌드가_잇는다(tmp_path: Path) -> None:
+    rows = [_r("005930", "cF3002", "Y", A, D1), _r("005930", "cF3002", "Y", A, D2)]   # D2 는 전부 접힘
+    first = _ok(_sliced(tmp_path, "stg_fin_wise", rows, "s1"))
+    assert first.out_dir is not None
+    rec = slices.load_record(first.out_dir).records[D2]
+    assert (rec.file, rec.n_rows, rec.n_src) == (None, 0, 0) and rec.parse_metrics["n_folded"] == {"cF3002:Y": 1}
+    assert [p.name for p in first.out_dir.glob("year=*/*.parquet")] == [f"s_{D1}.parquet"]
+    more = [*rows, _r("005930", "cF3002", "Y", B, D3)]
+    out = _sliced(tmp_path, "stg_fin_wise", more, "s2")
+    r, full = _ok(out), _full(tmp_path, "stg_fin_wise", more)
+    assert (out.n_reused, out.n_built, out.n_verified) == (1, 2, 1)      # D2(0행)를 잇는다
+    assert r.content_hash == full.content_hash and _gate(r, "G8").metrics == _gate(full, "G8").metrics
+
+
+# ── 게이트: 판정은 한 곳, 지난 조각의 계수만 더한다 ──────────────────────────────────────────────
+def _ctx(con: duckdb.DuckDBPyConnection, **kw: object) -> gates.GateContext:
+    base: dict[str, object] = {
+        "con": con, "rule": rules.RULES[MONTHLY], "src_view": "sv", "stage_view": "sv",
+        "reject_view": "rv", "n_src": 100, "n_dedup": 0, "n_reject": 0, "n_stage": 100,
+        "thresholds": {"G2": 0.05, "G7": 0.05}, "fixtures": None, "baseline": None,
+        "previous_g1": None, "cross_alias": None, "current_year": 2026}
+    base.update(kw)
+    return gates.GateContext(**base)  # pyright: ignore[reportArgumentType]  # reason: 테스트가 필드를 이름으로 덮는다
+
+
+def test_G2_는_지난_조각의_캐스팅_실패_수를_더해_표_전체_비율로_판정한다() -> None:
+    con = duckdb.connect()
+    con.execute("CREATE TABLE sv AS SELECT CASE WHEN i = 0 THEN 'partial' ELSE 'ok' END AS _src_flag "
+                "FROM range(10) t(i)")
+    g = gates.g2_cast_loss(_ctx(con, carried_partial=3))
+    assert g.status is gates.GateStatus.PASS and g.metrics["n_partial"] == 4 and g.metrics["ratio"] == 0.04
+    assert gates.g2_cast_loss(_ctx(con, carried_partial=5)).status is gates.GateStatus.FAIL
+    assert gates.g2_cast_loss(_ctx(con)).metrics["n_partial"] == 1          # 기본값 — 지금 동작 그대로
+
+
+def test_G7_은_지난_조각의_범위_밖_행과_칸을_더해_표_전체_비율로_판정한다() -> None:
+    con = duckdb.connect()
+    con.execute("CREATE TABLE sv AS SELECT {'obs_date': CASE WHEN i = 0 THEN 'out_of_range' ELSE NULL END} "
+                "AS miss_kind FROM range(10) t(i)")
+    con.execute("CREATE TABLE rv AS SELECT 'out_of_range' AS reject_reason")
+    g = gates.g7_range(_ctx(con, carried_oor_rows=1, carried_oor_cells=2))
+    assert g.status is gates.GateStatus.PASS
+    assert (g.metrics["n_out_of_range_rows"], g.metrics["n_out_of_range_cells"],
+            g.metrics["n_out_of_range"]) == (2, 3, 5)
+    assert gates.g7_range(_ctx(con, carried_oor_rows=4)).status is gates.GateStatus.FAIL     # 6/100 > 0.05
+    assert gates.g7_range(_ctx(con)).metrics["n_out_of_range"] == 2          # 기본값 — 지금 동작 그대로
+
+
+def test_G4_골든_픽스처는_지난_조각에_있는_행도_찾는다() -> None:
+    con = duckdb.connect()
+    con.execute("CREATE TABLE sv AS SELECT '000020' AS ticker, 1.0 AS consensus")       # 이번에 지은 행
+    con.execute("CREATE TABLE allv AS SELECT * FROM sv UNION ALL SELECT '005930', 2.5")   # 합친 폴더 전체
+    fx = [{"key": {"ticker": "005930"}, "column": "consensus", "expect": "2.5"}]
+    assert gates.g4_fixtures(_ctx(con, fixtures=fx, fixture_view="allv")).status is gates.GateStatus.PASS
+    assert gates.g4_fixtures(_ctx(con, fixtures=fx)).status is gates.GateStatus.FAIL
+
+
+def test_비율_게이트는_지난_조각의_격리_행을_더해_전체_빌드와_같은_판정을_낸다(tmp_path: Path) -> None:
+    thr = {"G7": 0.5}
+    day1 = _ledger(MONTHLY, (BAD_Y, D1, D2))
+    _ok(_sliced(tmp_path, MONTHLY, day1, "s1", gate_thresholds=thr))
+    day2 = [*day1, *_ledger(MONTHLY, (D3,))]
+    r = _ok(_sliced(tmp_path, MONTHLY, day2, "s2", gate_thresholds=thr))
+    full = _full(tmp_path, MONTHLY, day2, gate_thresholds=thr)
+    g7 = _gate(r, "G7")
+    assert g7.metrics == _gate(full, "G7").metrics and int(str(g7.metrics["n_out_of_range_rows"])) > 0
+    # 임계를 낮추면 지난 조각(BAD_Y)의 격리 행 때문에 표 전체가 넘는다 — 이번에 지은 행만 보면 0 이다
+    strict = _sliced(tmp_path, MONTHLY, day2, "s3", gate_thresholds={"G7": 0.001})
+    assert strict.status is slice_build.SliceStatus.GATE_FAILED and strict.result is not None
+    assert _gate(strict.result, "G7").status is gates.GateStatus.FAIL
+    assert not list((tmp_path / "sl" / "stage" / "_failed").glob("*.json"))    # 최종 판정은 일반 빌드가 낸다
+    assert _current(tmp_path, "sl", MONTHLY).build_id == r.build_id            # 현재 판은 그대로
+
+
+# ── 무결성 · 실패 경로 ────────────────────────────────────────────────────────────────────────────
+def test_재검증_표본이_기록과_다르면_무결성_실패를_알리고_전_수집일을_다시_지어_통과한다(
+        tmp_path: Path) -> None:
+    rows = _ledger(MONTHLY, (D1, D2, D3))
+    first = _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    assert first.out_dir is not None
+    path = first.out_dir / slices.RECORD_FILE
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["slices"][0]["row_xor"] ^= 1                       # D1 = 다음 빌드의 재검증 표본
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    out = _sliced(tmp_path, MONTHLY, rows, "s2")
+    r, full = _ok(out), _full(tmp_path, MONTHLY, rows)
+    assert out.integrity is not None and D1 in out.integrity
+    assert (out.n_reused, out.n_built) == (0, 3) and r.content_hash == full.content_hash
+
+
+def test_다시_지은_조각이_앞_판과_다르면_무결성_실패다(tmp_path: Path) -> None:
+    """앞 판의 D1 조각이 지금 코드 · 원장으로 지은 것과 다른 내용이다(기록과 파일은 서로 맞는다) — 산출을 바꾸는
+    코드 변경이 판본 선언 없이 들어온 경우다. 재검증 표본이 이것을 잡아야 한다."""
+    rows = _ledger(MONTHLY, (D1, D2, D3))
+    first = _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    assert first.out_dir is not None
+    d1, d2 = (first.out_dir / "year=2026" / f"s_{d}.parquet" for d in (D1, D2))
+    d1.write_bytes(d2.read_bytes())                        # D1 자리에 다른 내용(D2 조각)이 있다
+    path = first.out_dir / slices.RECORD_FILE
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    by_key = {s["key"]: s for s in raw["slices"]}
+    con = duckdb.connect()
+    n, xor = slice_build._hash_file(con, d1)
+    con.close()
+    by_key[D1].update(n_rows=n, row_xor=xor, file_bytes=d1.stat().st_size)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    out = _sliced(tmp_path, MONTHLY, rows, "s2")
+    r = _ok(out)
+    assert out.integrity is not None and "rebuilt=" in out.integrity and D1 in out.integrity
+    assert (out.n_reused, out.n_built) == (0, 3)
+    assert r.content_hash == _full(tmp_path, MONTHLY, rows).content_hash
+
+
+def test_재검증할_앞_판_파일이_손상돼_있으면_무결성_실패다(tmp_path: Path) -> None:
+    rows = _ledger(MONTHLY, (D1, D2, D3))
+    first = _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    assert first.out_dir is not None
+    f = first.out_dir / "year=2026" / f"s_{D1}.parquet"
+    f.write_bytes(b"x" * f.stat().st_size)                 # 크기는 같고 내용만 깨졌다
+    out = _sliced(tmp_path, MONTHLY, rows, "s2")
+    assert out.integrity is not None and _ok(out).content_hash == _full(tmp_path, MONTHLY, rows).content_hash
+
+
+def test_끄기_파일이_있거나_날짜_꼴이_아닌_수집일이_있으면_거절한다(tmp_path: Path) -> None:
+    rows = _ledger(MONTHLY, (D1, D2))
+    (tmp_path / "sl" / "stage").mkdir(parents=True)
+    (tmp_path / "sl" / "stage" / slices.OFF_FILE).write_text("")
+    off = _sliced(tmp_path, MONTHLY, rows, "s1")
+    assert off.status is slice_build.SliceStatus.DECLINED and off.reason == "off_file"
+    (tmp_path / "sl" / "stage" / slices.OFF_FILE).unlink()
+    bad = _sliced(tmp_path, MONTHLY, [*rows, _raw("005930", "cF5001", "202612", UNFOLDED[MONTHLY][0][3],
+                                                  "2026-10-5")], "s2")
+    assert bad.status is slice_build.SliceStatus.DECLINED and "2026-10-5" in str(bad.reason)
+    assert not (tmp_path / "sl" / "stage" / MONTHLY / "MANIFEST.json").exists()      # 아무것도 커밋하지 않았다
+
+
+def test_커밋_직전에_죽으면_MANIFEST_와_앞_판은_그대로다(tmp_path: Path,
+                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = _ledger(MONTHLY, (D1, D2))
+    first = _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    assert first.out_dir is not None
+    man = tmp_path / "sl" / "stage" / MONTHLY / "MANIFEST.json"
+    before = (man.read_text(encoding="utf-8"),
+              {p: p.read_bytes() for p in first.out_dir.rglob("*") if p.is_file()})
+
+    def boom(*a: object, **kw: object) -> None:
+        raise RuntimeError("commit died")
+
+    monkeypatch.setattr(manifest, "commit", boom)
+    with pytest.raises(RuntimeError, match="commit died"):
+        _sliced(tmp_path, MONTHLY, [*rows, *_ledger(MONTHLY, (D3,))], "s2")
+    assert man.read_text(encoding="utf-8") == before[0]
+    assert {p: p.read_bytes() for p in first.out_dir.rglob("*") if p.is_file()} == before[1]
+
+
+def test_연도_폴더마다_meta_를_새로_쓰고_앞_판_meta_는_바이트_그대로다(tmp_path: Path) -> None:
+    """2025 폴더가 이은 조각뿐인 판에서도 그 폴더에 새 `_meta.json` 이 있어야 한다 — equity 가 첫 파티션의
+    gates · lag_known 을 읽는다."""
+    rows = _ledger(MONTHLY, (OLD_Y, D1, D2))
+    _ok(_sliced(tmp_path, MONTHLY, rows, "s1"))
+    second = _ok(_sliced(tmp_path, MONTHLY, rows, "s2"))             # 재검증 = OLD_Y
+    assert second.out_dir is not None
+    before = {p: p.read_bytes() for p in second.out_dir.glob("**/_meta.json")}
+    out = _sliced(tmp_path, MONTHLY, [*rows, *_ledger(MONTHLY, (D3,))], "s3")   # 재검증 = D1, OLD_Y 는 잇는다
+    third = _ok(out)
+    assert third.out_dir is not None and out.n_reused == 2
+    meta = json.loads((third.out_dir / "year=2025" / "_meta.json").read_text(encoding="utf-8"))
+    kept = slices.load_record(third.out_dir).records[OLD_Y]
+    assert kept.built_by != third.build_id                              # 2025 폴더는 이은 조각뿐이다
+    assert (meta["build_id"], meta["n_rows"], meta["content_hash"]) == (
+        third.build_id, kept.n_rows, third.content_hash)
+    assert {p: p.read_bytes() for p in second.out_dir.glob("**/_meta.json")} == before
+    link = third.out_dir / "year=2025" / f"s_{OLD_Y}.parquet"
+    assert link.stat().st_ino == (second.out_dir / "year=2025" / f"s_{OLD_Y}.parquet").stat().st_ino
+
+
+def test_조각_판은_건전성_C1_C3_C4_C6_을_통과하고_앞_판이_지워져도_읽힌다(tmp_path: Path) -> None:
+    root = tmp_path / "sl" / "stage"
+    days = (D1, D2, D3, D4, D5)
+    started = ""
+    first_dir: Path | None = None
+    for i in range(2, 6):                                  # 판 4개 — keep 3 이 첫 판을 지운다
+        if i == 5:
+            started = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+        out = _sliced(tmp_path, MONTHLY, _ledger(MONTHLY, days[:i]), f"s{i}",
+                      build_id=model.make_build_id("morning"))
+        r = _ok(out)
+        first_dir = first_dir or r.out_dir
+    assert first_dir is not None and not first_dir.exists()
+    assert r.out_dir is not None
+    assert _hash_of(r.out_dir, tmp_path / "work") == _full(tmp_path, MONTHLY, _ledger(MONTHLY, days)).content_hash
+    built_on = dt.datetime.now(health.KST).strftime("%Y%m%d")
+    rep = health.check_stage(root, "morning", "20261007", built_on=built_on,
+                             tables={MONTHLY: "append_only"}, started_at=started)
+    status = {c.name: c for c in rep.checks}
+    for name in ("C1", "C2", "C3", "C4", "C6"):
+        assert status[name].status is health.Status.PASS, (name, status[name].detail)

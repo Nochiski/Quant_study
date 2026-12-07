@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from datetime import time as clock_time
@@ -83,6 +83,7 @@ from strategy_workbench.bootstrap.weekly_rebalance._credentials import (
 )
 from strategy_workbench.bootstrap.weekly_rebalance._gateway import OfflineOrderGateway
 from strategy_workbench.bootstrap.weekly_rebalance._repair import KiwoomLedgerRepair
+from strategy_workbench.domain.risk.facade.risk import SecurityFlag
 
 KST = timezone(timedelta(hours=9))
 REPOSITORY_ROOT = Path(__file__).resolve().parents[5]
@@ -131,6 +132,35 @@ class KiwoomAccountSource:
         return AccountState(account.cash_krw, dict(account.holdings), reconciled, detail)
 
 
+class KiwoomSecurityFlags:
+    """주문안이 새로 살 종목의 거래소 표시(투자경고 등)를 읽는다. 부를 때마다 브로커 하나로 묻고
+    닫는다. 주문하지 않는다."""
+
+    def __init__(
+        self,
+        workdir: Path,
+        credentials: KiwoomCredentials | None = None,
+        *,
+        transport: KiwoomTransport | None = None,
+    ) -> None:
+        self._ledger_dir = workdir / "ledger"
+        self._credentials = credentials
+        self._transport = transport
+
+    def flags(self, symbols: Sequence[str]) -> Mapping[str, frozenset[SecurityFlag]]:
+        self._ledger_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        broker = KiwoomMockBroker(
+            self._credentials or saved_credentials(),
+            self._ledger_dir / "kiwoom-reference.sqlite",
+            transport=self._transport or system_trust_transport(),
+        )
+        try:
+            market = KiwoomMarket(broker)
+            return {symbol: market.flags(symbol) for symbol in symbols}
+        finally:
+            broker.close()
+
+
 def saved_credentials() -> KiwoomCredentials:
     return load_credentials()
 
@@ -154,6 +184,7 @@ def build_weekly_rebalance(workdir: Path, model_root: Path | None) -> WeeklyReba
         log=JsonExecutionLog(root),
         now=lambda: datetime.now(KST),
         exclusions=JsonExclusionList(root),
+        flags=KiwoomSecurityFlags(root),
     )
 
 

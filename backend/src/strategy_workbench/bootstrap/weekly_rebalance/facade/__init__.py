@@ -13,4 +13,5 @@ DEPENDS_ON: tuple[str, ...] = (
     "adapters.outbound.telegram_notice",
     "bootstrap",
     "domain.order_execution",
+    "domain.risk",
 )

@@ -2,6 +2,7 @@
 
     prepare  --workdir <폴더> --model-root <모델 루트> --signal-date YYYY-MM-DD
              [--basis evening|supplement] [--accept-anomalies]
+             [--refill]   # 같은 신호로 빈 자리만 채우는 보충 주문안(weekly-YYYY-MM-DD.r1…)
     show     --workdir <폴더> --plan weekly-YYYY-MM-DD
     approve  --workdir <폴더> --plan weekly-YYYY-MM-DD --approver <이름> [--note <메모>]
              [--no-trade <종목> ...]   # 이번 주 매매에서 뺄 종목
@@ -46,7 +47,9 @@
 보류·실패 알림을 보낸다(주문지 흐름의 알림만 보내고 로그성 알림은 보내지 않는다).
 
 `execute`는 `--send`가 있어야 주문을 보낸다. 없으면 무엇을 보낼지만 보인다. 승인한 주문안만
-보낸다(매주 승인). 주문안은 신호 날짜마다 한 번만 쓰인다.
+보낸다(매주 승인). 주문안은 신호 날짜마다 한 번만 쓰인다. 예외는 `prepare --refill`의 보충
+주문안(`weekly-YYYY-MM-DD.r1`)이다 — 앞 주문안을 낸 뒤 주문 직전에 막힌 매수의 빈 자리를 같은 빌드
+신호로 채운다. 예약 실행은 보충 주문안을 내지 않는다(`execute --plan`으로 사람이 낸다).
 """
 
 from __future__ import annotations
@@ -193,6 +196,11 @@ def _parser() -> argparse.ArgumentParser:
         help="직전 빌드와 견준 데이터 누락 의심을 사람이 확인했을 때만",
     )
     prepare.add_argument(
+        "--refill",
+        action="store_true",
+        help="그 날짜 주문안을 낸 뒤 같은 신호로 빈 자리만 채우는 보충 주문안을 만든다",
+    )
+    prepare.add_argument(
         "--notify", action="store_true", help="주문지(또는 보류·실패)를 텔레그램으로 보낸다"
     )
     prepare.add_argument("--execute-on", type=date.fromisoformat, help="주문지에 적을 실행일")
@@ -333,7 +341,10 @@ def run_cli(factories: CliFactories, argv: Sequence[str] | None = None) -> int:
     planning = factories.planning(args.workdir, getattr(args, "model_root", None))
     if args.command == "prepare":
         result = planning.prepare(
-            args.signal_date, basis=args.basis, accept_anomalies=args.accept_anomalies
+            args.signal_date,
+            basis=args.basis,
+            accept_anomalies=args.accept_anomalies,
+            refill=args.refill,
         )
         if result.record is not None:
             print(render(result.record, planning.plan(result.record.plan_id)[1]))
@@ -768,6 +779,7 @@ _NOTICE_REASONS = {
     PrepareStatus.NOT_RECONCILED: "실행 원장과 키움 계좌가 맞지 않음",
     PrepareStatus.INVALID_INPUT: "주문안 계산 입력이 맞지 않음",
     PrepareStatus.RISK_UNAVAILABLE: "리스크 판정을 못 함",
+    PrepareStatus.MARKET_UNAVAILABLE: "새로 살 종목의 거래소 표시(투자경고 등)를 읽지 못함",
 }
 
 

@@ -92,6 +92,8 @@ bootstrap ─> application + adapters
   방식, 새 application → application 화살표 없음). 리스크 가드(2026-10-26)의 순수 판정(한도·낙폭
   단계·목표 축소·주문 직전 판정·체결 후 점검)은 의존 없는 `domain/risk`가 소유하고, 유스케이스는 자체 outgoing
   `RiskStore`(구현 `rebalance_files`)로 판정·기록을 남긴다. 종목 상태는 `MarketSource`가 `domain/risk` 값으로 답한다.
+  주문안이 새 매수 후보의 거래소 표시를 읽는 것(2026-12-07)은 자체 outgoing `SecurityFlagSource`이고, bootstrap의
+  `KiwoomSecurityFlags`가 `kiwoom_mock`의 `KiwoomMarket.flags`로 답한다(계좌 읽기 `KiwoomAccountSource`와 같은 방식).
   일일 위험 보고(2026-10-31)는 자체 outgoing `PriceHistorySource`·`RiskReportStore`로 읽고 쓰며, 원장 가격은
   `adapters/outbound/ledger_prices`(pyarrow, `application.weekly_rebalance` facade에만 의존)가 읽는다.
   오늘 정규장 상태(2026-11-05)는 자체 outgoing `MarketSession`이고 `kiwoom_mock`의 `KiwoomSessionLog`가 체결

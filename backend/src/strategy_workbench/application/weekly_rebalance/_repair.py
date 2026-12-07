@@ -6,12 +6,12 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from strategy_workbench.application.weekly_rebalance._plan_ids import INTENT_PLAN
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.records import (
     ExecutionEvent,
     ExecutionLog,
@@ -22,9 +22,6 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.repair impor
     RepairError,
     ResumeOutcome,
 )
-
-# 보충 주문안(`weekly-<신호일>.r1`)의 주문도 그 보충 주문안으로 남긴다
-_PLAN_PREFIX = re.compile(r"^(weekly-\d{4}-\d{2}-\d{2}(?:\.r\d+)?)-")
 
 
 class RepairStatus(StrEnum):
@@ -99,7 +96,7 @@ class LedgerRepairService:
             change()
         except RepairError as error:
             return RepairResult(RepairStatus.REFUSED, str(error))
-        match = _PLAN_PREFIX.match(intent_id)
+        match = INTENT_PLAN.match(intent_id)
         self._log.append(
             ExecutionEvent(
                 self._now(),

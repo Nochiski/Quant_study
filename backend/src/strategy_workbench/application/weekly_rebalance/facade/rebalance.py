@@ -8,6 +8,7 @@ from strategy_workbench.application.weekly_rebalance._execution import (
     Waits,
     WeeklyExecutionService,
 )
+from strategy_workbench.application.weekly_rebalance._plan_ids import plan_id_for
 from strategy_workbench.application.weekly_rebalance._repair import (
     LedgerRepairService,
     RepairResult,
@@ -31,7 +32,6 @@ from strategy_workbench.application.weekly_rebalance._service import (
     PrepareResult,
     PrepareStatus,
     WeeklyRebalanceService,
-    plan_id_for,
 )
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.account import (
     AccountSource,

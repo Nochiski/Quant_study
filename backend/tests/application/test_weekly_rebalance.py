@@ -362,7 +362,7 @@ def test_refill_refuses_before_the_plan_is_sent_or_when_it_would_also_sell() -> 
     service(plans=plans, log=log).prepare(DAY)
     unsent = service(plans=plans, log=log).prepare(DAY, refill=True)
     assert unsent.status is PrepareStatus.INVALID_INPUT
-    assert "send the plan before refilling" in unsent.detail
+    assert "run the plan's open before refilling" in unsent.detail
     log.append(sent("weekly-2026-10-23"))
     # 신호에 없는 종목을 들고 있으면 파는 줄이 생긴다 — 보충 주문안은 빈 자리 매수만 한다
     holding = Account(AccountState(1_060_000, {"000002": 97, "000009": 97}, None))
@@ -386,6 +386,26 @@ def test_refill_keeps_what_the_plan_approval_left_out_this_week() -> None:
     assert {s for s, line in lines.items() if line.action is RebalanceAction.BUY} == {"000004"}
 
 
+def test_a_second_refill_keeps_what_the_first_refills_approval_left_out() -> None:
+    plans, log = Plans(), Log()
+    service(plans=plans, log=log).prepare(DAY)
+    log.append(sent("weekly-2026-10-23"))
+    # 1위만 막혀 빈 자리 하나 — 첫 보충은 1위를 다시 고르지 않고 4위를 산다
+    log.append(
+        ExecutionEvent(NOW, "weekly-2026-10-23", "open", "risk_blocked", "000001", side="buy")
+    )
+    after = Account(AccountState(1_060_000, {"000002": 97, "000003": 97}, None))
+    first = service(account=after, plans=plans, log=log).prepare(DAY, refill=True).record
+    assert first is not None and first.plan_id == "weekly-2026-10-23.r1"
+    assert {line.symbol for line in first.plan.lines if line.delta_shares} == {"000004"}
+    # 사람이 첫 보충 승인에서 4위를 뺐다 — 두 번째 보충도 4위를 사지 않는다(살 종목이 없다)
+    plans.save_approval(first.plan_id, Approval(NOW, "사용자", "4위 빼기", ("000004",)))
+    log.append(sent(first.plan_id))
+    second = service(account=after, plans=plans, log=log).prepare(DAY, refill=True)
+    assert second.status is PrepareStatus.INVALID_INPUT
+    assert "no candidate to buy" in second.detail
+
+
 def test_refill_refuses_when_the_risk_step_would_also_sell_holdings() -> None:
     # 앞 주문안 뒤 장 마감 낙폭이 축소 단계(−15%)면 리스크 판정이 보유를 줄인다 — 보충은 매수만
     plans, log = Plans(), Log()
@@ -402,8 +422,10 @@ def test_refill_refuses_when_the_risk_step_would_also_sell_holdings() -> None:
 def test_unknown_flags_do_not_skip_candidates_at_prepare() -> None:
     # 장 밖 응답이 비어 모르는 표시가 되면 모든 후보가 빠진다 — 주문 직전 판정에 맡긴다
     flags = Flags({"000001": frozenset({SecurityFlag.UNKNOWN})})
-    record = service(flags=flags).prepare(DAY).record
+    result = service(flags=flags).prepare(DAY)
+    record = result.record
     assert record is not None
+    assert result.detail == "security flags unknown — symbols=['000001']"  # 기록으로 남긴다
     buys = {line.symbol for line in record.plan.lines if line.action is RebalanceAction.BUY}
     assert buys == {"000001", "000002", "000003"}
 

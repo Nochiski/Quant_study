@@ -15,19 +15,25 @@
 (2026-12-07 사용자 결정 — "저번주 토요일 기준 순위로 다음 종목"). 그래서 한 신호일에 주문안이 하나
 더 생길 수 있다. 보충 주문안은 빈 자리 매수만 한다 — 주문안 줄이나 리스크 판정 목표에 매도·조정이
 나오면 만들지 않는다. 앞 주문안 승인에서 이번 주 매매에서 뺀 종목은 보충 주문안에서도 매매하지
-않는다. 앞 주문안을 아직 내지 않았으면 만들지 않고, 아직 내지 않은 보충 주문안이 있으면 그것을
-돌려준다. 구분자가 `-`가 아니라 `.`인 것은 실행기가 `<주문안>-`로 시작하는 주문을 그 주문안의
-것으로 보기 때문이다(앞 주문안의 추적이 보충 주문을 취소하지 않게). 번호는 `.r9`까지다(이름순이
-곧 만든 순서여야 장 마감 기록이 가장 최근 주문안을 고른다).
+않고, 앞 주문안들에서 주문 직전에 막힌 매수 종목도 다시 고르지 않는다. 앞 주문안(또는 마지막
+보충)의 장 시작 주문을 실제로 돌리기 전에는 만들지 않고, 아직 돌리지 않은 보충 주문안이 있으면
+그것을 돌려준다. 실행기는 보충 주문안의 새 매수 줄만 사고 팔지 않는다(`_execution._deltas`).
+ID 형식은 `_plan_ids`가 소유한다.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from enum import StrEnum
 
+from strategy_workbench.application.weekly_rebalance._plan_ids import (
+    MAX_REFILLS,
+    plan_id_for,
+    refill_id,
+    refill_ids,
+)
 from strategy_workbench.application.weekly_rebalance._risk import current_state
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.account import (
     AccountSource,
@@ -76,6 +82,7 @@ from strategy_workbench.domain.risk.facade.risk import SecurityFlag, exposure_bp
 UNTRADED_REASON = "신호일 거래량 0(거래정지 가능)"
 EARLIER_CLOSE_REASON = "신호일 종가 없음(거래정지 등) — {day} 종가로 평가"
 NO_TRADE_REASON = "앞 주문안 승인에서 이번 주 매매에서 뺌"
+BLOCKED_BEFORE_REASON = "앞 주문안에서 주문 직전에 막힌 매수"
 FLAGGED_REASON = "{flags} 종목(매수를 막는 거래소 표시)"
 
 
@@ -114,18 +121,6 @@ class ApproveResult:
     approval: Approval | None = None
     detail: str = ""
     dropped_buys: tuple[str, ...] = ()
-
-
-def plan_id_for(signal_date: date) -> str:
-    return f"weekly-{signal_date.isoformat()}"
-
-
-MAX_REFILLS = 9
-
-
-def refill_ids(plan_id: str, existing: tuple[str, ...]) -> list[str]:
-    """그 주문안의 보충 주문안 ID(`.r1`부터), 만든 순서대로."""
-    return [f"{plan_id}.r{n}" for n in range(1, MAX_REFILLS + 1) if f"{plan_id}.r{n}" in existing]
 
 
 class WeeklyRebalanceService:
@@ -177,26 +172,30 @@ class WeeklyRebalanceService:
                     PrepareStatus.INVALID_INPUT, detail=f"no plan to refill — plan_id={plan_id}"
                 )
             chain = [plan_id, *refill_ids(plan_id, self._plans.plan_ids())]
-            sent = {
-                event.plan_id
-                for event in self._log.events()
-                if event.kind == "submit" and not event.preview
-            }
-            if chain[-1] not in sent:
+            events = [event for event in self._log.events() if not event.preview]
+            # 장 시작 주문을 실제로 돌렸으면 냈다고 본다 — 매수가 모두 주문 직전에 막혀 보낸 주문이
+            # 없어도 그 자리를 채우는 것이 보충이다
+            ran = {event.plan_id for event in events if event.phase == "open"}
+            if chain[-1] not in ran:
                 last = self._plans.load(chain[-1])
                 if len(chain) > 1 and last is not None:
                     # 아직 내지 않은 보충 주문안이 있다 — 새로 만들지 않고 그것을 돌려준다
                     return self._existing(last, signal_date, base.signal.basis, "refill not sent")
                 return PrepareResult(
                     PrepareStatus.INVALID_INPUT,
-                    detail=f"send the plan before refilling it — plan_id={chain[-1]}",
+                    detail=f"run the plan's open before refilling it — plan_id={chain[-1]}",
                 )
             if len(chain) > MAX_REFILLS:
                 return PrepareResult(
                     PrepareStatus.INVALID_INPUT,
                     detail=f"too many refills — plan_id={plan_id} refills={len(chain) - 1}",
                 )
-            plan_id = f"{plan_id}.r{len(chain)}"
+            refused = {
+                event.symbol
+                for event in events
+                if event.plan_id in chain and event.kind == "risk_blocked" and event.side == "buy"
+            }
+            plan_id = refill_id(plan_id, len(chain))
             basis = base.signal.basis
             # 앞 주문안이 받아들인 누락 의심은 같은 빌드라 그대로다
             accept_anomalies = accept_anomalies or bool(base.signal.anomalies)
@@ -242,10 +241,13 @@ class WeeklyRebalanceService:
         for symbol, close in earlier.items():
             prices[symbol] = close.close_krw
             blocked[symbol] = EARLIER_CLOSE_REASON.format(day=close.day.isoformat())
-        if base is not None:
-            approval = self._plans.approval(base.plan_id)
-            for symbol in approval.no_trade if approval is not None else ():
-                blocked.setdefault(symbol, NO_TRADE_REASON)
+        if refill:
+            for earlier_id in chain:
+                approval = self._plans.approval(earlier_id)
+                for symbol in approval.no_trade if approval is not None else ():
+                    blocked.setdefault(symbol, NO_TRADE_REASON)
+            for symbol in refused:
+                blocked.setdefault(symbol, BLOCKED_BEFORE_REASON)
         try:
             excluded = {} if self._exclusions is None else self._exclusions.active(signal_date)
         except ExclusionsUnavailableError as error:
@@ -269,7 +271,7 @@ class WeeklyRebalanceService:
             )
 
         try:
-            plan = self._skip_flagged(build, blocked)
+            plan, unknown = self._skip_flagged(build, blocked)
         except ValueError as error:
             return PrepareResult(
                 PrepareStatus.INVALID_INPUT,
@@ -355,17 +357,23 @@ class WeeklyRebalanceService:
             if stored is None:
                 raise
             return self._existing(stored, signal_date, basis, "plan recorded concurrently")
-        return self._save_verdict(PrepareStatus.OK, record, verdict)
+        result = self._save_verdict(PrepareStatus.OK, record, verdict)
+        if unknown and not result.detail:
+            # 모르는 표시는 막지 않았다 — 주문 직전 판정이 막는다. 장 밖 빈 응답인지 기록으로 남긴다
+            result = replace(result, detail=f"security flags unknown — symbols={list(unknown)}")
+        return result
 
     def _skip_flagged(
         self, build: Callable[[dict[str, str]], RebalancePlan], blocked: dict[str, str]
-    ) -> RebalancePlan:
+    ) -> tuple[RebalancePlan, tuple[str, ...]]:
         """새로 살 종목에 매수를 막는 표시가 있으면 매매가 막힌 종목으로 두고 다시 계산한다. 다음
-        순위로 채운 종목도 같은 방식으로 본다 — 새 매수가 모두 표시 없는 종목일 때 끝난다."""
+        순위로 채운 종목도 같은 방식으로 본다 — 새 매수가 모두 표시 없는 종목일 때 끝난다. 모르는
+        표시가 붙은 새 매수 종목도 함께 돌려준다."""
         blocked = dict(blocked)
         plan = build(blocked)
+        unknown: list[str] = []
         if self._flags is None:
-            return plan
+            return plan, ()
         stop = self._risk.limits().blocked_buy_flags - {SecurityFlag.UNKNOWN}
         seen: set[str] = set()
         while True:
@@ -375,15 +383,16 @@ class WeeklyRebalanceService:
                 if line.action is RebalanceAction.BUY and line.symbol not in seen
             ]
             if not new:
-                return plan
+                return plan, tuple(unknown)
             seen.update(new)
             found = self._flags.flags(new)
             missing = [symbol for symbol in new if symbol not in found]
             if missing:
                 raise MarketError(f"flags missing — symbols={missing}")
+            unknown += [symbol for symbol in new if SecurityFlag.UNKNOWN in found[symbol]]
             flagged = {symbol: found[symbol] & stop for symbol in new if found[symbol] & stop}
             if not flagged:
-                return plan
+                return plan, tuple(unknown)
             for symbol, flags in flagged.items():
                 labels = "·".join(sorted(flag.label for flag in flags))
                 blocked[symbol] = FLAGGED_REASON.format(flags=labels)

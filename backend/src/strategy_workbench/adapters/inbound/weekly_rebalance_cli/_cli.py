@@ -768,6 +768,7 @@ _NOTICE_REASONS = {
     PrepareStatus.NOT_RECONCILED: "실행 원장과 키움 계좌가 맞지 않음",
     PrepareStatus.INVALID_INPUT: "주문안 계산 입력이 맞지 않음",
     PrepareStatus.RISK_UNAVAILABLE: "리스크 판정을 못 함",
+    PrepareStatus.MARKET_UNAVAILABLE: "새로 살 종목의 거래소 표시(투자경고 등)를 읽지 못함",
 }
 
 

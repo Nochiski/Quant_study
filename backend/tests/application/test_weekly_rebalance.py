@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
@@ -17,12 +17,14 @@ from strategy_workbench.application.weekly_rebalance.facade.rebalance import (
     ExclusionSource,
     ExclusionsUnavailableError,
     ExecutionEvent,
+    MarketError,
     PlanExistsError,
     PlanRecord,
     PrepareStatus,
     RiskDay,
     RiskUnavailableError,
     RiskVerdict,
+    SecurityFlagSource,
     SignalBasis,
     SignalRead,
     SignalReadStatus,
@@ -37,6 +39,7 @@ from strategy_workbench.domain.risk.facade.risk import (
     RiskAction,
     RiskLevel,
     RiskLimits,
+    SecurityFlag,
     SignalFacts,
     parse_limits,
 )
@@ -208,6 +211,7 @@ def service(
     risk: Risk | None = None,
     log: Log | None = None,
     exclusions: ExclusionSource | None = None,
+    flags: SecurityFlagSource | None = None,
 ) -> WeeklyRebalanceService:
     return WeeklyRebalanceService(
         signals or Signals(),
@@ -218,6 +222,7 @@ def service(
         now=lambda: NOW,
         policy=RebalancePolicy(slots=3, keep_rank=5),
         exclusions=exclusions,
+        flags=flags,
     )
 
 
@@ -269,6 +274,53 @@ def test_prepare_refuses_when_the_exclusion_list_is_unreadable() -> None:
     )
     assert result.status is PrepareStatus.INVALID_INPUT
     assert "exclusions.json is not JSON" in result.detail
+    assert plans.load("weekly-2026-10-23") is None
+
+
+class Flags:
+    """종목 표시 대역. 물은 종목 묶음을 차례로 남긴다. `error`가 있으면 읽지 못한 것이다."""
+
+    def __init__(self, flags: dict[str, frozenset[SecurityFlag]], error: str = "") -> None:
+        self._flags, self._error = flags, error
+        self.calls: list[list[str]] = []
+
+    def flags(self, symbols: Sequence[str]) -> dict[str, frozenset[SecurityFlag]]:
+        self.calls.append(list(symbols))
+        if self._error:
+            raise MarketError(self._error)
+        return {symbol: self._flags.get(symbol, frozenset()) for symbol in symbols}
+
+
+def test_prepare_skips_a_flagged_candidate_and_fills_the_next_rank() -> None:
+    # 2026-12-07 사용자 결정: 투자경고 등 매수를 막는 표시가 붙은 후보는 건너뛰고 다음 순위를 산다.
+    # 들고 있는 종목의 표시는 보지 않는다(파는 규칙은 그대로). 막지 않는 표시(투자주의)는 산다.
+    warning, caution = SecurityFlag.INVESTMENT_WARNING, SecurityFlag.CAUTION
+    flags = Flags(
+        {
+            "000001": frozenset({warning}),
+            "000002": frozenset({warning}),
+            "000003": frozenset({caution}),
+        }
+    )
+    account = Account(AccountState(2_000_000, {"000002": 100}, None))
+    record = service(account=account, flags=flags).prepare(DAY).record
+    assert record is not None
+    lines = {line.symbol: line for line in record.plan.lines}
+    assert lines["000001"].action is RebalanceAction.SKIP
+    assert "투자경고" in lines["000001"].reason
+    assert lines["000002"].action is not RebalanceAction.SELL
+    buys = {symbol for symbol, line in lines.items() if line.action is RebalanceAction.BUY}
+    assert buys == {"000003", "000004"}
+    # 처음 새 매수 두 종목을 묻고, 1위 대신 채운 4위만 다시 묻는다
+    assert flags.calls == [["000001", "000003"], ["000004"]]
+
+
+def test_prepare_refuses_when_security_flags_are_unreadable() -> None:
+    plans = Plans()
+    flags = Flags({}, "kiwoom ka10100 failed — symbol=000001")
+    result = service(plans=plans, flags=flags).prepare(DAY)
+    assert result.status is PrepareStatus.MARKET_UNAVAILABLE
+    assert "ka10100" in result.detail
     assert plans.load("weekly-2026-10-23") is None
 
 

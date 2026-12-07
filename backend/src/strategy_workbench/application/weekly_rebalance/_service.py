@@ -3,6 +3,11 @@
 주문안은 신호 날짜마다 하나이고, 한 번 쓰면 바꾸지 않는다. 그래서 결과보다 신호가 먼저 기록된다.
 주문안과 함께 리스크 판정(낙폭 단계와 한도로 줄인 목표)을 한 번 남긴다. 판정을 못 하면 주문안도
 남기지 않는다(2026-10-26 리스크 가드). 주문 전송은 이 서비스의 범위가 아니다(S07 실행기).
+
+새로 살 종목에 매수를 막는 거래소 표시(투자경고 등 — 리스크 한도 파일의 `blocked_buy_flags`)가
+붙었으면 건너뛰고 다음 순위로 채운다(2026-12-07 사용자 결정). 표시는 주문안을 만들 때 키움에서
+읽고, 주문 직전 판정(실행기)은 그대로 둔다 — 그 사이에 새로 지정된 종목은 그때 막히고 자리는
+현금으로 남는다.
 """
 
 from __future__ import annotations
@@ -20,6 +25,10 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.account impo
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.exclusions import (
     ExclusionSource,
     ExclusionsUnavailableError,
+)
+from strategy_workbench.application.weekly_rebalance.ports.outgoing.market import (
+    MarketError,
+    SecurityFlagSource,
 )
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.plans import (
     Approval,
@@ -43,6 +52,8 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.signal impor
     SignalSource,
 )
 from strategy_workbench.domain.rebalance.facade.rebalance import (
+    RebalanceAction,
+    RebalancePlan,
     RebalancePolicy,
     plan_rebalance,
     scaled_targets,
@@ -53,6 +64,7 @@ from strategy_workbench.domain.risk.facade.risk import exposure_bp, guard_target
 
 UNTRADED_REASON = "신호일 거래량 0(거래정지 가능)"
 EARLIER_CLOSE_REASON = "신호일 종가 없음(거래정지 등) — {day} 종가로 평가"
+FLAGGED_REASON = "{flags} 종목(매수를 막는 거래소 표시)"
 
 
 class PrepareStatus(StrEnum):
@@ -64,6 +76,7 @@ class PrepareStatus(StrEnum):
     NOT_RECONCILED = "not_reconciled"
     INVALID_INPUT = "invalid_input"
     RISK_UNAVAILABLE = "risk_unavailable"  # 한도·기록을 읽지 못해 리스크 판정을 못 했다
+    MARKET_UNAVAILABLE = "market_unavailable"  # 새로 살 종목의 거래소 표시를 읽지 못했다
 
 
 @dataclass(frozen=True)
@@ -107,9 +120,11 @@ class WeeklyRebalanceService:
         now: Callable[[], datetime],
         policy: RebalancePolicy | None = None,
         exclusions: ExclusionSource | None = None,
+        flags: SecurityFlagSource | None = None,
     ) -> None:
         self._signals = signals
         self._exclusions = exclusions
+        self._flags = flags
         self._account = account
         self._plans = plans
         self._risk = risk
@@ -172,8 +187,9 @@ class WeeklyRebalanceService:
                 PrepareStatus.INVALID_INPUT,
                 detail=f"cannot read the exclusion list — {error} plan_id={plan_id}",
             )
-        try:
-            plan = plan_rebalance(
+
+        def build(blocked: dict[str, str]) -> RebalancePlan:
+            return plan_rebalance(
                 self._policy,
                 ranks=signal.ranks,
                 holdings=account.holdings,
@@ -185,10 +201,22 @@ class WeeklyRebalanceService:
                 stale_prices=frozenset(earlier),
                 excluded=excluded,
             )
+
+        try:
+            plan = self._skip_flagged(build, blocked)
         except ValueError as error:
             return PrepareResult(
                 PrepareStatus.INVALID_INPUT,
                 detail=f"{error} — plan_id={plan_id} build_id={signal.build_id}",
+            )
+        except MarketError as error:
+            return PrepareResult(
+                PrepareStatus.MARKET_UNAVAILABLE,
+                detail=f"cannot read security flags — {error} plan_id={plan_id}",
+            )
+        except RiskUnavailableError as error:
+            return PrepareResult(
+                PrepareStatus.RISK_UNAVAILABLE, detail=f"{error} — plan_id={plan_id}"
             )
         skipped = (
             None
@@ -235,6 +263,38 @@ class WeeklyRebalanceService:
                 raise
             return self._existing(stored, signal_date, basis, "plan recorded concurrently")
         return self._save_verdict(PrepareStatus.OK, record, verdict)
+
+    def _skip_flagged(
+        self, build: Callable[[dict[str, str]], RebalancePlan], blocked: dict[str, str]
+    ) -> RebalancePlan:
+        """새로 살 종목에 매수를 막는 표시가 있으면 매매가 막힌 종목으로 두고 다시 계산한다. 다음
+        순위로 채운 종목도 같은 방식으로 본다 — 새 매수가 모두 표시 없는 종목일 때 끝난다."""
+        blocked = dict(blocked)
+        plan = build(blocked)
+        if self._flags is None:
+            return plan
+        stop = self._risk.limits().blocked_buy_flags
+        seen: set[str] = set()
+        while True:
+            new = [
+                line.symbol
+                for line in plan.lines
+                if line.action is RebalanceAction.BUY and line.symbol not in seen
+            ]
+            if not new:
+                return plan
+            seen.update(new)
+            found = self._flags.flags(new)
+            missing = [symbol for symbol in new if symbol not in found]
+            if missing:
+                raise MarketError(f"flags missing — symbols={missing}")
+            flagged = {symbol: found[symbol] & stop for symbol in new if found[symbol] & stop}
+            if not flagged:
+                return plan
+            for symbol, flags in flagged.items():
+                labels = "·".join(sorted(flag.label for flag in flags))
+                blocked[symbol] = FLAGGED_REASON.format(flags=labels)
+            plan = build(blocked)
 
     def _existing(
         self, record: PlanRecord, signal_date: date, basis: SignalBasis, detail: str

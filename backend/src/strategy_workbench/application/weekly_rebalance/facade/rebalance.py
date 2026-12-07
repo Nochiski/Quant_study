@@ -46,6 +46,7 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.market impor
     MarketError,
     MarketSource,
     PriceInfo,
+    SecurityFlagSource,
 )
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.notice import (
     NoticeError,
@@ -165,6 +166,7 @@ __all__ = [
     "RiskStore",
     "RiskUnavailableError",
     "RiskVerdict",
+    "SecurityFlagSource",
     "SignalBasis",
     "SignalRead",
     "SignalReadStatus",

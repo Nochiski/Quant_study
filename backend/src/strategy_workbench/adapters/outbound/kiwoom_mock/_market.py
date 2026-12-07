@@ -115,6 +115,15 @@ class KiwoomMarket:
             )
         return TradeStatus(symbol, _flags(info), upper, lower, windows)
 
+    def flags(self, symbol: str) -> frozenset[SecurityFlag]:
+        """종목 표시만(`ka10100`). 주문안이 새로 살 후보를 고를 때 쓴다 — 상하한가·VI 는 보지
+        않는다."""
+        info = self._call("ka10100", STOCK_INFO_PATH, symbol)
+        try:
+            return _flags(info)
+        except ContractViolation as error:
+            raise MarketError(f"unreadable flags — symbol={symbol} error={error}") from error
+
     def _call(
         self,
         api_id: str,

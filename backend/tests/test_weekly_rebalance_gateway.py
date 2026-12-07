@@ -210,6 +210,17 @@ def test_kiwoom_status_words_map_to_flags_and_unknown_words_block(
     shared.close()
 
 
+def test_flags_alone_read_only_the_stock_info_query(tmp_path: Path) -> None:
+    # 주문안(토요일)은 표시만 본다 — 상하한가가 0이어도(장 밖) 읽힌다
+    clock = Clock()
+    fake = FakeKiwoom(clock)
+    fake.audit[SYMBOL] = ("투자경고", "5")
+    shared = broker(tmp_path, fake, clock, transmit=False)
+    assert KiwoomMarket(shared).flags(SYMBOL) == {SecurityFlag.INVESTMENT_WARNING}
+    assert not {"ka10001", "ka10054"} & set(fake.api_ids())
+    shared.close()
+
+
 def test_missing_price_limits_are_unreadable(tmp_path: Path) -> None:
     clock = Clock()
     fake = FakeKiwoom(clock)

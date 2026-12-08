@@ -106,7 +106,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         self.rfile.read(int(self.headers.get("content-length") or 0))
         if self.path == "/oauth2/tokenP":
             fake = self.server.fake  # type: ignore[attr-defined]
@@ -114,7 +114,7 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, {})
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         tok = (self.headers.get("authorization") or "").replace("Bearer ", "", 1)
         self._send(*self.server.fake.quote(tok))  # type: ignore[attr-defined]
 

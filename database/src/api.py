@@ -68,7 +68,7 @@ def _write_token_cache(path, payload):
 
 # ── KIS ──────────────────────────────────────────────────────────
 KIS_BASE = "https://openapi.koreainvestment.com:9443"
-# 옛 토큰 캐시 경로 — 이제 읽지도 쓰지도 않는다. 만료 응답 때 이 파일을 지우는 세 호출부
+# 옛 토큰 캐시 경로 — 이제 읽지도 쓰지도 않는다. 토큰 오류로 판정했을 때 이 파일을 지우는 세 호출부
 # (kis_daily · calendar_refresh · 동결 backfill_kis)가 이름을 쓰므로 남긴다.
 _KIS_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".kis_token.json")
 _kis_tok = None
@@ -76,8 +76,9 @@ _kis_last = None   # 마지막으로 내준 토큰. 호출부가 _kis_tok 을 �
 def _kis_token():
     """서버 공용 토큰(`shared_kis.kis_token` — 토큰 파일 하나·발급 절차 하나).
 
-    호출부가 만료 응답(EGW00121·EGW00123) 뒤 `_kis_tok = None` 으로 비우고 다시 부르면 직전 토큰을
-    `dead=` 로 알린다 — 다른 프로그램이 이미 새 토큰을 받아 뒀으면 발급하지 않고 그것을 쓴다.
+    호출부가 토큰 오류(EGW00121·EGW00123)로 판정해 `_kis_tok = None` 으로 비우고 다시 부르면
+    직전 토큰을 `dead=` 로 알린다 — 다른 프로그램이 이미 새 토큰을 받아 뒀으면 발급하지 않고
+    그것을 쓴다.
     발급 실패는 `kis_token.TokenError`(RuntimeError) — 메시지에 토큰·앱키·시크릿이 없다.
     """
     global _kis_tok, _kis_last

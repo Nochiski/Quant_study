@@ -18,6 +18,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -129,21 +131,23 @@ def clock() -> Clock:
     return Clock(T0)
 
 
-@pytest.fixture
-def fake(clock):
+@contextmanager
+def running_fake(clock: Clock) -> Iterator[FakeKis]:
+    """가짜 KIS 를 127.0.0.1 에 띄운다(호출부 시험 test_api_kis_token 도 쓴다)."""
     fk = FakeKis(clock)
     srv = _Server(("127.0.0.1", 0), _Handler)
     srv.fake = fk  # type: ignore[attr-defined]
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     fk.base = f"http://127.0.0.1:{srv.server_address[1]}"  # type: ignore[attr-defined]
-    yield fk
-    srv.shutdown()
-    srv.server_close()
+    try:
+        yield fk
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
-@pytest.fixture
-def tdir(tmp_path, monkeypatch, clock):
-    d = tmp_path / "kis"
+def use_token_dir(d: Path, monkeypatch, clock: Clock) -> Path:
+    """공용 토큰 폴더를 d 로 돌리고 모듈 시계·sleep 을 가짜 시계로 바꾼다."""
     monkeypatch.setenv("KIS_TOKEN_DIR", str(d))
     monkeypatch.setattr(kis_token, "_now", lambda: clock.t)
     sleeps: list[float] = []
@@ -155,6 +159,17 @@ def tdir(tmp_path, monkeypatch, clock):
     monkeypatch.setattr(kis_token, "_sleep", _fake_sleep)
     clock.sleeps = sleeps  # type: ignore[attr-defined]
     return d
+
+
+@pytest.fixture
+def fake(clock):
+    with running_fake(clock) as fk:
+        yield fk
+
+
+@pytest.fixture
+def tdir(tmp_path, monkeypatch, clock):
+    return use_token_dir(tmp_path / "kis", monkeypatch, clock)
 
 
 # ── 호출부 흉내 ───────────────────────────────────────────────────────────────

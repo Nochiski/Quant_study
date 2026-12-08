@@ -483,20 +483,3 @@ def test_token_cache_is_written_owner_only(api_mod, tmp_path):
     api_mod._write_token_cache(str(path), {"token": "t2", "issued_at": 1})
     assert oct(os.stat(path).st_mode & 0o777) == "0o600"
     assert path.read_text(encoding="utf-8").count("t2") == 1
-
-
-def test_kis_token_error_does_not_carry_the_response_body(api_mod, monkeypatch):
-    class _Resp:
-        @staticmethod
-        def json():
-            return {"error_description": "x" * 200, "error_code": "E", "access_token_secret": "s3cret"}
-
-    monkeypatch.setattr(api_mod.requests, "post", lambda *a, **k: _Resp())
-    # `api` 는 import 시점에 .env 를 읽는다 — 다른 테스트가 먼저 import 했으면 KIS 키가 없다
-    monkeypatch.setitem(api_mod._K, "KIS_APP_KEY", "appkey")
-    monkeypatch.setitem(api_mod._K, "KIS_APP_SECRET", "secret")
-    monkeypatch.setattr(api_mod, "_kis_tok", None)
-    monkeypatch.setattr(api_mod, "_KIS_CACHE", "/nonexistent/kis_token.json")
-    with pytest.raises(RuntimeError) as e:
-        api_mod._kis_token()
-    assert "s3cret" not in str(e.value) and "keys=" in str(e.value)

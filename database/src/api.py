@@ -6,6 +6,7 @@ import time
 import warnings
 
 import requests
+from shared_kis import kis_token
 
 warnings.filterwarnings("ignore")
 
@@ -67,31 +68,23 @@ def _write_token_cache(path, payload):
 
 # ── KIS ──────────────────────────────────────────────────────────
 KIS_BASE = "https://openapi.koreainvestment.com:9443"
+# 옛 토큰 캐시 경로 — 이제 읽지도 쓰지도 않는다. 만료 응답 때 이 파일을 지우는 세 호출부
+# (kis_daily · calendar_refresh · 동결 backfill_kis)가 이름을 쓰므로 남긴다.
 _KIS_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".kis_token.json")
 _kis_tok = None
+_kis_last = None   # 마지막으로 내준 토큰. 호출부가 _kis_tok 을 비우면 이 토큰이 죽었다는 뜻이다
 def _kis_token():
-    """KIS 토큰은 24h 유효하고 재발급 호출 자체에 제한이 있다 → 파일 캐싱 필수."""
-    global _kis_tok
+    """서버 공용 토큰(`shared_kis.kis_token` — 토큰 파일 하나·발급 절차 하나).
+
+    호출부가 만료 응답(EGW00121·EGW00123) 뒤 `_kis_tok = None` 으로 비우고 다시 부르면 직전 토큰을
+    `dead=` 로 알린다 — 다른 프로그램이 이미 새 토큰을 받아 뒀으면 발급하지 않고 그것을 쓴다.
+    발급 실패는 `kis_token.TokenError`(RuntimeError) — 메시지에 토큰·앱키·시크릿이 없다.
+    """
+    global _kis_tok, _kis_last
     if _kis_tok: return _kis_tok
-    import json as _json
-    if os.path.exists(_KIS_CACHE):
-        try:
-            with open(_KIS_CACHE) as _f:
-                c = _json.load(_f)
-            if time.time() < c["issued_at"] + 23 * 3600:
-                _kis_tok = c["token"]; return _kis_tok
-        except Exception:  # noqa: BLE001, S110  # reason: 토큰 캐시 손상·부재는 아래 재발급으로 복구된다
-            pass
-    r = requests.post(f"{KIS_BASE}/oauth2/tokenP", timeout=30,
-        json={"grant_type":"client_credentials","appkey":_K["KIS_APP_KEY"],
-              "appsecret":_K["KIS_APP_SECRET"]}).json()
-    if "access_token" not in r:
-        # 응답 전문을 메시지에 실으면 로그·런로그로 자격증명이 흘러간다 — 키 목록과 사유만 남긴다(A12).
-        keys = sorted(r) if isinstance(r, dict) else type(r).__name__
-        why = str(r.get("error_description", ""))[:80] if isinstance(r, dict) else ""
-        raise RuntimeError(f"KIS 토큰 발급 실패: keys={keys} msg={why}")
-    _kis_tok = r["access_token"]
-    _write_token_cache(_KIS_CACHE, {"token": _kis_tok, "issued_at": time.time()})
+    _kis_tok = kis_token.get_token(_K["KIS_APP_KEY"], _K["KIS_APP_SECRET"],
+                                   dead=_kis_last, base_url=KIS_BASE)
+    _kis_last = _kis_tok
     return _kis_tok
 
 def kis(url, tr_id, params):

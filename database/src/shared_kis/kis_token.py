@@ -12,6 +12,8 @@
 2. 받은 만료가 [지금+18h, 지금+24h] 밖이면(시간대 오해석 등) 지금+18h 로 적고
    issue.log 에 경고를 남긴다.
 3. 같은 토큰을 다시 받으면 파일의 만료와 응답의 만료 중 이른 쪽을 남긴다.
+   단 파일의 만료가 이미 지났으면(그래서 물은 것이다) 파일 값은 틀린 것이라 쓰지 않는다 —
+   지난 값을 이어 적으면 호출마다 발급한다.
 4. 사용 중 본문 `msg_cd` 가 DEAD_CODES 면 호출부는 그 토큰을 `dead=` 로 넘겨 한 번만 다시 부른다.
    파일의 토큰이 이미 다른 것으로 바뀌어 있으면 발급하지 않고 그것을 준다.
 5. 발급은 파일 잠금(flock)으로 한 번에 한 곳만 한다. 쓰기는 임시 파일 → 바꿔치기,
@@ -25,8 +27,8 @@
 - `token.lock`  — 발급 잠금용 빈 파일
 - `issue.log`   — tokenP 한 번에 한 줄(= 알림톡 장부). 토큰은 sha256 앞 8자리만 적는다.
 - `token.fail`  — 직전 발급 시도가 실패로 끝난 표지(1분 제한 두 번 · 죽었다는 토큰을 다시 받음).
-                   잠금을 기다리던 쪽은 이것을 보고 다시 묻지 않는다
-                   (동시 호출이 알림톡·대기를 곱하지 않게).
+                   잠금을 기다리던 쪽과 그 뒤 잠깐(1분 제한 65초 · 같은 토큰 600초) 안에 오는
+                   호출은 다시 묻지 않고 바로 실패한다(동시 호출이 알림톡·대기를 곱하지 않게).
 """
 from __future__ import annotations
 
@@ -162,7 +164,10 @@ def _refuse_if_just_failed(d: str, dead: str | None) -> None:
 
 
 def _mark_failed(d: str, why: str, tok8: str) -> None:
-    _write_json(d, os.path.join(d, "token.fail"), {"at": _now(), "why": why, "tok": tok8})
+    try:
+        _write_json(d, os.path.join(d, "token.fail"), {"at": _now(), "why": why, "tok": tok8})
+    except OSError:
+        pass                                 # 표지는 덤 — 못 써도 원래 예외를 그대로 올린다
 
 
 def _usable(rec: dict | None, dead: str | None) -> str | None:
@@ -231,7 +236,7 @@ def _store(d: str, path: str, rec: dict | None, body: dict, dead: str | None) ->
         exp = lo
         warn = " WARN=kis_exp_out_of_range(saved=now+18h)"
     same = rec is not None and rec["token"] == new
-    if same:
+    if same and rec["exp"] - REFRESH_BEFORE > now:
         exp = min(exp, rec["exp"])
     _log(d, f"result={'same' if same else 'new'} tok={h} kis_exp={kis_raw!r} "
             f"saved_exp={_iso_kst(exp)}{warn}")    # 장부 먼저 — 쓰기가 실패해도 발급은 남는다

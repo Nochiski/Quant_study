@@ -594,3 +594,28 @@ def test_deleted_cwd_still_saves_token(fake, tdir, clock, monkeypatch):
     tok = kis_token.get_token(KEY, SECRET, base_url=fake.base)
     assert saved(tdir)["access_token"] == tok
     assert saved(tdir)["by"] == "scripts/relative.py"
+
+
+def test_same_token_with_stale_file_expiry_uses_kis_value(fake, tdir, clock):
+    """파일엔 지난 만료로 적힌 A 를 KIS 가 같은 A 로 다시 주면(6시간 안) KIS 값을 쓴다.
+    지난 파일 값을 이어 적으면 호출마다 발급한다(2차 검토 12-08)."""
+    fake.seed("tok-A", T0 - 1 * H)                # KIS 기준 실제 만료 T0+23h
+    write_file(tdir, "tok-A", T0 - 60)            # 파일은 이미 지났다고 적음(손으로 적은 값·시계 튐)
+    assert kis_token.get_token(KEY, SECRET, base_url=fake.base) == "tok-A"
+    assert saved_exp(tdir) == T0 + 23 * H
+    assert "result=same" in log_lines(tdir)[0]
+    for _ in range(3):
+        kis_token.get_token(KEY, SECRET, base_url=fake.base)
+    assert fake.token_calls == 1
+
+
+def test_rate_limit_marker_write_failure_keeps_rate_limited(fake, tdir, clock, monkeypatch):
+    """1분 제한 표지를 못 써도 호출부는 RateLimited 를 받는다(TokenError 로 바뀌지 않는다)."""
+    fake.rate_limit_next = 5
+
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(kis_token, "_write_json", broken)
+    with pytest.raises(kis_token.RateLimited):
+        kis_token.get_token(KEY, SECRET, base_url=fake.base)

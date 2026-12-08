@@ -152,6 +152,7 @@ def call(url: str, tr: str, params: Mapping[str, str], out_key: str, label: str,
     # 자격증명이 없어도 --help·계획 출력은 살아 있어야 하므로 콜 직전에만 끌어온다.
     import api
     from backfill_kis import QUOTA_RETRY, RETRY_BASE, RETRY_MAX, classify, normalize
+    from shared_kis import kis_token
 
     n_calls = 0
     token_retried = False
@@ -160,10 +161,15 @@ def call(url: str, tr: str, params: Mapping[str, str], out_key: str, label: str,
     for attempt in range(RETRY_MAX + 1):
         body: object = None
         status: int | None = 200
+        token_err: str | None = None
         try:
             body = api.kis(url, tr, dict(params))
         except Exception as e:  # noqa: BLE001  # reason: 네트워크·JSON 예외는 재시도 대상 — classify(None, ...) 의 'retry/exc' 규약으로 흡수한다
             status, body = None, None
+            # 토큰을 못 받음(공용 모듈) — 재시도를 다 써도 계속이면 아래에서 verdict='token' 으로 올린다.
+            # 1분 제한은 표지(65초)가 재시도 대기 합(45초)보다 길어 다음 종목에서 풀리므로 뺀다
+            if isinstance(e, kis_token.TokenError) and not isinstance(e, kis_token.RateLimited):
+                token_err = type(e).__name__
             print(f"    ! 콜 실패 — {label} {type(e).__name__}: {str(e)[:90]}")
         n_calls += 1
         if status is None or isinstance(body, dict):
@@ -206,6 +212,9 @@ def call(url: str, tr: str, params: Mapping[str, str], out_key: str, label: str,
             print(f"    · {code} 재시도 {attempt + 1}/{cap} — {wait:.0f}초 ({label})")
             time.sleep(wait)
             continue
+        if token_err:                                  # 재시도를 다 써도 토큰을 못 받았다 — 조용히 넘기지 않고 멈춘다
+            print(f"    ✖ 토큰 못 받음({token_err}) — {label} 콜 {n_calls}회")
+            return CallOutcome("token", token_err, (), n_calls, transient_wait_s)
         if verdict == "error":
             print(f"    ✖ 콜 오류 {code} — {label} 콜 {n_calls}회 msg1={msg!r}")
         return CallOutcome(verdict, code, (), n_calls, transient_wait_s)

@@ -125,3 +125,38 @@ def test_t8_token_error_has_no_secrets(ql, monkeypatch):
     msg = str(ei.value)
     assert t.KEY not in msg and t.SECRET not in msg and "s3cret" not in msg
     assert ql.api._kis_tok is None
+
+
+def test_t8_reissue_returning_the_dead_token_stops_the_run(ql):
+    """kis_daily.call — 재발급이 죽은 토큰을 그대로 다시 주면(6시간 안 재요청) 재시도를 다 쓴 뒤
+    `retry` 가 아니라 verdict='token' 으로 올려 실행을 멈춘다(독립 검토 G5 #2). 발급은 그 1번뿐이다
+    (재시도는 공용 모듈의 같은 토큰 600초 표지에 막혀 KIS 에 다시 묻지 않는다)."""
+    from daily import kis_daily
+
+    ql.fake.seed("ql-X", t.T0 - 1 * H)                    # 1시간 전 발급 — tokenP 는 6시간 안이라 X 를 다시 준다
+    ql.fake.revoked.add("ql-X")                           # 그런데 시세 조회는 X 를 죽었다고 한다(EGW00123)
+    t.write_file(ql.tdir, "ql-X", t.T0 + 23 * H)
+    out = kis_daily.call(_CREDIT_URL, "FHPST04760000", {"FID_INPUT_ISCD": "005930"}, "output", "t8")
+    assert (out.verdict, out.code) == ("token", "TokenError")
+    assert ql.fake.token_calls == 1
+
+
+def test_t8_one_transient_issue_failure_is_retried(ql, monkeypatch):
+    """kis_daily.call — 발급이 한 번 일시 실패(503)해도 전처럼 재시도로 받아 이어 간다(독립 검토 G5 2차 #1).
+
+    토큰 실패로 멈추는 것은 재시도를 다 써도 토큰을 못 받을 때뿐이다.
+    """
+    from daily import kis_daily
+
+    plain = ql.fake.token_p
+    tries = {"n": 0}
+
+    def flaky():
+        tries["n"] += 1
+        if tries["n"] == 1:
+            return 503, {"error_code": "EGW00500", "error_description": "일시 오류"}
+        return plain()
+
+    monkeypatch.setattr(ql.fake, "token_p", flaky)        # 공용 파일 비어 있음 → 발급 필요
+    out = kis_daily.call(_CREDIT_URL, "FHPST04760000", {"FID_INPUT_ISCD": "005930"}, "output", "t8")
+    assert out.verdict == "ok" and tries["n"] == 2

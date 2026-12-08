@@ -293,7 +293,8 @@ class Flags:
 
 def test_prepare_skips_a_flagged_candidate_and_fills_the_next_rank() -> None:
     # 2026-12-07 사용자 결정: 투자경고 등 매수를 막는 표시가 붙은 후보는 건너뛰고 다음 순위를 산다.
-    # 들고 있는 종목의 표시는 보지 않는다(파는 규칙은 그대로). 막지 않는 표시(투자주의)는 산다.
+    # 들고 있는 종목의 표시는 보지 않는다(파는 규칙은 그대로). 한도가 막지 않는 표시는 산다 —
+    # 여기서는 시험 한도(배포 한도와 다르다)가 막지 않는 투자주의다.
     warning, caution = SecurityFlag.INVESTMENT_WARNING, SecurityFlag.CAUTION
     flags = Flags(
         {

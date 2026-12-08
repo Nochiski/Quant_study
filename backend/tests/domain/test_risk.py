@@ -301,7 +301,8 @@ def test_blocked_flags_stop_buys_and_let_sells_through(flag: SecurityFlag) -> No
     )
 
 
-def test_caution_flags_are_recorded_but_do_not_stop_a_buy() -> None:
+def test_a_flag_outside_the_blocked_list_is_recorded_but_does_not_stop_a_buy() -> None:
+    # 시험 한도(PAYLOAD, 배포 한도와 다르다)의 막는 목록 밖 표시
     check = check_order("buy", 10_000, _status(SecurityFlag.OVERHEATED), NINE_TEN, LIMITS)
     assert check.verdict is OrderVerdict.ALLOW and check.notes
 

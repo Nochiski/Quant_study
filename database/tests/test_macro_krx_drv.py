@@ -309,6 +309,16 @@ def test_a_call_that_succeeds_after_a_retry_counts_both_attempts(con: sqlite3.Co
     assert importlib.import_module("backfill_krx").SESS is sess         # 세려고 바꿔 끼운 세션은 끝나면 되돌린다
 
 
+def test_a_call_that_does_not_go_through_the_session_still_counts_one(
+        con: sqlite3.Connection, krx_db: Path, sess: KrxSession, now, monkeypatch: pytest.MonkeyPatch) -> None:
+    """요청 수는 `backfill_krx.SESS` 로 센다 — 정본이 그 세션을 안 쓰게 바뀌면 0콜로 세어 하루 예산이 꺼진다."""
+    monkeypatch.setattr(importlib.import_module("backfill_krx"), "call", lambda path, d: (KRX_ROWS[path](d), "ok"))
+    tally = _run(con, krx_db, now)
+
+    assert (tally.ok, tally.n_calls, sess.seen) == (6, 6, [])
+    assert store.calls_today(con, krx_drv.SOURCE, now()) == 6
+
+
 def test_day_budget_is_not_exceeded_when_calls_retry(con: sqlite3.Connection, krx_db: Path, sess: KrxSession, now,
                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(krx_drv, "DAY_BUDGET", 5)

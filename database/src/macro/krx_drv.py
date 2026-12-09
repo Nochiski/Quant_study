@@ -136,7 +136,7 @@ def run(con: sqlite3.Connection, ctx: store.RunContext, *, krx_db: Path, frm: st
             t0 = time.monotonic()
             sent = sess.n
             rows, verdict = krx.call(ep.path, day)
-            n_calls = sess.n - sent
+            n_calls = max(1, sess.n - sent)  # 정본이 이 세션을 거치지 않게 바뀌어도 콜마다 1 은 센다 — 0 이면 하루 예산이 꺼진다
             status, note, n_new = verdict, "", 0
             if verdict == "ok" and rows:
                 try:

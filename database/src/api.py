@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import threading
 import time
 import warnings
 
@@ -135,6 +136,20 @@ def _kw_token(force=False):
     _write_token_cache(_KW_CACHE, {"token": _kw_tok, "exp": exp, "t": time.time()})
     return _kw_tok
 
+_kw_tls = threading.local()
+
+def _kw_session():
+    """이 스레드의 키움 연결 유지 세션.
+
+    콜마다 새 연결을 열면 키움 앞단이 그 일부를 4.05초 뒤 응답 없이 닫는다(2026-12-04~). 12-09 실측: 새 연결
+    300콜 중 13회 끊김 · 연결 유지 458콜 중 0회. 키움은 연결 하나에 100콜까지 받고 닫으며, 그 뒤 재연결은
+    requests 가 한다. 스레드마다 따로 두는 것은 저녁 수집이 TR 두 개를 스레드 둘로 부르기 때문이다.
+    """
+    s = getattr(_kw_tls, "session", None)
+    if s is None:
+        s = _kw_tls.session = requests.Session()
+    return s
+
 def kiwoom(api_id, url, body, cont=None, next_key=None):
     """반환: (json, headers)
 
@@ -147,7 +162,7 @@ def kiwoom(api_id, url, body, cont=None, next_key=None):
              "authorization": f"Bearer {_kw_token()}", "api-id": api_id}
         if cont: h["cont-yn"] = cont
         if next_key: h["next-key"] = next_key
-        r = requests.post(f"{KW_BASE}{url}", json=body, headers=h, timeout=30)
+        r = _kw_session().post(f"{KW_BASE}{url}", json=body, headers=h, timeout=30)
         time.sleep(0.25)
         try:
             return r.json(), r.headers

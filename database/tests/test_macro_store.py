@@ -63,9 +63,9 @@ def test_snapshot_keeps_every_response_row_where_the_old_key_drops_them(
     assert _old_key_count(tmp_path, rows) == n_old < len(rows)
 
     ctx = _ctx(con)
-    n_new = store.store_snapshot(con, table, BAS_DD, rows, ctx=ctx, fetched_at=ctx.now(), backfill=False)
+    stored = store.store_snapshot(con, table, BAS_DD, rows, ctx=ctx, fetched_at=ctx.now(), backfill=False)
 
-    assert n_new == len(rows)
+    assert stored.n_new == len(rows)
     assert _n(con, table.name, "bas_dd_req=?", (BAS_DD,)) == len(rows)
     # 같은 종목코드의 두 행이 둘 다 남는다 — 세션을 가릴 칸이 없는 쌍도
     per_code = dict(con.execute(f"SELECT ISU_CD, count(*) FROM {table.name} GROUP BY 1").fetchall())
@@ -92,7 +92,7 @@ def test_snapshot_with_the_same_content_adds_no_version_even_when_reordered(con:
     store.store_snapshot(con, krx_drv.FUT, BAS_DD, fut_rows(), ctx=ctx, fetched_at=ctx.now(), backfill=False)
     again = store.store_snapshot(con, krx_drv.FUT, BAS_DD, list(reversed(fut_rows())), ctx=ctx,
                                  fetched_at=ctx.now(), backfill=False)
-    assert again == 0
+    assert (again.n_new, again.shrunk) == (0, False)
     assert _n(con, "krx_drv_fut_bydd_trd") == len(fut_rows())
 
 
@@ -103,14 +103,28 @@ def test_snapshot_with_changed_content_is_a_new_version_and_keeps_the_old_one(co
     revised = fut_rows()
     revised[1]["SETL_PRC"] = "100.55"
     second_at = ctx.now()
-    n_new = store.store_snapshot(con, krx_drv.FUT, BAS_DD, revised, ctx=ctx, fetched_at=second_at, backfill=False)
+    stored = store.store_snapshot(con, krx_drv.FUT, BAS_DD, revised, ctx=ctx, fetched_at=second_at, backfill=False)
 
-    assert n_new == len(revised)
+    assert (stored.n_new, stored.shrunk) == (len(revised), False)
     by_version = dict(con.execute("SELECT fetched_at_utc, count(*) FROM krx_drv_fut_bydd_trd GROUP BY 1").fetchall())
     assert by_version == {first_at: len(revised), second_at: len(revised)}
     setl = con.execute("SELECT fetched_at_utc, SETL_PRC FROM krx_drv_fut_bydd_trd WHERE row_no=1 "
                        "ORDER BY fetched_at_utc").fetchall()
     assert setl == [(first_at, "100.50"), (second_at, "100.55")]
+
+
+def test_snapshot_with_fewer_rows_than_the_latest_version_is_stored_and_flagged(con: sqlite3.Connection) -> None:
+    ctx = _ctx(con)
+    full = fut_rows()
+    first = store.store_snapshot(con, krx_drv.FUT, BAS_DD, full, ctx=ctx, fetched_at=ctx.now(), backfill=False)
+    part_at = ctx.now()
+    part = store.store_snapshot(con, krx_drv.FUT, BAS_DD, full[:4], ctx=ctx, fetched_at=part_at, backfill=False)
+
+    assert (first.n_new, first.n_before, first.shrunk) == (6, 0, False)
+    assert (part.n_new, part.n_before, part.shrunk) == (4, 6, True)
+    assert _n(con, "krx_drv_fut_bydd_trd", "fetched_at_utc=?", (part_at,)) == 4      # 받은 것은 버리지 않는다
+    back = store.store_snapshot(con, krx_drv.FUT, BAS_DD, full, ctx=ctx, fetched_at=ctx.now(), backfill=False)
+    assert (back.n_new, back.n_before, back.shrunk) == (6, 4, False)                # 늘어난 것은 표시하지 않는다
 
 
 @pytest.mark.parametrize("mutate", [

@@ -111,7 +111,7 @@ def test_a_page_shorter_than_100_rows_does_not_end_the_walk(con: sqlite3.Connect
     # 서버가 100행보다 적게 잘라 줘도(실제 한도는 문서에 없다) 그 앞을 더 본다 — 행 수로 끝을 판정하면 10-06 이 빠진다
     server.values = {SPX: {"20261117": "1", "20261118": "2", "20261119": "3", "20261006": "0"}}
     server.cap = 3
-    _run(con, now, [SPX], frm="20261001")
+    _run(con, now, [SPX], backfill=True, frm="20261001")
     assert [(d1, d2) for _, d1, d2 in server.seen] == [("20261001", "20261120"), ("20261001", "20261116"),
                                                       ("20261001", "20261005")]
     assert [d for d, _, _ in _stored(con, SPX)] == ["20261006", "20261117", "20261118", "20261119"]

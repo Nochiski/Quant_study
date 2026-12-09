@@ -6,7 +6,9 @@
              받은 시각이 가장 늦은 판본이다.
              · `SnapshotTable`(KRX 파생 — 한 콜이 그날 전체): 판본 단위 = (요청 날짜, 받은 시각)의 응답 전체. 행은 응답
                순서(`row_no`)로 구분한다. 종목코드를 키로 쓰지 않는다 — 주간 · 야간 행이 같은 `ISU_CD` 로 오고(DEFECT-M1),
-               코스닥150 위클리 옵션은 종목명까지 같아 세션을 가릴 칸이 없다.
+               코스닥150 위클리 옵션은 종목명까지 같아 세션을 가릴 칸이 없다. 새 판본의 행이 직전 판본보다 적으면
+               `SnapshotCount.shrunk` 로 알린다(일부만 온 응답일 수 있다 — 저장은 하고 호출부가 실패로 남긴다). 처음 받은
+               응답이 일부뿐인 경우는 견줄 판본이 없어 가리지 못한다.
              · `SeriesTable`(ECOS · KIS — 계열 · 날짜마다 한 행): 판본 단위 = (계열, 날짜, 받은 시각).
   백필 표시  `is_backfill=0` 은 '앞선 실시간 실행이 이 계열을 이미 들여다봤고, 그 뒤에 새로 보인 값'이라는 뜻이다 — 그때만
              받은 시각이 공개 시각의 상한이 된다. `--backfill` 실행과, 계열을 처음 들여다본 실시간 실행이 넣은 행은 1 이다
@@ -39,7 +41,7 @@ _INGEST_INDEX = "CREATE INDEX IF NOT EXISTS ingest_log_series ON ingest_log (sou
 
 
 class ShapeError(ValueError):
-    """응답 모양이 기대와 다르다 — 그 수집 단위는 한 행도 저장하지 않고 실패로 둔다."""
+    """응답 모양이 기대와 다르다 — 그 저장 호출(KRX 는 그날 응답 전체, ECOS 는 항목, KIS 는 쪽 하나)은 한 행도 넣지 않는다."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,16 @@ class RunContext:
 
     def now(self) -> str:
         return self.clock().strftime(TS_FORMAT)
+
+
+@dataclass(frozen=True)
+class SnapshotCount:
+    n_new: int                           # 새 판본으로 들어간 행(직전 판본과 내용이 같으면 0)
+    n_before: int                        # 직전 판본의 행 수(처음 받은 날이면 0)
+
+    @property
+    def shrunk(self) -> bool:
+        return 0 < self.n_new < self.n_before
 
 
 @dataclass(frozen=True)
@@ -169,8 +181,8 @@ def _columns_sql(columns: tuple[str, ...]) -> str:
 
 def store_snapshot(con: sqlite3.Connection, table: SnapshotTable, bas_dd: str,
                    rows: Sequence[Mapping[str, object]], *, ctx: RunContext, fetched_at: str,
-                   backfill: bool) -> int:
-    """그날 응답 전체를 한 판본으로 저장한다. 반환 = 새로 들어간 행 수(직전 판본과 내용이 같으면 0).
+                   backfill: bool) -> SnapshotCount:
+    """그날 응답 전체를 한 판본으로 저장한다. 직전 판본과 내용이 같으면 넣지 않는다(`n_new=0`).
 
     행 순서만 다른 응답은 같은 내용으로 본다. 커밋은 호출부가 한다.
     """
@@ -188,17 +200,18 @@ def store_snapshot(con: sqlite3.Connection, table: SnapshotTable, bas_dd: str,
         f"SELECT {cols} FROM {table.name} WHERE bas_dd_req=? AND fetched_at_utc="
         f"(SELECT MAX(fetched_at_utc) FROM {table.name} WHERE bas_dd_req=?)", (bas_dd, bas_dd)).fetchall()
     if sorted(_hash(p) for p in latest) == sorted(_hash(p) for p in payloads):
-        return 0
+        return SnapshotCount(0, len(latest))
     con.executemany(
         f"INSERT INTO {table.name} ({cols}, bas_dd_req, row_no, fetched_at_utc, run_id, is_backfill) "
         f"VALUES ({', '.join('?' * (len(table.columns) + 5))})",
         [(*p, bas_dd, i, fetched_at, ctx.run_id, int(backfill)) for i, p in enumerate(payloads)])
     stored = con.execute(f"SELECT count(*) FROM {table.name} WHERE bas_dd_req=? AND fetched_at_utc=?",
                          (bas_dd, fetched_at)).fetchone()[0]
-    if stored != len(payloads):          # 응답 행 수 = 원장 행 수(DEFECT-M1 의 성공 기준)
+    # 방어용 — 지금 키(응답 순서)와 INSERT 로는 늘 같다. 키 · 삽입 방식이 바뀌어 행이 덮어써지면(DEFECT-M1) 여기서 멈춘다
+    if stored != len(payloads):
         raise RuntimeError(f"{table.name} 저장 행 수가 응답과 다르다: bas_dd={bas_dd} response={len(payloads)} "
                            f"stored={stored}")
-    return len(payloads)
+    return SnapshotCount(len(payloads), len(latest))
 
 
 def store_versions(con: sqlite3.Connection, table: SeriesTable, series: str,

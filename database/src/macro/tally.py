@@ -40,11 +40,19 @@ def wanted(series: str, only: Sequence[str]) -> bool:
 
 def window(now: dt.datetime, frm: str | None, to: str | None, *, backfill: bool,
            backfill_from: str) -> tuple[str, str]:
-    """조회 구간 (d1, d2) — YYYYMMDD, 날짜는 KST. 끝은 `to`(없으면 오늘), 시작은 실시간이면 끝에서 `LIVE_DAYS` 일 앞,
-    백필이면 `backfill_from` 이다."""
-    d2 = to or now.astimezone(KST).strftime("%Y%m%d")
-    end = dt.datetime.strptime(d2, "%Y%m%d").date()  # noqa: DTZ007  # reason: 날짜만 쓴다
-    d1 = frm or (backfill_from if backfill else (end - dt.timedelta(days=LIVE_DAYS)).strftime("%Y%m%d"))
+    """조회 구간 (d1, d2) — YYYYMMDD, 날짜는 KST. 끝은 `to`(없으면 오늘), 시작은 `frm`(없으면 실시간은 `LIVE_DAYS` 일 전,
+    백필은 `backfill_from`)이다.
+
+    실시간 실행은 최근 `LIVE_DAYS` 일 안에서만 받는다. 더 이른 날짜를 실시간 실행이 받으면 그 소급분이 `is_backfill=0`
+    (받은 시각이 공개 시각의 상한)으로 들어간다 — 옛 구간은 `--backfill` 로만 받는다.
+    """
+    today = now.astimezone(KST).date()
+    live_from = (today - dt.timedelta(days=LIVE_DAYS)).strftime("%Y%m%d")
+    d2 = to or today.strftime("%Y%m%d")
+    d1 = frm or (backfill_from if backfill else live_from)
+    if not backfill and min(d1, d2) < live_from:
+        raise ValueError(f"실시간 실행은 최근 {LIVE_DAYS}일({live_from}~)만 받는다 — 더 이른 구간은 --backfill 로 받는다: "
+                         f"from={d1} to={d2}")
     if d1 > d2:
         raise ValueError(f"조회 구간이 뒤집혔다: from={d1} to={d2}")
     return d1, d2

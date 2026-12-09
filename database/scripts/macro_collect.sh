@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 매크로 원장 수집 래퍼(N-78) — 대상 고르기 · 수집 · 저장은 `python -m macro.collect` 한 곳이고 인자를 그대로 넘긴다.
 #   사용: scripts/macro_collect.sh [--source ecos,krx,kis] [--only 무늬] [--from YYYYMMDD] [--to YYYYMMDD]
-#                                  [--backfill] [--refetch] [--plan] [--db 경로]
+#                                  [--backfill] [--refetch] [--plan] [--db 경로] [--krx-db 경로]
 #   크론은 아직 없다 — 등록 시각은 도착 시각 관측 뒤에 정한다(계획 docs/plans/2026-11-20-macro-stage1.md 관문 G6).
 #   자기 락만 비대기로 잡는다(쥐고 있으면 rc 3). 원장 락(scripts/raw_lock.sh)은 잡지도 기다리지도 않는다 — macro.db 는
 #   원장 체인이 쓰지 않는 파일이고, 매크로 수집이 equity 체인의 성패 · 시각에 영향을 주지 않게 한다.

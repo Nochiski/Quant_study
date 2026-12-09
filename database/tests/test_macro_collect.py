@@ -153,6 +153,8 @@ def test_plan_leaves_out_what_an_existing_file_already_has(world: World, capsys:
     ("--from", "20270101"),                          # 오늘보다 뒤
     ("--only", "N/SPX,817Y002/D/01020000"),          # 오타 — 맞는 계열이 없는 무늬
     ("--source", "krx", "--only", "N/SPX"),          # 고른 원천에 없는 계열
+    ("--from", "20261104"),                          # 실시간 실행인데 실시간 창(11-05~)보다 이르다 — --backfill 이 필요하다
+    ("--to", "20261001"),
 ])
 def test_bad_arguments_end_with_rc_2_before_anything_is_called(world: World, extra: tuple[str, ...]) -> None:
     with pytest.raises(SystemExit) as e:
@@ -168,10 +170,18 @@ def test_window_uses_the_kst_date_not_the_utc_date() -> None:
     assert window(late, None, None, backfill=False, backfill_from="20100104") == ("20261105", "20261120")
     assert window(late, None, None, backfill=True, backfill_from="20100104") == ("20100104", "20261120")
     assert window(late, "20261101", "20261110", backfill=True, backfill_from="20100104") == ("20261101", "20261110")
-    # 끝만 주면 그 끝에서 15일 앞부터다 — 오늘 기준으로 잡으면 지난 구간에서 시작이 끝보다 뒤가 된다
-    assert window(late, None, "20261001", backfill=False, backfill_from="20100104") == ("20260916", "20261001")
     with pytest.raises(ValueError, match="from=20261121 to=20261120"):
         window(late, "20261121", None, backfill=False, backfill_from="20100104")
+
+
+def test_a_live_run_cannot_reach_back_past_the_live_window() -> None:
+    """실시간 실행이 옛 구간을 받으면 소급분이 백필 표시 0(받은 시각이 공개 시각의 상한)으로 들어간다."""
+    now = dt.datetime(2026, 11, 20, 0, 0, tzinfo=dt.UTC)             # 실시간 창은 11-05~11-20
+    assert window(now, "20261105", "20261110", backfill=False, backfill_from="20100104") == ("20261105", "20261110")
+    for frm, to in (("20261104", None), ("20260601", None), (None, "20261001"), ("20261001", "20261002")):
+        with pytest.raises(ValueError, match="--backfill"):
+            window(now, frm, to, backfill=False, backfill_from="20100104")
+    assert window(now, "20260601", None, backfill=True, backfill_from="20100104") == ("20260601", "20261120")
 
 
 def test_default_paths_follow_ql_home(world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

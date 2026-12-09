@@ -144,8 +144,34 @@ def test_empty_response_long_after_publication_is_a_failure_not_pending(
     tally = _run(con, krx_db, now)
 
     assert (tally.ok, tally.pending, tally.failed, tally.clean) == (6, 0, 6, False)
-    assert tally.stopped == ""                                           # 빈 응답은 연속 실패로 세지 않는다 — 뒤 날짜를 계속 받는다
+    assert tally.stopped == ""                                           # 빈 날 몇 개로는 멈추지 않는다 — 뒤 날짜를 계속 받는다
     assert {(r[1], r[2]) for r in _log(con) if r[1] in old} == {(d, "empty") for d in old}
+
+
+def test_many_empty_responses_in_a_row_stop_the_run(con: sqlite3.Connection, krx_db: Path, sess: KrxSession, now,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """KRX 가 빈 본문만 주는 동안 남은 날짜를 전부 두드리면 하루 예산을 다 쓴다."""
+    monkeypatch.setattr(krx_drv, "EMPTY_STREAK", 4)
+    old = ["20261109", "20261110", "20261111"]
+    make_krx_ledger(krx_db, ok=old)
+    sess.book = lambda _path, _d: (200, [])
+    tally = _run(con, krx_db, now)
+
+    assert len(sess.seen) == 4 and "빈 응답" in tally.stopped and not tally.clean
+    assert (tally.failed, tally.skipped) == (4, 5 * len(PATHS) - 4)
+
+
+def test_an_endpoint_that_stays_empty_does_not_stop_the_others(con: sqlite3.Connection, krx_db: Path,
+                                                               sess: KrxSession, now,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(krx_drv, "EMPTY_STREAK", 3)
+    old = ["20261109", "20261110", "20261111", "20261112"]
+    make_krx_ledger(krx_db, ok=old)
+    sess.book = lambda path, d: (200, [] if path == "drv/opt_bydd_trd" and d in old else KRX_ROWS[path](d))
+    tally = _run(con, krx_db, now)
+
+    # 빈 응답 4건 사이마다 받은 날이 끼어 있다 — 한 종류가 오래 비어도 나머지는 끝까지 받는다
+    assert (tally.ok, tally.failed, tally.stopped) == (6 * len(PATHS) - 4, 4, "")
 
 
 # ── 다시 받기(--refetch) ────────────────────────────────────────────────────────
@@ -175,6 +201,31 @@ def test_refetch_with_changed_content_adds_a_version_and_keeps_the_old_one(
                            "ORDER BY fetched_at_utc", (D2,)).fetchall()
     # 옛 판본이 남고, 앞선 실시간 실행이 본 뒤에 바뀐 판본이라 백필 표시가 0 이다
     assert versions == [("100.50", 1), ("100.55", 0)]
+
+
+def test_refetch_that_returns_fewer_rows_is_kept_but_reported_as_a_failure(
+        con: sqlite3.Connection, krx_db: Path, sess: KrxSession, now) -> None:
+    """일부만 온 응답이 ok 로 가장 늦은 판본이 되면, 그날 종목 일부가 빠진 것을 아무도 모른다."""
+    _run(con, krx_db, now)
+    n = N_ROWS["drv/fut_bydd_trd"]
+    partial = {"on": True}
+
+    def book(path: str, d: str) -> tuple[int, object]:
+        rows = KRX_ROWS[path](d)
+        return 200, rows[:4] if partial["on"] and (path, d) == ("drv/fut_bydd_trd", D2) else rows
+    sess.book = book
+    again = _run(con, krx_db, now, refetch=True)
+
+    assert (again.ok, again.failed, again.clean) == (5, 1, False)
+    status, note = con.execute("SELECT status, note FROM ingest_log WHERE series='drv/fut_bydd_trd' AND req_from=? "
+                               "ORDER BY id DESC LIMIT 1", (D2,)).fetchone()
+    assert status == "shrunk" and "rows=4" in note and f"previous={n}" in note
+    # 받은 것은 버리지 않는다 — 줄어든 판본과 옛 판본이 둘 다 남는다
+    assert _count(con, "krx_drv_fut_bydd_trd", "bas_dd_req=?", (D2,)) == n + 4
+
+    partial["on"] = False
+    whole = _run(con, krx_db, now, refetch=True)                          # 다시 전부 오면 그 판본이 지금 값이 된다
+    assert (whole.failed, whole.n_new, whole.clean) == (0, n, True)
 
 
 def test_backfill_run_marks_rows_even_after_a_live_run_has_watched(con: sqlite3.Connection, krx_db: Path,
@@ -234,10 +285,43 @@ def test_repeated_failures_stop_the_run_and_count_every_attempt(con: sqlite3.Con
     assert tally.n_calls == len(sess.seen) == krx_drv.ABORT_STREAK * importlib.import_module("backfill_krx").MAX_RETRY
 
 
+def _fails_first() -> Callable[[str, str], tuple[int, object]]:
+    """(엔드포인트, 날짜)마다 첫 시도는 503, 다음 시도는 정상 응답."""
+    tried: set[tuple[str, str]] = set()
+
+    def book(path: str, d: str) -> tuple[int, object]:
+        first = (path, d) not in tried
+        tried.add((path, d))
+        return (503, None) if first else (200, KRX_ROWS[path](d))
+    return book
+
+
+def test_a_call_that_succeeds_after_a_retry_counts_both_attempts(con: sqlite3.Connection, krx_db: Path,
+                                                                 sess: KrxSession, now) -> None:
+    """`backfill_krx.call` 은 안에서 다시 부르고 ok 만 돌려준다 — 1콜로 세면 하루 예산이 실제보다 적게 찬다."""
+    sess.book = _fails_first()
+    tally = _run(con, krx_db, now)
+
+    assert (tally.ok, tally.clean) == (6, True)
+    assert tally.n_calls == len(sess.seen) == 12
+    assert {r[3] for r in _log(con)} == {2}
+    assert store.calls_today(con, krx_drv.SOURCE, now()) == 12
+    assert importlib.import_module("backfill_krx").SESS is sess         # 세려고 바꿔 끼운 세션은 끝나면 되돌린다
+
+
+def test_day_budget_is_not_exceeded_when_calls_retry(con: sqlite3.Connection, krx_db: Path, sess: KrxSession, now,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(krx_drv, "DAY_BUDGET", 5)
+    sess.book = _fails_first()
+    tally = _run(con, krx_db, now)
+    assert len(sess.seen) <= 5 and "하루 예산" in tally.stopped
+
+
 def test_day_budget_stops_the_run_and_carries_over_the_kst_day(con: sqlite3.Connection, krx_db: Path,
                                                                sess: KrxSession,
                                                                monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(krx_drv, "DAY_BUDGET", 4)
+    # 4콜까지 — 한 콜이 재시도로 쓸 수 있는 몫(`MAX_RETRY`)이 남아 있을 때만 부른다
+    monkeypatch.setattr(krx_drv, "DAY_BUDGET", 3 + importlib.import_module("backfill_krx").MAX_RETRY)
     today = clock(dt.datetime(2026, 11, 20, 1, 0, tzinfo=dt.UTC))        # 11-20 10:00 KST
     first = _run(con, krx_db, today)
     assert (first.ok, first.n_calls, first.skipped, first.clean) == (4, 4, 2, False)

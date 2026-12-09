@@ -250,7 +250,7 @@ def test_a_row_with_an_unknown_column_stores_nothing_for_that_item(con: sqlite3.
 
 def test_day_budget_stops_before_the_next_item(con: sqlite3.Connection, server: EcosServer, now,
                                                monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ecos, "DAY_BUDGET", 2)
+    monkeypatch.setattr(ecos, "DAY_BUDGET", 1 + ecos.RETRY)        # 2콜까지 — 한 콜의 재시도 몫이 남아 있을 때만 부른다
     first = _run(con, now, THREE)
     assert (first.ok, first.n_calls, first.skipped, first.clean) == (2, 2, 1, False)
     assert "하루 예산" in first.stopped
@@ -262,11 +262,25 @@ def test_day_budget_stops_before_the_next_item(con: sqlite3.Connection, server: 
 
 def test_day_budget_reached_mid_item_discards_the_pages_received_so_far(
         con: sqlite3.Connection, server: EcosServer, now, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ecos, "DAY_BUDGET", 2)
+    monkeypatch.setattr(ecos, "DAY_BUDGET", 1 + ecos.RETRY)
     server.cap = 1                                                 # 4행 = 4콜이 필요하다
     tally = _run(con, now, [RATE_3Y], backfill=True)
     assert (tally.ok, tally.failed, tally.n_calls) == (0, 1, 2)
     assert _stored(con, RATE_3Y) == [] and _log(con)[0][3] == "budget"
+
+
+def test_day_budget_leaves_room_for_the_retries_of_one_call(con: sqlite3.Connection, server: EcosServer,
+                                                            now) -> None:
+    """쪽 하나가 재시도로 `RETRY` 콜까지 쓴다 — 남은 예산이 그보다 적은데 부르면 하루 예산을 넘는다."""
+    seed = store.start_run(con, backfill=False, args="seed", clock=now)
+    with con:
+        store.log(con, seed, source=ecos.SOURCE, series="seed", req_from="x", req_to="x",
+                  n_calls=ecos.DAY_BUDGET - 2, n_rows=0, n_new=0, status="ok", backfill=True)
+    server.fail = lambda _url: requests.ConnectionError("down")
+    tally = _run(con, now, [RATE_3Y])
+
+    assert server.seen == [] and "하루 예산" in tally.stopped
+    assert store.calls_today(con, ecos.SOURCE, now()) <= ecos.DAY_BUDGET
 
 
 def test_the_key_is_read_from_the_ledger_secret_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

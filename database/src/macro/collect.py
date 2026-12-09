@@ -2,12 +2,16 @@
 
   실시간(기본)   최근 15일을 받아 바뀐 행만 새 판본으로 쌓는다(ECOS 월 · 분기 항목은 매번 전 구간).
   `--backfill`   과거 구간을 받는다 — KRX 파생 · KIS 는 2010-01-04 부터, ECOS 일 항목은 전 구간. 넣는 행은 `is_backfill=1`.
-  `--from/--to`  조회 구간(YYYYMMDD, KST 날짜)을 직접 준다. 실시간에서 끝만 주면 그 끝에서 15일 앞부터다.
+  `--from/--to`  조회 구간(YYYYMMDD, KST 날짜)을 직접 준다. 실시간 실행에서는 최근 15일 안에서만 좁힐 수 있다 — 더 이른
+                 구간은 `--backfill` 과 함께 준다(실시간 실행이 받으면 소급분이 `is_backfill=0` 으로 들어간다).
   `--source`     ecos · krx · kis 가운데 고른다(쉼표). `--only` 는 계열 이름 무늬(쉼표, `fnmatch`)로 더 좁힌다 —
                  예: `--only '817Y002/D/010200000,N/SPX'`, ECOS 일 항목만 `--only '*/D/*'`.
-  `--refetch`    KRX 파생에서 이미 받은 날짜도 다시 부른다(내용이 같으면 새 판본을 만들지 않는다).
+  `--refetch`    KRX 파생에서 이미 받은 날짜도 다시 부른다(내용이 같으면 새 판본을 만들지 않는다). 이어 받기가 없다 —
+                 매번 구간의 처음부터 다시 부르므로 `--from/--to` 로 하루 예산 안 구간만 준다.
   `--plan`       부르지 않고 대상 · 콜 수만 찍는다. 파일도 만들지 않는다.
-  `--db`         원장 경로(기본 `$QL_HOME/data/raw/macro.db`). 관측 · 시험은 다른 경로로 돌린다.
+  `--db`         원장 경로(기본 `$QL_HOME/data/raw/macro.db`). 관측 · 시험은 다른 경로로 돌린다. 하루 예산은 이 파일의
+                 기록으로 세므로 파일마다 따로다 — 같은 날 두 파일로 돌리면 각자 예산을 쓴다.
+  `--krx-db`     KRX 파생의 거래일을 읽을 원장 KRX 경로(기본 `$QL_HOME/data/raw/krx.db`, 읽기 전용).
 
 원천끼리는 격리한다 — 하나가 예외로 죽어도 나머지는 끝까지 간다. 마지막 줄이 실행 요약이다(래퍼가 알림 본문으로 쓴다).
 종료코드: 0 전부 받음 · 5 못 받은 단위가 있거나 중간에 멈춤(래퍼가 warn) · 1 예상 밖 예외 · 2 인자 오류.
@@ -24,7 +28,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from macro import ecos, kis_ovs, krx_drv, store
-from macro.tally import Tally, wanted
+from macro.tally import Tally, wanted, window
 
 SOURCES = ("ecos", "krx", "kis")
 
@@ -61,8 +65,11 @@ def main(argv: Sequence[str] | None = None, clock: Callable[[], dt.datetime] | N
     db = Path(a.db) if a.db else base / "data" / "raw" / "macro.db"
     krx_db = Path(a.krx_db) if a.krx_db else base / "data" / "raw" / "krx.db"
     clock = clock or (lambda: dt.datetime.now(dt.UTC))
-    if (a.frm or "") > (a.to or clock().astimezone(store.KST).strftime("%Y%m%d")):
-        p.error(f"--from 이 --to(기본 오늘, KST)보다 뒤다: from={a.frm} to={a.to}")
+    try:
+        # 백필의 시작 날짜는 원천마다 달라 여기서는 가리지 않는다(가장 이른 값을 준다)
+        window(clock(), a.frm, a.to, backfill=a.backfill, backfill_from="00000000")
+    except ValueError as e:
+        p.error(str(e))
     series = {"ecos": [it.series for it in ecos.ITEMS], "krx": [e.path for e in krx_drv.ENDPOINTS],
               "kis": [c.series for c in kis_ovs.CODES]}
     unmatched = [pat for pat in only if not any(wanted(s, [pat]) for name in sources for s in series[name])]

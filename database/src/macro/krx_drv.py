@@ -4,13 +4,20 @@
              않는다 — 원장 KRX 수집이 끝난 날만 받으므로 앞 작업의 끝을 감지해 잇는 것과 같다(P9). `krx.db` 는 읽기만 한다.
   빈 응답    휴장이 아니라 `pending`(아직 공표 전 — KRX 는 T+1 08:00 KST 공표)이다. 다음 실행이 다시 부른다. 다만
              `PENDING_DAYS` 일이 지난 날의 빈 응답은 실패(`empty`)다 — 끝내 안 온 날이 조회 구간 밖으로 조용히 밀려나지 않게 한다.
+             `empty` 가 연속 `EMPTY_STREAK` 건이면 멈춘다 — 빈 날 몇 개가 아니라 빈 응답이 줄지어 오는 것이다(한도 초과 ·
+             점검 때의 빈 본문, 자료가 시작하기 전 구간). 구간이 자료보다 이르면 `--from` 을 자료가 시작하는 날로 준다.
   한 콜      그날 전체다. 받은 날짜(ok)는 다시 부르지 않고, `--refetch` 일 때만 다시 불러 내용이 바뀌었으면 새 판본을 쌓는다.
+             `--refetch` 는 이어 받기가 없다 — 매번 구간의 처음부터 부르므로 하루 예산 안에 드는 구간만 준다.
+  줄어든 판본  다시 받은 응답의 행이 직전 판본보다 적으면 저장은 하고 실패(`shrunk`)로 남긴다 — 일부만 온 응답이 '지금 값'
+             으로 조용히 바뀌지 않게 한다. 같은 응답이 또 오면 새 판본이 없어 ok 다(줄어든 것이 맞는지는 warn 을 본 사람이
+             가린다). 처음 받은 응답이 일부뿐인 경우는 견줄 판본이 없어 여기서 못 가린다.
   세션       주간(정규) · 야간 행이 같은 `ISU_CD` 로 함께 온다(DEFECT-M1). 선물은 `MKT_NM` 으로, 옵션은 종목명 끝
              '(정규)/(야간)' 으로 갈리지만 코스닥150 위클리 옵션은 종목명까지 같다 — 원장은 가르지 않고 응답 순서대로 전부 쌓는다.
              D일 야간 행은 전 거래일 18:00 에 시작해 D일 새벽에 끝난 세션이다(11-20 실측 23일).
   호출       상태코드 판정 · 재시도 · 초당 콜 수는 기존 KRX 수집기(`backfill_krx` 의 `call` · `MAX_RETRY` · `RATE`)를 그대로 쓴다.
              401 이면 그 엔드포인트를 멈춘다.
-  하루 예산  `DAY_BUDGET` 콜(KST 날짜, `ingest_log` 로 센다) — KRX 키 하루 10,000회에서 운영 체인 몫을 남긴다.
+  하루 예산  `DAY_BUDGET` 콜(KST 날짜, 이 실행이 연 `macro.db` 의 `ingest_log` 로 센다) — KRX 키 하루 10,000회에서 운영 체인
+             몫을 남긴다. 재시도까지 실제로 보낸 요청 수를 세고, 콜 하나가 `MAX_RETRY` 번까지 쓰므로 그만큼 남아 있을 때만 부른다.
 """
 from __future__ import annotations
 
@@ -21,6 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 from macro import store
 from macro.store import SnapshotTable
@@ -32,6 +40,7 @@ BACKFILL_FROM = "20100104"               # KRX Open API 하한
 DAY_BUDGET = 7000
 ABORT_STREAK = 5                         # 연속 실패가 이만큼이면 남은 날짜를 두드리지 않는다(빈 응답은 세지 않는다)
 PENDING_DAYS = 4                         # 빈 응답을 '아직 공표 전'으로 두는 기간(달력일 — 주말 · 하루 휴일을 덮는다)
+EMPTY_STREAK = 20                        # 오래된 날의 빈 응답(`empty`)이 연속 이만큼이면 멈춘다 — 엔드포인트 3개 × 약 7거래일
 
 FUT = SnapshotTable("krx_drv_fut_bydd_trd", (
     "BAS_DD", "PROD_NM", "MKT_NM", "ISU_CD", "ISU_NM", "TDD_CLSPRC", "CMPPREVDD_PRC", "TDD_OPNPRC", "TDD_HGPRC",
@@ -82,6 +91,18 @@ def _ledger_krx() -> ModuleType:
     return backfill_krx
 
 
+class _CountingSession:
+    """`backfill_krx.call` 이 실제로 보낸 요청 수를 센다 — 정본은 재시도 끝에 받은 콜이 몇 번 불렀는지 알려 주지 않는다."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.n = 0
+
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        self.n += 1
+        return self.inner.get(*args, **kwargs)
+
+
 def run(con: sqlite3.Connection, ctx: store.RunContext, *, krx_db: Path, frm: str | None, to: str | None,
         only: Sequence[str], refetch: bool) -> Tally:
     tally = Tally(SOURCE)
@@ -95,56 +116,69 @@ def run(con: sqlite3.Connection, ctx: store.RunContext, *, krx_db: Path, frm: st
     used = store.calls_today(con, SOURCE, ctx.clock())
     pending_from = (ctx.clock().astimezone(store.KST).date() - dt.timedelta(days=PENDING_DAYS)).strftime("%Y%m%d")
     unauthorized: set[str] = set()
-    streak = 0
-    krx = _ledger_krx()
-    for i, (day, ep) in enumerate(todo):
-        if used >= DAY_BUDGET:
-            tally.stopped = f"하루 예산 {DAY_BUDGET}콜 도달"
-        elif streak >= ABORT_STREAK:
-            tally.stopped = f"연속 실패 {streak}건"
-        if tally.stopped:
-            tally.skipped += len(todo) - i
-            break
-        if ep.path in unauthorized:
-            tally.skipped += 1
-            continue
-        t0 = time.monotonic()
-        rows, verdict = krx.call(ep.path, day)
-        n_calls = krx.MAX_RETRY if verdict == "rate" else 1   # 유량 · 5xx 로 끝난 콜은 최대 시도 수로 센다
-        status, note, n_new = verdict, "", 0
-        if verdict == "ok" and rows:
-            try:
-                with con:
-                    n_new = store.store_snapshot(con, ep.table, day, rows, ctx=ctx, fetched_at=ctx.now(),
-                                                 backfill=backfill[ep.path])
-            except store.ShapeError as e:
-                status, note = "shape", str(e)
-        elif verdict == "holiday" and day >= pending_from:   # 원장 KRX 가 거래일로 확인한 날의 빈 응답 = 아직 공표 전
-            status, note = "pending", "empty response on a ledger trading day — not published yet"
-        elif verdict == "holiday":
-            status, note = "empty", f"empty response on a ledger trading day older than {PENDING_DAYS} days"
-        elif verdict == "fatal":
-            note = "401 Unauthorized — AUTH_KEY 만료 · 이용 신청 없음"
-            unauthorized.add(ep.path)
-        with con:
-            store.log(con, ctx, source=SOURCE, series=ep.path, req_from=day, req_to=day, n_calls=n_calls,
-                      n_rows=len(rows) if rows else 0, n_new=n_new, status=status, backfill=backfill[ep.path],
-                      note=note)
-        used += n_calls
-        tally.n_calls += n_calls
-        tally.n_new += n_new
-        if status == "ok":
-            tally.ok += 1
-            streak = 0
-        elif status == "pending":
-            tally.pending += 1
-        else:
-            tally.failed += 1
-            streak += status != "empty"  # 빈 응답은 서버가 답한 것이다 — 세면 과거의 빈 날 몇 개가 백필을 매번 같은 자리에서 멈춘다
-            print(f"[macro] krx_drv {ep.path} {day} {status} {note}".rstrip())
-        if (i + 1) % 300 == 0:
-            print(f"[macro] krx_drv {i + 1}/{len(todo)} {tally.line()}")
-        time.sleep(max(0.0, 1.0 / krx.RATE - (time.monotonic() - t0)))
+    streak = empties = 0
+    krx: Any = _ledger_krx()             # 모듈 전역 `SESS` 를 바꿔 끼웠다 되돌린다 — ModuleType 으로는 대입을 못 한다
+    sess = krx.SESS = _CountingSession(krx.SESS)
+    try:
+        for i, (day, ep) in enumerate(todo):
+            if used + krx.MAX_RETRY > DAY_BUDGET:
+                tally.stopped = f"하루 예산 {DAY_BUDGET}콜(오늘 {used}콜 씀 · 재시도 몫 {krx.MAX_RETRY}콜)"
+            elif streak >= ABORT_STREAK:
+                tally.stopped = f"연속 실패 {streak}건"
+            elif empties >= EMPTY_STREAK:
+                tally.stopped = f"빈 응답 연속 {empties}건"
+            if tally.stopped:
+                tally.skipped += len(todo) - i
+                break
+            if ep.path in unauthorized:
+                tally.skipped += 1
+                continue
+            t0 = time.monotonic()
+            sent = sess.n
+            rows, verdict = krx.call(ep.path, day)
+            n_calls = sess.n - sent
+            status, note, n_new = verdict, "", 0
+            if verdict == "ok" and rows:
+                try:
+                    with con:
+                        stored = store.store_snapshot(con, ep.table, day, rows, ctx=ctx, fetched_at=ctx.now(),
+                                                      backfill=backfill[ep.path])
+                except store.ShapeError as e:
+                    status, note = "shape", str(e)
+                else:
+                    n_new = stored.n_new
+                    if stored.shrunk:
+                        status = "shrunk"
+                        note = f"rows={len(rows)} previous={stored.n_before} — fewer rows than the latest version"
+            elif verdict == "holiday" and day >= pending_from:   # 원장 KRX 가 거래일로 확인한 날의 빈 응답 = 아직 공표 전
+                status, note = "pending", "empty response on a ledger trading day — not published yet"
+            elif verdict == "holiday":
+                status, note = "empty", f"empty response on a ledger trading day older than {PENDING_DAYS} days"
+            elif verdict == "fatal":
+                note = "401 Unauthorized — AUTH_KEY 만료 · 이용 신청 없음"
+                unauthorized.add(ep.path)
+            with con:
+                store.log(con, ctx, source=SOURCE, series=ep.path, req_from=day, req_to=day, n_calls=n_calls,
+                          n_rows=len(rows) if rows else 0, n_new=n_new, status=status, backfill=backfill[ep.path],
+                          note=note)
+            used += n_calls
+            tally.n_calls += n_calls
+            tally.n_new += n_new
+            empties = empties + 1 if status == "empty" else 0
+            if status == "ok":
+                tally.ok += 1
+                streak = 0
+            elif status == "pending":
+                tally.pending += 1
+            else:
+                tally.failed += 1
+                streak += status != "empty"  # 빈 응답은 서버가 답한 것이다 — 세면 과거의 빈 날 몇 개가 백필을 매번 같은 자리에서 멈춘다
+                print(f"[macro] krx_drv {ep.path} {day} {status} {note}".rstrip())
+            if (i + 1) % 300 == 0:
+                print(f"[macro] krx_drv {i + 1}/{len(todo)} {tally.line()}")
+            time.sleep(max(0.0, 1.0 / krx.RATE - (time.monotonic() - t0)))
+    finally:
+        krx.SESS = sess.inner
     return tally
 
 

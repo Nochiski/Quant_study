@@ -7,8 +7,9 @@
              때까지 이어 받는다 — 서버가 더 적게 잘라 줘도 빠지지 않는다. 끝내 수가 안 맞으면 그 항목은 저장하지 않는다.
   키         `ECOS_API_KEY`(QL_ENV — v3 와 같은 키, N-78). **키가 URL 경로에 들어간다** — URL · 예외 문구를 출력 · 기록하지
              않고 예외는 종류 이름만 남긴다.
-  하루 예산  `DAY_BUDGET` 콜(KST 날짜, `ingest_log` 로 센다). ECOS 는 '허용량 초과 시 사전 통보 없이 키 사용 중단'이라
-             v3 가 같이 멈출 수 있다. 키 오류 · 이용 제한 응답이면 남은 항목을 부르지 않는다.
+  하루 예산  `DAY_BUDGET` 콜(KST 날짜, 이 실행이 연 `macro.db` 의 `ingest_log` 로 센다 — v3 가 같은 키로 쓴 콜은 모른다).
+             콜 하나가 재시도로 `RETRY` 콜까지 쓰므로 그만큼 남아 있을 때만 부른다. ECOS 는 '허용량 초과 시 사전 통보
+             없이 키 사용 중단'이라 v3 가 같이 멈출 수 있다. 키 오류 · 이용 제한 응답이면 남은 항목을 부르지 않는다.
   응답 코드  INFO-200(자료 없음) · INFO-100(키) · ERROR-602(호출 과다)만 따로 판정하고 나머지는 실패로 둔다 — 코드표는
              공개 개발 가이드 기준이고 실응답으로 확인한 것은 정상 응답뿐이다.
 """
@@ -173,8 +174,8 @@ def run(con: sqlite3.Connection, ctx: store.RunContext, *, frm: str | None, to: 
     used = store.calls_today(con, SOURCE, ctx.clock())
     streak = 0
     for i, item in enumerate(items):
-        if used >= DAY_BUDGET:
-            tally.stopped = f"하루 예산 {DAY_BUDGET}콜 도달"
+        if used + RETRY > DAY_BUDGET:
+            tally.stopped = f"하루 예산 {DAY_BUDGET}콜(오늘 {used}콜 씀 · 재시도 몫 {RETRY}콜)"
         elif streak >= ABORT_STREAK:
             tally.stopped = f"연속 실패 {streak}건"
         if tally.stopped:
@@ -185,7 +186,7 @@ def run(con: sqlite3.Connection, ctx: store.RunContext, *, frm: str | None, to: 
         rows: list[Mapping[str, object]] = []
         status, note, n_calls, n_new = "ok", "", 0, 0
         for _ in range(MAX_PAGES):
-            if used + n_calls >= DAY_BUDGET:
+            if used + n_calls + RETRY > DAY_BUDGET:
                 status, note = "budget", f"하루 예산 {DAY_BUDGET}콜 — 받던 쪽을 버린다"
                 break
             pg = fetch_page(key, item, p1, p2, len(rows) + 1, len(rows) + PAGE)

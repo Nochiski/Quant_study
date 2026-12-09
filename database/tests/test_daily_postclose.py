@@ -362,7 +362,7 @@ class _Resp:
 
 
 def _real_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, post) -> None:
-    """진짜 `api` 모듈(가짜 .env · 저장소 밖 토큰 캐시) + 가짜 `requests.post`."""
+    """진짜 `api` 모듈(가짜 .env · 저장소 밖 토큰 캐시) + 가짜 전송(`requests.post` · 키움 세션)."""
     env = tmp_path / ".env"
     env.write_text("KRX_API_KEY=krx\nKRX_ID=id\nKRX_PW=pw\nKIWOOM_APP_KEY=ak\n"
                    "KIWOOM_SECRET_KEY=sk\n", encoding="utf-8")
@@ -373,6 +373,8 @@ def _real_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, post) -> None:
     monkeypatch.setattr(api, "_KW_CACHE", str(tmp_path / "kw_token.json"))   # 저장소 캐시 보호
     monkeypatch.setattr(api.time, "sleep", lambda _s: None)
     monkeypatch.setattr(api.requests, "post", post)
+    # 데이터 콜은 연결 유지 세션으로 나간다 — 토큰 발급(`requests.post`)과 같은 가짜를 물린다
+    monkeypatch.setattr(api, "_kw_session", lambda: types.SimpleNamespace(post=post))
 
 
 def test_token_revoked_midrun_is_reissued_once_and_run_continues(tmp_path, monkeypatch):

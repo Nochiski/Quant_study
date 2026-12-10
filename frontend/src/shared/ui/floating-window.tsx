@@ -155,7 +155,7 @@ export const FloatingWindow = ({
   const shown = sheet ? sheetRect(viewport, limits) : fitRect(rect, viewport, limits);
 
   // 창(브라우저) 크기만 따라간다 — 표시 보정은 렌더에서 `fitRect` 로 한다. window 리스너는 layout effect 로 한 번
-  // 설치한다(`frontend-react-effects.md`). `limits` 를 의존성에 두지 않아 인라인 객체가 리스너를 흔들지 않는다.
+  // 설치한다(`frontend/docs/development/react-effects.md`). `limits` 를 의존성에 두지 않아 인라인 객체가 리스너를 흔들지 않는다.
   useLayoutEffect(() => {
     const onResize = () => setViewport(viewportNow());
     window.addEventListener("resize", onResize);
@@ -176,7 +176,7 @@ export const FloatingWindow = ({
   };
 
   // 포인터를 놓친 경우(창 밖에서 놓기·창 전환·캡처 상실)에도 끌기를 끝낸다. window 리스너는 layout effect 로 단다
-  // (`frontend-react-effects.md`).
+  // (`frontend/docs/development/react-effects.md`).
   const finishRef = useCommittedRef(finish);
   useLayoutEffect(() => {
     const stop = () => finishRef.current();

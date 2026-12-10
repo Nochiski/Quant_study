@@ -67,7 +67,7 @@ export const useStrategyAssistant = (
     [strategyId, baseRevision, draftId],
   );
   // 턴은 세션 생성 왕복 뒤에 시작될 수 있다. 텍스트는 그 순간 편집기에서 직접 읽는다
-  // (`.claude/rules/frontend-react-effects.md`).
+  // (`frontend/docs/development/react-effects.md`).
   const readContext = useAssistantTurnContext(
     state,
     apply.readSource,

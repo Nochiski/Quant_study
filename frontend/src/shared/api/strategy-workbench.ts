@@ -318,7 +318,7 @@ export class ApiRequestError extends Error {
  * 실패한 요청의 서버 사유 — 화면이 접힌 진단 상세("서버 사유")에 두는 원문의 유일한 출처다. backend가 보낸
  * 문장(`detail`)이나 코드 없는 422 요약(`diagnostic`)만 싣고, `ApiRequestError.message`(`API request
  * failed: …`)는 개발자 진단이라 싣지 않는다. 응답 없이 난 오류(네트워크 등)는 그 오류 문장을 남긴다. 화면
- * 본문은 코드 번역이 맡는다(`.claude/rules/frontend-api-state.md`, #270).
+ * 본문은 코드 번역이 맡는다(`frontend/docs/development/api-state.md`, #270).
  */
 export const failureReason = (error: unknown): string | null =>
   error instanceof ApiRequestError

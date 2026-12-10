@@ -9,7 +9,7 @@ import { t, tOptional, type MessageKey } from "../../../shared/config";
  * `backtest.error.<code>.named`의 `{field}` 자리에 넣는다. owner 가 backend 인 값은 번역에 적지 않고
  * `{이름}` 자리표시자로 두어 detail 이 실은 `values` 로 채운다(예: `parameter_invalid` 의 `{parameter_id}`).
  * 번역이 없으면 null이고, 일반 문장은 부르는 쪽이 고른다. 서버 원문은 여기서 쓰지 않는다 — 접힌 진단 상세로 간다
- * (`.claude/rules/frontend-api-state.md`).
+ * (`frontend/docs/development/api-state.md`).
  */
 export const backtestErrorSentence = (
   code: string | null,

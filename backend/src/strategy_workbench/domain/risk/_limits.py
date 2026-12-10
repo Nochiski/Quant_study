@@ -29,6 +29,23 @@ class SecurityFlag(StrEnum):
     CAUTION = "caution"  # 투자주의
     UNKNOWN = "unknown"  # 어댑터가 모르는 표시(막는 쪽으로 다룬다)
 
+    @property
+    def label(self) -> str:
+        """주문지·주문안 사유에 쓰는 한글 이름."""
+        return _FLAG_LABELS[self]
+
+
+_FLAG_LABELS = {
+    SecurityFlag.ADMIN: "관리종목",
+    SecurityFlag.HALTED: "거래정지",
+    SecurityFlag.LIQUIDATION: "정리매매",
+    SecurityFlag.INVESTMENT_WARNING: "투자경고",
+    SecurityFlag.INVESTMENT_DANGER: "투자위험",
+    SecurityFlag.OVERHEATED: "단기과열",
+    SecurityFlag.CAUTION: "투자주의",
+    SecurityFlag.UNKNOWN: "모르는 표시",
+}
+
 
 @dataclass(frozen=True)
 class DrawdownLimits:

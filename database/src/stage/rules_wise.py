@@ -53,6 +53,7 @@ STG_CONSENSUS_MONTHLY = TableRule(
     available=AvailableRule("column", column="fetched_date", basis="measured"),
     key_unique=True,
     blob_source=BlobSource("wise", "ws_raw", ("cF5001", "cF5002"), "parse_consensus_monthly"),
+    sliced=True,
 )
 
 
@@ -82,6 +83,7 @@ def _blob_table(name: str, columns: tuple[ColumnRule, ...], natural_key: tuple[s
         partition_src="fetched_date", observed_src="fetched_at", write_mode="append_only",
         fanout=1, payload_exclude=("fetched_at",), lag_known=True, available=_FETCHED_MEASURED,
         key_unique=True, extras=(_FETCHED_AT_UTC, *extras), blob_source=bs, morning_reuse=fold,
+        sliced=True,
     )
 
 

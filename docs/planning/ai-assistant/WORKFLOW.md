@@ -84,7 +84,7 @@ D 스택은 각각 그 시점 main을 base로 올렸다(자세한 base와 머지
   provider_profiles, provider_secrets, chat_sessions}.py`(Protocol + 예외), `_models.py`(`DocumentRef`,
   `ChatSession`, `TurnContext`), `_profiles.py` `ProviderProfileService`(probe 필수, base_url 규칙 spec D6,
   활성 전환, 삭제 시 비밀 삭제, `available_kinds`), facade `ports.py`·`profiles.py`.
-- `.claude/rules/backend-package-boundary.md`의 application 간 화살표 목록에
+- `backend/docs/development/package-boundary.md`의 application 간 화살표 목록에
   `assistant_chat → equity_workspace`(EquityDataPort 소비)를 추가한다.
 - 테스트: 프로파일 서비스(probe 실패 시 저장 안 함, 성공 시 secret 저장·첫 프로파일 active, delete가
   secret 삭제, 미설치 kind 거부, base_url 규칙 6케이스), 도구 스키마 상수(strict 조건). architecture
@@ -350,7 +350,7 @@ STRATEGY_WORKBENCH_LIVE_SMOKE=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=...     uv 
   확인(덮어쓰기도 같은 경로, undo 한 번으로 복원되는 테스트) → compile. "미리보기"는
   diff 투영. "적용 후 백테스트"는 적용 후 기존 실행 흐름. 턴 시작 시 현재 텍스트·진단·실행 설정을
   실어 보낸다.
-- 키보드·ARIA(`frontend-ui-quality.md`), i18n 전부 `messages.ts`.
+- 키보드·ARIA(`frontend/docs/development/ui-quality.md`), i18n 전부 `messages.ts`.
 - **슬롯이 패널의 landmark·이름·제목을 소유한다.** `assistant` 슬롯은 `aria-label`을 가진 landmark이고
   (계약 인스펙터 슬롯과 같은 모양), 슬롯 헤더가 패널 제목을 그린다. B-03의 `AssistStrategySidebar`는
   이름 없는 `<section>`이고 자체 `<h2>`를 그리지 않으므로, 슬롯이 이름을 달지 않으면 사이드바는

@@ -16,7 +16,7 @@ from pathlib import Path
 import duckdb
 import pytest
 from stage import __main__ as stage_main
-from stage import build, fold, health, manifest, reuse, rules, snapshot
+from stage import build, fold, health, manifest, reuse, rules, slice_build, snapshot
 from test_stage_fold import _body, _r, _sha, snap_of
 
 REV = "abc1234"
@@ -74,15 +74,21 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def spy(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """build_table 호출 기록(표 이름) — 호출은 그대로 통과시킨다."""
+    """다시 지은 호출 기록(표 이름) — 호출은 그대로 통과시킨다. 두 표는 조각 대상이라(N-77) 재사용이 거절되면
+    조각 길(`slice_build.build_sliced`)로 짓고, 그것도 못 서면 일반 `build_table` 로 간다 — 둘 다 적는다."""
     calls: list[str] = []
-    real = build.build_table
+    real, real_sliced = build.build_table, slice_build.build_sliced
 
     def wrapped(rule, *a, **kw):  # type: ignore[no-untyped-def]
         calls.append(rule.name)
         return real(rule, *a, **kw)
 
+    def wrapped_sliced(rule, *a, **kw):  # type: ignore[no-untyped-def]
+        calls.append(rule.name)
+        return real_sliced(rule, *a, **kw)
+
     monkeypatch.setattr(build, "build_table", wrapped)
+    monkeypatch.setattr(slice_build, "build_sliced", wrapped_sliced)
     return calls
 
 
@@ -229,7 +235,7 @@ def test_조건이_하나라도_깨지면_사유_한_줄_뒤_일반_빌드(home:
                                                      ) -> None:
     setup, reason = GUARDS[case]
     out = _declined_morning(home, spy, capsys, setup)
-    assert spy == [TABLE], out                                    # 일반 build_table 로 갔다
+    assert spy == [TABLE], out                                    # 다시 지었다(조각 길 — N-77)
     assert f"reuse_declined reason={reason}" in out, out
     cur = _current(home)
     assert cur.build_id.startswith("m_") and cur.reused_from is None and cur.snapshot_id == "s_m"
@@ -249,7 +255,9 @@ def test_재사용_중_예외면_사유를_남기고_일반_빌드(home: Path, s
     capsys.readouterr()
     assert _run(home, "s_m", "morning") == 0
     out = capsys.readouterr().out
-    assert spy == [TABLE] and "reuse_declined reason=error OSError: cross-device link" in out
+    # 하드링크가 막히면 조각 길도 못 선다(이을 조각을 링크한다) — 조각 길 시도 뒤 일반 빌드까지 간다
+    assert spy == [TABLE, TABLE] and "reuse_declined reason=error OSError: cross-device link" in out
+    assert "slice_declined reason=error OSError: cross-device link" in out
     cur = _current(home)
     assert cur.reused_from is None and not (home / "stage" / "_tmp" / cur.build_id).exists()
 

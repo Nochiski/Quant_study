@@ -107,7 +107,7 @@
 | `failed` + kind(`connect`·`transfer`·`disk`·`mismatch`·`unexpected`) | 아무것도 반영 안 함 | 원인·다음 행동 |
 | `partial` + kind(`catalog_gate`·`tables_failed`) | 표 일부만 바뀜 | "확인 필요", 앱 다시 시작 금지 안내 |
 
-화면 문장은 backend가 한글로 완성해 `code`와 함께 보낸다(`.claude/rules/error-messages.md`). 서버 주소·계정은
+화면 문장은 backend가 한글로 완성해 `code`와 함께 보낸다(`docs/development/error-messages.md`). 서버 주소·계정은
 어떤 문장에도 싣지 않는다.
 
 ### 3.4 database 쪽 변경(`ledger_sync`)

@@ -52,7 +52,7 @@ class FilePermissionError(RuntimeError):
 
     시작 단계에서만 나는 오류라 메시지에 절대 경로를 넣는다. 운영자가 어느 파일인지 알아야
     고칠 수 있고, 이 문자열은 HTTP 응답으로 나가지 않는다
-    (`.claude/rules/error-messages.md`: 로컬 로그의 절대 경로는 허용).
+    (`docs/development/error-messages.md`: 로컬 로그의 절대 경로는 허용).
     """
 
 

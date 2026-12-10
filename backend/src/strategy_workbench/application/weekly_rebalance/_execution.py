@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
+from strategy_workbench.application.weekly_rebalance._plan_ids import is_refill
 from strategy_workbench.application.weekly_rebalance._risk import close_at, current_state
 from strategy_workbench.application.weekly_rebalance.ports.outgoing.market import (
     MarketError,
@@ -60,6 +61,7 @@ from strategy_workbench.application.weekly_rebalance.ports.outgoing.risk import 
 )
 from strategy_workbench.domain.rebalance.facade.rebalance import (
     ExecutionPolicy,
+    RebalanceAction,
     affordable_shares,
     limit_price,
     missed_krw,
@@ -72,6 +74,12 @@ from strategy_workbench.domain.risk.facade.risk import (
     RiskLimits,
     check_order,
     review_day,
+)
+
+# 주문 한 줄을 판정하고 남기는 사건 종류(`_order`). 이 가운데 하나라도 있으면 그 주문안을 실제로
+# 돌린 것이다 — 정지·오류·기준 잔고·이번 주 뺀 종목 기록은 주문 판정이 아니다
+ORDER_DECISIONS = frozenset(
+    {"submit", "waiting", "skipped", "limit", "no_quote", "no_status", "risk_blocked", "risk_hold"}
 )
 
 
@@ -709,8 +717,14 @@ def _deltas(
     for order in state.orders:
         sign = 1 if order.side == "buy" else -1
         projected[order.symbol] = projected.get(order.symbol, 0) + sign * order.open_quantity
-    return {
+    deltas = {
         symbol: target - projected.get(symbol, 0)
         for symbol, target in targets.items()
         if target != projected.get(symbol, 0)
     }
+    if is_refill(record.plan_id):
+        # 보충 주문안은 빈 자리 매수만 한다 — 새 매수 줄만 사고 팔지 않는다. 그대로 둔 줄의 목표는
+        # 만들 때 보유의 사본이라, 앞 주문안의 살아 있는 매수나 그 뒤 체결된 수량을 팔게 된다
+        buys = {line.symbol for line in record.plan.lines if line.action is RebalanceAction.BUY}
+        return {symbol: delta for symbol, delta in deltas.items() if symbol in buys and delta > 0}
+    return deltas

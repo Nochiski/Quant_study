@@ -4,9 +4,11 @@
 (주요사항: 자사주 취득 · 처분 결정 · 유상증자 · 전환사채 등) · equity `holder_daily`(임원 · 주요주주 ·
 5% 대량보유 보고) · `price_daily`(종가). 기준일 = 공시 최신 접수일(4행), 지분 보고 · 주요사항 결정은
 그 원천의 최신 날짜로 따로 세고 다르면 표 제목에 적는다.
-같은 날 같은 공시의 정정 · 첨부 판본은 한 건, 임원 보유 순변동은 임원(등기 · 비등기)만(임원이 아닌
-주요주주 보고는 여러 달 변동을 한꺼번에 내거나 주식 병합 전 수량이 섞여 뺀다), 5% 대량보유는 지분 변화가
-있는 보고만. 주요사항 결정은 뒤에 정정 공시가 나온 판본(DART 비고 '정')을 빼고 정정본에 '[정정]'.
+공시 한 건 = 접수번호 하나. 같은 날 같은 제출인 · 같은 제목 안에서 뒤에 정정된 판본(DART 비고 '정')과
+그 뒤의 꼬리표 판본('[기재정정]' · '[첨부정정]' 등) 하나만 한 건으로 접는다(N-80).
+임원 보유 순변동은 임원(등기 · 비등기)만(임원이 아닌 주요주주 보고는 여러 달 변동을 한꺼번에 내거나
+주식 병합 전 수량이 섞여 뺀다), 5% 대량보유는 지분 변화가 있는 보고만. 주요사항 결정은 뒤에 정정 공시가
+나온 판본(DART 비고 '정')을 빼고 정정본에 '[정정]'.
 """
 from __future__ import annotations
 
@@ -62,6 +64,8 @@ class Disclosure:
     rcept_no: str
     code: str
     report_nm: str
+    filer: str                                  # 제출인(DART flr_nm)
+    corrected_later: bool                       # 뒤에 정정 공시가 나왔다(DART 비고 '정')
 
 
 @dataclass
@@ -206,11 +210,17 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe
     con.executemany("INSERT INTO uc VALUES (?)", [(c,) for c in uni])
     # stage 는 공시 제목을 NFKC 로 정규화해 DART 원문의 'ㆍ'(U+318D)가 'ᆞ'(U+119E, 조합용 아래아 —
     # 홀로는 깨져 보인다)로 바뀐다. 원문 글자로 되돌린다(유형 규칙 · 표시 모두 원문 기준)
-    disc = [Disclosure(text(dt), text(rn), text(t), text(nm)) for dt, rn, t, nm in con.execute(f"""
+    # 공시 목록은 접수번호 하나에 여러 줄일 수 있다(비고가 바뀔 때마다 한 줄, DART 가 제목 앞에 '[첨부추가]' ·
+    # '[정정명령부과]' 같은 꼬리표를 덧붙인 줄) — 접수번호마다 한 줄로 모으고 꼬리표가 덜 붙은(짧은) 제목을 고른다
+    disc = [Disclosure(text(dt), text(rn), text(t), text(nm), text(flr), bool(later))
+            for dt, rn, t, nm, flr, later in con.execute(f"""
         SELECT strftime(d.rcept_dt, '%Y%m%d'), d.rcept_no, d.ticker,
-               replace(d.report_nm, '{ARAEA_NFKC}', '{ARAEA}')
+               replace(arg_min(d.report_nm, (length(d.report_nm), d.report_nm)),
+                       '{ARAEA_NFKC}', '{ARAEA}'),
+               max(d.flr_nm), bool_or(coalesce(d.rm_corrected_later, false))
         FROM {ds} d JOIN uc USING (ticker)
-        WHERE d.rcept_dt > {lit(d1m)} AND d.rcept_dt <= {lit(day)}""").fetchall()]
+        WHERE d.rcept_dt > {lit(d1m)} AND d.rcept_dt <= {lit(day)}
+        GROUP BY d.rcept_dt, d.rcept_no, d.ticker""").fetchall()]
     cmap = {text(c): text(t) for c, t in con.execute(
         f"SELECT m.corp_code, m.ticker FROM {src.stage('stg_corp_map')} m JOIN uc USING (ticker)"
     ).fetchall()}
@@ -256,15 +266,19 @@ def write(wb: Workbook, e: EventsData, uni: Universe, refs: XRefs, d: date,
     put, header, close, cs = xs.put, xs.header, xs.close, xs.cs
     w1 = f"{win['1W']:%Y%m%d}"
     dsl: list[tuple[Disclosure, str, str | None, bool]] = []   # (공시, 제목, 유형, 1W 안?)
-    seen: set[tuple[str, str, str]] = set()
+    awaiting: dict[tuple[str, str, str, str], int] = defaultdict(int)   # 그날 정정본을 못 만난 판본 수(N-80)
     for x in sorted(e.disclosure, key=lambda x: x.rcept_no):
         nm = re.sub(r"\s+", "", x.report_nm)
         tag = re.match(r"^\[([^\]]*)\]", nm)
         core = re.sub(r"^\[[^\]]*\]", "", nm)
-        key = (x.code, x.rcept_dt, core)              # 같은 날 같은 공시의 정정 · 첨부 판본은 한 건
-        if key in seen:
+        key = (x.code, x.rcept_dt, x.filer, core)
+        folds_into_earlier = tag is not None and awaiting[key] > 0
+        if folds_into_earlier:
+            awaiting[key] -= 1
+        if x.corrected_later:
+            awaiting[key] += 1
+        if folds_into_earlier:
             continue
-        seen.add(key)
         title = re.sub(r"^\[[^\]]*\]\s*", "", re.sub(r"\s{2,}", " ", x.report_nm).strip())
         dsl.append((x, ("[정정] " if tag and "정정" in tag.group(1) else "") + title, ev_kind(core),
                     x.rcept_dt > w1))

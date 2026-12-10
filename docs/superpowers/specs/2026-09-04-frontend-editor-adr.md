@@ -65,7 +65,7 @@ IME 동작 사실(라이브러리 소스 기준):
 
 ### D2. Frontend는 schema를 "탐색"만 하고 "검증"하지 않는다
 
-SoT 규칙(`strategy-workbench-sot.md`: validation 규칙 복제 금지, `frontend-api-state.md`: 최종 판정은
+SoT 규칙(`strategy-workbench-sot.md`: validation 규칙 복제 금지, `frontend/docs/development/api-state.md`: 최종 판정은
 backend)과 P0-01 D4(structural blocking error는 typed hydrate 실패)에 맞춰 경계를 다음처럼 고정한다.
 
 - **Frontend가 만드는 marker는 syntax뿐이다.** `yaml` parse error(및 P0-03 정책 거부)를

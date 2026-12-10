@@ -1,9 +1,10 @@
 """ETF 유형 자동 분류 — 이름 · 기초지수 이름 낱말 규칙(시험, DECISIONS §7 #10 · 샘플 28).
 
 `classify` = (유형, 세부) — 요약 · 목록 표. `classify2` = 시계열용 큰 유형 — 레버리지 · 인버스를
-레버리지(롱) · 인버스로 나눈다. 규칙 순서가 뜻이다(앞 규칙이 이긴다): 레버리지 · 인버스 → 단기자금 ·
-금리 → 혼합 → 채권 → 원자재 · 통화 → 리츠 → 해외주식(이름에 코리아 · 한국 · K- 등이 있으면 국내) →
-국내주식 세부(전략 · 반도체·IT · 시장대표 · 업종 · 테마).
+레버리지(롱) · 인버스로 나눈다. 규칙 순서가 뜻이다(앞 규칙이 이긴다): 레버리지 · 인버스 → 혼합 →
+단기자금 · 금리 → 채권 → 원자재 · 통화 → 리츠 → 해외주식(이름에 코리아 · 한국 · K- 등이 있으면 국내) →
+국내주식 세부(전략 · 반도체·IT · 시장대표 · 업종 · 테마). 혼합이 단기자금보다 앞인 까닭: 주식 · 단기채
+혼합 ETF 는 기초지수 이름에 '단기채권혼합'이 든다(N-80).
 """
 from __future__ import annotations
 
@@ -35,13 +36,13 @@ def classify(name: str, idx: str) -> tuple[str, str]:
     t = f"{name} {idx}"
     if re.search(r"레버리지|인버스|2X|곱버스|-1X|\(-1\)", t):
         return ("레버리지·인버스", "")
+    if re.search(r"혼합|TDF|TRF|자산배분|Target Date|타겟데이트", t):
+        return ("혼합·자산배분", "")
     if re.search(r"MMF|머니마켓|CD금리|CD Index|CD\)|CD 1Y|KOFR|SOFR|Cash|단기채|초단기|단기통안|콜금리|"
                  r"금리액티브|금리투자|1년은행|전단채|MSB", t):
         return ("단기자금·금리", "")
-    if re.search(r"혼합|TDF|TRF|자산배분|Target Date|타겟데이트", t):
-        return ("혼합·자산배분", "")
     if re.search(r"채권|국고채|국채|회사채|Treasury|국공채|통안|크레딧|TIPS|물가채|Bond|금융채|여전채|"
-                 r"은행채|하이일드|AA-|A-이상", t):
+                 r"은행채|특수채|하이일드|AA-|A-이상", t):
         return ("채권", "")
     if re.search(r"금현물|골드|Gold|금선물|은선물|국제금|Silver|원유|WTI|Crude|구리|Copper|농산물|달러선물|"
                  r"미국달러|엔선물|원자재|Commodity|천연가스", t) and not re.search(r"금채굴|Miners", t):

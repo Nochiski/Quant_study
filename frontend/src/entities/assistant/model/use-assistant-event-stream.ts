@@ -133,7 +133,7 @@ const frameLabel = (frame: unknown): { type: string; text: string } => {
  *   저장된 턴 상태는 서버만 안다(spec D3).
  * - 상한을 소진하면 멈추고 `status`를 `exhausted`로 둔다. 다시 여는 것은 `retry()`뿐이다.
  * - 콜백과 `lastSequence`는 commit과 같은 시점에 비친 ref로 읽는다. 읽는 쪽이 React 렌더 밖의
- *   async 루프라 passive effect로 갱신하면 옛 값을 읽는 틈이 생긴다(`frontend-react-effects.md`).
+ *   async 루프라 passive effect로 갱신하면 옛 값을 읽는 틈이 생긴다(`frontend/docs/development/react-effects.md`).
  */
 export const useAssistantEventStream = ({
   target,

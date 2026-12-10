@@ -34,6 +34,7 @@ equity      parquet 29표 + equity.duckdb   data/equity/                ← EQUI
 | `src/` | 수집기(`backfill_*.py`, `api.py`, `dart_universe.py`, `sweep_disclosure.py`, `master_daily.py`), stage 패키지(`src/stage/`, `python -m stage --table <t>`), equity 패키지(`src/equity/`, `python -m equity build|gate|catalog|contract`), 동기화 패키지(`src/ledger_sync/`, `python -m ledger_sync` — 협업자 로컬이 서버 equity 층을 SFTP 로 받아 증분 유지, 동사 목록은 `docs/LEDGER_SYNC.md`), 파일럿 통합층(`build_*.py`·`finalize.py`·`fin_map.py` — STAGE_DESIGN §8 이 파일럿 보존·로직 재사용으로 명시) |
 | `scripts/` | 서버 크론·러너: `daily_evening.sh`(18:05)·`daily_ledger.sh`(06:00)·`daily_build.sh`(08:10)·`postclose_chain.sh`(15:41 장 마감 체인 — 아래 "장 마감 체인")·`weekend_supplement.sh`(주말 보강판 — 08:10 체인 끝 훅, 아래 "주말 보강판")·`watchdog.sh`·`daily_wise.sh`(마스터만), 빌드 체인 `build_chain.sh`·`build_evening.sh`·`build_morning.sh`, 운영 `backup_raw.sh`·`gc.sh`·`rotate_logs.sh`·`daily_report.py`·`notify.sh`·`deploy.sh`(아래 "운영 (P6)"), `doc_prepass_daily.sh`·`sync_calendar.sh`, `run_stage.sh`·`run_stage_all.sh`, `run_equity.sh`·`equity_rebuild_all.sh`·`equity_gate_all.sh`, `replay.sh`·`replay_tool.py`(격리 재생 — 운영 루트에 쓰지 않고 출력 루트에 equity→catalog→contract→fi→model 을 다시 지어 표별 해시를 남기고 `--compare` 로 대조, `--stage-at D` 는 그날 인계 이력의 stage 판), `check_baseline_lock.py`, `fetch_equity_local.sh`(운영자 rsync 용), **`ledger_sync.ps1`·`.sh`·`register_daily_sync.ps1`**(협업자 SFTP 동기화 — `LEDGER_SYNC.md`), `run_survey*.sh` |
 | `src/daily/` | 일일 증분 러너(`kw_daily.py`·`kis_daily.py`·`dart_daily.py`)와 공용 모듈(거래일 `calendar.py`, 요청 유니버스 `universe.py`, 실행 기록 `runlog.py`, 원장 건전성 `ledger_health.py`) |
+| `src/macro/` | 매크로 원장 수집(N-78) — ECOS · KRX 파생 · KIS 해외 → 별도 원장 `data/raw/macro.db`. 실행은 `scripts/macro_collect.sh`(아래 "매크로 원장 수집") |
 | `tests/` | stage·equity 테스트 |
 | `survey/`, `survey_out/v2/` | 원장 전 테이블·컬럼 어휘 전수 측정과 결과. stage (p,s)·부호·결측 규칙의 실측 근거. 재생성은 서버에서 `scripts/run_survey_v2.sh` |
 | `eval/table_schema/` | 자유 서식 표 스키마 추론 골든셋 100표 (라벨링 대기) |
@@ -67,6 +68,7 @@ equity      parquet 29표 + equity.duckdb   data/equity/                ← EQUI
 | `DART_CENSUS.md` | DART OpenAPI 전수조사 종합, 수집 범위 확정 (08-24) |
 | `DART_DESIGN.md` | DART 수집기 확정 설계 (08-24) |
 | `WICS_PROBE.md` | WICS API 프로브 원문 |
+| `plans/2026-11-20-macro-stage1.md` | 매크로 1단계 수집 계획(N-78) — ECOS · KRX 파생 · KIS 해외 → 별도 원장 `macro.db`. 코드까지 구현, 배포 · 백필 · 크론은 관문 대기 |
 
 ### stage · 문서층
 
@@ -245,7 +247,7 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
   `bash scripts/postclose_chain.sh close --date T`. 계획만 보려면 `--dry-run`(락·단계·런 로그·알림 없음, 꺼져 있어도 계획은 보인다).
   원천 전환 뒤(PR-9)에는 손으로 다시 돌리기 전에 두 장부(장 마감 `data/model_db/deliver/sent_model_daily.jsonl`·아침
   `data/deliver/sent_model_daily.jsonl`)와 텔레그램을 먼저 확인한다. ⑤ 는 아침 장부를 보지 않아 이미 대체 발송된 D 를 다시 보낸다.
-- 알림은 `notify.sh`(기록만): 준비 info · 단계 실패 crit · 휴장·꺼짐 info · 세션 예외일 warn · 락 경합 warn · 게이트 경고 warn ·
+- 알림은 `notify.sh`: 준비 info · 단계 실패 crit · 휴장·꺼짐 info · 세션 예외일 warn · 락 경합 warn · 게이트 경고 warn ·
   설정 오류 crit.
 
 ### 주말 보강판 — `scripts/weekend_supplement.sh` (N-45 · DECISIONS §7 #8 · 엑셀 확정분 E5)
@@ -287,7 +289,7 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 - 손 재실행: `bash scripts/weekend_supplement.sh --date D --wise-asof W [--force]`(W = D 다음 첫 휴일 = 그 휴일 수집일, 체인과 같은
   환경). `--force`(또는 `QL_FORCE=1`)는 이미 완료한 D 를 다시 짓고 W 검사도 건너뛴다(손 복구) — 엑셀을 다시 보낼지는 deliver 발송
   장부가 정한다.
-- 알림(`notify.sh` — 기록만): 수집 실패·일부 실패·대상일 판정 불가 warn · 보강판 완료 info · 단계 실패 crit · D 확정판 없음 warn ·
+- 알림(`notify.sh`): 수집 실패·일부 실패·대상일 판정 불가 warn · 보강판 완료 info · 단계 실패 crit · D 확정판 없음 crit(막힌 것 · 23:00 마감 · 복구 명령, N-73) ·
   빌드 락 실패 crit · 이미 완료·꺼짐 info · fi 게이트 경고 warn · 스크립트가 0·1·3 밖 rc(인자·홈 이동 오류 — 스스로 알림을
   못 남김)로 끝나면 `daily_build` 가 warn(한 사건에 한 줄).
 
@@ -306,6 +308,33 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 - 손으로 돌리는 수집기는 이 조각을 쓰지 않고 `flock -w <초>` 로 대기 상한을 둔다(아래 절차서 — 사람이 정한 마감이 있어서).
 - 예외: 장 마감 수집기 `python -m daily.postclose`(15:41, 컷오버 PR-1)는 별도 원장 `data/raw/postclose.db` 에만 쓰고 원장 락을 잡지도 기다리지도 않는다 — 자체 락 `/tmp/quant_ledger_postclose.lock` 을 비대기로 잡고 쥐고 있으면 rc 3(16:00 창, 컷오버 정본 T-4).
   세션 시각이 바뀌는 날(수능일 등)은 rc 3 으로 건너뛴다 — 표는 저장소 기본 `config/calendar/session_exceptions.json`(배포로 나감) ∪ 운영 `data/calendar/session_exceptions.json`(급할 때 더하고 같은 항목을 PR 로 기본 표에도), 읽기는 `daily.calendar.load_session_exceptions` 한 곳.
+
+### 매크로 원장 수집 — `scripts/macro_collect.sh` (N-78 · 크론 등록 전)
+
+한국 금리 · 환율 · 경기 지표(ECOS 31항목), 국내 선물옵션(KRX 파생 3종), 해외 지수 · 금리 · 원자재 · 환율(KIS 25코드)을 별도 원장
+`data/raw/macro.db` 에 쌓는다. 계획 · 표 설명 · 관문은 `docs/plans/2026-11-20-macro-stage1.md`, 규칙의 정본은 `src/macro/` 모듈 머리 주석이다.
+**크론에 없다** — 서버 반영(키 · 배포 · 백필 · 크론 · 백업 대상)은 계획의 관문 G1~G6 마다 따로 승인받는다.
+
+- 실행: `scripts/macro_collect.sh [--source ecos,krx,kis] [--only 무늬] [--from YYYYMMDD] [--to YYYYMMDD] [--backfill] [--refetch] [--plan] [--db 경로] [--krx-db 경로]`.
+  인자는 `python -m macro.collect` 로 그대로 넘어간다. `--plan` 은 부르지 않고 대상 · 콜 수만 찍는다(파일도 만들지 않는다).
+  `--krx-db` 는 KRX 파생의 거래일을 읽을 원장 KRX 경로다(기본 `data/raw/krx.db`, 읽기 전용).
+- 구간: 실시간 실행(기본)은 최근 15일만 받는다. `--from/--to` 로는 그 안에서만 좁힐 수 있고, 더 이른 날짜를 주면 인자 오류(rc 2)다 —
+  옛 구간 · 구멍 메우기는 `--backfill --from … --to …` 로 받는다. 실시간 실행이 옛 구간을 받으면 소급분이 발표 당시 값(`is_backfill=0`)
+  으로 표시된다.
+- `--refetch`(KRX 파생을 다시 받기)는 이어 받기가 없다 — 매번 구간의 처음부터 다시 부르므로 `--from/--to` 로 하루 예산 안에 드는
+  구간만 준다. 다시 받은 응답의 행이 직전 판본보다 적으면 저장은 하고 실패(`shrunk`, rc 5)로 남긴다 — 일부만 온 응답인지 그 날짜를
+  한 번 더 `--refetch` 로 받아 확인한다(같은 응답이 또 오면 ok 다).
+- 락: 자기 락 `/tmp/quant_ledger_macro.lock` 만 비대기로 잡는다(쥐고 있으면 rc 3). 원장 락은 잡지도 기다리지도 않는다 — `macro.db` 는
+  원장 체인이 쓰지 않는 파일이다. 거래일은 `krx.db` 의 수집 기록을 읽기 전용으로 본다. 운영 파일로는 래퍼로만 돌린다(모듈을 직접 돌리면
+  락이 없어 두 실행이 같은 콜을 두 번 쓴다).
+- 종료코드 → 알림: 0(전부 받음) · 3 은 남기지 않고, 5(못 받은 단위가 있거나 중간에 멈춤)와 그 밖은 warn 이다. crit 을 쓰지 않는다
+  (점수 경로 밖 — N-73). 마지막 줄이 실행 요약이고 단위별 기록은 `macro.db` 의 `ingest_log` · `run_log` 에 남는다.
+- 하루 예산(KST 날짜): ECOS 100콜 · KRX 7,000콜을 넘기 전에 멈춘다(rc 5) — ECOS 키는 v3 와, KRX 키는 운영 체인과 함께 쓴다.
+  재시도까지 실제로 보낸 요청 수를 세고, 콜 하나의 재시도 몫(ECOS 3 · KRX 4)이 남아 있을 때만 부른다. **예산은 `--db` 파일마다
+  따로 센다**(그 파일의 `ingest_log` 합 — v3 가 쓴 콜도 모른다). 같은 날 두 파일로 같은 원천을 받지 않는다.
+- KRX 파생의 오래된 날(4일 넘음) 빈 응답이 연속 20건이면 멈춘다(rc 5) — 한도 초과 · 점검 때의 빈 본문이거나 구간이 자료 시작보다
+  이른 것이다. 뒤쪽이면 `--from` 을 자료가 시작하는 날로 준다.
+- KIS 값은 KIS 고객 이용약관 제5조 ③ 때문에 발송물 · 공유물에 싣지 않는다.
 
 ### WISE 같은 날 재실행 — `src/backfill_wise.py` (A-03 · 10-07, 06:00 체인으로 N-53 · 10-16)
 
@@ -341,6 +370,14 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 - 하나라도 다르거나 도중에 실패하면 `reuse_declined reason=…` 한 줄을 남기고 일반 빌드로 간다 — 손댈 일은 없다. 저녁 판 뒤 WISE 를 같은 날 다시 돌렸으면(위 절) 지문이 달라 일반 빌드가 된다(정상).
 - **끄기**: `touch ~/quant-ledger/data/stage/REUSE_OFF` → 다음 아침부터 일반 빌드(코드·크론 변경 없음). 되살리기는 파일 삭제. 접기 자체를 되돌리는 절차는 플랜 `docs/plans/2026-10-09-batch7-wise-dedup.md` '7-4'.
 - 재사용 정합의 독립 확인은 하드링크한 parquet 의 content_hash 재계산(판정 ⑦)이다. 재사용 판은 m_ 판이라 건전성 C1 이 그대로 통과하고, C4 는 계수·해시를 저녁 판에서 옮겨 적으므로 구조상 통과한다(따로 확인하는 것이 아니다).
+
+### WISE 8표 — 조각 빌드 (결정 N-77, 2026-12)
+
+WISE blob 8표(`stg_consensus_monthly`·`_annual`·`_quarterly`·`_matrix`·`stg_fin_wise`·`_q`·`stg_analyst_summary`·`_broker`)는 원장 수집일 하나가 파일 하나다(`src/stage/slices.py`·`slice_build.py`, STAGE_DESIGN §2 조각 빌드). 원장이 그대로인 지난 수집일은 앞 판 파일을 잇고 새 수집일만 짓는다. 산출 행은 일반 빌드와 같다.
+- 로그(`logs/stage_all/<표>.log`) 결과 줄에 `slice=built slices=<이음>/<지음>/<재검증>` 이 붙는다. 평일은 지음 1 · 재검증 1, 주말 뒤 화요일은 지음 2 · 재검증 1 이 정상이다. `summary.tsv` 해석은 그대로다. 지난 수집일을 다시 지었으면 그 까닭이 `slice_rebuilt fetched_date=… reason=ledger_changed|file_missing|year_range`, 전 수집일을 지었으면 `slice_all_dates reason=…` 로 찍힌다.
+- 조각 길이 못 서면 그 표는 일반 빌드로 지어지고(`slice=declined`) `stage 조각 빌드 거절` warn 이 온다. 이은 조각이 다시 지은 값과 다르면 `stage 조각 빌드 무결성 실패` crit 이 오고 그 표는 전 수집일을 다시 지어 통과한다(앞 판 조각 파일이 없거나 조각 기록이 깨진 것도 같은 crit) — 사유는 그 표 로그의 `slice_declined` · `slice_integrity` · `slice_gate_failed` 줄. 전 수집일을 지어 느렸던 아침(첫 실행 제외)은 `stage 조각 빌드 전 수집일 재빌드` warn 이 온다.
+- **끄기**: `touch ~/quant-ledger/data/stage/SLICE_OFF` → 다음 빌드부터 일반 빌드(켜 둔 동안 매일 warn). **켜기**: 파일 삭제 — 다음 빌드가 전 수집일을 조각으로 짓고(지금 전체 빌드와 같은 시간) 그 뒤부터 잇는다. 손으로 지어 둘 것은 없다.
+- 전 수집일을 짓는 아침은 원장과 함께 길어진다. 미리 아는 경우(WISE 표 규칙을 바꾸는 배포 · 서버 duckdb/파이썬 갱신)에는 낮 배포 창에서 그날 아침 스냅샷으로 한 번 지어 둔다: `scripts/run_stage_all.sh <그날 아침 스냅샷 id> <WISE 8표>`(`--basis` 없이 = `b_` 판, 15:41 전에 끝낸다). 표마다 `python -m stage --table T` 를 스냅샷 id 없이 부르지 않는다(표마다 원장 사본을 새로 뜬다). 손 빌드는 표별 아침 로그를 덮어쓴다.
 
 ### DART 완료 판정 실패 · 놓친 확정판 (배포 묶음 3, 10-07)
 
@@ -406,9 +443,14 @@ DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지�
 
 | 등급 | 조건 | 행동 |
 |---|---|---|
-| crit (즉시) | 수집 실패(런 `failed`·저녁 원장 rc≠0) · 게이트 폐기(stage·빌드 health 실패) · `kael` 키 사용(건전성 halt) · 디스크 여유 < 50 GB. 단 같은 D 의 dart 는 **마지막 런**으로 판정한다 — 앞 런 실패가 뒤 런 ok 로 회복됐으면 '회복'으로 표시하고 crit 이 아니다(kael 키 런이 있으면 회복 아님). DART 하나로만 실패한 `evening_chain`(그 런 detail 의 다른 `*_rc` 가 모두 0)과 저녁 원장 dart_rc 도 같다(N-24 3.15). 장 마감 수집(`kiwoom_postclose`)·장 마감 체인 단계(`postclose_*`, PR-8)도 마지막 런으로 판정한다 | `notify.sh crit` (쿨다운 없음) |
-| warn | 건전성 warn 항목 실패, 아직 `running` 인 런, 러너가 정한 주의 상태(`daily.runlog.WARN_STATUSES` — 장 마감 수집 cutoff·late·session_exception · 두 판 대조 mismatch). WISE 부분 실패는 06:00 체인이 직접 warn 을 남긴다(N-53 — 일일 리포트는 원장 `wise.*` 로 본다) | `notify.sh warn` |
+| crit (즉시) | 수집 실패(런 `failed`·저녁 원장 rc≠0) · 게이트 폐기(stage·빌드 health 실패) · `kael` 키 사용(건전성 halt) · 디스크 여유 < 50 GB. 단 같은 D 의 dart 는 **마지막 런**으로 판정한다 — 앞 런 실패가 뒤 런 ok 로 회복됐으면 '회복'으로 표시하고 crit 이 아니다(kael 키 런이 있으면 회복 아님). DART 하나로만 실패한 `evening_chain`(그 런 detail 의 다른 `*_rc` 가 모두 0)과 저녁 원장 dart_rc 도 같다(N-24 3.15). 장 마감 수집(`kiwoom_postclose`)·장 마감 체인 단계(`postclose_*`, PR-8)도 마지막 런으로 판정한다 | `notify.sh crit` |
+| warn | 건전성 warn 항목 실패, 아직 `running` 인 런, 러너가 정한 주의 상태(`daily.runlog.WARN_STATUSES` — 장 마감 수집 cutoff·late·session_exception · 두 판 대조 mismatch · 신용잔고 일부 종목 실패 partial). WISE 부분 실패는 06:00 체인이 직접 warn 을 남긴다(N-53 — 일일 리포트는 원장 `wise.*` 로 본다) | `notify.sh warn` |
 | info | 그 밖의 일일 요약 | `notify.sh info` |
+
+`notify.sh` 는 모든 등급을 `logs/notify.log` 에 적는다. 텔레그램은 서버 전용 `local/notify.env`(배포가 건드리지 않는 자리)가 고른
+등급만 보낸다(N-73): `QL_NOTIFY_TELEGRAM_LEVELS`(보낼 등급) · `QL_NOTIFY_CHAT_VAR`(비밀 파일에서 읽을 채팅 변수 이름) ·
+`QL_NOTIFY_SKIP_TITLES`(보내지 않을 제목 정규식 — 일일 리포트 crit 은 다른 crit 의 요약이라 뺀다). 같은 제목은 30분에 한 번만
+보낸다. 파일을 지우면 곧바로 기록만 하는 상태로 돌아간다. 전송 실패는 `logs/notify_failed.log` 에 남고 일일 리포트 제목에 건수가 붙는다.
 
 입력 파일이 없거나 날짜가 D 와 다르면 메시지 끝 "없음" 목록에만 적고 **등급을 올리지 않는다** —
 보고 누락 판정은 워치독(`watchdog.sh`)의 몫이다(플랜 v2 §2-1).
@@ -550,9 +592,9 @@ daily_insight 크론 줄의 리다이렉트 대상과 같게 둔다. 연구 리�
 quant-ledger 는 API 키·텔레그램 토큰을 **자기 파일 하나**에서만 읽는다. 옛 시스템(kael-system-v3) 폴더의 비밀 파일로 넘어가는 경로는 없다.
 
 - 경로 = 환경변수 `QL_ENV`. 크론 진입점(`daily_ledger`·`daily_build`·`daily_evening`·`build_evening`·`watchdog`·`backup_raw`·`gc`·`wics_weekly`·`postclose_chain`)과
-  손으로 단독 실행하는 `model_daily.sh`·`daily_wise.sh`·`dart_company_gap.sh` 가 `cd` 직후 `export QL_ENV="$HOME/quant-ledger/.env"` 로 **고정**한다(바깥 값을 물려받지 않는다). 크론 줄은 그대로다.
+  손으로 단독 실행하는 `model_daily.sh`·`daily_wise.sh`·`dart_company_gap.sh`·`macro_collect.sh` 가 `cd` 직후 `export QL_ENV="$HOME/quant-ledger/.env"` 로 **고정**한다(바깥 값을 물려받지 않는다). 크론 줄은 그대로다.
   그 밖의 손 명령(`python -m daily.dart_daily`·`python -m deliver`·`daily_dart.sh` 등)은 앞에 `QL_ENV="$HOME/quant-ledger/.env"` 를 붙인다.
-- 읽는 곳: `src/api.py`(import 시점) · `src/deliver/telegram.py`(`--env-file` > `QL_ENV`) · `scripts/notify.sh`(`QL_NOTIFY_TELEGRAM=1` 분기만 — 기본 로그 분기는 파일 없이 돈다).
+- 읽는 곳: `src/api.py`(import 시점) · `src/deliver/telegram.py`(`--env-file` > `QL_ENV`) · `scripts/notify.sh`(텔레그램으로 보낼 때만 — 기록만 하는 호출은 파일 없이 돈다).
   경로가 비었거나 가리킨 파일이 없으면 셋 다 실패한다 — `import api`·`telegram.env_path` 는 FileNotFoundError, `python -m deliver` 는 설정 오류 rc 2, notify 텔레그램 분기는 rc 2.
 - 배포 순서: 이 파일을 **먼저** 만든 뒤 배포한다 — `deploy.sh` 가 rsync 전에 원격 파일의 존재·권한 600·소유자를 확인하고, 아니면 멈춘다(아래 "배포").
 - 위치: 운영 루트 바로 아래 — `deploy.sh` 의 `rsync --delete` 대상(`src/`·`scripts/`·`config/`·`_engine/`) 밖이라 배포가 지우지 않는다. `config/` 아래에 두지 않는다.
@@ -572,8 +614,9 @@ quant-ledger 는 API 키·텔레그램 토큰을 **자기 파일 하나**에서�
   | `KIWOOM_APP_KEY` · `KIWOOM_SECRET_KEY` | `api.py` 키움 토큰 | 필수 |
   | `DART_API_KEY_2` ~ `DART_API_KEY_5` | `api.dart_keys()` — 번호순이 소진 순서 | 지금 쓰는 번호 그대로(하나 이상) |
   | `BOT_TOKEN` · `CHAT_ID_AIPLAYGROUND` | `deliver/telegram.py` — 모델 엑셀 발송 | 필수 |
+  | `ECOS_API_KEY` | `macro/ecos.py` — 매크로 원장 수집(N-78). v3 와 같은 키다(같은 한도를 나눠 쓴다) | 매크로 수집을 돌릴 때만(없으면 ECOS 만 실패로 남고 KRX 파생 · KIS 는 그대로 받는다) |
   | `KRX_ID` · `KRX_PW` | `api.py` 가 환경변수로 내보내기만 한다(저장소 코드에 소비처 없음) | 선택 |
-  | `CHAT_ID_LOG` | `notify.sh` 텔레그램 분기만(`QL_NOTIFY_TELEGRAM=1` — 로그 알림 텔레그램 금지, 10-01) | 넣지 않아도 된다 |
+  | `CHAT_ID_LOG` | `notify.sh` 옛 스위치(`QL_NOTIFY_TELEGRAM=1` — 모든 등급)만. 평소 알림은 서버 전용 `local/notify.env` 의 `QL_NOTIFY_CHAT_VAR` 가 가리키는 변수를 쓴다(N-73) | 넣지 않아도 된다 |
   | `DART_API_KEY` | v3 프로덕션 키 — `api.dart_keys()` 가 쓰지 않는다 | **넣지 않는다** |
 
   `DART_API_KEY_2`~`_5` 의 **값**도 v3 프로덕션 `DART_API_KEY` 값과 달라야 한다 — 이름만 바꾼 같은 키 금지(그 키를 쓰면 v3 한도를 같이 태운다).

@@ -64,7 +64,7 @@ GPU(CuPy)는 run 하나에는 numpy보다 2~3배 느리고, 데이터를 GPU에 
 - numpy는 이미 core 의존성이다(`backend/pyproject.toml`의 `numpy>=1.26`). IO를 하지 않는다.
 - pyarrow(optional extra `parquet`)와 duckdb는 adapter에서만 쓴다. 근거는 `parquet` extra 없는 운영 설치다(CI `backend-no-extras` job은 dev 그룹으로
   pyarrow를 설치하고 assistant·architecture 테스트만 돌려 이 경계를 잡지 못한다). 강제 수단은 `test_forbidden_imports`다(T2-01).
-- `.claude/rules/backend-package-boundary.md`와 `tests/architecture/test_forbidden_imports.py`에 이 규칙을 적는다(T2-01).
+- `backend/docs/development/package-boundary.md`와 `tests/architecture/test_forbidden_imports.py`에 이 규칙을 적는다(T2-01).
 
 ### D3. 수치 동일성 방식(연산별)
 

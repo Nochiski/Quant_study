@@ -1098,6 +1098,8 @@ SELECT (SELECT count(*) FROM fin_std)
            FROM stg_fin WHERE account_std))
         - eg1_tail('fin_std')) AS delta;
 ```
+e1.36.0(DECISIONS N-74)부터 그룹 축에 보고서 기간이 든다 — 구현의 우변은 `DISTINCT corp_code, bsns_year, reprt_code,
+fs_div, coalesce(disclosure_version.period_label, '')`(`rules_s12.FIN_STD.eg1_rhs_sql`)이다.
 
 ### ⑬ `disclosure_version`
 ```sql
@@ -1762,7 +1764,7 @@ stage `build.py:498-502` 의 형식을 계승하고 조인층 필드를 더한�
 }
 ```
 
-- `failed_predicates[].sample_path` — 차집합 키 최대 200행을 parquet 으로 남긴다. **본문에 값을 싣지 않는다**(로그 폭주 방지, `.claude/rules/error-messages.md` 규약).
+- `failed_predicates[].sample_path` — 차집합 키 최대 200행을 parquet 으로 남긴다. **본문에 값을 싣지 않는다**(로그 폭주 방지, `docs/development/error-messages.md` 규약).
 - `sql` 은 실제로 실행한 문자열 그대로. 재현이 가능해야 한다(baseline 의 `sql` 필드와 같은 이유).
 - 실패 시 `_tmp` 를 지우고 MANIFEST 는 건드리지 않는다 → 구 버전 무손(stage 와 동일).
 
@@ -1789,7 +1791,7 @@ K1-7a(2026-10-10) 전에는 '첫 빌드 skip(no_baseline) → 승인 → 2회차
 롤백한다(§0-2).
 
 **승인 없이 통과시키지 않는다.** `skip(no_baseline)` 이 남아 있는 테이블은 7단계 통과 조건(§7-4)에서 걸린다.
-**baseline 을 느슨하게 고치는 것으로 실패를 해소하지 않는다** — WORKFLOW §3-3 판단 열의 "EG9 커버율 미달 시 임계를 낮추지 않고 한계로 기록" 을 전 게이트로 확장한다. 임계를 바꾸려면 PR body 에 `.claude/rules/pr-review.md` 4요소 양식으로 근거를 적는다.
+**baseline 을 느슨하게 고치는 것으로 실패를 해소하지 않는다** — WORKFLOW §3-3 판단 열의 "EG9 커버율 미달 시 임계를 낮추지 않고 한계로 기록" 을 전 게이트로 확장한다. 임계를 바꾸려면 PR body 에 `.agents/skills/issue/references/defect-report.md` 4요소 양식으로 근거를 적는다.
 
 `growing=true` metric(수집이 계속 자라는 축 — 컨센서스·문서 인덱스)은 "값이 달라졌다"가 실패가 아니다. stage `baseline.py:Metric.growing` 규약을 그대로 쓴다.
 

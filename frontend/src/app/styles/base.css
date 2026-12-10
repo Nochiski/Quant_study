@@ -85,5 +85,7 @@ small,
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    /* 무한 반복 애니메이션이 0.01ms 주기로 깜박이지 않게 한 번만 돈다. */
+    animation-iteration-count: 1 !important;
   }
 }

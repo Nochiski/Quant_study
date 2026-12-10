@@ -2,10 +2,12 @@
 import json
 import os
 import sys
+import threading
 import time
 import warnings
 
 import requests
+from shared_kis import kis_token
 
 warnings.filterwarnings("ignore")
 
@@ -29,7 +31,7 @@ for _l in _ENV_LINES:
     _l = _l.strip()
     for _k in ("KRX_API_KEY","KRX_ID","KRX_PW","KIS_APP_KEY","KIS_APP_SECRET",
                "KIWOOM_APP_KEY","KIWOOM_SECRET_KEY","DART_API_KEY","DART_API_KEY_2",
-               "DART_API_KEY_3","DART_API_KEY_4","DART_API_KEY_5"):
+               "DART_API_KEY_3","DART_API_KEY_4","DART_API_KEY_5","ECOS_API_KEY"):
         if _l.startswith(_k + "="):
             _K[_k] = _l.split("=", 1)[1].strip().strip('"\'')
 os.environ["KRX_ID"] = _K.get("KRX_ID",""); os.environ["KRX_PW"] = _K.get("KRX_PW","")
@@ -67,31 +69,24 @@ def _write_token_cache(path, payload):
 
 # ── KIS ──────────────────────────────────────────────────────────
 KIS_BASE = "https://openapi.koreainvestment.com:9443"
+# 옛 토큰 캐시 경로 — 이제 읽지도 쓰지도 않는다. 토큰 오류로 판정했을 때 이 파일을 지우는 세 호출부
+# (kis_daily · calendar_refresh · 동결 backfill_kis)가 이름을 쓰므로 남긴다.
 _KIS_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".kis_token.json")
 _kis_tok = None
+_kis_last = None   # 마지막으로 내준 토큰. 호출부가 _kis_tok 을 비우면 이 토큰이 죽었다는 뜻이다
 def _kis_token():
-    """KIS 토큰은 24h 유효하고 재발급 호출 자체에 제한이 있다 → 파일 캐싱 필수."""
-    global _kis_tok
+    """서버 공용 토큰(`shared_kis.kis_token` — 토큰 파일 하나·발급 절차 하나).
+
+    호출부가 토큰 오류(EGW00121·EGW00123)로 판정해 `_kis_tok = None` 으로 비우고 다시 부르면
+    직전 토큰을 `dead=` 로 알린다 — 다른 프로그램이 이미 새 토큰을 받아 뒀으면 발급하지 않고
+    그것을 쓴다.
+    발급 실패는 `kis_token.TokenError`(RuntimeError) — 메시지에 토큰·앱키·시크릿이 없다.
+    """
+    global _kis_tok, _kis_last
     if _kis_tok: return _kis_tok
-    import json as _json
-    if os.path.exists(_KIS_CACHE):
-        try:
-            with open(_KIS_CACHE) as _f:
-                c = _json.load(_f)
-            if time.time() < c["issued_at"] + 23 * 3600:
-                _kis_tok = c["token"]; return _kis_tok
-        except Exception:  # noqa: BLE001, S110  # reason: 토큰 캐시 손상·부재는 아래 재발급으로 복구된다
-            pass
-    r = requests.post(f"{KIS_BASE}/oauth2/tokenP", timeout=30,
-        json={"grant_type":"client_credentials","appkey":_K["KIS_APP_KEY"],
-              "appsecret":_K["KIS_APP_SECRET"]}).json()
-    if "access_token" not in r:
-        # 응답 전문을 메시지에 실으면 로그·런로그로 자격증명이 흘러간다 — 키 목록과 사유만 남긴다(A12).
-        keys = sorted(r) if isinstance(r, dict) else type(r).__name__
-        why = str(r.get("error_description", ""))[:80] if isinstance(r, dict) else ""
-        raise RuntimeError(f"KIS 토큰 발급 실패: keys={keys} msg={why}")
-    _kis_tok = r["access_token"]
-    _write_token_cache(_KIS_CACHE, {"token": _kis_tok, "issued_at": time.time()})
+    _kis_tok = kis_token.get_token(_K["KIS_APP_KEY"], _K["KIS_APP_SECRET"],
+                                   dead=_kis_last, base_url=KIS_BASE)
+    _kis_last = _kis_tok
     return _kis_tok
 
 def kis(url, tr_id, params):
@@ -135,6 +130,20 @@ def _kw_token(force=False):
     _write_token_cache(_KW_CACHE, {"token": _kw_tok, "exp": exp, "t": time.time()})
     return _kw_tok
 
+_kw_tls = threading.local()
+
+def _kw_session():
+    """이 스레드의 키움 연결 유지 세션.
+
+    콜마다 새 연결을 열면 키움 앞단이 그 일부를 4.05초 뒤 응답 없이 닫는다(2026-12-04~). 12-09 실측: 새 연결
+    300콜 중 13회 끊김 · 연결 유지 458콜 중 0회. 키움은 연결 하나에 100콜까지 받고 닫으며, 그 뒤 재연결은
+    requests 가 한다. 스레드마다 따로 두는 것은 저녁 수집이 TR 두 개를 스레드 둘로 부르기 때문이다.
+    """
+    s = getattr(_kw_tls, "session", None)
+    if s is None:
+        s = _kw_tls.session = requests.Session()
+    return s
+
 def kiwoom(api_id, url, body, cont=None, next_key=None):
     """반환: (json, headers)
 
@@ -147,7 +156,7 @@ def kiwoom(api_id, url, body, cont=None, next_key=None):
              "authorization": f"Bearer {_kw_token()}", "api-id": api_id}
         if cont: h["cont-yn"] = cont
         if next_key: h["next-key"] = next_key
-        r = requests.post(f"{KW_BASE}{url}", json=body, headers=h, timeout=30)
+        r = _kw_session().post(f"{KW_BASE}{url}", json=body, headers=h, timeout=30)
         time.sleep(0.25)
         try:
             return r.json(), r.headers

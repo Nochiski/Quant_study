@@ -387,7 +387,7 @@ class AssistantChatService:
             if state.stop is not None and state.stop not in state.reported:
                 yield Failure(code=state.stop, message=state.stop_message)
         finally:
-            # 외부 호출의 사용량은 항상 남긴다(.claude/rules/error-messages.md 로깅 가이드).
+            # 외부 호출의 사용량은 항상 남긴다(docs/development/error-messages.md 로깅 가이드).
             # 예산 집행은 adapter가 하므로 여기서는 집계만 한다.
             logger.info(
                 "assistant turn finished — session_id=%s kind=%s model=%s "

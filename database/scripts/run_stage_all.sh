@@ -69,4 +69,7 @@ for T in "${ORDER[@]}"; do
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$T" "${STATUS:-rc=$RC}" "$ROWS" "$SRC" "$DEDUP" "$REJ" "$EL" "$FAILED" >> "$SUM"
   echo "--- $T → ${STATUS:-rc=$RC} rows=$ROWS reject=$REJ ${FAILED:+FAILED:$FAILED}"
 done
+# 조각 빌드(WISE blob 8표 — N-77)가 거절되거나 무결성 실패를 냈으면 알린다 — 결과 줄은 `ok` 라 여기서 안 올리면
+# 매일 전체 빌드로 돌아가도 아무도 모른다. 빌드 결과(rc)는 바꾸지 않는다.
+scripts/stage_slice_notify.sh logs/stage_all "${ORDER[@]}" || true
 echo "ALL_DONE $(date -u +%FT%TZ)"

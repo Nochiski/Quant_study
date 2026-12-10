@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
@@ -17,12 +17,14 @@ from strategy_workbench.application.weekly_rebalance.facade.rebalance import (
     ExclusionSource,
     ExclusionsUnavailableError,
     ExecutionEvent,
+    MarketError,
     PlanExistsError,
     PlanRecord,
     PrepareStatus,
     RiskDay,
     RiskUnavailableError,
     RiskVerdict,
+    SecurityFlagSource,
     SignalBasis,
     SignalRead,
     SignalReadStatus,
@@ -37,6 +39,7 @@ from strategy_workbench.domain.risk.facade.risk import (
     RiskAction,
     RiskLevel,
     RiskLimits,
+    SecurityFlag,
     SignalFacts,
     parse_limits,
 )
@@ -208,6 +211,7 @@ def service(
     risk: Risk | None = None,
     log: Log | None = None,
     exclusions: ExclusionSource | None = None,
+    flags: SecurityFlagSource | None = None,
 ) -> WeeklyRebalanceService:
     return WeeklyRebalanceService(
         signals or Signals(),
@@ -218,6 +222,7 @@ def service(
         now=lambda: NOW,
         policy=RebalancePolicy(slots=3, keep_rank=5),
         exclusions=exclusions,
+        flags=flags,
     )
 
 
@@ -270,6 +275,160 @@ def test_prepare_refuses_when_the_exclusion_list_is_unreadable() -> None:
     assert result.status is PrepareStatus.INVALID_INPUT
     assert "exclusions.json is not JSON" in result.detail
     assert plans.load("weekly-2026-10-23") is None
+
+
+class Flags:
+    """종목 표시 대역. 물은 종목 묶음을 차례로 남긴다. `error`가 있으면 읽지 못한 것이다."""
+
+    def __init__(self, flags: dict[str, frozenset[SecurityFlag]], error: str = "") -> None:
+        self._flags, self._error = flags, error
+        self.calls: list[list[str]] = []
+
+    def flags(self, symbols: Sequence[str]) -> dict[str, frozenset[SecurityFlag]]:
+        self.calls.append(list(symbols))
+        if self._error:
+            raise MarketError(self._error)
+        return {symbol: self._flags.get(symbol, frozenset()) for symbol in symbols}
+
+
+def test_prepare_skips_a_flagged_candidate_and_fills_the_next_rank() -> None:
+    # 2026-12-07 사용자 결정: 투자경고 등 매수를 막는 표시가 붙은 후보는 건너뛰고 다음 순위를 산다.
+    # 들고 있는 종목의 표시는 보지 않는다(파는 규칙은 그대로). 한도가 막지 않는 표시는 산다 —
+    # 여기서는 시험 한도(배포 한도와 다르다)가 막지 않는 투자주의다.
+    warning, caution = SecurityFlag.INVESTMENT_WARNING, SecurityFlag.CAUTION
+    flags = Flags(
+        {
+            "000001": frozenset({warning}),
+            "000002": frozenset({warning}),
+            "000003": frozenset({caution}),
+        }
+    )
+    account = Account(AccountState(2_000_000, {"000002": 100}, None))
+    record = service(account=account, flags=flags).prepare(DAY).record
+    assert record is not None
+    lines = {line.symbol: line for line in record.plan.lines}
+    assert lines["000001"].action is RebalanceAction.SKIP
+    assert "투자경고" in lines["000001"].reason
+    assert lines["000002"].action is not RebalanceAction.SELL
+    buys = {symbol for symbol, line in lines.items() if line.action is RebalanceAction.BUY}
+    assert buys == {"000003", "000004"}
+    # 처음 새 매수 두 종목을 묻고, 1위 대신 채운 4위만 다시 묻는다
+    assert flags.calls == [["000001", "000003"], ["000004"]]
+
+
+def test_prepare_refuses_when_security_flags_are_unreadable() -> None:
+    plans = Plans()
+    flags = Flags({}, "kiwoom ka10100 failed — symbol=000001")
+    result = service(plans=plans, flags=flags).prepare(DAY)
+    assert result.status is PrepareStatus.MARKET_UNAVAILABLE
+    assert "ka10100" in result.detail
+    assert plans.load("weekly-2026-10-23") is None
+
+
+def sent(plan_id: str) -> ExecutionEvent:
+    """그 주문안을 실제로 낸 사건(미리보기 아님)."""
+    return ExecutionEvent(NOW, plan_id, "open", "submit", "000002", f"{plan_id}-000002-buy")
+
+
+def test_refill_buys_only_the_slot_a_blocked_buy_left_with_the_same_ranks() -> None:
+    # 2026-12-07 사용자 결정: 주문 직전에 막혀 빈 자리는 같은 신호(지난 토요일 순위)의
+    # 다음 종목으로 채운다
+    plans, risk, log = Plans(), Risk(), Log()
+    first = service(plans=plans, risk=risk, log=log).prepare(DAY).record
+    assert first is not None
+    assert {line.symbol for line in first.plan.lines} == {"000001", "000002", "000003"}
+    log.append(sent(first.plan_id))
+    # 1위 매수가 투자경고로 막히고 2·3위만 샀다
+    after = Account(AccountState(1_060_000, {"000002": 97, "000003": 97}, None))
+    flags = Flags({"000001": frozenset({SecurityFlag.INVESTMENT_WARNING})})
+    refill = service(account=after, plans=plans, risk=risk, log=log, flags=flags)
+    result = refill.prepare(DAY, refill=True)
+    assert result.status is PrepareStatus.OK and result.record is not None
+    # 구분자가 `-`면 앞 주문안의 추적이 이 주문안의 주문을 제 것으로 본다
+    assert result.record.plan_id == "weekly-2026-10-23.r1"
+    trades = {line.symbol: line.action for line in result.record.plan.lines if line.delta_shares}
+    assert trades == {"000004": RebalanceAction.BUY}
+    assert plans.load("weekly-2026-10-23") == first  # 앞 주문안은 그대로다
+    # 아직 내지 않은 보충 주문안을 다시 부르면 새로 만들지 않고 그것을 돌려준다
+    again = refill.prepare(DAY, refill=True)
+    assert again.status is PrepareStatus.EXISTS and again.record == result.record
+    assert plans.plan_ids() == ("weekly-2026-10-23", "weekly-2026-10-23.r1")
+
+
+def test_refill_refuses_before_the_plan_is_sent_or_when_it_would_also_sell() -> None:
+    plans, log = Plans(), Log()
+    missing = service(plans=plans, log=log).prepare(DAY, refill=True)
+    assert missing.status is PrepareStatus.INVALID_INPUT
+    assert "no plan to refill" in missing.detail
+    service(plans=plans, log=log).prepare(DAY)
+    unsent = service(plans=plans, log=log).prepare(DAY, refill=True)
+    assert unsent.status is PrepareStatus.INVALID_INPUT
+    assert "run the plan before refilling" in unsent.detail
+    log.append(sent("weekly-2026-10-23"))
+    # 신호에 없는 종목을 들고 있으면 파는 줄이 생긴다 — 보충 주문안은 빈 자리 매수만 한다
+    holding = Account(AccountState(1_060_000, {"000002": 97, "000009": 97}, None))
+    result = service(account=holding, plans=plans, log=log).prepare(DAY, refill=True)
+    assert result.status is PrepareStatus.INVALID_INPUT
+    assert "000009:sell" in result.detail
+    assert plans.plan_ids() == ("weekly-2026-10-23",)
+
+
+def test_refill_keeps_what_the_plan_approval_left_out_this_week() -> None:
+    # 앞 주문안 승인에서 사지 않기로 뺀 1위는 보충 주문안에서도 사지 않는다
+    plans, log = Plans(), Log()
+    service(plans=plans, log=log).prepare(DAY)
+    plans.save_approval("weekly-2026-10-23", Approval(NOW, "사용자", "1위 빼기", ("000001",)))
+    log.append(sent("weekly-2026-10-23"))
+    after = Account(AccountState(1_060_000, {"000002": 97, "000003": 97}, None))
+    record = service(account=after, plans=plans, log=log).prepare(DAY, refill=True).record
+    assert record is not None
+    lines = {line.symbol: line for line in record.plan.lines}
+    assert lines["000001"].action is RebalanceAction.SKIP
+    assert {s for s, line in lines.items() if line.action is RebalanceAction.BUY} == {"000004"}
+
+
+def test_a_second_refill_keeps_what_the_first_refills_approval_left_out() -> None:
+    plans, log = Plans(), Log()
+    service(plans=plans, log=log).prepare(DAY)
+    log.append(sent("weekly-2026-10-23"))
+    # 1위만 막혀 빈 자리 하나 — 첫 보충은 1위를 다시 고르지 않고 4위를 산다
+    log.append(
+        ExecutionEvent(NOW, "weekly-2026-10-23", "open", "risk_blocked", "000001", side="buy")
+    )
+    after = Account(AccountState(1_060_000, {"000002": 97, "000003": 97}, None))
+    first = service(account=after, plans=plans, log=log).prepare(DAY, refill=True).record
+    assert first is not None and first.plan_id == "weekly-2026-10-23.r1"
+    assert {line.symbol for line in first.plan.lines if line.delta_shares} == {"000004"}
+    # 사람이 첫 보충 승인에서 4위를 뺐다 — 두 번째 보충도 4위를 사지 않는다(살 종목이 없다)
+    plans.save_approval(first.plan_id, Approval(NOW, "사용자", "4위 빼기", ("000004",)))
+    log.append(sent(first.plan_id))
+    second = service(account=after, plans=plans, log=log).prepare(DAY, refill=True)
+    assert second.status is PrepareStatus.INVALID_INPUT
+    assert "no candidate to buy" in second.detail
+
+
+def test_refill_refuses_when_the_risk_step_would_also_sell_holdings() -> None:
+    # 앞 주문안 뒤 장 마감 낙폭이 축소 단계(−15%)면 리스크 판정이 보유를 줄인다 — 보충은 매수만
+    plans, log = Plans(), Log()
+    service(plans=plans, log=log).prepare(DAY)
+    log.append(sent("weekly-2026-10-23"))
+    log.save_day(close_record(date(2026, 10, 26), 2_500_000))
+    after = Account(AccountState(1_060_000, {"000002": 97, "000003": 97}, None))
+    result = service(account=after, plans=plans, log=log).prepare(DAY, refill=True)
+    assert result.status is PrepareStatus.INVALID_INPUT
+    assert "risk reduce reduces" in result.detail
+    assert plans.plan_ids() == ("weekly-2026-10-23",)
+
+
+def test_unknown_flags_do_not_skip_candidates_at_prepare() -> None:
+    # 장 밖 응답이 비어 모르는 표시가 되면 모든 후보가 빠진다 — 주문 직전 판정에 맡긴다
+    flags = Flags({"000001": frozenset({SecurityFlag.UNKNOWN})})
+    result = service(flags=flags).prepare(DAY)
+    record = result.record
+    assert record is not None
+    assert result.detail == "security flags unknown — symbols=['000001']"  # 기록으로 남긴다
+    buys = {line.symbol for line in record.plan.lines if line.action is RebalanceAction.BUY}
+    assert buys == {"000001", "000002", "000003"}
 
 
 def test_prepare_reads_the_requested_build_and_records_which() -> None:

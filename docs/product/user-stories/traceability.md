@@ -10,7 +10,7 @@
 uv run python -m quant_study_dev.user_story_trace --write
 ```
 
-CI의 `user-story-harness` job이 이 표와 스토리 파일·e2e 태그가 글자 하나까지 같은지 검사한다.
+CI `browser-e2e` job의 스토리 확인 단계가 이 표와 스토리 파일·e2e 태그가 글자 하나까지 같은지 검사한다.
 담당 PR ID는 계획마다 접두사가 다르다. `P1-03` 같은 `P*`는 [strategy-language-2-0 WORKFLOW](../../planning/strategy-language-2-0/WORKFLOW.md),
 `V1-01` 같은 `V*`는 [validation-lab WORKFLOW](../../planning/validation-lab/WORKFLOW.md)의 PR ID다. 계획 문서에 없는
 PR은 GitHub 번호(`#123`)로 적는다.
@@ -44,7 +44,7 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-CS-13 | 김철수 | 기준을 먼저 적고 홀드아웃을 한 번만 연다 | `미계획` | — | — | — |
 | US-CS-14 | 김철수 | 빈 칸을 정한 값으로 채워 결측 규칙을 팩터 안에 적는다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.fill-node.spec.ts` :: US-CS-14 빈 칸은 채운 값으로, 원장이 가린 칸은 채우지 않은 채로 추적에서 본다 |
 | US-CS-15 | 김철수 | 홈 시장 숫자가 어떤 정의로 계산됐는지 확인한다 | `구현됨-e2e없음` | — | — | — |
-| US-CS-16 | 김철수 | 판정 구간을 끌어 국면을 보고 채널을 첫 점부터 만든다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-16 판정 구간을 끌어 국면 판정을 보고, 박스권이면 수평 구간을 권받고, 하락 판정에서 첫 점을 골라 추천 채널을 추가한다<br>`frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-16 패널이 미리보기로 그린 채널은 차트에 추가를 누르지 않고 가로선 도구를 골라도 남고, 가로선과 함께 새로고침 뒤에도 남는다 |
+| US-CS-16 | 김철수 | 판정 구간을 끌어 국면을 보고 채널을 첫 점부터 만든다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-16 판정 구간을 끌거나 Shift+끌기로 새로 그어 국면 판정을 보고, 박스권이면 수평 구간을 권받고, 하락 판정에서 첫 점을 골라 추천 채널을 추가한다<br>`frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-16 패널이 미리보기로 그린 채널은 차트에 추가를 누르지 않고 가로선 도구를 골라도 남고, 가로선과 함께 새로고침 뒤에도 남는다 |
 | US-CS-17 | 김철수 | 자동 수평 구간·되돌림을 만들고 근거를 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-17 수평 구간과 되돌림을 만들어 구간별로 켜고 끄고, 근거 패널에서 기준점·생긴 날·레벨을 보고 내 선으로 복사한다 |
 | US-CS-18 | 김철수 | 내 선과 자동 후보가 겹치는 가격대를 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-18 내가 그은 수평선과 자동 되돌림이 겹치는 가격대를 중첩 근거로 보고, 내 선을 빼면 그 중첩이 사라진다 |
 | US-DM-01 | 정동민 | AI 공급자를 한 번 연결해 둔다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 설정에서 공급자를 등록하면 활성이 되고 키는 꼬리 4자리만 남는다 |

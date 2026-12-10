@@ -71,7 +71,7 @@ KRX 가격(stg_price_daily)의 기준가/체결가 구분은 별도 컬럼 없�
   근거(실측): 시각 술어(`W_now`)는 스냅샷이 못 된다 — 키움은 런 시작 시각을 전 행에 박아
   늦게 쓴 행이 이른 시각표를 달고, KRX 는 11.3M 행 전부가 3시간 창 안. wisereport.db 는
   WAL 전환(현재 저널 `delete` 실측 — 06:00 데일리 크론과 읽기 충돌 방지). **스냅샷·WAL 전환의 실행 창 = 06:30~익일 05:30 KST**(daily_wise 무동작), 빌드와 크론이 같은 락 파일 `/tmp/quant_ledger_raw.lock` 을 쓴다(크론 쪽 `flock` 부여는 수집 운영 — §0)
-- **버전 디렉토리 + manifest 포인터**: `stg_x/v=<빌드ID>/year=YYYY/part.parquet`.
+- **버전 디렉토리 + manifest 포인터**: `stg_x/v=<빌드ID>/year=YYYY/part.parquet`(조각 대상 표는 `year=YYYY/s_<수집일>.parquet` 수집일마다 한 파일 — 아래 '조각 빌드').
   리더는 `MANIFEST.json`(최상위 인덱스) 경유 필수 — **맨 glob 금지 계약**
 - **커밋 입자 = 테이블**: 섀도 버전에 전 파티션 생성 → 게이트 전량 통과 → `MANIFEST.json`
   을 `os.replace` 원자 교체(포인터 1회 — **파일 교체에만 원자적이므로 디렉토리가 아니라 `MANIFEST.json` 을 바꾼다**). 게이트 실패 = 새 버전 폐기, 구 버전 무손.
@@ -80,6 +80,10 @@ KRX 가격(stg_price_daily)의 기준가/체결가 구분은 별도 컬럼 없�
   하루 2판이므로 **표별 `v=` 의 실효 보존은 1.5거래일**이고 keep 밖 판은 `manifest.commit` 이 즉시
   `rmtree` 한다. equity 는 `data/equity/_pinned/` 하드링크로 입력을 고정해 보호받지만 SFTP 소비자는
   그런 장치가 없다 — 09-19 감사 DEFECT-B09, 연기 항목(TECH_DEBT))
+- **조각 빌드 — WISE blob 8표**(`TableRule.sliced`, 결정 N-77 · 플랜 `plans/2026-12-07-stage-wise-slices.md`): 원장 `ws_raw` 가 수집일마다 원문을 전부 쌓아 이 표들의 소요가 원장 크기에 비례했다. 8표는 자연키와 페이로드에 `fetched_date` 가 있어 접기 · 중복 판정 창이 수집일을 넘지 않으므로, 표 = 수집일 조각의 합이다. 원장 지문(그 수집일 행의 키 · sha256 · 수집 시각 · 접기 남김 여부)이 앞 판 기록과 같은 수집일은 앞 판 파일을 하드링크로 잇고, 새로 받았거나 원장이 바뀐 수집일만 파싱 · 변환한다(변환 SQL 은 다시 지을 수집일을 모아 한 번, blob 은 일반 빌드와 같은 원장 적재 순서로 읽는다). 산출 행 · `content_hash` · 게이트 결과는 일반 빌드와 같다 — 커밋 입자(테이블) · MANIFEST · 리더 계약은 그대로다.
+  - 파일: `v=<빌드ID>/year=YYYY/s_<수집일>.parquet`(산출 0행인 수집일은 파일 없음) · 격리 행 `_reject/s_<수집일>.parquet` · 조각 기록 `v=<빌드ID>/_slices.json`(수집일별 원장 지문 · 행 수 · 행 해시 · 계수 · 파싱 지표). `_meta.json` 은 연도 폴더마다 새로 쓴다.
+  - 원장 훑기는 스냅샷마다 한 번(`_tmp/wise_scan/<스냅샷ID>.sqlite` — 키 · sha256 · 수집 시각 · rowid 만, 8표 공유). 전 수집일을 짓는 경우: 앞 판에 조각 기록이 없거나 깨짐 · 기록 형식/duckdb/파이썬 버전이 다름 · 판본 선언(`RULES_CHANGED`)에 그 표가 듦 · 시계가 기록보다 앞 해. 캐시는 출처(원장 파일 경로 · 크기 · mtime)를 적어 두고 대조하며, 훑기 행 수가 원장 행 수와 다르면 조각 길을 거절한다. 해가 바뀌면 범위 밖 계수가 있던 조각만 다시 짓는다.
+  - 매 빌드 지난 조각 1개(stage 코드가 바뀐 첫 빌드는 10개)를 다시 지어 기록 · 앞 판 파일과 대조한다. 다르면 무결성 실패 — 재사용 없이 전 수집일을 다시 짓고 crit(앞 판 조각 파일이 없거나 크기가 다른 것 · 조각 기록 손상도 crit). 실재하는 `YYYY-MM-DD` 날짜가 아닌 `fetched_date` · 끄기 파일(`<stage-root>/SLICE_OFF`) · 조각 길 예외는 일반 빌드로 가고 warn. 다시 짓는 까닭은 표별 로그에 `slice_all_dates reason=…` · `slice_rebuilt fetched_date=… reason=…` 로 남는다(`scripts/stage_slice_notify.sh`). 조각 길은 실패를 확정하지 않는다 — 최종 판정은 일반 빌드가 낸다.
 - **실패 처리**: 게이트 실패 시 `_tmp/<빌드ID>/` 즉시 삭제, 판정은 `data/stage/_failed/<빌드ID>.json`
   (게이트별 pass/fail/skip + reject 키 샘플 경로)에 남기고 stdout 요약. 알림 채널은 운영 몫. 실패 파일은 GC 대상 아님
 - **산출물 스키마 3종 + baseline** (v2.2):
@@ -88,12 +92,12 @@ KRX 가격(stg_price_daily)의 기준가/체결가 구분은 별도 컬럼 없�
   - `_meta.json`(파티션당 1) = {`n_rows`, `n_src`, `fanout`, `n_dedup`, `n_reject`, `n_out_of_range`, `src_bytes`,
     `src_mtime`, `snapshot_id`, `rules_version`, `coverage_from`, `version_loss_upstream`, `observed_date_exempt`,
     `rcept_map_miss`, `gates`}
-  - reject parquet = `stg_x/v=<빌드ID>/_reject/part.parquet` — 원장 원문 전 컬럼(TEXT 그대로) + `reject_gate` + `reject_reason` + `_src`
+  - reject parquet = `stg_x/v=<빌드ID>/_reject/part.parquet`(조각 대상 표는 `_reject/s_<수집일>.parquet`) — 원장 원문 전 컬럼(TEXT 그대로) + `reject_gate` + `reject_reason` + `_src`
   - `data/stage/baseline.json` = 회귀 기준값 (§9). 게이트 상수는 전부 여기서 읽는다 — **단, 지금 게이트가 실제로 읽는 것은 3종뿐이다**(09-19 감사 DEFECT-B06): 표별 `thresholds`(G2·G7, 6표) · `stg_price_daily.volume_match_ratio`(G9) · `volume_match_ratio_tol`(G9 허용폭). 나머지 24지표는 **기록형**이라 저하해도 아무 게이트가 실패하지 않는다. "갱신했으니 안전" 이 성립하지 않는다는 뜻이다
 - **`partition_expr` 테이블별 필수 선언 — 클래스 3종** (실측: 관측일 축이 없는 테이블 실재):
   `date_axis`(내용일 연도 — 가격·수급 등) / `receipt_axis`(rcept 연도 — DART. `bsns_year`
   금지: 접수지연 max 2,875일) / `whole`(단일 파티션 — 참조표·소형·관리). **61테이블 전수 선언은 §4-파티션 표**(v2.2 — v2.1 은 KRX 표에만 열이 있었다)
-- **일일 증분은 별도 설계**로 이관하되 실측 제약을 여기 기록한다: ⓐ 워터마크 해상도 —
+- **일일 증분은 별도 설계**로 이관하되(WISE blob 8표는 위 '조각 빌드'로 처리 — 2026-12) 실측 제약을 여기 기록한다: ⓐ 워터마크 해상도 —
   kiwoom `collected_at` distinct 2(런 스탬프 — 09-02 재측정, v2.1 의 1 은 구수치)·krx 전량 3시간 창 → 시각 워터마크 증분 불성립,
   수집 원장(ingest_log/shard) 기반 더티 판정으로 설계할 것. ⓑ 수집기 2줄 수정
   (kiwoom 행별 stamp·krx tz)은 증분 착수 전 필수 — **풀 빌드에는 스냅샷 동결로 충분**
@@ -313,6 +317,8 @@ rules 의 `partition_class`·`partition_expr` 는 이 표와 일치해야 한다
 ka10099 로 적립) ⓑ 08-21~31 상장·폐지 재구성 불가.
 
 ## 9. 게이트 — 10종. 테이블 폐기형과 행 격리형을 구분한다 (v2.2)
+
+**조각 대상 표**(§2 조각 빌드)는 게이트를 이번에 지은 수집일의 행에서 돌린다 — 0 이어야 통과하는 검사(G0 길이 · G3 · G6)는 이은 조각이 커밋될 때 0 이었고, 비율 검사(G2 · G7)는 이은 조각의 기록 계수를 더해 표 전체 비율로, G1 · G5 · G8 은 합산 계수로, G4 는 합친 폴더 전체에서 판정한다. 판정 식은 `gates.py` 한 곳이다.
 
 **폐기형**(실패 = 새 버전 폐기): G0·G1·G3·G4·G5·G6·G8·G9. **행 격리형**(범위 밖 행을 NULL+`miss_kind`+reject 로 격리, 비율 임계 초과 시에만 테이블 실패): G2·G7.
 **실행 불가 판정**: 조건이 안 되는 게이트는 `skip(사유)` 로 MANIFEST 에 기록하고 폐기하지 않는다 — G5 첫 빌드 `skip(no_baseline)` · G6 는 upsert/first_write_wins 소스 `skip(write_mode)` **및 판본 개념이 없는 로그 테이블(콜·유닛 — rules `versioned=False`) `skip(unversioned)`(09-03)** · G8 은 blob 테이블만 · G9 는 원장 직접 대조라 항상 실행.

@@ -68,7 +68,7 @@ export const BacktestRunPage = () => {
     mounted: false,
   });
   // 렌더 중에 실행 전환을 반영한다. effect로 미루면 앞 실행의 대화가 한 프레임 새 실행 화면에 보인다
-  // (`frontend-react-effects.md`).
+  // (`frontend/docs/development/react-effects.md`).
   if (panel.runId !== runId) {
     setPanel({ runId, open: false, mounted: false });
   }

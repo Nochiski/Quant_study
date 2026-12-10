@@ -23,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from deliver import (
+    etf_classify,
     etf_data,
     excel_daily,
     qpack,
@@ -230,7 +231,7 @@ def build_stage(root: Path, last: date = D) -> None:
     d1 = days[-2]
     no = f"{d1:%Y%m%d}"
     disc = [  # (접수번호, 접수일, 종목, 제목, 정정본?, 뒤에 정정됨?)
-        (f"{no}000001", d1, tick(0), "단일판매ᆞ공급계약체결", False, False),         # stage NFKC 'ᆞ'
+        (f"{no}000001", d1, tick(0), "단일판매ᆞ공급계약체결", False, True),          # stage NFKC 'ᆞ'
         (f"{no}000002", d1, tick(0), "[기재정정]단일판매ᆞ공급계약체결", True, False),  # 같은 날 — 한 건
         (f"{no}000003", d1, tick(1), "주식등의대량보유상황보고서", False, False),
         (f"{no}000004", d1, tick(2), "기업설명회(IR)개최", False, False),
@@ -400,6 +401,17 @@ def test_etf_sheet_texts_charts_and_sparklines(src: Sources, con) -> None:
     assert len(w.sparks) == 24 and w.sparks[0] == ("ETF!T8:AE8", "P8")
     assert [d[1] for d in w.defs][:2] == ["유형별 요약 · 유형 · 종목 수 · 순자산 비중",
                                           "유형별 요약 · 12주 유입(주간)"]
+
+
+@pytest.mark.parametrize(("name", "idx", "want"), [
+    ("BNK 27-12 특수채(AAA이상)액티브", "KAP 27-12 특수채 총수익 지수(AAA이상)", ("채권", "")),
+    ("TIME 미국나스닥100채권혼합50액티브", "FnGuide 미국나스닥100 단기채권혼합 지수",
+     ("혼합·자산배분", "")),
+    ("KODEX 단기채권", "KRW Cash 지수(총수익)", ("단기자금·금리", "")),
+], ids=["special-bond", "mixed-over-short-bond-index", "short-term-stays"])
+def test_etf_classify_special_bonds_are_bonds_and_mixed_wins_over_short_term(
+        name: str, idx: str, want: tuple[str, str]) -> None:
+    assert etf_classify.classify(name, idx) == want
 
 
 def test_etf_uses_latest_source_day_before_d(tmp_path: Path, roots: tuple[Path, Path],
@@ -699,6 +711,45 @@ def test_events_types_titles_holders_and_decisions(src: Sources, con) -> None:
         "유상증자 · 제3자배정", "[정정] 자사주 취득 · 장내매수 · 주주가치 제고 · 2026년 09월 25일~-",
         "전환사채 · 전환가 -원", "유상증자 · 제3자배정 · 새 주식 1,234,567주", None]
     assert ws.cell(r + 3, 6).value == pytest.approx(100.0)            # 1e10 원 = 100 억원
+
+
+def test_events_counts_each_receipt_and_folds_only_same_day_corrected_versions(
+        tmp_path: Path, roots: tuple[Path, Path], con) -> None:
+    st = tmp_path / "stage"
+    build_stage(st)
+    d1 = DAYS[-2]
+    no = f"{d1:%Y%m%d}"
+    contract, merger = "단일판매ᆞ공급계약체결", "주요사항보고서(회사합병결정)"
+    disc = [  # (접수번호, 종목, 제목, 뒤에 정정됨?)
+        (f"{no}000101", tick(0), contract, False),                    # 같은 날 별개 계약 세 건
+        (f"{no}000102", tick(0), contract, False),
+        (f"{no}000103", tick(0), contract, False),
+        (f"{no}000111", tick(1), contract, True),                     # 원공시 + 그날 정정본 = 한 건
+        (f"{no}000112", tick(1), f"[기재정정]{contract}", False),
+        (f"{no}000121", tick(2), f"[기재정정]{contract}", False),      # 지난 계약의 정정 + 새 계약 = 두 건
+        (f"{no}000122", tick(2), contract, False),
+        (f"{no}000131", tick(15), merger, False),                     # 같은 접수번호를 DART 가 다시 이름 붙임
+        (f"{no}000131", tick(15), f"[첨부추가]{merger}", False),
+        (f"{no}000132", tick(15), f"[기재정정]{merger}", True),        # 정정본 + 그 첨부 정정 = 한 건
+        (f"{no}000133", tick(15), f"[첨부정정]{merger}", False)]
+    write_table(st, "stg_disclosure", {
+        "rcept_no": (S, [x[0] for x in disc]), "rcept_dt": (DT, [d1] * len(disc)),
+        "ticker": (S, [x[1] for x in disc]), "report_nm": (S, [x[2] for x in disc]),
+        "is_correction": (B, ["정정" in x[2] for x in disc]),
+        "rm_corrected_later": (B, [x[3] for x in disc])}, build_id="b_test_0002")
+    wb, refs = book_with_refs()
+    sheet_events.write(wb, sheet_events.load(con, Sources(roots[0], st, {}), D, UNI), UNI, refs, D)
+    ws = wb["Events"]
+    r = row_of(ws, "공급계약")
+    assert [ws.cell(r, c).value for c in range(3, 7)] == [6, 3, 6, 3]   # 1W 건수 · 종목 수 · 1M 건수 · 종목 수
+    r = row_of(ws, "합병 · 분할")
+    assert [ws.cell(r, c).value for c in range(3, 7)] == [2, 1, 2, 1]
+    r = row_of(ws, "주요 공시: 1W, 5% · 임원 소유 보고와 그 밖 유형 뺌")
+    assert [(ws.cell(r + 2 + k, 1).value, ws.cell(r + 2 + k, 7).value) for k in range(9)] == [
+        (tick(15), "주요사항보고서(회사합병결정)"), (tick(15), "[정정] 주요사항보고서(회사합병결정)"),
+        (tick(0), "단일판매ㆍ공급계약체결"), (tick(0), "단일판매ㆍ공급계약체결"),
+        (tick(0), "단일판매ㆍ공급계약체결"), (tick(1), "단일판매ㆍ공급계약체결"),
+        (tick(2), "[정정] 단일판매ㆍ공급계약체결"), (tick(2), "단일판매ㆍ공급계약체결"), (None, None)]
 
 
 def test_events_holder_source_lag_is_stated_in_titles(tmp_path: Path, roots: tuple[Path, Path],

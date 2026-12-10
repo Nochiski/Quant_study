@@ -221,6 +221,8 @@ test(
 
     // 하락 판정 구간의 추천 채널이 메인 차트에 미리보기로 그려진다(아직 저장 전 — 차트 위 선은 그림 장식이라 CSS로 센다)
     await layers.getByRole("button", { name: "채널", exact: true }).click();
+    // 날짜 칸은 첫 판정 구간이 오기 전에는 입력을 받지 않는다 — 기본 구간이 채워진 뒤에 고친다
+    await expect(windowFields(page).start).not.toHaveValue("");
     await windowFields(page).start.fill(FALLING.start);
     await windowFields(page).end.fill(FALLING.end);
     await expect(layers.getByRole("radio", { name: /^하락 채널.*추천/u })).toBeChecked();

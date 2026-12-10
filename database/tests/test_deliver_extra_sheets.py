@@ -241,7 +241,7 @@ def build_stage(root: Path, last: date = D) -> None:
     write_table(root, "stg_disclosure", {
         "rcept_no": (S, [x[0] for x in disc]), "rcept_dt": (DT, [x[1] for x in disc]),
         "ticker": (S, [x[2] for x in disc]), "report_nm": (S, [x[3] for x in disc]),
-        "is_correction": (B, [x[4] for x in disc]),
+        "flr_nm": (S, [f"회사{x[2]}" for x in disc]), "is_correction": (B, [x[4] for x in disc]),
         "rm_corrected_later": (B, [x[5] for x in disc])})
     write_table(root, "stg_corp_map", {"corp_code": (S, ["C0", "C1", "C2"]),
                                        "ticker": (S, [tick(0), tick(1), tick(2)])})
@@ -720,29 +720,36 @@ def test_events_counts_each_receipt_and_folds_only_same_day_corrected_versions(
     d1 = DAYS[-2]
     no = f"{d1:%Y%m%d}"
     contract, merger = "단일판매ᆞ공급계약체결", "주요사항보고서(회사합병결정)"
-    disc = [  # (접수번호, 종목, 제목, 뒤에 정정됨?)
-        (f"{no}000101", tick(0), contract, False),                    # 같은 날 별개 계약 세 건
-        (f"{no}000102", tick(0), contract, False),
-        (f"{no}000103", tick(0), contract, False),
-        (f"{no}000111", tick(1), contract, True),                     # 원공시 + 그날 정정본 = 한 건
-        (f"{no}000112", tick(1), f"[기재정정]{contract}", False),
-        (f"{no}000121", tick(2), f"[기재정정]{contract}", False),      # 지난 계약의 정정 + 새 계약 = 두 건
-        (f"{no}000122", tick(2), contract, False),
-        (f"{no}000131", tick(15), merger, False),                     # 같은 접수번호를 DART 가 다시 이름 붙임
-        (f"{no}000131", tick(15), f"[첨부추가]{merger}", False),
-        (f"{no}000132", tick(15), f"[기재정정]{merger}", True),        # 정정본 + 그 첨부 정정 = 한 건
-        (f"{no}000133", tick(15), f"[첨부정정]{merger}", False)]
+    holding = "임원ᆞ주요주주특정증권등소유상황보고서"
+    disc = [  # (접수번호, 종목, 제목, 제출인, 뒤에 정정됨?)
+        (f"{no}000101", tick(0), contract, "회사0", True),             # 같은 날 별개 계약 세 건(첫 건의 정정은 다른 날)
+        (f"{no}000102", tick(0), contract, "회사0", False),
+        (f"{no}000103", tick(0), contract, "회사0", False),
+        (f"{no}000111", tick(1), contract, "회사1", False),            # 원공시 + 그날 정정본 = 한 건
+        (f"{no}000111", tick(1), contract, "회사1", True),             # (비고가 '정'으로 바뀐 줄이 따로 쌓인다)
+        (f"{no}000112", tick(1), f"[기재정정]{contract}", "회사1", False),
+        (f"{no}000112", tick(1), f"[정정명령부과][기재정정]{contract}", "회사1", False),
+        (f"{no}000121", tick(2), f"[기재정정]{contract}", "회사2", False),   # 지난 계약의 정정 + 새 계약 = 두 건
+        (f"{no}000122", tick(2), contract, "회사2", False),
+        (f"{no}000131", tick(15), merger, "회사15", False),            # 같은 접수번호에 DART 가 꼬리표를 덧붙임
+        (f"{no}000131", tick(15), f"[첨부추가]{merger}", "회사15", False),
+        (f"{no}000132", tick(15), f"[기재정정]{merger}", "회사15", True),    # 정정본 + 그 첨부 정정 = 한 건
+        (f"{no}000133", tick(15), f"[첨부정정]{merger}", "회사15", False),
+        (f"{no}000141", tick(0), holding, "김갑", True),               # 다른 제출인의 정정본은 접지 않는다
+        (f"{no}000142", tick(0), f"[기재정정]{holding}", "이을", False)]
     write_table(st, "stg_disclosure", {
         "rcept_no": (S, [x[0] for x in disc]), "rcept_dt": (DT, [d1] * len(disc)),
         "ticker": (S, [x[1] for x in disc]), "report_nm": (S, [x[2] for x in disc]),
-        "is_correction": (B, ["정정" in x[2] for x in disc]),
-        "rm_corrected_later": (B, [x[3] for x in disc])}, build_id="b_test_0002")
+        "flr_nm": (S, [x[3] for x in disc]), "is_correction": (B, ["정정" in x[2] for x in disc]),
+        "rm_corrected_later": (B, [x[4] for x in disc])}, build_id="b_test_0002")
     wb, refs = book_with_refs()
     sheet_events.write(wb, sheet_events.load(con, Sources(roots[0], st, {}), D, UNI), UNI, refs, D)
     ws = wb["Events"]
     r = row_of(ws, "공급계약")
     assert [ws.cell(r, c).value for c in range(3, 7)] == [6, 3, 6, 3]   # 1W 건수 · 종목 수 · 1M 건수 · 종목 수
     r = row_of(ws, "합병 · 분할")
+    assert [ws.cell(r, c).value for c in range(3, 7)] == [2, 1, 2, 1]
+    r = row_of(ws, "임원 · 주요주주 소유")
     assert [ws.cell(r, c).value for c in range(3, 7)] == [2, 1, 2, 1]
     r = row_of(ws, "주요 공시: 1W, 5% · 임원 소유 보고와 그 밖 유형 뺌")
     assert [(ws.cell(r + 2 + k, 1).value, ws.cell(r + 2 + k, 7).value) for k in range(9)] == [

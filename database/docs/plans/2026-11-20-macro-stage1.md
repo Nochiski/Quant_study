@@ -33,7 +33,7 @@
 |---|---|
 | KRX 호출 · 상태코드 판정 · 재시도 | `backfill_krx.call` — 그대로 부른다 |
 | 거래일 | 원장 `krx.db` `ingest_log` 에서 주식 가격(`sto/stk_bydd_trd`)이 ok 인 날(읽기 전용). 달력을 따로 보지 않는다 — 원장 KRX 수집이 끝난 날만 받으므로 앞 작업의 끝을 감지해 잇는 것과 같다(P9) |
-| KIS 호출 · 토큰 · 재시도 | `kis_daily.call` → `api.kis`. 토큰 발급 · 캐시 코드는 수집기에 없다 |
+| KIS 호출 · 토큰 · 재시도 | `kis_daily.call` → `api.kis` → 서버 공용 토큰 `shared_kis.kis_token`(토큰 파일 하나 · 발급 절차 하나). 토큰 발급 · 캐시 코드는 수집기에 없다 |
 | 키 | `api._K`(`QL_ENV`) — 읽는 이름에 `ECOS_API_KEY` 하나를 더했다 |
 | 알림 | `scripts/notify.sh` — warn 까지만 쓴다(§6) |
 | 별도 원장 파일 · 자기 잠금 선례 | 장 마감 수집기 `daily/postclose.py`(`postclose.db`) |
@@ -186,7 +186,7 @@ scripts/macro_collect.sh [--source ecos,krx,kis] [--only 무늬] [--from YYYYMMD
 | 백필 표시 | 백필 행은 1 | `--backfill` 실행이거나 계열을 처음 본 실시간 실행이면 1 | 첫 실시간 실행의 15일치도 소급분이다 |
 | 하루 예산 | 운영 규칙 | 코드가 지킨다(ECOS 100 · KRX 7,000) | 손 실행 실수로 키가 막히면 v3 · 운영 체인이 같이 멈춘다 |
 | 일일 래퍼 | `daily_macro.sh` 두 패스 | `macro_collect.sh`(인자 전달)만 | 패스 시각은 M1 관측 뒤에 정한다 |
-| KIS 토큰 | (정하지 않음) | `kis_daily.call` 을 그대로 부른다 | 토큰 코드를 공용 모듈로 옮기는 작업이 따로 진행 중이다 |
+| KIS 토큰 | (정하지 않음) | `kis_daily.call` 을 그대로 부른다 | 토큰은 `api.kis` 아래에서 공용 모듈(`shared_kis.kis_token`, 12-10 main 병합으로 들어왔다)이 준다 — 수집기는 손대지 않고 그 길을 탄다 |
 | KRX 빈 응답 | `pending` | 최근 4일은 `pending`, 더 오래된 날은 실패(`empty`) | 끝내 안 온 날이 `pending` 인 채 15일 구간 밖으로 밀려나면 아무도 모른다 |
 
 독립 리뷰(12-09, PR #747 — 중 2 · 경 6)로 달라진 것:

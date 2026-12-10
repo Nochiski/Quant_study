@@ -31,7 +31,7 @@ for _l in _ENV_LINES:
     _l = _l.strip()
     for _k in ("KRX_API_KEY","KRX_ID","KRX_PW","KIS_APP_KEY","KIS_APP_SECRET",
                "KIWOOM_APP_KEY","KIWOOM_SECRET_KEY","DART_API_KEY","DART_API_KEY_2",
-               "DART_API_KEY_3","DART_API_KEY_4","DART_API_KEY_5"):
+               "DART_API_KEY_3","DART_API_KEY_4","DART_API_KEY_5","ECOS_API_KEY"):
         if _l.startswith(_k + "="):
             _K[_k] = _l.split("=", 1)[1].strip().strip('"\'')
 os.environ["KRX_ID"] = _K.get("KRX_ID",""); os.environ["KRX_PW"] = _K.get("KRX_PW","")

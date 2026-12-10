@@ -735,6 +735,7 @@ def test_events_counts_each_receipt_and_folds_only_same_day_corrected_versions(
         (f"{no}000131", tick(15), f"[첨부추가]{merger}", "회사15", False),
         (f"{no}000132", tick(15), f"[기재정정]{merger}", "회사15", True),    # 정정본 + 그 첨부 정정 = 한 건
         (f"{no}000133", tick(15), f"[첨부정정]{merger}", "회사15", False),
+        (f"{no}000134", tick(15), f"[기재정정]{merger}", "회사15", False),   # '정' 판본 하나에 하나만 접는다
         (f"{no}000141", tick(0), holding, "김갑", True),               # 다른 제출인의 정정본은 접지 않는다
         (f"{no}000142", tick(0), f"[기재정정]{holding}", "이을", False)]
     write_table(st, "stg_disclosure", {
@@ -748,13 +749,13 @@ def test_events_counts_each_receipt_and_folds_only_same_day_corrected_versions(
     r = row_of(ws, "공급계약")
     assert [ws.cell(r, c).value for c in range(3, 7)] == [6, 3, 6, 3]   # 1W 건수 · 종목 수 · 1M 건수 · 종목 수
     r = row_of(ws, "합병 · 분할")
-    assert [ws.cell(r, c).value for c in range(3, 7)] == [2, 1, 2, 1]
+    assert [ws.cell(r, c).value for c in range(3, 7)] == [3, 1, 3, 1]
     r = row_of(ws, "임원 · 주요주주 소유")
     assert [ws.cell(r, c).value for c in range(3, 7)] == [2, 1, 2, 1]
     r = row_of(ws, "주요 공시: 1W, 5% · 임원 소유 보고와 그 밖 유형 뺌")
-    assert [(ws.cell(r + 2 + k, 1).value, ws.cell(r + 2 + k, 7).value) for k in range(9)] == [
+    assert [(ws.cell(r + 2 + k, 1).value, ws.cell(r + 2 + k, 7).value) for k in range(10)] == [
         (tick(15), "주요사항보고서(회사합병결정)"), (tick(15), "[정정] 주요사항보고서(회사합병결정)"),
-        (tick(0), "단일판매ㆍ공급계약체결"), (tick(0), "단일판매ㆍ공급계약체결"),
+        (tick(15), "[정정] 주요사항보고서(회사합병결정)"), (tick(0), "단일판매ㆍ공급계약체결"), (tick(0), "단일판매ㆍ공급계약체결"),
         (tick(0), "단일판매ㆍ공급계약체결"), (tick(1), "단일판매ㆍ공급계약체결"),
         (tick(2), "[정정] 단일판매ㆍ공급계약체결"), (tick(2), "단일판매ㆍ공급계약체결"), (None, None)]
 

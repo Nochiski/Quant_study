@@ -47,14 +47,13 @@ export const CreateChannelPanel = ({ finder, target, timeframe, instrument }: Cr
   const shownRegime = regime.data;
   const found = direction === null ? undefined : channels.data;
   const record = found?.record;
-  const picked = ready ? found?.candidates[draft.candidate] : undefined;
   const price = (value: number) => formatPrice(value, instrument.kind);
   const overridden = ready && record?.chosen_by === "user_override";
 
   const add = async () => {
-    const preview = results.previews.find((item) => item.key === "channel");
-    if (picked === undefined || record === undefined || preview === undefined) return;
-    if ((await adding.add([preview], record))?.failed === 0) close();
+    const { addable } = results;
+    if (addable === null) return;
+    if ((await adding.add(addable.previews, addable.record))?.failed === 0) close();
   };
 
   return (
@@ -65,7 +64,7 @@ export const CreateChannelPanel = ({ finder, target, timeframe, instrument }: Cr
       footer={
         <CreateFooter
           addLabel={t("chart.finder.add")}
-          canAdd={picked !== undefined}
+          canAdd={results.addable !== null}
           onAdd={() => void add()}
           onClose={close}
           adding={adding}

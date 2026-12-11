@@ -146,6 +146,18 @@ export const useFinderResults = (target: ChartTarget, timeframe: Timeframe, pane
       ? { start: answered.start, end: answered.end }
       : (draft?.window ?? answered);
 
+  // "차트에 추가"가 지금 저장할 것: 지금 입력의 결과(`ready`)에서 나온 미리보기와 그 응답의 자동 기록. 패널의 추가 버튼과
+  // 수동 그리기로 넘어갈 때의 보존(`useLevelFinder`의 `keepPreviews`)이 같은 값을 쓴다.
+  const record =
+    tool === "fib_channel"
+      ? direction === null
+        ? undefined
+        : channels.data?.record
+      : tool === "fib_retracement"
+        ? retracement.data?.record
+        : zones.data?.record;
+  const addable = ready && record !== undefined && previews.length > 0 ? { previews, record } : null;
+
   /** 중첩 요청에 실을 미리보기 후보(저장하지 않은 보이는 선). */
   const inlineLines: ChartConfluenceLineBody[] = previews.map((preview) => ({
     ref: `${PREVIEW_REF}${preview.key}`,
@@ -169,6 +181,7 @@ export const useFinderResults = (target: ChartTarget, timeframe: Timeframe, pane
     ready,
     refreshing,
     previews,
+    addable,
     inlineLines,
   };
 };

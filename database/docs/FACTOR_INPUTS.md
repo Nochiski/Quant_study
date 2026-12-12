@@ -410,7 +410,7 @@ D-13 적격성 재료 5열(계약 09-29 — **eligible 에는 쓰지 않는다**
 | `fi_prices` 장 마감 판 T 행 open·high·low·amount | 원천 ka10060 에 없어 NULL — volume 은 수집 시점 누적 거래량. 엔진은 종가만 읽는다(다음 날 아침 확정판 T 행은 KRX 값) |
 | `fi_adj_prices` 장 마감 판 T 행 | adj_close = T 종가 × D' 누적계수(T 의 새 계수는 아직 없다), 표식은 연구 판 행과 같은 SQL(§2-2) — T 에 기준가를 바꾼 사건은 T-6 이 그날 eligible 에서 빼고 반영은 다음 날 아침 확정판 |
 | `fi_universe` 장 마감 판 | `universe_daily` D' 행 이월(상태 변화는 다음 날 아침 확정판, T 신규 상장 누락) · WISE 는 T(그날 06:00 수집, N-53)·DART·`universe_daily`·WICS·추정기관 수는 D' 까지, `security`·`corp` 은 고정 판 마스터 그대로 |
-| `fi_consensus` 전체 원천 | **한시 예외**: equity 에 op·ni 컨센서스 표가 없어(B-23) stage `stg_consensus_matrix` 를 직독한다(compat GAP-6 과 같은 예외). 만료 = W1-a S17b `consensus_revision` |
+| `fi_consensus` 전체 원천 | **한시 예외**: equity 에 op·ni 컨센서스 표가 없어(B-23) stage `stg_consensus_matrix` 를 직독한다(compat GAP-6 과 같은 예외). 신선도(§5 `_cov`)도 같은 표를 읽는다(N-81) — 예외를 없앨 때 둘을 함께 옮겨야 신선도와 컨센서스의 원천이 갈리지 않는다. 만료 = W1-a S17b `consensus_revision` |
 | `fi_consensus.obs_date`(1w/1m/3m) | NULL — WISE 매트릭스는 lookback 관측일을 주지 않는다(cur 만 base_date) |
 | `fi_fin_summary.op_margin·ni_margin·yoy` | compat 과 같이 NULL — 계산은 엔진 몫 |
 | `fi_fin_summary` 분기 행 eps…capex | WISE 분기 슬롯(`val_q*`)은 기간 라벨이 없다 · 분기 ROA 연율화 정의 전 · 분기 capex·FCF 는 `fin_std._q` 가 부호가 섞인 누계의 차라(절단본 003540: 1Q −7.2억 → 반기 +13.7억) 싣지 않는다 |

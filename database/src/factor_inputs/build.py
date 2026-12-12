@@ -146,7 +146,8 @@ from . import gates, queries
 # 연결 아닌 행은 손익 비움 + 표식 · 5기 창은 합쳐 센다). FG6 기록에 그 종목 수(`n_wise_tickers_dart_quarter`)
 # 1.14.0(2026-12-12, N-81): 신선일은 그 수집일의 매트릭스(`stg_consensus_matrix`)도 있어야 한다 — 연간 표만 있고
 # 매트릭스가 빈 날을 신선으로 쳐 eligible 인데 컨센서스가 없는 종목이 FG1 으로 판 전체를 멈췄다(12-12 보강판 345290).
-# 연간 · 매트릭스가 같은 날 함께 있는 종목(09-01 이후 그 밖의 전부)은 판정이 글자 그대로다
+# 연간 · 매트릭스가 같은 날 함께 있는 종목(09-01 이후 그 밖의 전부)은 판정이 글자 그대로다. 대신 D* 수집일에 매트릭스가
+# 한 행도 없으면 FG-fresh FAIL(`matrix_missing_on_dstar`) — 매트릭스만 통째로 빠진 날 전 종목이 유예로 숨지 않게
 RULES_VERSION = "fi1.14.0"
 LAYER = "factor_inputs"
 BASES_KNOWN = ("evening", "morning", BASIS_SUPPLEMENT)

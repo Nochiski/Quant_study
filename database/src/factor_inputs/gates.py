@@ -25,7 +25,9 @@
   FG-fresh     — 신선도 상태 수를 기록하고, lapsed·none 은 eligible 이 아니며(require_estimates),
                  grace 나이 ≤ G, 마지막 수집일 D* 가 예상 수집일(wise_asof — 아침판 D, 장 마감 판도
                  T: 그날 06:00 수집, N-53)보다 COLLECTION_LAG_MAX 거래일 넘게 뒤처지지 않는다(수집 중단
-                 허용치는 유예 G 와 따로 둔다). grace 종목이 `GRACE_WARN_MAX` 를 넘으면 metrics `warn`
+                 허용치는 유예 G 와 따로 둔다). D* 수집일에 매트릭스가 한 행도 없으면 FAIL
+                 (`matrix_missing_on_dstar`, N-81 — 신선일이 매트릭스까지 봐서 그날 전 종목이 유예로 숨는다).
+                 grace 종목이 `GRACE_WARN_MAX` 를 넘으면 metrics `warn`
                  (판정은 그대로 — WISE 부분 수집 실패 의심, N-47).
   FG6 잠정 격리 — 잠정실적(N-64, 엑셀 전용 `fi_fin_prelim`)이 점수 표에 새지 않고 확정과 겹치지 않는다(PG-5 · 6 · 7):
                  `fi_fin_summary` 에 PRELIM 행 0 · 두 재무 표에 D 의 달보다 뒤 기말 0 · 같은 (종목, 기말)에 값 있는
@@ -447,7 +449,8 @@ def fg_fresh(ctx: GateContext) -> GateResult:
     # 유예 종목이 몰리면 경고만(N-47 — WISE 부분 수집 실패가 소멸 대신 유예로 숨는다)
     n_grace = counts.get("grace", 0)
     warn = n_grace > GRACE_WARN_MAX
-    metrics.update(grace_warn_max=GRACE_WARN_MAX, warn=warn)
+    metrics.update(grace_warn_max=GRACE_WARN_MAX, warn=warn,
+                   matrix_rows_on_dstar=ctx.matrix_rows_on_dstar)
     warn_note = (f" · warn: grace {n_grace}종목 > {GRACE_WARN_MAX}(WISE 부분 수집 실패 의심 — 그날 "
                  "수집 기록 확인)" if warn else "")
     res = _result("FG-fresh", viol, metrics,

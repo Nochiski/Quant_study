@@ -1306,7 +1306,7 @@ GAPS: tuple[dict[str, str], ...] = (
                "판정 재료가 없으면 NULL"},
     {"table": "fi_consensus", "column": "*",
      "reason": "한시 예외: equity 에 op·ni 컨센서스 표가 없어(B-23) stage stg_consensus_matrix "
-               "직독. 만료 = W1-a S17b consensus_revision"},
+               "직독(신선도 _cov 도 읽는다 — N-81). 만료 = W1-a S17b consensus_revision"},
     {"table": "fi_consensus", "column": "obs_date",
      "reason": "1w/1m/3m 행은 NULL — WISE 매트릭스는 lookback 관측일을 주지 않는다(cur 만 "
                "base_date)"},

@@ -782,8 +782,8 @@ def test_scope_v2_keeps_grace_stocks_with_last_fresh_revisions(built_default) ->
 
 def _coverage_states(fresh: dict[str, list[dt.date]], fetched: list[dt.date],
                      grace_days: int) -> dict[str, tuple[str, int]]:
-    """판 빌드 없이 신선도 SQL(`_cov`)만 돌린다. `fresh` = 종목 → 당해 12월기 op·ni 추정이 있는
-    수집일, `fetched` = 그 밖의 수집일(전 종목 공통 D* 를 만든다). 달력 = 합성 트리 SESSIONS."""
+    """판 빌드 없이 신선도 SQL(`_cov`)만 돌린다. `fresh` = 종목 → 당해 12월기 op·ni 추정과 매트릭스가
+    함께 있는 수집일(N-81), `fetched` = 그 밖의 수집일(전 종목 공통 D* 를 만든다). 달력 = 합성 트리 SESSIONS."""
     from factor_inputs import queries
     con = duckdb.connect()
     try:
@@ -794,6 +794,9 @@ def _coverage_states(fresh: dict[str, list[dt.date]], fetched: list[dt.date],
         rows = [(t, f, "E", "202612", 1.0, 1.0) for t, days in fresh.items() for f in days]
         rows += [("100999", f, "A", "202512", 1.0, 1.0) for f in fetched]
         con.executemany("INSERT INTO stg_consensus_annual VALUES (?, ?, ?, ?, ?, ?)", rows)
+        con.execute("CREATE TABLE stg_consensus_matrix (ticker VARCHAR, fetched_date DATE)")
+        con.executemany("INSERT INTO stg_consensus_matrix VALUES (?, ?)",
+                        [(t, f) for t, days in fresh.items() for f in days])
         p = queries.Params(d=D.isoformat(), fy="202612", price_from=D.isoformat(),
                            flow_from=D.isoformat(), grace_days=grace_days, credit_lag=0)
         con.execute(queries.calendar_sql())

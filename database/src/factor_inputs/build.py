@@ -144,7 +144,11 @@ from . import gates, queries
 # 1.13.0(2026-11-05, N-64 Q1 PR ②-2 — v4 OPM_TTM 입력이 바뀐다. scope · v3 는 연간 행만 읽어 그대로): WISE 종목도 WISE 확정 분기보다 뒤 기말의 DART 분기 행을
 # `fi_fin_summary` 에 싣는다(같은 기말은 WISE · WISE 최신 분기와 같은 기준만 · 매출 순액 종목은 매출 비움 · 지주사의
 # 연결 아닌 행은 손익 비움 + 표식 · 5기 창은 합쳐 센다). FG6 기록에 그 종목 수(`n_wise_tickers_dart_quarter`)
-RULES_VERSION = "fi1.13.0"
+# 1.14.0(2026-12-12, N-81): 신선일은 그 수집일의 매트릭스(`stg_consensus_matrix`)도 있어야 한다 — 연간 표만 있고
+# 매트릭스가 빈 날을 신선으로 쳐 eligible 인데 컨센서스가 없는 종목이 FG1 으로 판 전체를 멈췄다(12-12 보강판 345290).
+# 연간 · 매트릭스가 같은 날 함께 있는 종목(09-01 이후 그 밖의 전부)은 판정이 글자 그대로다. 대신 D* 수집일에 매트릭스가
+# 한 행도 없으면 FG-fresh FAIL(`matrix_missing_on_dstar`) — 매트릭스만 통째로 빠진 날 전 종목이 유예로 숨지 않게
+RULES_VERSION = "fi1.14.0"
 LAYER = "factor_inputs"
 BASES_KNOWN = ("evening", "morning", BASIS_SUPPLEMENT)
 # fi 가 읽는 equity 판 basis — 아침 확정판·수동 재빌드만(`_check_basis`)
@@ -604,6 +608,8 @@ def build(date_s: str, basis: str, root: Path, stage_root: Path, equity_root: Pa
         lag = None if dstar is None else int(str(_one(
             con, f"SELECT count(*) FROM _calx WHERE date > DATE '{dstar}' "
                  f"AND date <= DATE '{wise_iso}'")))
+        matrix_on_dstar = None if dstar is None else int(str(_one(
+            con, f"SELECT count(*) FROM stg_consensus_matrix WHERE fetched_date = DATE '{dstar}'")))
         for _, sql in queries.table_sqls(p, rule):
             con.execute(sql)
 
@@ -625,7 +631,8 @@ def build(date_s: str, basis: str, root: Path, stage_root: Path, equity_root: Pa
         ctx = gates.GateContext(
             con=con, date=d_iso, basis=basis, price_from=p.price_from, flow_from=p.flow_from,
             rule=rule, min_eligible=min_eligible, dstar=None if dstar is None else str(dstar),
-            collection_lag_sessions=lag, golden=gates.load_golden(golden_path), asof=asof,
+            collection_lag_sessions=lag, matrix_rows_on_dstar=matrix_on_dstar,
+            golden=gates.load_golden(golden_path), asof=asof,
             t_candidates=t_cands, t_candidates_from=t_from,
             t_source_build=post_builds.get(queries.T_SOURCE_TABLE, ""),
             t_source_max_date=t_src_max, wise_asof=wise_iso, dart_asof=dart_iso)

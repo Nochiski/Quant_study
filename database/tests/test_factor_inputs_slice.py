@@ -229,7 +229,7 @@ def _fin_views(con: duckdb.DuckDBPyConnection, chain: tuple[Path, Path]) -> None
     # 절단본에는 WISE 분기(10-01 T-Q4)가 없다 — build 와 같은 빈 대역(선택 원천)을 쓴다
     con.execute('CREATE VIEW "stg_fin_wise_q" AS SELECT * FROM '
                 + OPTIONAL_STAGE_SOURCES["stg_fin_wise_q"])
-    for t in ("stg_fin_wise", "stg_consensus_annual"):
+    for t in ("stg_fin_wise", "stg_consensus_annual", "stg_consensus_matrix"):   # 매트릭스 = 신선도(N-81)
         pb = inputs.resolve(st, t)
         lit = ", ".join(f"'{g}'" for g in pb.globs)
         con.execute(f'CREATE VIEW "{t}" AS SELECT * FROM read_parquet([{lit}], '
@@ -348,10 +348,6 @@ def _slice_wise_outputs(chain: tuple[Path, Path], d: dt.date) -> dict[str, dict[
     con = duckdb.connect()
     try:
         _fin_views(con, chain)
-        pb = inputs.resolve(chain[1], "stg_consensus_matrix")
-        lit = ", ".join(f"'{g}'" for g in pb.globs)
-        con.execute('CREATE VIEW "stg_consensus_matrix" AS SELECT * FROM read_parquet('
-                    f"[{lit}], hive_partitioning=true, union_by_name=true)")
         p = queries.Params(d=d.isoformat(), fy=f"{d.year}12",
                            price_from=(d - dt.timedelta(days=550)).isoformat(),
                            flow_from=d.isoformat(),

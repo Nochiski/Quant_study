@@ -255,6 +255,25 @@ def test_supplement_without_the_holiday_collection_fails_fresh_gate(supp, tmp_pa
     assert res.run_manifest == out / "_runs" / f"{tf.D_S}_supplement.json"
 
 
+def test_supplement_newcomer_without_holiday_matrix_stays_out_and_board_stands(tmp_path: Path) -> None:
+    """12-12 실측(N-81): 휴일 수집에서 당해 12월기 op·ni 추정이 처음 생긴 종목(345290)의 그날 매트릭스
+    (c1050001 T4)는 빈 응답이었다. 신선도가 연간 표만 보면 그 종목이 eligible 인데 fi_consensus 에는 행이 없어
+    FG1(eligible_without_cur_consensus=1)이 보강판 전체를 멈췄다. 신선일은 그 수집일의 매트릭스도 있어야
+    한다 — 그 종목은 추정치 없음(none · estimates_none)으로 남고 판은 선다."""
+    rows = _holiday_rows(W)
+    rows["stg_consensus_annual"] = [*rows["stg_consensus_annual"],
+                                    tf._annual_row(tf.F, W, "202612", "E", 900.0, 700.0)]
+    eq, st = tf.make_roots(tmp_path / "hol", extra=rows)
+    out = tmp_path / "fi"
+    res = build(tf.D_S, "supplement", out, st, eq, grace_days=5, min_eligible=5,
+                golden_path=None, builds_from=_hist(tmp_path / f"{tf.D_S}_morning.json"),
+                wise_asof=W_S)
+    assert res.ok, _fail(res)
+    assert _q_build(out, "fi_universe", res.build_id,
+                    "SELECT coverage_state, has_estimates, eligible, exclude_reason FROM t "
+                    f"WHERE ticker = '{tf.F}'") == [("none", False, False, "estimates_none")]
+
+
 @pytest.mark.parametrize(("args", "want"), [
     (["--basis", "supplement", "--wise-asof", W_S], ["--builds-from", "supplement"]),
     (["--basis", "supplement", "--builds-from", "<hist>"], ["--wise-asof", "D 보다 뒤"]),

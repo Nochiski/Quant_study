@@ -185,8 +185,11 @@ def coverage_sqls(p: Params) -> list[str]:
 
     D* = `stg_consensus_annual` 에서 fetched_date ≤ wise_asof 인 **마지막 수집일**(전 종목 공통 —
     아침판 D, 장 마감 판도 T — 그날 06:00 수집(N-53), 보강판 휴일 수집일 W).
-    종목의 마지막 신선일 = 당해 12월기 추정(period_kind 'E', period = fy)의 op·ni 가 **둘 다** 있는
-    fetched_date 의 최댓값(compat `ESTIMATE_TICKERS_SQL` 과 같은 판정).
+    종목의 마지막 신선일 = 당해 12월기 추정(period_kind 'E', period = fy)의 op·ni 가 **둘 다** 있고 **그
+    수집일의 매트릭스(`stg_consensus_matrix`)도 있는** fetched_date 의 최댓값. 앞 조건은 compat
+    `ESTIMATE_TICKERS_SQL` 과 같고, 매트릭스 조건은 fi 만 더한다(N-81) — `consensus_sql` 이 마지막 신선일의
+    매트릭스만 싣기 때문에, 연간 표만 있고 매트릭스가 빈 날(12-12 345290 — c1050001 T4 빈 응답)을 신선으로
+    치면 eligible 인데 컨센서스가 없어 FG1 이 판 전체를 멈춘다.
       fresh  = 마지막 신선일 = D*               (나이 0)
       grace  = 나이 ≤ G 거래일                   (나이 = (마지막 신선일, D*] 안의 거래일 수)
       lapsed = 나이 > G
@@ -207,12 +210,14 @@ def coverage_sqls(p: Params) -> list[str]:
                     f"AND s.dstar > DATE '{p.d}' THEN 1 ELSE 0 END")
     cov = f"""CREATE OR REPLACE TEMP TABLE _cov AS
 WITH fresh AS (
-    SELECT ticker, max(fetched_date) AS last_fresh
-    FROM stg_consensus_annual
-    WHERE fetched_date <= DATE '{p.wise_asof}'
-      AND period_kind = 'E' AND period = '{p.fy}'
-      AND op IS NOT NULL AND ni IS NOT NULL
-    GROUP BY ticker
+    SELECT a.ticker, max(a.fetched_date) AS last_fresh
+    FROM stg_consensus_annual a
+    WHERE a.fetched_date <= DATE '{p.wise_asof}'
+      AND a.period_kind = 'E' AND a.period = '{p.fy}'
+      AND a.op IS NOT NULL AND a.ni IS NOT NULL
+      AND EXISTS (SELECT 1 FROM stg_consensus_matrix m
+                  WHERE m.ticker = a.ticker AND m.fetched_date = a.fetched_date)
+    GROUP BY a.ticker
 ),
 aged AS (
     SELECT f.ticker, f.last_fresh, s.dstar,

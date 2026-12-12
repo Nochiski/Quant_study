@@ -144,7 +144,10 @@ from . import gates, queries
 # 1.13.0(2026-11-05, N-64 Q1 PR ②-2 — v4 OPM_TTM 입력이 바뀐다. scope · v3 는 연간 행만 읽어 그대로): WISE 종목도 WISE 확정 분기보다 뒤 기말의 DART 분기 행을
 # `fi_fin_summary` 에 싣는다(같은 기말은 WISE · WISE 최신 분기와 같은 기준만 · 매출 순액 종목은 매출 비움 · 지주사의
 # 연결 아닌 행은 손익 비움 + 표식 · 5기 창은 합쳐 센다). FG6 기록에 그 종목 수(`n_wise_tickers_dart_quarter`)
-RULES_VERSION = "fi1.13.0"
+# 1.14.0(2026-12-12, N-81): 신선일은 그 수집일의 매트릭스(`stg_consensus_matrix`)도 있어야 한다 — 연간 표만 있고
+# 매트릭스가 빈 날을 신선으로 쳐 eligible 인데 컨센서스가 없는 종목이 FG1 으로 판 전체를 멈췄다(12-12 보강판 345290).
+# 연간 · 매트릭스가 같은 날 함께 있는 종목(09-01 이후 그 밖의 전부)은 판정이 글자 그대로다
+RULES_VERSION = "fi1.14.0"
 LAYER = "factor_inputs"
 BASES_KNOWN = ("evening", "morning", BASIS_SUPPLEMENT)
 # fi 가 읽는 equity 판 basis — 아침 확정판·수동 재빌드만(`_check_basis`)

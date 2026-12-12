@@ -1152,7 +1152,7 @@ QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY period DESC) <= {FIN_QUA
 TABLE_SOURCES: Mapping[str, tuple[str, ...]] = {
     "fi_universe": ("universe_daily", "security", "price_daily", "sector_snapshot",
                     "coverage_daily", "audit_opinion", "disclosure_version",
-                    "stg_consensus_annual", "trading_calendar"),
+                    "stg_consensus_annual", "stg_consensus_matrix", "trading_calendar"),
     "fi_prices": ("price_daily",),
     "fi_adj_prices": ("price_adj_daily", "adj_factor", "trading_calendar"),
     "fi_flows": ("flow_daily", "trading_calendar"),
@@ -1161,7 +1161,7 @@ TABLE_SOURCES: Mapping[str, tuple[str, ...]] = {
                      "trading_calendar"),
     "fi_consensus_annual": ("stg_consensus_annual",),
     "fi_fin_summary": ("stg_fin_wise", "stg_fin_wise_q", "fin_std", "dividend_event", "security",
-                       "corp", "stg_consensus_annual", "trading_calendar"),
+                       "corp", "stg_consensus_annual", "stg_consensus_matrix", "trading_calendar"),
     # 엑셀 전용(FI_DELIVER_TABLES) — 확정 분기 · 검산 기준은 이 판의 `_fi_fin_summary` 를 읽는다(원천 판은 위 줄)
     "fi_fin_prelim": ("fin_prelim", "security"),
 }

@@ -274,6 +274,40 @@ def test_supplement_newcomer_without_holiday_matrix_stays_out_and_board_stands(t
                     f"WHERE ticker = '{tf.F}'") == [("none", False, False, "estimates_none")]
 
 
+def test_supplement_fresh_stock_without_holiday_matrix_keeps_its_d_consensus_as_grace(
+        tmp_path: Path) -> None:
+    """N-81: D 에 신선했던 종목(A)이 휴일 수집에서 연간 표만 받고 매트릭스는 비면 W 는 신선일이 아니다 —
+    앞 신선일 D 로 유예(나이 1 — 휴일을 다음 세션으로 센다)가 되고 컨센서스는 D 판 그대로다. 판은 선다."""
+    rows = _holiday_rows(W)
+    rows["stg_consensus_matrix"] = [r for r in rows["stg_consensus_matrix"] if r["ticker"] != tf.A]
+    eq, st = tf.make_roots(tmp_path / "hol", extra=rows)
+    out = tmp_path / "fi"
+    res = build(tf.D_S, "supplement", out, st, eq, grace_days=5, min_eligible=5,
+                golden_path=None, builds_from=_hist(tmp_path / f"{tf.D_S}_morning.json"),
+                wise_asof=W_S)
+    assert res.ok, _fail(res)
+    assert _q_build(out, "fi_universe", res.build_id,
+                    "SELECT coverage_state, coverage_age_days, eligible FROM t "
+                    f"WHERE ticker = '{tf.A}'") == [("grace", 1, True)]
+    assert _q_build(out, "fi_consensus", res.build_id,
+                    f"SELECT DISTINCT fetched_date FROM t WHERE ticker = '{tf.A}'") == [(tf.D,)]
+
+
+def test_supplement_with_an_empty_holiday_matrix_fails_fresh_gate(tmp_path: Path) -> None:
+    """N-81: 휴일 수집에서 연간 표는 왔는데 매트릭스가 통째로 비면(T4 수집 실패) 전 종목이 앞 신선일로 유예돼
+    판이 D 와 같은 매트릭스로 서 버린다 — FG-fresh 가 D* 에 매트릭스가 없다(`matrix_missing_on_dstar`)로 멈춘다."""
+    rows = _holiday_rows(W)
+    rows["stg_consensus_matrix"] = []
+    eq, st = tf.make_roots(tmp_path / "hol", extra=rows)
+    res = build(tf.D_S, "supplement", tmp_path / "fi", st, eq, grace_days=5, min_eligible=5,
+                golden_path=None, builds_from=_hist(tmp_path / f"{tf.D_S}_morning.json"),
+                wise_asof=W_S)
+    fresh = next(g for g in res.gates if g.name == "FG-fresh")
+    assert not res.ok and fresh.status.value == "fail", fresh.detail
+    assert fresh.metrics["matrix_missing_on_dstar"] == 1
+    assert fresh.metrics["supplement_wise_not_on_wise_asof"] == 0
+
+
 @pytest.mark.parametrize(("args", "want"), [
     (["--basis", "supplement", "--wise-asof", W_S], ["--builds-from", "supplement"]),
     (["--basis", "supplement", "--builds-from", "<hist>"], ["--wise-asof", "D 보다 뒤"]),

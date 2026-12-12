@@ -607,6 +607,8 @@ def build(date_s: str, basis: str, root: Path, stage_root: Path, equity_root: Pa
         lag = None if dstar is None else int(str(_one(
             con, f"SELECT count(*) FROM _calx WHERE date > DATE '{dstar}' "
                  f"AND date <= DATE '{wise_iso}'")))
+        matrix_on_dstar = None if dstar is None else int(str(_one(
+            con, f"SELECT count(*) FROM stg_consensus_matrix WHERE fetched_date = DATE '{dstar}'")))
         for _, sql in queries.table_sqls(p, rule):
             con.execute(sql)
 
@@ -628,7 +630,8 @@ def build(date_s: str, basis: str, root: Path, stage_root: Path, equity_root: Pa
         ctx = gates.GateContext(
             con=con, date=d_iso, basis=basis, price_from=p.price_from, flow_from=p.flow_from,
             rule=rule, min_eligible=min_eligible, dstar=None if dstar is None else str(dstar),
-            collection_lag_sessions=lag, golden=gates.load_golden(golden_path), asof=asof,
+            collection_lag_sessions=lag, matrix_rows_on_dstar=matrix_on_dstar,
+            golden=gates.load_golden(golden_path), asof=asof,
             t_candidates=t_cands, t_candidates_from=t_from,
             t_source_build=post_builds.get(queries.T_SOURCE_TABLE, ""),
             t_source_max_date=t_src_max, wise_asof=wise_iso, dart_asof=dart_iso)

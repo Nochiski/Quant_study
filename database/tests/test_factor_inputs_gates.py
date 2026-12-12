@@ -54,7 +54,7 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
 def _ctx(con: duckdb.DuckDBPyConnection, **over: object) -> gates.GateContext:
     base = gates.GateContext(con=con, date=D, basis="morning", price_from=PRICE_FROM,
                              flow_from=FLOW_FROM, rule=UniverseRule(), min_eligible=1,
-                             dstar=D, collection_lag_sessions=0)
+                             dstar=D, collection_lag_sessions=0, matrix_rows_on_dstar=1)
     return replace(base, **over)
 
 
@@ -245,6 +245,14 @@ def test_fg_fresh_collection_lag(con) -> None:
     r = gates.fg_fresh(_ctx(con, collection_lag_sessions=2))
     assert r.status is GateStatus.FAIL and r.metrics["collection_lag_over_max"] == 1
     assert r.metrics["collection_lag_max"] == gates.COLLECTION_LAG_MAX == 1
+
+
+def test_fg_fresh_fails_when_the_last_collection_has_no_matrix(con) -> None:
+    """N-81: 신선일은 매트릭스까지 있어야 해서, D* 수집에 매트릭스가 통째로 없으면 전 종목이 유예로 숨는다 —
+    수집 지연(연간 표 기준 0)과 따로 FAIL 한다. 일부 종목만 비는 것은 유예 + GRACE_WARN_MAX 경고 몫이다."""
+    assert gates.fg_fresh(_ctx(con, matrix_rows_on_dstar=1)).status is GateStatus.PASS
+    r = gates.fg_fresh(_ctx(con, matrix_rows_on_dstar=0))
+    assert r.status is GateStatus.FAIL and r.metrics["matrix_missing_on_dstar"] == 1
 
 
 # ── 장 마감 판(evening, 컷오버 PR-4 · T-2) ───────────────────────────────────

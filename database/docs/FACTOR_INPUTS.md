@@ -253,7 +253,7 @@ asof = D' 다(§2-1). 창의 끝(D 포함 550 달력일 · D 까지 60 세션)�
 
 | 표 | 원천 (equity 는 판, stage 는 `stg_`) | 창 | 단위·정수화 |
 |---|---|---|---|
-| `fi_universe` | `universe_daily`(D 행 — 장 마감 판은 D' 행 이월: 상장·정지 · KOSPI/KOSDAQ · ETF 제외 · `adv20_krw`·`admin_state`·`halt_state`) · `security`(이름·상장일) · `price_daily`(D 의 KRX 종가·상장주식수 — 장 마감 판은 D' 주식수 × T 종가) · `sector_snapshot`(D 이하 최신 WICS(장 마감 판은 asof=D', §2-1)) · `coverage_daily.analyst_count` · `audit_opinion` · `disclosure_version` · 신선도(`stg_consensus_annual`, §5) | D 한 날 | 시총 = **round(주식수 × 종가 / 1e8) 정수 억원**(compat `stocks.market_cap` 과 같은 반올림) · adv20 억원 |
+| `fi_universe` | `universe_daily`(D 행 — 장 마감 판은 D' 행 이월: 상장·정지 · KOSPI/KOSDAQ · ETF 제외 · `adv20_krw`·`admin_state`·`halt_state`) · `security`(이름·상장일) · `price_daily`(D 의 KRX 종가·상장주식수 — 장 마감 판은 D' 주식수 × T 종가) · `sector_snapshot`(D 이하 최신 WICS(장 마감 판은 asof=D', §2-1)) · `coverage_daily.analyst_count` · `audit_opinion` · `disclosure_version` · 신선도(`stg_consensus_annual` · `stg_consensus_matrix`, §5) | D 한 날 | 시총 = **round(주식수 × 종가 / 1e8) 정수 억원**(compat `stocks.market_cap` 과 같은 반올림) · adv20 억원 |
 | `fi_prices` | `price_daily`(basis `krx`) — 장 마감 판 T 행은 `stg_flow_postclose_kiwoom` 의 가격을 쓸 수 있는 행(§2-2) | D 포함 550 달력일 | 가격 원 · 거래량 주 · **거래대금 원**(compat 의 백만원이 아니다) |
 | `fi_adj_prices` | `price_adj_daily.adj_close`·`cum_share_factor`·`cum_price_only_factor` · `adj_factor.price_resolution`(가격 축 미해결 사건) · `trading_calendar`(인접 세션) — 장 마감 판은 T 행을 넣은 원천 `_t_adj_src`(§2-2) | 550 달력일 | `adj_factor` = cum_share ÷ cum_price_only(원가 × 계수 = 수정가, fi1.3.0) · `adj_ok` = 가격 축 미해결 사건 **계단 표식**(아래) · `adj_jump_ok` = 그중 제한폭 초과 **점프 행**마다 뒤집히는 계단 표식(아래, fi1.6.0) |
 | `fi_flows` | `flow_daily` 12주체(키움 우선, 전 주체 NULL 칸은 행 없음) — 장 마감 판 T 행은 `stg_flow_postclose_kiwoom`(price_valid 무관, §2-2) | D 까지 60 세션 | **round(원 / 1e6) 정수 백만원** |
@@ -357,7 +357,11 @@ D-13 적격성 재료 5열(계약 09-29 — **eligible 에는 쓰지 않는다**
 - D\* = `stg_consensus_annual` 의 fetched_date ≤ wise_asof(아침판 D · 장 마감 판 T — N-53, §2-1 · 보강판 W, §2-4) 중
   **마지막 수집일**(전 종목 공통).
 - 종목의 마지막 신선일 = 당해 12월기(`period = D.year||'12'` — 장 마감 판은 T 의 연도) 추정(`period_kind='E'`)의 op·ni 가
-  **둘 다** 있는 fetched_date 의 최댓값(compat 추정치 유니버스와 같은 판정).
+  **둘 다** 있고 **그 수집일의 매트릭스(`stg_consensus_matrix`, 결산기 무관)도 있는** fetched_date 의 최댓값(N-81, fi1.14.0).
+  앞 조건은 compat 추정치 유니버스와 같고 매트릭스 조건은 이 층만 더한다 — 컨센서스(§4 `fi_consensus`)는 마지막 신선일의
+  매트릭스만 싣기 때문에, 연간 표만 오고 매트릭스가 빈 날(12-12 345290 — c1050001 T4 빈 응답)을 신선으로 치면 eligible 인데
+  컨센서스가 없는 종목이 생겨 FG1 이 판 전체를 멈춘다. 그런 날 처음 추정치가 생긴 종목은 `none`, 이미 신선했던 종목은 앞
+  신선일로 `grace` 다. 매트릭스가 통째로 빈 수집일은 FG-fresh 가 멈춘다(§6).
 - 나이 = (마지막 신선일, D\*] 안의 거래일 수(equity `trading_calendar`). 보강판은 D\* = W 가 거래일 축 밖이라
   마지막 신선일 < W 인 종목에 한 세션을 더한다(§2-4).
 
@@ -379,7 +383,8 @@ D-13 적격성 재료 5열(계약 09-29 — **eligible 에는 쓰지 않는다**
 - `n_lapsed_dropped` = 다른 조건은 다 통과했는데 lapsed 라 빠진 종목 수(판 manifest 최상위와
   `coverage`).
 - compat 그림자에는 적용하지 않는다(v3 미러). 그래서 compat 추정치 유니버스와 이 층의 eligible 은
-  유예·소멸 종목에서 갈린다 — compat 은 수집이 끊긴 종목의 옛 판을 계속 쓰고(DQ-7), 이 층은 G 뒤 뺀다.
+  유예·소멸 종목에서 갈린다 — compat 은 수집이 끊긴 종목의 옛 판을 계속 쓰고(DQ-7), 이 층은 G 뒤 뺀다. 연간 표만 오고
+  매트릭스가 빈 날의 종목도 갈린다(compat 은 연간 표만 본다 — N-81).
 
 ## 6. 게이트 (판 끝에서, FAIL 이면 커밋 안 함)
 
@@ -390,7 +395,7 @@ D-13 적격성 재료 5열(계약 09-29 — **eligible 에는 쓰지 않는다**
 | FG2 T 행 출처 | 아침판: 전 행 KRX. 장 마감 판: T 전 행 KRX · T 행 `postclose` · 시총 기준 `t1_shares_x_t_close`, T 가격 행 수 `n_t_price_rows` 기록 | 아침판 `price_source`·`mktcap_basis` ≠ 'krx' · 장 마감 판 T 전 행 ≠ krx · T 행 ≠ postclose · `mktcap_basis` ≠ t1 |
 | FG3 시총 | market_cap = round(shares × close(D) / 1e8) (상대 1e-6) | 규칙 위반 · 주식수·종가가 있는데 NULL · basis ≠ krx(장 마감 판은 ≠ t1). KRX `mktcap_krw` 반올림값과 다른 수는 기록형(`n_krx_mktcap_diff` — 장 마감 판은 KRX T 시총이 없어 NULL). 장 마감 판의 shares 는 D' 주식수, close 는 T 행 종가 |
 | FG4 골든 | `src/factor_inputs/fixtures/golden.json`(3종목 005930·000660·161890, 22항목, stage 원장에서 손으로 옮긴 값) | 창·유니버스 안 항목이 값이 다르거나 행이 없다. 셀 수 있는 항목이 0 이면 `skip(no_fixtures)` — 허용표 밖이라 판은 **FAIL**(K1-7a). 창이 지나가면 골든을 갱신한다(수급·신용 항목은 2026-08 날짜라 11월 중순에 창 밖, 가격 항목은 550일 창이라 2028-02 까지 남는다) |
-| FG-fresh | 상태 수·eligible 상태 수·`n_lapsed_dropped`·D\*·수집 지연 기록 | 어휘 밖 · has_estimates ≠ 상태 · fresh 나이 ≠ 0 · grace 나이 > G · lapsed 나이 ≤ G · lapsed/none 인데 eligible · **D\* 가 예상 수집일(wise_asof — 아침판 D, 장 마감 판 T(N-53), 보강판 W)보다 1거래일 넘게 뒤처짐**(`COLLECTION_LAG_MAX`, N-12 — 유예 G 와 따로 둔다. 수집 정지 — 전 종목이 '신선' 으로 보이는 조용한 낡음) · 보강판만 D\* ≠ W(`supplement_wise_not_on_wise_asof`, §2-4). D 이전 수집 기록이 없으면 `skip(no_collection)` — 허용표 밖이라 판은 **FAIL**(K1-7a) |
+| FG-fresh | 상태 수·eligible 상태 수·`n_lapsed_dropped`·D\*·수집 지연 기록 | 어휘 밖 · has_estimates ≠ 상태 · fresh 나이 ≠ 0 · grace 나이 > G · lapsed 나이 ≤ G · lapsed/none 인데 eligible · **D\* 가 예상 수집일(wise_asof — 아침판 D, 장 마감 판 T(N-53), 보강판 W)보다 1거래일 넘게 뒤처짐**(`COLLECTION_LAG_MAX`, N-12 — 유예 G 와 따로 둔다. 수집 정지 — 전 종목이 '신선' 으로 보이는 조용한 낡음) · D\* 수집일에 매트릭스가 한 행도 없음(`matrix_missing_on_dstar`, N-81 — 신선일이 매트릭스까지 보므로 매트릭스만 통째로 빠진 날은 전 종목이 앞 신선일 유예로 숨는다. 일부 종목만 비는 것은 유예 + `GRACE_WARN_MAX` 경고) · 보강판만 D\* ≠ W(`supplement_wise_not_on_wise_asof`, §2-4). D 이전 수집 기록이 없으면 `skip(no_collection)` — 허용표 밖이라 판은 **FAIL**(K1-7a) |
 | FG6 잠정 격리(fi1.12.0, N-64 PG-5 · 6 · 7 · 8 · 10) | 단위 의심 행 수 · 목록(`withheld`, > 0 이면 `warn` — 체인이 notify warn) · `unit_check` 별 행 수 · equity `fin_prelim` 상태별 접수 수(거른 꼴) · 확정 · 잠정 최신 분기와 새 분기 열(`new_quarter` · 종목 수) · WISE 확정보다 뒤 DART 분기를 쓴 WISE 종목 수(`n_wise_tickers_dart_quarter`, fi1.13.0) | `fi_fin_summary` 에 PRELIM 행 · 두 재무 표에 D 의 달보다 뒤 기말 · 같은 (종목, 기말)에 값 있는 확정 분기 행과 낼 잠정 행(withheld 제외) · 잠정 공개일 > dart_asof · `fs_basis` · `unit_check` 어휘 밖 |
 | FG5 후보 커버리지(장 마감 판만, 컷오버 PR-5) | 직전 판 모델 후보(수집기 순서 ① 과 같은 집합) 중 T 가격이 없는 종목 수·비율과 갈래(`n_no_row`·`n_price_invalid`·`n_missing_other`·`missing_tickers`) · T-6 보류 수(후보 중 · 층 전체 갈래별)와 후보 중 비율 > 0.02 이면 `warn`(기록형) · `n_pred_pre_missing` · 장 마감 stage 판 id·max(date) | **비율 > `T_CANDIDATE_MISSING_MAX`(= 1 − `kw_daily.COMMIT_MIN_RATIO` = 0.02)** — N-42 Q4 '당일 행 없는 종목이 상한 넘으면 판 실패'. 근거: N-35 ③ 프로브 후보 100/100(3일, 오류 0)·후보 먼저 수집이라 16:00 전 완료, 크기는 저녁 키움 직행 ka10060 커버 하한(T-28)에서 끌어온다 · 후보를 못 읽음(`candidates_unavailable`). 아침판 판 기록에는 없다 |
 

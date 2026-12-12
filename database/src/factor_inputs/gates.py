@@ -113,6 +113,7 @@ class GateContext:
     min_eligible: int
     dstar: str | None                       # 마지막 수집일 D*
     collection_lag_sessions: int | None     # (D*, wise_asof] 거래일 수
+    matrix_rows_on_dstar: int | None        # D* 수집일의 매트릭스 행 수(N-81) — D* 가 없으면 None
     golden: list[dict[str, object]] = field(default_factory=list)
     view: Callable[[str], str] = lambda t: f"g_{t}"
     asof: str = ""                          # 정보 시점 — 비우면 date. 장 마감 판은 D'
@@ -437,6 +438,9 @@ def fg_fresh(ctx: GateContext) -> GateResult:
                           "no_collection — D 이전 추정치 수집 기록이 없다", {**viol, **metrics})
     lag = ctx.collection_lag_sessions or 0
     viol["collection_lag_over_max"] = int(lag > COLLECTION_LAG_MAX)
+    # 신선일은 매트릭스까지 있어야 해서(N-81) D* 수집에 매트릭스가 통째로 없으면 전 종목이 앞 신선일로 유예돼
+    # 낡은 리비전으로 판이 선다. 연간 표 기준 수집 지연은 0 이라 따로 본다
+    viol["matrix_missing_on_dstar"] = int(ctx.matrix_rows_on_dstar == 0)
     if ctx.basis == BASIS_SUPPLEMENT:
         # 휴일은 거래일이 아니라 수집 지연(거래일 수)이 휴일 수집이 빠진 판도 0 으로 센다 — D* 를 직접 본다
         viol["supplement_wise_not_on_wise_asof"] = int(ctx.dstar != ctx.wise_asof)

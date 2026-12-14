@@ -5,6 +5,7 @@
 v1∪v2 접기 · 페이지 경계 접기 · rm 분해 · 참조표 룩업)을 하나씩 건다.
 lookup available 테이블은 같은 stage 루트에 `stg_rcept_dt_map` 을 먼저 빌드해야 한다.
 """
+import datetime as dt
 import hashlib
 import sqlite3
 from pathlib import Path
@@ -560,6 +561,29 @@ def test_disclosure_records_the_rcept_dt_vs_prefix_gap_as_g3_metrics(
     assert g3.status is gates.GateStatus.PASS
     assert g3.metrics["n_rcept_dt_before_no_prefix"] == 1     # R_BACKDATED
     assert g3.metrics["n_rcept_dt_after_no_prefix"] == 1      # R_FUTURE
+
+
+def test_rcept_dt_map_keeps_the_later_receipt_date_when_dart_changes_it(tmp_path: Path) -> None:
+    """N-82 · 12-11 실측: DART 가 같은 접수번호(20261210000775)의 접수일을 12-10 수집 때 20261211, 12-11 수집 때
+    20261210 으로 줬다. 참조표는 접수번호당 한 행이라(G3 key_unique) 저녁 DART 판 전체가 멈췄다. 접수일이 갈리면
+    **늦은 날짜** 하나만 남긴다 — 공개일을 늦게 잡는 쪽이라 미래 정보가 섞이지 않고 수집 순서와 무관하다. 갈린
+    접수번호 수는 G3 기록형 지표, 버린 판은 n_dedup 에 센다(G1 등식 그대로). 그 밖의 접수번호는 그대로다."""
+    rno = "20261210000775"
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _write_dart(raw / "dart.db", {**LEDGER, "dart_disclosure": [
+        *DISCLOSURE,
+        _disc(rno, "20261211", collected_at="2026-12-10T09:13:54"),
+        _disc(rno, "20261210", req_page_no="2", collected_at="2026-12-11T03:38:48")]})
+    snap = snapshot.make_snapshot({"dart": raw / "dart.db"}, tmp_path / "snapshots",
+                                  snapshot_id="snap_rcept_conflict")
+    r = build.build_table(rules.RULES["stg_rcept_dt_map"], snap, tmp_path / "stage")
+    assert r.ok, [(g.name, g.detail) for g in r.gates if g.status is gates.GateStatus.FAIL]
+    con = _read((snap, tmp_path), r)
+    assert con.execute(f"SELECT rcept_dt FROM t WHERE rcept_no = '{rno}'").fetchall() == [
+        (dt.date(2026, 12, 11),)]
+    assert _one(con, f"SELECT rcept_dt FROM t WHERE rcept_no = '{R_A}'") == (dt.date(2025, 3, 11),)
+    assert _gate(r, "G3").metrics["n_key_conflict_kept_max"] == 1
 
 
 def test_disclosure_keeps_the_1999_receipt_year_on_the_partition_axis(

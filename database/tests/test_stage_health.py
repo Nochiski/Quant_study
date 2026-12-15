@@ -553,7 +553,7 @@ def test_c4_선언_시작_전_판본에서_넘어오면_지금처럼_전부_뺀�
 def test_c4_공개일_참조표가_바뀌면_그_표를_쓰는_표도_뺀다(tmp_path: Path, make_stage_tree,
                                                 monkeypatch: pytest.MonkeyPatch) -> None:
     """stg_fin 의 공개일은 stg_rcept_dt_map 룩업이다 — 참조표만 바뀌었다고 선언해도 stg_fin 산출이 따라 바뀐다."""
-    # fake 선언: 참조표를 바꾼 판본은 아직 없다 — 다음 판본 하나를 선언에 잠시 더한다
+    # fake 선언: 판본 2.10.0 → 2.11.0 사이에 참조표를 바꿨다고 잠시 둔다(실제 선언은 2.12.0 — N-82)
     monkeypatch.setitem(model.RULES_CHANGED, "2.11.0", frozenset({"stg_rcept_dt_map"}))
     root = _versioned(tmp_path, make_stage_tree, "stg_fin", "2.10.0", "2.11.0", "10:zz")
     _versioned(tmp_path, make_stage_tree, "stg_b", "2.10.0", "2.11.0", "10:aa")

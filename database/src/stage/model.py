@@ -262,7 +262,8 @@ class TableRule:
     payload_columns: tuple[str, ...] | None = None   # 명시하면 이 원장 컬럼들만 payload
     key_unique: bool = False            # G3: natural_key 유일성 (원장 실측으로 확정된 테이블만)
     # 같은 자연키에 페이로드가 다른 판이 둘 이상이면 이 열의 최댓값 판 하나만 남긴다(N-82 — 원천이 값을 바꾼
-    # 참조표). 버린 판은 n_dedup 에 들고, 갈린 키 수는 G3 기록형 지표 `n_key_conflict_kept_max`
+    # 참조표). 버린 판은 n_dedup 에 들고, 갈린 키 수는 G3 기록형 지표 `n_key_conflict_kept_max`. required 열에
+    # 건다 — 지표는 NULL 판을 갈림으로 세지 않는다
     key_conflict_keep_max: str | None = None
     extras: tuple[ExtraColumn, ...] = ()
     invariants: tuple[Invariant, ...] = ()
@@ -298,6 +299,8 @@ class TableRule:
             bad.append(f"available={self.available.kind}:{self.available.column} (fetched_date 열이어야 한다)")
         if self.cross_check is not None:
             bad.append("cross_check 가 있다")
+        if self.key_conflict_keep_max is not None:
+            bad.append("key_conflict_keep_max 가 있다(수집일을 넘어 접는다)")
         if bad:
             raise ValueError(f"sliced table precondition failed — table={self.name}: " + "; ".join(bad))
 

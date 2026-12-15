@@ -940,7 +940,7 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
 | B-16 | 원장 건전성 `summary()` 가 WARN 실패를 이름만 싣는다 — `krx.corp_action_candidates` 후보 종목이 텔레그램 요약에 안 뜬다(R3 이의 4) | 요약 포맷 변경 | `src/daily/ledger_health.py summary` |
 | B-17 | S24 `covered`: cF5001 **디코드 실패**(파서가 행을 못 만듦)는 수집기 `is_covered` 가 covered 로 두지만 stage 에 행이 없어 S24 는 `false` 다(R3-04 (a)). `stg_calls_wise`/`ws_run_log` 축으로 세는 기록형 metric 이 필요 | 절단본·서버 실측 0건 | `src/equity/rules_s24.py` |
 | B-18 | `notify.sh` 는 이제 텔레그램 응답 `"ok":true` 를 확인하지만(R4-09), 실패 시 재시도·대체 경로는 없다. 알림 자체가 죽으면 V2-7 전체가 조용해진다 — 워치독이 별도 채널로 가는 것이 다음 수 | 인프라 결정 | `scripts/notify.sh` |
-| B-19 | 같은 날 판본 접기(09-11, `stage/build.py rn_day`)가 같은 키의 **모순 관측**(예: 같은 날 다른 `rcept_dt`)도 조용히 마지막 관측으로 접는다. 접힌 건수는 G1 `n_dedup_same_day` 로 남지만 임계·알림이 없다 — 표별 기대치(예: DART 정정일 0.5%)를 넘으면 warn 하는 기록형 검사가 다음 수 | 첫 저녁 슬롯 장애 복구가 우선 | `src/stage/build.py`, `src/stage/gates.py g1` |
+| B-19 | 같은 날 판본 접기(09-11, `stage/build.py rn_day`)가 같은 키의 **모순 관측**(예: 같은 날 다른 `rcept_dt`)도 조용히 마지막 관측으로 접는다. 접힌 건수는 G1 `n_dedup_same_day` 로 남지만 임계·알림이 없다 — 표별 기대치(예: DART 정정일 0.5%)를 넘으면 warn 하는 기록형 검사가 다음 수. **12-15 N-82**: `stg_rcept_dt_map` 은 갈리면 늦은 날짜로 날짜를 넘어 접고(`key_conflict_keep_max`) 갈린 키 수를 G3 기록형 `n_key_conflict_kept_max` 로 남긴다 — 이 지표도 같은 warn 검사의 대상이다. 늦은 날짜가 뒤에 온 날은 다음 판 조용한 손실 검사가 하류 공개일 변경을 미설명으로 센다(서버 `SILENT_LOSS_BLOCK=0` 이라 warn 만, 12-15 확인) | 첫 저녁 슬롯 장애 복구가 우선 | `src/stage/build.py`, `src/stage/gates.py g1` |
 | B-20 | 08:10 체인이 주말·휴일에도 `ka10008` 을 D(직전 거래일)로 다시 받는다(09-13 일요일 2,651콜, 머지 0 신규). KRX 단계의 "이미 완료" 처럼 ka10008 도 D 행이 이미 머지돼 있으면 건너뛰어야 한다 | 콜 낭비뿐(한도 안) | `scripts/daily_build.sh` kiwoom fetch 단계 |
 | B-22 | 19:00 스코어링 목표는 키움 21:05 수집(결정 11, 애프터마켓 20:00 마감 + kael-v3 20:05 앱키 공유) 뒤 ≈22:30 으로 밀렸다. 플랜 v2 B.1 "단축 옵션"(저녁엔 키움·WISE 관련 stage 표만 재빌드, 22.5→≈10분)을 앞당겨야 목표가 선다. 아울러 stage 전량 소요가 30~52분으로 계획(22.5분)보다 길다 — 병목 표 실측이 먼저 | 확정 빌드 완주가 우선 | `scripts/run_stage_all.sh`, `scripts/build_chain.sh` |
 | B-21 | 신규 상장사가 유니버스(`dart_corp_map`)에 들어와도 `dart_company` 를 받는 경로가 일일 체인에 없었다(09-12 확정 빌드 equity `corp` EG3 폐기). `scripts/dart_company_gap.sh` 를 06:00 체인에 붙여 메우지만, `dart_daily` 안에서 신규 corp 를 유닛으로 다루는 편이 정본이다 | 임시 스크립트로 충분 | `src/daily/dart_daily.py`, `scripts/daily_ledger.sh` |
@@ -1457,3 +1457,12 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
   - `src/equity/inputs.py:158-180` `input_snapshot_ids` → `load_pinned`(`:119-125`)가 FileNotFoundError 를 낸다.
   - `src/equity/gates.py:271-276` 에서 EG13 이 그 예외를 FAIL("input snapshot lineage unresolvable")로 바꾼다.
 - **위험성**: 운영 정지 오탐(재판정 한정). 현행 판은 같은 체인에서 함께 지어져 해당 없고, 10-10 서버 현판 22표 재판정은 전부 PASS 였다. 옛 판 재판정·DoD-5 재생 집계에서만 거짓 FAIL 이 나 '미래 데이터' 로 오독될 수 있다(실제는 계보 소실). 노출 미측정. 고칠 방향은 `referenced_pins` 를 equity 입력의 `inputs` 까지 전이로 넓히는 것 — GC 보존량이 늘어 용량 영향을 먼저 잰다.
+
+### B-80: 같은 접수번호의 접수일을 고르는 규칙이 stage 참조표와 equity 에서 다르다 — DART 가 이른 날짜를 먼저 주면 공개일이 표마다 하루 갈린다 (N-82 리뷰 12-15)
+
+- **상황**: DART 가 같은 접수번호의 접수일을 수집마다 다르게 준다(12-11 첫 실측 1건). N-82 뒤 stage 참조표 `stg_rcept_dt_map` 은 늦은 날짜 하나를 남기고, 조회표 계열(stg_fin · 보조 6표 · DS005 15표 · 문서층 → equity `dividend_event` · `audit_opinion` · `fin_prelim` 등)은 그 날짜로 공개일을 잡는다.
+- **인풋**: 같은 접수번호를 12-10 수집 때 20261210, 12-11 수집 때 20261211 로 받는다(이른 날짜가 먼저). 12-11 실측은 반대 순서(늦은 날짜가 먼저)라 두 규칙의 답이 같았다.
+- **에러 위치**: equity 는 `stg_disclosure` 판본 중 처음 관측한 판(first_write_wins, EQUITY_GATES EG6-P04)으로 접수일을 고른다 — `src/equity/sql/disclosure_version.sql:53-60` · `src/equity/sql/fin_std.sql:192-200`(fin_std 의 available_date 원천). `fin_std.sql:71` · EQUITY_GATES.md:2169 · EQUITY_DESIGN.md:155 는 「`stg_rcept_dt_map` 은 stage 에 실재하지 않는다」고 적고 있다(옛 문구 — 두 정본의 기원).
+- **위험성**: 소스 간 불일치(하루). `disclosure_version` · `fin_std` 는 20261210, 조회표 계열은 20261211 을 쓴다. 처음 관측한 날짜는 그날 실제로 받은 값이라 미래 정보는 아니다. base 에서는 이 입력에서 참조표 G3 가 멈춰 불일치가 하류로 가지 않았다. 알리는 것은 stage G3 기록형 `n_key_conflict_kept_max` 하나다.
+- **왜 미뤘나**: N-82 는 저녁 판이 멈추지 않게 하는 stage 수정이다. equity 판본 선택을 바꾸면 fin_std 판본 규약(EG6)과 재생 · 골든이 함께 움직여 따로 설계한다. 고칠 방향은 equity 도 참조표를 조회하거나 판본 중 최댓값을 쓰는 것(`rules_s12.py` `_RCEPT_STAGE_AVAIL_MAX` 와 같은 방식).
+- **위치**: `src/equity/sql/disclosure_version.sql`, `src/equity/sql/fin_std.sql`, `src/stage/rules_dart.py` `STG_RCEPT_DT_MAP`

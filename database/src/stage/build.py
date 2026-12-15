@@ -371,15 +371,6 @@ def _attach(con: duckdb.DuckDBPyConnection, rule: TableRule, snap: Snapshot,
     return attached
 
 
-def _current_build_glob(stage_root: Path, table: str) -> str:
-    """참조 stage 테이블의 현재 빌드 parquet glob. 없으면 빌드 순서 오류 — 예외."""
-    m = manifest.load(stage_root / table / "MANIFEST.json")
-    if m.current_build is None:
-        raise FileNotFoundError(f"lookup table has no committed build — build it first: {table} "
-                                f"(stage_root={stage_root})")
-    return str(stage_root / table / f"v={m.current_build}" / "**" / "*.parquet")
-
-
 def _recorded_metrics(con: duckdb.DuckDBPyConnection, rule: TableRule, view: str
                       ) -> dict[str, object]:
     """판정하지 않는 기록형 지표 — G3 metrics 에 실린다. 원천 품질이 움직이면 여기서 보인다."""
@@ -439,9 +430,9 @@ def _available_sql(rule: TableRule, con: duckdb.DuckDBPyConnection,
     if a.kind == "lookup":
         if not (a.table and a.local_key and a.lookup_key and a.lookup_value):
             raise ValueError(f"incomplete lookup rule: table={rule.name} available={a}")
-        glob = _current_build_glob(stage_root, a.table)
+        files = manifest.current_parquet_sql(stage_root / a.table)
         con.execute(f"CREATE OR REPLACE TEMP VIEW lk AS SELECT {_q(a.lookup_key)} AS k, "
-                    f"{_q(a.lookup_value)} AS v FROM read_parquet('{glob}')")
+                    f"{_q(a.lookup_value)} AS v FROM read_parquet({files})")
         # J-41(N-26 4.2): 참조표 값(원천 rcept_dt)에도 stg_disclosure 와 같은 보정을 건다.
         v = ("lk.v" if a.fallback_column is None
              else _not_before_ymd8_sql("lk.v", a.fallback_column))

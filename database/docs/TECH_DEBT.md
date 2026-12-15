@@ -1476,11 +1476,11 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
 - **왜 미뤘나**: 참조표 해시가 바뀔 때마다 조회표를 빼면 참조표가 매일 새 접수번호로 바뀌어 C4 가 조회표 전부에서 꺼진다. 바뀐 접수번호의 값만 대조하는 일반 해법은 검사 원칙 점검(12-14 사용자 '권고대로' 2번)에서 함께 설계한다.
 - **위치**: `src/stage/health.py`, `src/stage/rules.py` `affected_between` · `with_lookup_readers`
 
-### B-82: 공개일 조회가 참조표의 격리 폴더(`_reject/`)까지 읽는다 — 참조표에 격리 행이 한 줄이라도 생기면 조회표 전부가 빌드 예외로 멈춘다 (N-82 최종 리뷰 12-15, 기존)
+### B-82: 공개일 조회가 참조표의 격리 폴더(`_reject/`)까지 읽는다 — 참조표에 격리 행이 한 줄이라도 생기면 조회표 전부가 빌드 예외로 멈춘다 (N-82 최종 리뷰 12-15, 기존) — **해결(12-15)**
 
 - **상황**: 조회표(공개일 `AvailableRule(kind="lookup")`)는 빌드 때 참조표 `stg_rcept_dt_map` 의 현재 판을 읽는다.
 - **인풋**: DART 가 어떤 접수번호의 접수일을 읽을 수 없는 값(예: `2025/03/11`)으로 준다 → 참조표에서 그 판이 `required_null` 로 격리돼 `v=<bid>/_reject/part.parquet`(rcept_dt 가 원문 VARCHAR)가 생긴다.
 - **에러 위치**: `src/stage/build.py` `_current_build_glob` 이 `v=<bid>/**/*.parquet` 라 `_reject/` 까지 읽어 rcept_dt 가 VARCHAR 로 합쳐지고, `_not_before_ymd8_sql` 의 날짜 비교에서 `BinderException: Cannot compare values of type DATE and type VARCHAR` 가 난다. base 544975861 에서도 같다(12-15 리뷰어 실행 재현).
 - **위험성**: 운영 정지. 연구 체인과 저녁 DART 판의 조회표 27표가 그 판에서 전부 멈춘다. 12-15 서버 두 stage 의 참조표 n_reject 는 0(그림자 확인)이라 지금은 닿지 않는다.
-- **고칠 방향**: 조회 glob 에서 `_reject/` 를 뺀다(채택 판 파일만 — 메모 '원장 직접 읽기는 현재 빌드만'과 같은 함정). 재현 테스트(참조표 격리 판 + 조회표 빌드)를 먼저 둔다. N-82 뒤 바로 작은 PR 로.
-- **위치**: `src/stage/build.py` `_current_build_glob` · `_available_sql`
+- **해결(12-15)**: 현재 판은 MANIFEST `partitions[].path` 만 읽는다(STAGE_HANDOFF §1 읽기 계약 — `stage/manifest.py` `current_parquet_sql` 하나로, 조회표 빌드 `build._available_sql` 와 같은 함정이던 문서층 검사 `doc_checks.run` 이 함께 쓴다). 재현 `tests/test_stage_dart.py::test_lookup_tables_read_only_the_accepted_rows_of_the_reference_table`(참조표 격리 판 1 + stg_dividend 빌드 — 옛 코드 BinderException → 통과) · `tests/test_stage_doc_checks.py::test_checks_read_only_the_accepted_rows_of_each_build`(옛 코드 Hive partition mismatch → 통과). 격리 행이 없으면 같은 파일 집합이라 산출은 그대로다. 채택 행이 없는 판(whole 표는 n_rows 0 인 partitions 한 줄)은 종전처럼 예외로 멈추되 원인을 말한다(FileNotFoundError, 재현 `tests/test_stage_dart.py::test_lookup_on_a_reference_build_without_accepted_rows_names_the_cause`).
+- **위치**: `src/stage/manifest.py` `current_parquet_sql`, `src/stage/build.py` `_available_sql`, `src/stage/doc_checks.py` `run`

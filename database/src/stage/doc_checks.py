@@ -51,18 +51,11 @@ class DocCheckReport:
         return asdict(self)
 
 
-def _glob(stage_root: Path, table: str) -> str:
-    m = manifest.load(stage_root / table / "MANIFEST.json")
-    if m.current_build is None:
-        raise FileNotFoundError(f"no committed build for {table} under {stage_root}")
-    return str(stage_root / table / f"v={m.current_build}" / "**" / "*.parquet")
-
-
 def run(stage_root: Path) -> DocCheckReport:
     con = duckdb.connect()
     for t in ("stg_doc_meta", "stg_doc_correction", "stg_doc_parse_log"):
-        con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{_glob(stage_root, t)}', "
-                    f"hive_partitioning=true)")
+        con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet("
+                    f"{manifest.current_parquet_sql(stage_root / t)}, hive_partitioning=true)")
     d6 = con.execute("""
         SELECT count(*) AS n_main_parsed,
                count(*) FILTER (WHERE m.has_correction_page) AS n_with_page,

@@ -73,6 +73,18 @@ def load(path: Path) -> Manifest:
                             for b in raw.get("builds", [])])
 
 
+def current_parquet_sql(table_root: Path) -> str:
+    """현재 판의 채택 parquet 를 `read_parquet` 인자(SQL 리스트)로 — `partitions[].path` 마다 `*.parquet`
+    (STAGE_HANDOFF §1 읽기 계약). 판 폴더를 `**` 로 읽으면 `_reject/`(격리 행, 원문 TEXT)가 섞인다(TECH_DEBT B-82).
+    커밋한 판이 없거나 채택 행이 없으면(빈 partitions) FileNotFoundError."""
+    m = load(table_root / "MANIFEST.json")
+    rec = next((b for b in m.builds if b.build_id == m.current_build), None)
+    if rec is None or not rec.partitions:
+        raise FileNotFoundError(f"no committed build with accepted rows — build it first: table={m.table} "
+                                f"(root={table_root})")
+    return "[" + ", ".join(f"'{table_root / str(p['path']) / '*.parquet'}'" for p in rec.partitions) + "]"
+
+
 def _write_atomic(path: Path, m: Manifest) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(asdict(m), ensure_ascii=False, indent=1), encoding="utf-8")

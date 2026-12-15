@@ -211,16 +211,17 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe
     # stage 는 공시 제목을 NFKC 로 정규화해 DART 원문의 'ㆍ'(U+318D)가 'ᆞ'(U+119E, 조합용 아래아 —
     # 홀로는 깨져 보인다)로 바뀐다. 원문 글자로 되돌린다(유형 규칙 · 표시 모두 원문 기준)
     # 공시 목록은 접수번호 하나에 여러 줄일 수 있다(비고가 바뀔 때마다 한 줄, DART 가 제목 앞에 '[첨부추가]' ·
-    # '[정정명령부과]' 같은 꼬리표를 덧붙인 줄) — 접수번호마다 한 줄로 모으고 꼬리표가 덜 붙은(짧은) 제목을 고른다
+    # '[정정명령부과]' 같은 꼬리표를 덧붙인 줄) — 접수번호마다 한 줄로 모으고 꼬리표가 덜 붙은(짧은) 제목을 고른다.
+    # DART 가 접수일을 바꿔 준 접수번호는 늦은 날짜 하나(N-82 — 참조표 stg_rcept_dt_map 과 같다)
     disc = [Disclosure(text(dt), text(rn), text(t), text(nm), text(flr), bool(later))
             for dt, rn, t, nm, flr, later in con.execute(f"""
-        SELECT strftime(d.rcept_dt, '%Y%m%d'), d.rcept_no, d.ticker,
+        SELECT strftime(max(d.rcept_dt), '%Y%m%d'), d.rcept_no, d.ticker,
                replace(arg_min(d.report_nm, (length(d.report_nm), d.report_nm)),
                        '{ARAEA_NFKC}', '{ARAEA}'),
                max(d.flr_nm), bool_or(coalesce(d.rm_corrected_later, false))
         FROM {ds} d JOIN uc USING (ticker)
         WHERE d.rcept_dt > {lit(d1m)} AND d.rcept_dt <= {lit(day)}
-        GROUP BY d.rcept_dt, d.rcept_no, d.ticker""").fetchall()]
+        GROUP BY d.rcept_no, d.ticker""").fetchall()]
     cmap = {text(c): text(t) for c, t in con.execute(
         f"SELECT m.corp_code, m.ticker FROM {src.stage('stg_corp_map')} m JOIN uc USING (ticker)"
     ).fetchall()}

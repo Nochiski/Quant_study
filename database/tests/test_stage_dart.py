@@ -604,7 +604,7 @@ def test_corp_map_has_no_clock_column_so_observed_date_is_null(
 
 
 def test_g3_failure_names_the_duplicate_keys(tmp_path: Path) -> None:
-    """실패 기록에 원인 키(12-14 사용자 '권고대로' 3번): 12-11 저녁 판은 G3 `key_uniqueness_violations=1` 만 남겨
+    """실패 기록에 원인 키(N-83): 12-11 저녁 판은 G3 `key_uniqueness_violations=1` 만 남겨
     어느 접수번호인지 찾는 데 몇 시간 걸렸다. 위반 키 표본(최대 5)을 G3 metrics · detail 에 싣는다."""
     raw = tmp_path / "raw"
     raw.mkdir()

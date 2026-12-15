@@ -55,7 +55,7 @@ import duckdb
 from daily.kw_daily import COMMIT_MIN_RATIO
 from model.contracts import FI_BUILD_TABLES, UniverseRule
 from stage import skip_allow
-from stage.gates import SAMPLE_N, GateResult, GateStatus
+from stage.gates import GateResult, GateStatus, key_samples
 from stage.model import BASIS_SUPPLEMENT
 
 from .queries import (
@@ -148,7 +148,7 @@ def _count(con: duckdb.DuckDBPyConnection, sql: str) -> int:
 
 def _result(name: str, violations: dict[str, int], metrics: dict[str, object],
             ok_detail: str, samples: dict[str, list[str]] | None = None) -> GateResult:
-    """`samples` = 위반 키별 원인 종목 표본 — 실패 기록(detail · metrics)에 함께 싣는다(12-14 사용자 '권고대로' 3번)."""
+    """`samples` = 위반 키별 원인 종목 표본 — 실패 기록(detail · metrics)에 함께 싣는다(N-83)."""
     bad = {k: v for k, v in violations.items() if v}
     status = GateStatus.FAIL if bad else GateStatus.PASS
     ex = samples or {}
@@ -162,8 +162,7 @@ def _by_ticker(con: duckdb.DuckDBPyConnection, viol: dict[str, int], samples: di
     """종목 단위 위반 — 위반 수와 원인 종목 표본을 같은 SQL(위반 종목 한 줄씩)에서 낸다."""
     viol[key] = _count(con, f"SELECT count(*) FROM ({tickers_sql})")
     if viol[key]:
-        samples[key] = [str(r[0]) for r in con.execute(
-            f"SELECT * FROM ({tickers_sql}) ORDER BY 1 LIMIT {SAMPLE_N}").fetchall()]
+        samples[key] = key_samples(con, tickers_sql)
 
 
 # ── FG0 ──────────────────────────────────────────────────────────────────────
@@ -197,9 +196,10 @@ def fg1_rows(ctx: GateContext) -> GateResult:
                    f"SELECT DISTINCT ticker FROM {v(t)} WHERE ticker NOT IN (SELECT ticker FROM {uni})")
     viol["fi_universe.duplicate_ticker"] = _count(
         con, f"SELECT count(*) - count(DISTINCT ticker) FROM {uni}")
+    # 종목 중복 위반 수는 초과 행 수라 NULL 종목 한 행도 센다 — 표본에도 그 행이 나오게
     if viol["fi_universe.duplicate_ticker"]:
-        samples["fi_universe.duplicate_ticker"] = [str(r[0]) for r in con.execute(
-            f"SELECT ticker FROM {uni} GROUP BY ticker HAVING count(*) > 1 ORDER BY 1 LIMIT {SAMPLE_N}").fetchall()]
+        samples["fi_universe.duplicate_ticker"] = key_samples(
+            con, f"SELECT ticker FROM {uni} GROUP BY ticker HAVING count(*) > 1 OR ticker IS NULL")
     viol["fi_universe.date_not_d"] = _count(
         con, f"SELECT count(*) FROM {uni} WHERE date <> DATE '{ctx.date}'")
     _by_ticker(con, viol, samples, "eligible_without_price_on_d",

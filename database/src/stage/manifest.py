@@ -76,13 +76,16 @@ def load(path: Path) -> Manifest:
 def current_parquet_sql(table_root: Path) -> str:
     """현재 판의 채택 parquet 를 `read_parquet` 인자(SQL 리스트)로 — `partitions[].path` 마다 `*.parquet`
     (STAGE_HANDOFF §1 읽기 계약). 판 폴더를 `**` 로 읽으면 `_reject/`(격리 행, 원문 TEXT)가 섞인다(TECH_DEBT B-82).
-    커밋한 판이 없거나 채택 행이 없으면(빈 partitions) FileNotFoundError."""
+    커밋한 판이 없거나 채택 행이 없으면 FileNotFoundError — whole 표는 빈 판도 partitions 한 줄(n_rows 0)을 남긴다
+    (n_rows 가 없는 옛 기록은 행이 있는 것으로 본다)."""
     m = load(table_root / "MANIFEST.json")
     rec = next((b for b in m.builds if b.build_id == m.current_build), None)
-    if rec is None or not rec.partitions:
+    parts = [p for p in (rec.partitions if rec else []) if int(str(p.get("n_rows", 1))) > 0]
+    if not parts:
         raise FileNotFoundError(f"no committed build with accepted rows — build it first: table={m.table} "
                                 f"(root={table_root})")
-    return "[" + ", ".join(f"'{table_root / str(p['path']) / '*.parquet'}'" for p in rec.partitions) + "]"
+    paths = (str(table_root / str(p["path"]) / "*.parquet").replace("'", "''") for p in parts)
+    return "[" + ", ".join(f"'{x}'" for x in paths) + "]"
 
 
 def _write_atomic(path: Path, m: Manifest) -> None:

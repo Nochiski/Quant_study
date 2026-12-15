@@ -648,6 +648,19 @@ def test_lookup_tables_read_only_the_accepted_rows_of_the_reference_table(tmp_pa
         dt.date(2025, 3, 11),)
 
 
+def test_lookup_on_a_reference_build_without_accepted_rows_names_the_cause(tmp_path: Path) -> None:
+    """B-82 최종 리뷰: 참조표 판에 채택 행이 없으면(전 행 격리 — whole 표는 빈 판도 partitions 한 줄 · n_rows 0)
+    조회표 빌드가 '파일 없음' 대신 원인을 말하며 멈춘다."""
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _write_dart(raw / "dart.db", {**LEDGER, "dart_disclosure": [_disc(R_A, "2025/03/11")]})
+    snap = snapshot.make_snapshot({"dart": raw / "dart.db"}, tmp_path / "snapshots", snapshot_id="snap_empty")
+    m = build.build_table(rules.RULES["stg_rcept_dt_map"], snap, tmp_path / "stage")
+    assert m.ok and m.n_rows == 0 and m.n_reject == 1
+    with pytest.raises(FileNotFoundError, match="no committed build with accepted rows"):
+        build.build_table(rules.RULES["stg_dividend"], snap, tmp_path / "stage")
+
+
 def test_rcept_dt_map_rule_builds_without_an_observation_axis(tmp_path: Path) -> None:
     """N-82 리뷰: 관측 시각 열이 없는 표에 최댓값 접기를 걸어도 SQL 이 깨지지 않는다(`DESC DESC`)."""
     rno = "20261210000775"

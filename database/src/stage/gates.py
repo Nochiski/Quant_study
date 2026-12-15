@@ -19,7 +19,7 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
 YEAR_RANGE_OBSERVED = (1999, 1)   # 관측일 축 [1999(DART 최초 공시), 현재+1] — 키/파티션, reject
 YEAR_RANGE_CONTENT = (1900, 40)   # 내용일 축 [1900, 현재+40] — 비키 날짜, 위반 = 셀 격리
                                   # 1990 은 상장일 1975 를, 1956 은 현물출자일 1952~54 를 격리했다
-SAMPLE_N = 5                      # 실패 기록의 원인 키 표본 수 — stage G3 `*_samples` · fi FG1 `samples`(N-83)
+SAMPLE_N = 5                      # 실패 기록의 원인 키 표본 수(N-83)
 
 
 class GateStatus(Enum):
@@ -142,7 +142,6 @@ def key_samples(con: duckdb.DuckDBPyConnection, rows_sql: str) -> list[str]:
 
 def g3_invariants(ctx: GateContext) -> GateResult:
     # 기록형 지표를 먼저 싣는다 — 판정은 `*_violations` 키만 본다(0 초과여도 폐기하지 않는다).
-    # 위반이 있으면 `*_samples` 에 자연키 표본을 싣는다(N-83)
     metrics: dict[str, object] = dict(ctx.recorded_metrics or {})
     keys = ", ".join(f'"{k}"' for k in ctx.rule.natural_key)
     for inv in ctx.rule.invariants:

@@ -159,10 +159,10 @@ def _result(name: str, violations: dict[str, int], metrics: dict[str, object],
 
 def _by_ticker(con: duckdb.DuckDBPyConnection, viol: dict[str, int], samples: dict[str, list[str]],
                key: str, tickers_sql: str) -> None:
-    """종목 단위 위반 — 위반 수와 원인 종목 표본을 같은 SQL(위반 종목 한 줄씩)에서 낸다."""
+    """종목 단위 위반 수와 원인 종목 표본을 같은 SQL 에서 낸다(N-83). 표본은 종목마다 한 번."""
     viol[key] = _count(con, f"SELECT count(*) FROM ({tickers_sql})")
     if viol[key]:
-        samples[key] = key_samples(con, tickers_sql)
+        samples[key] = key_samples(con, f"SELECT DISTINCT * FROM ({tickers_sql})")
 
 
 # ── FG0 ──────────────────────────────────────────────────────────────────────
@@ -196,7 +196,7 @@ def fg1_rows(ctx: GateContext) -> GateResult:
                    f"SELECT DISTINCT ticker FROM {v(t)} WHERE ticker NOT IN (SELECT ticker FROM {uni})")
     viol["fi_universe.duplicate_ticker"] = _count(
         con, f"SELECT count(*) - count(DISTINCT ticker) FROM {uni}")
-    # 종목 중복 위반 수는 초과 행 수라 NULL 종목 한 행도 센다 — 표본에도 그 행이 나오게
+    # 종목 중복 위반 수는 초과 행 수라 NULL 종목 한 행도 센다 — 표본에도 그 행이 나오게(N-83)
     if viol["fi_universe.duplicate_ticker"]:
         samples["fi_universe.duplicate_ticker"] = key_samples(
             con, f"SELECT ticker FROM {uni} GROUP BY ticker HAVING count(*) > 1 OR ticker IS NULL")

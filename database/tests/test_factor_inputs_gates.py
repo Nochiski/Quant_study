@@ -145,6 +145,15 @@ def test_fg1_outside_universe_counts_each_ticker_once(con) -> None:
     assert r.metrics["samples"] == {"fi_flows.ticker_outside_universe": ["999999"]}
 
 
+def test_fg1_ticker_samples_list_each_ticker_once(con) -> None:
+    """유니버스에 같은 종목이 두 줄이면 위반 수는 행 수(2)지만 표본은 종목마다 한 번(N-83 최종 리뷰)."""
+    con.execute("INSERT INTO g_fi_universe SELECT * FROM g_fi_universe")
+    con.execute("DELETE FROM g_fi_prices")
+    r = gates.fg1_rows(_ctx(con))
+    assert r.metrics["eligible_without_price_on_d"] == 2
+    assert r.metrics["samples"]["eligible_without_price_on_d"] == ["000001"]
+
+
 def test_fg1_duplicate_ticker_sample_is_never_empty(con) -> None:
     """종목 중복 위반 수는 초과 행 수(count − count DISTINCT)라 NULL 종목 한 행도 1 이다 — 표본도 그 행을 보여야
     한다(N-83 리뷰: 표본이 빈 리스트로 실렸다)."""

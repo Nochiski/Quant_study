@@ -1470,8 +1470,17 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
 ### B-81: stage 건전성 C4 가 공개일 조회 의존을 일부만 안다 — 참조표 값만 바뀐 날, 새 행이 없는 조회표가 '해시 불일치'로 판을 멈출 수 있다 (N-82 최종 리뷰 12-15)
 
 - **상황**: C4(`src/stage/health.py` `_c4_frozen`)는 같은 규칙 판본에서 직전 판 대비 n_src · n_dedup · n_reject 가 그대로인 표의 content_hash 가 바뀌면 FAIL 이다. 조회표(공개일을 `stg_rcept_dt_map` 에서 찾는 표)는 자기 원장이 그대로여도 참조표 값이 바뀌면 `available_date` 가 바뀐다. N-82 는 참조표의 G3 갈린 키 수(`n_key_conflict_kept_max`)가 직전 판보다 늘어난 판에서 조회표를 빼게 했다(`lookup_ref_changed`).
-- **인풋(남는 경우)**: ① 이미 접수일이 갈린 접수번호에 DART 가 더 늦은 세 번째 날짜를 준다 — 갈린 키 수가 그대로라 빼지 않는다. ② 조회표 행의 접수번호가 앞 판에선 참조표에 없다가(미스) 다음 판에 생긴다(기존). 두 경우 모두 그 접수번호를 가진 조회표에 두 판 사이 새 원장 행이 없어야 한다.
+- **인풋(남는 경우)**: ① 이미 접수일이 갈린 접수번호에 DART 가 더 늦은 세 번째 날짜를 준다 — 갈린 키 수가 그대로라 빼지 않는다. ② 조회표 행의 접수번호가 앞 판에선 참조표에 없다가(미스) 다음 판에 생긴다(기존). ③ 갈린 키가 늘어난 판에서 조회표가 지어지지 않았다(게이트 폐기 · 문서층 프리패스 skip · 참조표만 손 재빌드) — 다음 판에선 참조표 지표가 그대로라 빼지 않는다(C4 는 참조표의 직전 판과 비교하고 조회표는 자기 직전 판과 비교한다). 세 경우 모두 그 접수번호를 가진 조회표에 두 판 사이 새 원장 행이 없어야 한다.
 - **에러 위치**: `src/stage/health.py` `_c4_frozen` — 규칙 판본이 바뀐 날(`rules.affected_between`)과 갈린 키가 늘어난 날(`rules.with_lookup_readers`)만 조회표를 빼고, 개별 접수번호의 값 변경은 모른다.
 - **위험성**: 운영 정지(오탐). 연구 체인(21:20 · 08:10)의 그 판이 crit 으로 끝나고 equity 를 짓지 않는다. 08:10 확정판이면 그 판의 인계 이력(`history/<D>_morning.json`)이 health fail 로 남아 그날 장 마감 판(`scripts/postclose_chain.sh` `board_ok`) · 저녁 메인 엑셀 · 아침 모델 단계가 빠지고(손 재빌드로 복구), 토요일이면 주말 보강판도 멈춘다. 저녁 DART 판(`daily/evening_dart.py`)엔 C4 가 없다. look-ahead 는 아니다.
 - **왜 미뤘나**: 참조표 해시가 바뀔 때마다 조회표를 빼면 참조표가 매일 새 접수번호로 바뀌어 C4 가 조회표 전부에서 꺼진다. 바뀐 접수번호의 값만 대조하는 일반 해법은 검사 원칙 점검(12-14 사용자 '권고대로' 2번)에서 함께 설계한다.
 - **위치**: `src/stage/health.py`, `src/stage/rules.py` `affected_between` · `with_lookup_readers`
+
+### B-82: 공개일 조회가 참조표의 격리 폴더(`_reject/`)까지 읽는다 — 참조표에 격리 행이 한 줄이라도 생기면 조회표 전부가 빌드 예외로 멈춘다 (N-82 최종 리뷰 12-15, 기존)
+
+- **상황**: 조회표(공개일 `AvailableRule(kind="lookup")`)는 빌드 때 참조표 `stg_rcept_dt_map` 의 현재 판을 읽는다.
+- **인풋**: DART 가 어떤 접수번호의 접수일을 읽을 수 없는 값(예: `2025/03/11`)으로 준다 → 참조표에서 그 판이 `required_null` 로 격리돼 `v=<bid>/_reject/part.parquet`(rcept_dt 가 원문 VARCHAR)가 생긴다.
+- **에러 위치**: `src/stage/build.py` `_current_build_glob` 이 `v=<bid>/**/*.parquet` 라 `_reject/` 까지 읽어 rcept_dt 가 VARCHAR 로 합쳐지고, `_not_before_ymd8_sql` 의 날짜 비교에서 `BinderException: Cannot compare values of type DATE and type VARCHAR` 가 난다. base 544975861 에서도 같다(12-15 리뷰어 실행 재현).
+- **위험성**: 운영 정지. 연구 체인과 저녁 DART 판의 조회표 27표가 그 판에서 전부 멈춘다. 12-15 서버 두 stage 의 참조표 n_reject 는 0(그림자 확인)이라 지금은 닿지 않는다.
+- **고칠 방향**: 조회 glob 에서 `_reject/` 를 뺀다(채택 판 파일만 — 메모 '원장 직접 읽기는 현재 빌드만'과 같은 함정). 재현 테스트(참조표 격리 판 + 조회표 빌드)를 먼저 둔다. N-82 뒤 바로 작은 PR 로.
+- **위치**: `src/stage/build.py` `_current_build_glob` · `_available_sql`

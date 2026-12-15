@@ -10,7 +10,8 @@
   C2  오늘 날짜의 `_failed/<build_id>.json` 이 0건이다
   C3  행수가 직전 판보다 줄지 않았다 — append_only 는 표 전체, 그 밖은 파티션 축
   C4  소스 계수가 동결된 표는 content_hash 도 동결이다(판본이 바뀐 판은 그 판본이 바꾼 표만 대조 제외 —
-      나머지는 판본을 넘어 대조하고, 그 불일치는 warn)
+      나머지는 판본을 넘어 대조하고, 그 불일치는 warn. 참조표의 G3 갈린 키 수가 늘어난 판은 그 참조표로 공개일을
+      찾는 표를 뺀다 — N-82)
   C5  빌드 소요가 예산(기본 40분) 안이다
   C6  판이 담은 최신 사실(`max_available_date`)이 대상일 D 의 허용 지연 안이다
 
@@ -286,6 +287,9 @@ def _c4_frozen(pairs: list[_Pair], unversioned: Collection[str] = ()) -> Check:
     판본이 다른 판은 그 판본 사이 선언(`rules.affected_between`)에 든 표만 뺀다(`rules_changed`). 나머지는 판본을
     넘어 대조하고 `cross_version` 에 이름을 남긴다 — 그 해시 불일치(`cross_version_mismatched`)는 선언 밖 규칙
     효과이지만 첫 적용은 warn 이다(연구 DB S1-a, 사용자 Q5 — FAIL 전환은 판본 상승을 한 번 지나 본 뒤).
+
+    `key_conflict_keep_max` 참조표의 G3 갈린 키 수가 직전 판보다 늘어난 판은 그 참조표로 공개일을 찾는 표를 뺀다
+    (`lookup_ref_changed`, N-82). 조회표의 직전 판이 그보다 앞선 경우는 빠진다(TECH_DEBT B-81).
     """
     keys = ("n_src", "n_dedup", "n_reject")
     mismatched: list[dict[str, object]] = []

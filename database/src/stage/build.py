@@ -30,6 +30,7 @@ from .model import (
     KIND_BOOL,
     KIND_NUMERIC,
     KIND_TEXT,
+    KEY_CONFLICT_METRIC,
     RULES_VERSION,
     BlobSource,
     ColumnRule,
@@ -825,7 +826,7 @@ def build_table(rule: TableRule, snap: Snapshot, stage_root: Path, build_id: str
         if rule.key_conflict_keep_max is not None:
             # N-82: 값이 갈려 최댓값 판만 남긴 키 수(기록형 — 판정하지 않는다). 읽은 값으로 센다 — 원문 공백만
             # 다른 판은 같은 값이다
-            recorded["n_key_conflict_kept_max"] = _count(
+            recorded[KEY_CONFLICT_METRIC] = _count(
                 con, f"SELECT count(*) FROM (SELECT 1 FROM stage_all "
                      f"WHERE rn = 1 AND reject_reason IS NULL GROUP BY {nk} "
                      f"HAVING count(DISTINCT {_q(rule.key_conflict_keep_max)}) > 1)")

@@ -160,6 +160,15 @@ def _g1(rec: manifest.BuildRecord) -> dict[str, object] | None:
     return None
 
 
+def _g3_metric(rec: manifest.BuildRecord) -> int:
+    """N-82 G3 기록형 갈린 키 수 — 없으면(옛 판 · 다른 표) 0."""
+    for g in rec.gates:
+        m = g.get("metrics")
+        if g.get("name") == "G3" and isinstance(m, dict):
+            return int(str(m.get(model.KEY_CONFLICT_METRIC, 0)))
+    return 0
+
+
 def _c1_fresh(pairs: list[_Pair], basis: str, date_kst: str, skipped: list[str],
               started_at: str | None = None) -> Check:
     """오늘 판 = `started_at`(체인 시작 UTC) 이 있으면 **그 뒤에 커밋된 판**, 없으면 KST 날짜가 `date_kst` 인 판.
@@ -283,7 +292,14 @@ def _c4_frozen(pairs: list[_Pair], unversioned: Collection[str] = ()) -> Check:
     cross_mismatched: list[dict[str, object]] = []
     rules_changed: list[str] = []
     cross_version: list[str] = []
+    lookup_ref_changed: list[str] = []
     n_frozen = n_compared = 0
+    # N-82: 최댓값 판을 고르는 참조표(`key_conflict_keep_max`)에서 갈린 키가 늘어난 판은 기존 키의 값이 바뀌었을 수
+    # 있다 — 그 참조표로 공개일을 찾는 표는 원장이 그대로여도 산출이 바뀐다. 그 판은 그 표들을 대조에서 뺀다
+    moved = frozenset(p.table for p in pairs if p.current is not None and p.previous is not None
+                      and (r := rules.RULES.get(p.table)) is not None and r.key_conflict_keep_max is not None
+                      and _g3_metric(p.current) > _g3_metric(p.previous))
+    ref_readers = rules.with_lookup_readers(moved) - moved
     for p in pairs:
         if p.table in C4_EXCLUDE or p.table in unversioned or p.current is None or p.previous is None:
             continue
@@ -297,6 +313,9 @@ def _c4_frozen(pairs: list[_Pair], unversioned: Collection[str] = ()) -> Check:
             if scope is None or p.table in scope:
                 rules_changed.append(p.table)
                 continue
+        if p.table in ref_readers:
+            lookup_ref_changed.append(p.table)
+            continue
         cur_g1, prev_g1 = _g1(p.current), _g1(p.previous)
         if cur_g1 is None or prev_g1 is None:
             continue                       # G1 계수가 없는 판(구 레코드) — 판정 불가
@@ -313,12 +332,14 @@ def _c4_frozen(pairs: list[_Pair], unversioned: Collection[str] = ()) -> Check:
               + _listed("해시 불일치", [f"{d['table']} {d['previous']}→{d['current']}" for d in mismatched])
               + _listed("판본 넘은 해시 불일치(경고)",
                         [f"{d['table']} {d['previous']}→{d['current']}" for d in cross_mismatched])
-              + _listed("규칙 판본 변경(대조 제외)", rules_changed))
+              + _listed("규칙 판본 변경(대조 제외)", rules_changed)
+              + _listed(f"참조표 갈린 키 증가 {sorted(moved)}(조회표 대조 제외)", lookup_ref_changed))
     status = Status.FAIL if mismatched else (Status.WARN if cross_mismatched else Status.PASS)
     return Check("C4", status, detail,
                  {"n_frozen": n_frozen, "n_compared": n_compared, "mismatched": mismatched,
                   "rules_changed": rules_changed, "cross_version": cross_version,
-                  "cross_version_mismatched": cross_mismatched})
+                  "cross_version_mismatched": cross_mismatched,
+                  "lookup_ref_changed": lookup_ref_changed})
 
 
 def _c5_elapsed(pairs: list[_Pair], date_kst: str, started_at: str | None,

@@ -212,7 +212,7 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe
     # 홀로는 깨져 보인다)로 바뀐다. 원문 글자로 되돌린다(유형 규칙 · 표시 모두 원문 기준)
     # 공시 목록은 접수번호 하나에 여러 줄일 수 있다(비고가 바뀔 때마다 한 줄, DART 가 제목 앞에 '[첨부추가]' ·
     # '[정정명령부과]' 같은 꼬리표를 덧붙인 줄) — 접수번호마다 한 줄로 모으고 꼬리표가 덜 붙은(짧은) 제목을 고른다.
-    # DART 가 접수일을 바꿔 준 접수번호는 늦은 날짜 하나(N-82 — 참조표 stg_rcept_dt_map 과 같다)
+    # DART 가 접수일을 바꿔 준 접수번호는 창 안의 판 중 늦은 날짜 하나(N-82 — 두 판이 창 안이면 참조표와 같다)
     disc = [Disclosure(text(dt), text(rn), text(t), text(nm), text(flr), bool(later))
             for dt, rn, t, nm, flr, later in con.execute(f"""
         SELECT strftime(max(d.rcept_dt), '%Y%m%d'), d.rcept_no, d.ticker,

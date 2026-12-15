@@ -38,6 +38,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "2.11.0": frozenset({"stg_doc_prelim"}),
     "2.12.0": frozenset({"stg_rcept_dt_map"}),
 }
+# N-82 `key_conflict_keep_max` 표의 G3 기록형 지표 — 값이 갈려 최댓값 판을 고른 키 수(build 가 싣고 health C4 가 읽는다)
+KEY_CONFLICT_METRIC = "n_key_conflict_kept_max"
 PS_HEADROOM_DIGITS = 2   # survey 최대 자릿수 + 2 (성장 여유). 초과 = cast_failed → G2
 
 

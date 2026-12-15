@@ -377,7 +377,9 @@ def _current_build_glob(stage_root: Path, table: str) -> str:
     if m.current_build is None:
         raise FileNotFoundError(f"lookup table has no committed build — build it first: {table} "
                                 f"(stage_root={stage_root})")
-    return str(stage_root / table / f"v={m.current_build}" / "**" / "*.parquet")
+    # 채택 판 파일만 — `_reject/`(격리 행, 원문 VARCHAR)까지 읽으면 열 타입이 섞여 조회가 멈춘다(TECH_DEBT B-82)
+    root = stage_root / table / f"v={m.current_build}"
+    return str(root / ("year=*" if any(root.glob("year=*")) else "") / "*.parquet")
 
 
 def _recorded_metrics(con: duckdb.DuckDBPyConnection, rule: TableRule, view: str

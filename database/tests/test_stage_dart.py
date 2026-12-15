@@ -5,6 +5,8 @@
 v1∪v2 접기 · 페이지 경계 접기 · rm 분해 · 참조표 룩업)을 하나씩 건다.
 lookup available 테이블은 같은 stage 루트에 `stg_rcept_dt_map` 을 먼저 빌드해야 한다.
 """
+import dataclasses
+import datetime as dt
 import hashlib
 import sqlite3
 from pathlib import Path
@@ -560,6 +562,88 @@ def test_disclosure_records_the_rcept_dt_vs_prefix_gap_as_g3_metrics(
     assert g3.status is gates.GateStatus.PASS
     assert g3.metrics["n_rcept_dt_before_no_prefix"] == 1     # R_BACKDATED
     assert g3.metrics["n_rcept_dt_after_no_prefix"] == 1      # R_FUTURE
+
+
+def test_rcept_dt_map_keeps_the_later_receipt_date_when_dart_changes_it(tmp_path: Path) -> None:
+    """N-82 · 12-11 실측: DART 가 같은 접수번호(20261210000775)의 접수일을 12-10 수집 때 20261211, 12-11 수집 때
+    20261210 으로 줬다. 참조표는 접수번호당 한 행이라(G3 key_unique) 저녁 DART 판 전체가 멈췄다. 접수일이 갈리면
+    **늦은 날짜** 하나만 남긴다 — 공개일을 늦게 잡는 쪽이라 미래 정보가 섞이지 않고 수집 순서와 무관하다. 갈린
+    접수번호 수는 G3 기록형 지표, 버린 판은 n_dedup 에 센다(G1 등식 그대로). 그 밖의 접수번호는 그대로다."""
+    rno = "20261210000775"
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _write_dart(raw / "dart.db", {**LEDGER, "dart_disclosure": [
+        *DISCLOSURE,
+        _disc(rno, "20261211", collected_at="2026-12-10T09:13:54"),
+        _disc(rno, "20261210", req_page_no="2", collected_at="2026-12-11T03:38:48")]})
+    snap = snapshot.make_snapshot({"dart": raw / "dart.db"}, tmp_path / "snapshots",
+                                  snapshot_id="snap_rcept_conflict")
+    r = build.build_table(rules.RULES["stg_rcept_dt_map"], snap, tmp_path / "stage")
+    assert r.ok, [(g.name, g.detail) for g in r.gates if g.status is gates.GateStatus.FAIL]
+    con = _read((snap, tmp_path), r)
+    assert con.execute(f"SELECT rcept_dt FROM t WHERE rcept_no = '{rno}'").fetchall() == [
+        (dt.date(2026, 12, 11),)]
+    assert _one(con, f"SELECT rcept_dt FROM t WHERE rcept_no = '{R_A}'") == (dt.date(2025, 3, 11),)
+    assert _gate(r, "G3").metrics["n_key_conflict_kept_max"] == 1
+
+
+def _rcept_map_build(tmp_path: Path, extra: list[Row], rule_name: str = "stg_rcept_dt_map",
+                     **override: Any) -> tuple[snapshot.Snapshot, build.BuildResult]:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _write_dart(raw / "dart.db", {**LEDGER, "dart_disclosure": [*DISCLOSURE, *extra]})
+    snap = snapshot.make_snapshot({"dart": raw / "dart.db"}, tmp_path / "snapshots",
+                                  snapshot_id="snap_rcept_conflict")
+    rule = dataclasses.replace(rules.RULES[rule_name], **override)
+    return snap, build.build_table(rule, snap, tmp_path / "stage")
+
+
+def test_rcept_dt_map_keeps_the_latest_date_whatever_the_collection_order(tmp_path: Path) -> None:
+    """N-82 리뷰: '늦은 날짜'는 수집 순서와 무관해야 한다 — 이른 날짜가 먼저 와도(마지막 관측), 같은 KST 날에
+    두 값이 와도(그날 마지막 관측이 아닌 쪽), 값이 셋이어도(가운데 관측) 최댓값 하나. 갈린 키 수는 키 단위(값 셋 = 1)
+    이고, 원문 공백만 다른 판은 같은 날짜라 '갈림'으로 세지 않는다."""
+    early_first, same_day, three, spaced = ("20261209000101", "20261211000202",
+                                            "20261208000303", "20261207000404")
+    snap, r = _rcept_map_build(tmp_path, [
+        _disc(early_first, "20261209", collected_at="2026-12-09T09:00:00"),
+        _disc(early_first, "20261210", collected_at="2026-12-10T09:00:00"),
+        _disc(same_day, "20261212", collected_at="2026-12-11T00:30:00"),    # KST 09:30
+        _disc(same_day, "20261211", collected_at="2026-12-11T09:30:00"),    # KST 18:30 — 그날 마지막
+        _disc(three, "20261208", collected_at="2026-12-08T09:00:00"),
+        _disc(three, "20261210", collected_at="2026-12-09T09:00:00"),
+        _disc(three, "20261209", collected_at="2026-12-10T09:00:00"),
+        _disc(spaced, "20261207", collected_at="2026-12-07T09:00:00"),
+        _disc(spaced, " 20261207", collected_at="2026-12-08T09:00:00"),
+    ])
+    assert r.ok, [(g.name, g.detail) for g in r.gates if g.status is gates.GateStatus.FAIL]
+    con = _read((snap, tmp_path), r)
+    got = dict(con.execute(
+        f"SELECT rcept_no, rcept_dt FROM t WHERE rcept_no IN "
+        f"('{early_first}', '{same_day}', '{three}', '{spaced}')").fetchall())
+    assert got == {early_first: dt.date(2026, 12, 10), same_day: dt.date(2026, 12, 12),
+                   three: dt.date(2026, 12, 10), spaced: dt.date(2026, 12, 7)}
+    assert _gate(r, "G3").metrics["n_key_conflict_kept_max"] == 3
+
+
+def test_rcept_dt_map_keeps_rejected_versions_per_day_like_other_tables(tmp_path: Path) -> None:
+    """N-82 리뷰: 최댓값 접기는 채택 행에만 — 날짜를 못 읽어 격리된 판은 종전처럼 날마다 따로 남는다(n_reject).
+    같은 접수번호의 다른 날 두 격리 판이 하나로 접히면 격리 건수가 줄고 n_dedup 이 그만큼 는다."""
+    rno = "20261206000505"
+    _, r = _rcept_map_build(tmp_path, [
+        _disc(rno, "2026-12-06", collected_at="2026-12-06T09:00:00"),
+        _disc(rno, "2026/12/06", collected_at="2026-12-07T09:00:00"),
+    ])
+    assert r.n_reject == 2
+
+
+def test_rcept_dt_map_rule_builds_without_an_observation_axis(tmp_path: Path) -> None:
+    """N-82 리뷰: 관측 시각 열이 없는 표에 최댓값 접기를 걸어도 SQL 이 깨지지 않는다(`DESC DESC`)."""
+    rno = "20261210000775"
+    snap, r = _rcept_map_build(tmp_path, [_disc(rno, "20261211"), _disc(rno, "20261210", req_page_no="2")],
+                         observed_src=None)
+    assert r.ok, [(g.name, g.detail) for g in r.gates if g.status is gates.GateStatus.FAIL]
+    con = _read((snap, tmp_path), r)
+    assert _one(con, f"SELECT rcept_dt FROM t WHERE rcept_no = '{rno}'") == (dt.date(2026, 12, 11),)
 
 
 def test_disclosure_keeps_the_1999_receipt_year_on_the_partition_axis(

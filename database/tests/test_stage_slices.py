@@ -109,6 +109,14 @@ def test_전제가_어긋난_표에_조각을_선언하면_ValueError() -> None:
         dataclasses.replace(rule, natural_key=("ticker", "target_period", "metric", "obs_label"))
 
 
+def test_날짜를_넘어_접는_표에_조각을_선언하면_ValueError() -> None:
+    """N-82 `key_conflict_keep_max` 는 자연키마다 수집일을 넘어 한 판을 고른다 — 조각마다 따로 접으면 다른 날 판이
+    남고, 갈린 키 기록형 지표도 조각 길(`_recorded_metrics`)에서 빠진다."""
+    rule = rules.RULES["stg_consensus_monthly"]
+    with pytest.raises(ValueError, match="key_conflict_keep_max"):
+        dataclasses.replace(rule, key_conflict_keep_max="fetched_date")
+
+
 # ── 원장 훑기 ──────────────────────────────────────────────────────────────────────────────────
 FOLD_ROWS = [
     _r("005930", "cF3002", "Y", A, D1), _r("005930", "cF3002", "Y", A, D2),      # 둘째 날 접힘

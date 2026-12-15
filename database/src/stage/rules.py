@@ -36,8 +36,12 @@ def affected_between(prev: str, cur: str) -> frozenset[str] | None:
     """stage 판본 (prev, cur] 이 산출을 바꾼 표(연구 DB S1-a) — 직접 바뀐 표(`model.RULES_CHANGED`)와, 그 표를 공개일
     참조표(`AvailableRule(kind="lookup")`, 예 `stg_rcept_dt_map`)로 읽는 표. None = 선언이 없어 전부 바뀐 것으로 본다."""
     hit = changed_between(prev, cur)
-    if hit is None:
-        return None
+    return None if hit is None else with_lookup_readers(hit)
+
+
+def with_lookup_readers(tables: frozenset[str]) -> frozenset[str]:
+    """`tables` 에 그 표를 공개일 참조표(`AvailableRule(kind="lookup")`)로 읽는 표를 거듭 더한다."""
+    hit = tables
     while True:
         more = {n for n, r in RULES.items()
                 if n not in hit and r.available.kind == "lookup" and r.available.table in hit}

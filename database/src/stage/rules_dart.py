@@ -18,7 +18,7 @@ from .model import (
     p_headroom,
 )
 
-# ── stg_rcept_dt_map (참조표, §1 예외 d) — rcept_no → rcept_dt. disclosure 유래, 키당 값 불변 ──
+# ── stg_rcept_dt_map (참조표, §1 예외 d) — rcept_no → rcept_dt. disclosure 유래, 키당 값 하나(갈리면 늦은 날짜 — N-82) ──
 STG_RCEPT_DT_MAP = TableRule(
     name="stg_rcept_dt_map",
     sources=(SourceRef("dart", "dart_disclosure", "disclosure"),),
@@ -37,7 +37,11 @@ STG_RCEPT_DT_MAP = TableRule(
     lag_known=False,
     available=AVAILABLE_NONE,            # 참조표 — available_date 비부여 (§6)
     payload_columns=("rcept_no", "rcept_dt"),   # 페이지 경계 중복(618 그룹)은 이 투영에서 접힌다
-    key_unique=True,                     # 실측: rcept_no 당 distinct rcept_dt > 1 = 0
+    key_unique=True,                     # 실측: rcept_no 당 distinct rcept_dt > 1 = 0(09 감사) — 12-11 첫 1건
+    # N-82: DART 가 같은 접수번호의 접수일을 바꿔 주면(12-11 20261210000775: 20261211 → 20261210) 늦은 날짜 하나만
+    # 남긴다 — 공개일(RCEPT_LOOKUP)을 늦게 잡는 쪽이라 look-ahead 가 없고 수집 순서와 무관하다. equity 의
+    # stg_disclosure 판본 선택(first_write_wins — disclosure_version · fin_std)은 따로다(TECH_DEBT B-80)
+    key_conflict_keep_max="rcept_dt",
 )
 # 참조표 룩업 공개일 — DART 내용 표가 전부 이것 하나를 쓴다(stg_fin·보조 6표·DS005 15표·문서층).
 # 참조표 값은 원천 rcept_dt 그대로지만 공개일은 접수번호 날짜보다 이르지 않다(J-41, N-26 4.2 —

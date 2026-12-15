@@ -760,6 +760,29 @@ def test_events_counts_each_receipt_and_folds_only_same_day_corrected_versions(
         (tick(2), "[정정] 단일판매ㆍ공급계약체결"), (tick(2), "단일판매ㆍ공급계약체결"), (None, None)]
 
 
+def test_events_counts_a_receipt_once_on_the_later_date_when_dart_changes_its_receipt_date(
+        tmp_path: Path, roots: tuple[Path, Path], con) -> None:
+    """N-82: DART 가 같은 접수번호의 접수일을 바꿔 주면 stg_disclosure 에 두 판이 남는다(stage 가 이제 멈추지 않는다).
+    공시 한 건 = 접수번호 하나(N-80) — 늦은 날짜 하나로 센다(참조표 stg_rcept_dt_map 과 같은 날짜)."""
+    st = tmp_path / "stage"
+    build_stage(st)
+    early, late = DAYS[-3], DAYS[-2]
+    rno = f"{early:%Y%m%d}000201"
+    write_table(st, "stg_disclosure", {
+        "rcept_no": (S, [rno, rno]), "rcept_dt": (DT, [early, late]),
+        "ticker": (S, [tick(0), tick(0)]), "report_nm": (S, ["단일판매ᆞ공급계약체결"] * 2),
+        "flr_nm": (S, ["회사0"] * 2), "is_correction": (B, [False, False]),
+        "rm_corrected_later": (B, [False, False])}, build_id="b_test_0003")
+    wb, refs = book_with_refs()
+    sheet_events.write(wb, sheet_events.load(con, Sources(roots[0], st, {}), D, UNI), UNI, refs, D)
+    ws = wb["Events"]
+    r = row_of(ws, "공급계약")
+    assert [ws.cell(r, c).value for c in range(3, 7)] == [1, 1, 1, 1]
+    r = row_of(ws, "주요 공시: 1W, 5% · 임원 소유 보고와 그 밖 유형 뺌")
+    assert [(ws.cell(r + 2 + k, 1).value, ws.cell(r + 2 + k, 5).value) for k in range(2)] == [
+        (tick(0), f"{late:%m-%d}"), (None, None)]
+
+
 def test_events_holder_source_lag_is_stated_in_titles(tmp_path: Path, roots: tuple[Path, Path],
                                                        con) -> None:
     eq = tmp_path / "equity"

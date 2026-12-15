@@ -271,19 +271,20 @@ def _stage_sql(rule: TableRule, src_view: str, src_cols: list[str],
     # 관측을 두 번 가지면(예: DART 06:47 재스윕 + 18:05 저녁 스윕, 같은 날 정정) G6 이 표를 폐기했다.
     # 그날의 판 = **그날의 마지막 관측**(collected_at 최댓값)으로 접고 나머지는 n_dedup_same_day 로 센다.
     # 콜·유닛 로그(versioned=False)와 관측일이 없는 표는 접지 않는다 — 같은 키가 하루 여러 번이 정상이다.
-    if rule.key_conflict_keep_max is not None:
-        # N-82: 원천이 같은 키의 값을 바꾼 참조표 — 날짜와 무관하게 키마다 그 열의 최댓값 판 하나만 남긴다(같은 날
-        # 접기를 포함한다). 같은 값이면 마지막 관측
-        rn_day_expr = (f"CASE WHEN r.rn = 1 THEN row_number() OVER ("
-                       f"PARTITION BY {nk}, reject_reason, (r.rn = 1) "
-                       f"ORDER BY {_q(rule.key_conflict_keep_max)} DESC NULLS LAST, observed_date DESC"
-                       f"{order_obs} DESC, payload_hash) ELSE 0 END")
-    elif rule.observed_src and getattr(rule, "versioned", True):
+    if rule.observed_src and getattr(rule, "versioned", True):
         rn_day_expr = (f"CASE WHEN r.rn = 1 THEN row_number() OVER ("
                        f"PARTITION BY {nk}, observed_date, reject_reason, (r.rn = 1) "
                        f"ORDER BY s_observed_raw DESC, payload_hash) ELSE 0 END")
     else:
         rn_day_expr = "1"
+    if rule.key_conflict_keep_max is not None:
+        # N-82: 원천이 같은 키의 값을 바꾼 참조표 — 채택 행은 날짜와 무관하게 키마다 그 열의 최댓값 판 하나만 남긴다
+        # (같은 날 접기를 포함한다, 같은 값이면 마지막 관측). 격리 행은 위 접기 그대로
+        last_obs = ", s_observed_raw DESC" if rule.observed_src else ""
+        rn_day_expr = (f"CASE WHEN r.rn = 1 AND r.reject_reason IS NULL THEN row_number() OVER ("
+                       f"PARTITION BY {nk}, (r.rn = 1 AND r.reject_reason IS NULL) "
+                       f"ORDER BY {_q(rule.key_conflict_keep_max)} DESC NULLS LAST, observed_date DESC"
+                       f"{last_obs}, payload_hash) ELSE {rn_day_expr} END")
     return f"""
 WITH cast_ AS (
   SELECT {raw_sel}, s._src, {", ".join(sel)},
@@ -822,10 +823,12 @@ def build_table(rule: TableRule, snap: Snapshot, stage_root: Path, build_id: str
         max_observed_date = _max_date(con, "stage_pq", "observed_date")
         recorded = _recorded_metrics(con, rule, "stage_pq")
         if rule.key_conflict_keep_max is not None:
-            # N-82: 값이 갈려 최댓값 판만 남긴 키 수(기록형 — 판정하지 않는다)
+            # N-82: 값이 갈려 최댓값 판만 남긴 키 수(기록형 — 판정하지 않는다). 읽은 값으로 센다 — 원문 공백만
+            # 다른 판은 같은 값이다
             recorded["n_key_conflict_kept_max"] = _count(
-                con, f"SELECT count(DISTINCT ({nk})) FROM stage_all "
-                     "WHERE rn = 1 AND rn_day > 1 AND reject_reason IS NULL")
+                con, f"SELECT count(*) FROM (SELECT 1 FROM stage_all "
+                     f"WHERE rn = 1 AND reject_reason IS NULL GROUP BY {nk} "
+                     f"HAVING count(DISTINCT {_q(rule.key_conflict_keep_max)}) > 1)")
 
         fpath = _fixtures_file(rule, stage_root, fixtures_path)
         fixtures = json.loads(fpath.read_text(encoding="utf-8")) if fpath.exists() else None

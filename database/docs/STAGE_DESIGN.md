@@ -326,7 +326,7 @@ ka10099 로 적립) ⓑ 08-21~31 상장·폐지 재구성 불가.
 | # | 게이트 | 내용 |
 |---|---|---|
 | G0 | 선언 대조 | 원장 실물 vs rules diff=0 + **pragma 컬럼 실재 + expected_len 길이 분포** |
-| G1 | 행수 등식 | `stage = Σ(원장ᵢ×fanoutᵢ) − dedup(payload동일) − reject`. 각 항 독립 산출, 실패 시 reject parquet+키 샘플. **fanout 은 rules 필수 필드**(1:1·UNION 테이블 = 1. blob 언네스트 테이블은 fanout 미정의 — **G8 이 G1 을 대체**) |
+| G1 | 행수 등식 | `stage = Σ(원장ᵢ×fanoutᵢ) − dedup(payload동일 · 같은 날 접기 · `key_conflict_keep_max` 접기 N-82) − reject`. 각 항 독립 산출, 실패 시 reject parquet+키 샘플. **fanout 은 rules 필수 필드**(1:1·UNION 테이블 = 1. blob 언네스트 테이블은 fanout 미정의 — **G8 이 G1 을 대체**) |
 | G2 | 손실 임계 | **`miss_kind='cast_failed'` 만** 카운트 (원장 정상 결측 제외 — 67% 오염 방지). 임계 = survey v2 실측(어휘 측정 기반 — §5). 행 격리형 |
 | G3 | 불변식 | stage 산출물에 duckdb DECIMAL 재작성 실행 (원장 문법·REAL 금지). **`key_unique` 는 upsert·first_write_wins·참조표(rcept_dt_map·corp_map)에만**(원천이 값을 바꿀 수 있는 참조표는 `key_conflict_keep_max` 로 먼저 한 판을 고른다 — N-82) — append_only 내용 테이블은 재수집 판본이 같은 키로 공존하므로(§7) 유일성은 (키, observed_date) 축의 G6 이 본다(09-03 5단계 리뷰 DEFECT-E1) |
 | G4 | 골든 픽스처 | 불변형/시변형 분리. 정정 반영: 회귀 **125**(price)+**2**(etf) · 정지행 125(OHL=0∧거래량>0 — DEFECT-001 계열) · 원주가 2,650,000 · abs 금지 3행 · **unit≠1 선언 전 컬럼에 픽스처 강제**(×1e6 오적용 = SPEC 최대 결함 클래스의 유일 방어). **픽스처 파일** = `data/stage/fixtures/<table>.json` [{`key`, `column`, `expect`, `measured_sql`, `measured_at`}] — 강제 주체는 `gates.py`(unit≠1 컬럼에 픽스처 없음 = G4 실패). WISE 처럼 단위가 데이터 값인 테이블은 `unit` 컬럼 분포 픽스처 |

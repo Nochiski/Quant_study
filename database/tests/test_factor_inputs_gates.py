@@ -127,6 +127,42 @@ def test_fg1_fails_on_each_breach(con, breaker: str, key: str) -> None:
     assert r.status is GateStatus.FAIL and r.metrics[key], (key, r.detail)
 
 
+def test_fg1_failure_names_the_tickers(con) -> None:
+    """실패 기록에 원인 종목(N-83): 12-12 보강판은 FG1 `eligible_without_cur_consensus=1`
+    만 남겨 345290 을 찾는 데 몇 시간 걸렸다. 종목 단위 위반은 종목 표본(최대 5)을 metrics · detail 에 싣는다."""
+    con.execute("DELETE FROM g_fi_consensus")
+    r = gates.fg1_rows(_ctx(con))
+    assert r.metrics["samples"] == {"eligible_without_cur_consensus": ["000001"]}
+    assert "eligible_without_cur_consensus=1(예: 000001)" in r.detail
+
+
+def test_fg1_outside_universe_counts_each_ticker_once(con) -> None:
+    """종목 단위 위반 수는 종목 수다(N-83 — 위반 수와 표본을 같은 SQL 에서 낸다). 같은 바깥 종목 두 행 = 1."""
+    con.execute("INSERT INTO g_fi_flows (ticker, date) VALUES ('999999', DATE '2026-09-28'), "
+                "('999999', DATE '2026-09-25')")
+    r = gates.fg1_rows(_ctx(con))
+    assert r.metrics["fi_flows.ticker_outside_universe"] == 1
+    assert r.metrics["samples"] == {"fi_flows.ticker_outside_universe": ["999999"]}
+
+
+def test_fg1_ticker_samples_list_each_ticker_once(con) -> None:
+    """유니버스에 같은 종목이 두 줄이면 위반 수는 행 수(2)지만 표본은 종목마다 한 번(N-83 최종 리뷰)."""
+    con.execute("INSERT INTO g_fi_universe SELECT * FROM g_fi_universe")
+    con.execute("DELETE FROM g_fi_prices")
+    r = gates.fg1_rows(_ctx(con))
+    assert r.metrics["eligible_without_price_on_d"] == 2
+    assert r.metrics["samples"]["eligible_without_price_on_d"] == ["000001"]
+
+
+def test_fg1_duplicate_ticker_sample_is_never_empty(con) -> None:
+    """종목 중복 위반 수는 초과 행 수(count − count DISTINCT)라 NULL 종목 한 행도 1 이다 — 표본도 그 행을 보여야
+    한다(N-83 리뷰: 표본이 빈 리스트로 실렸다)."""
+    con.execute("INSERT INTO g_fi_universe (ticker, date) VALUES (NULL, DATE '2026-09-28')")
+    r = gates.fg1_rows(_ctx(con))
+    assert r.metrics["fi_universe.duplicate_ticker"] == 1
+    assert r.metrics["samples"]["fi_universe.duplicate_ticker"] == ["None"]
+
+
 def test_fg1_wise_income_statement_ratio_is_record_only(con, monkeypatch) -> None:
     """배포 묶음 7 D7-8: eligible 중 연간 손익(op 또는 ni — WISE cF3002) 비율.
     per·eps(cF4002)만 있고 손익이 비면 per·eps 비율은 통과한다 — 그 결함 부류를 이 비율이

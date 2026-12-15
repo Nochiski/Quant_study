@@ -55,7 +55,7 @@ import duckdb
 from daily.kw_daily import COMMIT_MIN_RATIO
 from model.contracts import FI_BUILD_TABLES, UniverseRule
 from stage import skip_allow
-from stage.gates import GateResult, GateStatus
+from stage.gates import GateResult, GateStatus, key_samples
 from stage.model import BASIS_SUPPLEMENT
 
 from .queries import (
@@ -147,11 +147,22 @@ def _count(con: duckdb.DuckDBPyConnection, sql: str) -> int:
 
 
 def _result(name: str, violations: dict[str, int], metrics: dict[str, object],
-            ok_detail: str) -> GateResult:
+            ok_detail: str, samples: dict[str, list[str]] | None = None) -> GateResult:
+    """`samples` = 위반 키별 원인 종목 표본 — 실패 기록(detail · metrics)에 함께 싣는다(N-83)."""
     bad = {k: v for k, v in violations.items() if v}
     status = GateStatus.FAIL if bad else GateStatus.PASS
-    detail = ok_detail if not bad else "; ".join(f"{k}={v}" for k, v in bad.items())
-    return GateResult(name, status, detail, {**violations, **metrics})
+    ex = samples or {}
+    detail = ok_detail if not bad else "; ".join(
+        f"{k}={v}" + (f"(예: {', '.join(ex[k])})" if ex.get(k) else "") for k, v in bad.items())
+    return GateResult(name, status, detail, {**violations, **metrics, **({"samples": ex} if ex else {})})
+
+
+def _by_ticker(con: duckdb.DuckDBPyConnection, viol: dict[str, int], samples: dict[str, list[str]],
+               key: str, tickers_sql: str) -> None:
+    """종목 단위 위반 수와 원인 종목 표본을 같은 SQL 에서 낸다(N-83). 표본은 종목마다 한 번."""
+    viol[key] = _count(con, f"SELECT count(*) FROM ({tickers_sql})")
+    if viol[key]:
+        samples[key] = key_samples(con, f"SELECT DISTINCT * FROM ({tickers_sql})")
 
 
 # ── FG0 ──────────────────────────────────────────────────────────────────────
@@ -177,25 +188,29 @@ def fg1_rows(ctx: GateContext) -> GateResult:
     uni = v("fi_universe")
     n_rows = {t: _count(con, f"SELECT count(*) FROM {v(t)}") for t in FI_BUILD_TABLES}
     viol: dict[str, int] = {}
+    samples: dict[str, list[str]] = {}
     for t in FI_BUILD_TABLES:
         if t == "fi_universe":
             continue
-        viol[f"{t}.ticker_outside_universe"] = _count(
-            con, f"SELECT count(DISTINCT ticker) FROM {v(t)} WHERE ticker NOT IN "
-                 f"(SELECT ticker FROM {uni})")
+        _by_ticker(con, viol, samples, f"{t}.ticker_outside_universe",
+                   f"SELECT DISTINCT ticker FROM {v(t)} WHERE ticker NOT IN (SELECT ticker FROM {uni})")
     viol["fi_universe.duplicate_ticker"] = _count(
         con, f"SELECT count(*) - count(DISTINCT ticker) FROM {uni}")
+    # 종목 중복 위반 수는 초과 행 수라 NULL 종목 한 행도 센다 — 표본에도 그 행이 나오게(N-83)
+    if viol["fi_universe.duplicate_ticker"]:
+        samples["fi_universe.duplicate_ticker"] = key_samples(
+            con, f"SELECT ticker FROM {uni} GROUP BY ticker HAVING count(*) > 1 OR ticker IS NULL")
     viol["fi_universe.date_not_d"] = _count(
         con, f"SELECT count(*) FROM {uni} WHERE date <> DATE '{ctx.date}'")
-    viol["eligible_without_price_on_d"] = _count(
-        con, f"SELECT count(*) FROM {uni} u WHERE u.eligible AND NOT EXISTS ("
-             f"SELECT 1 FROM {v('fi_prices')} p WHERE p.ticker = u.ticker "
-             f"AND p.date = DATE '{ctx.date}' AND p.close IS NOT NULL)")
+    _by_ticker(con, viol, samples, "eligible_without_price_on_d",
+               f"SELECT u.ticker FROM {uni} u WHERE u.eligible AND NOT EXISTS ("
+               f"SELECT 1 FROM {v('fi_prices')} p WHERE p.ticker = u.ticker "
+               f"AND p.date = DATE '{ctx.date}' AND p.close IS NOT NULL)")
     if ctx.rule.require_estimates:
-        viol["eligible_without_cur_consensus"] = _count(
-            con, f"SELECT count(*) FROM {uni} u WHERE u.eligible AND NOT EXISTS ("
-                 f"SELECT 1 FROM {v('fi_consensus')} c WHERE c.ticker = u.ticker "
-                 f"AND c.horizon = 'cur')")
+        _by_ticker(con, viol, samples, "eligible_without_cur_consensus",
+                   f"SELECT u.ticker FROM {uni} u WHERE u.eligible AND NOT EXISTS ("
+                   f"SELECT 1 FROM {v('fi_consensus')} c WHERE c.ticker = u.ticker "
+                   f"AND c.horizon = 'cur')")
     n_eligible = _count(con, f"SELECT count(*) FROM {uni} WHERE eligible")
     viol["eligible_below_min"] = int(n_eligible < ctx.min_eligible)
     for t in ("fi_prices", "fi_adj_prices"):
@@ -258,7 +273,7 @@ def fg1_rows(ctx: GateContext) -> GateResult:
                                   "n_eligible_with_wise_is": n_is,
                                   "eligible_wise_is_ratio": is_ratio,
                                   "fin_is_coverage_enforced": FIN_IS_COVERAGE_ENFORCED}
-    return _result("FG1", viol, metrics, "유니버스 × 창 정합")
+    return _result("FG1", viol, metrics, "유니버스 × 창 정합", samples)
 
 
 # ── FG2 ──────────────────────────────────────────────────────────────────────

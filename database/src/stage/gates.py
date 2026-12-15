@@ -19,6 +19,7 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
 YEAR_RANGE_OBSERVED = (1999, 1)   # 관측일 축 [1999(DART 최초 공시), 현재+1] — 키/파티션, reject
 YEAR_RANGE_CONTENT = (1900, 40)   # 내용일 축 [1900, 현재+40] — 비키 날짜, 위반 = 셀 격리
                                   # 1990 은 상장일 1975 를, 1956 은 현물출자일 1952~54 를 격리했다
+SAMPLE_N = 5                      # 실패 기록의 원인 키 표본 수(N-83)
 
 
 class GateStatus(Enum):
@@ -133,21 +134,33 @@ def g2_cast_loss(ctx: GateContext) -> GateResult:
                       {"n_partial": n_partial, "ratio": ratio, "limit": lim})
 
 
+def key_samples(con: duckdb.DuckDBPyConnection, rows_sql: str) -> list[str]:
+    """실패 기록에 싣는 원인 키 표본(최대 `SAMPLE_N`, N-83) — 한 행의 키 열을 ' · ' 로 잇는다."""
+    return [" · ".join(str(v) for v in row) for row in
+            con.execute(f"SELECT * FROM ({rows_sql}) ORDER BY ALL LIMIT {SAMPLE_N}").fetchall()]
+
+
 def g3_invariants(ctx: GateContext) -> GateResult:
     # 기록형 지표를 먼저 싣는다 — 판정은 `*_violations` 키만 본다(0 초과여도 폐기하지 않는다).
     metrics: dict[str, object] = dict(ctx.recorded_metrics or {})
+    keys = ", ".join(f'"{k}"' for k in ctx.rule.natural_key)
     for inv in ctx.rule.invariants:
         n = _count(ctx.con, f"SELECT count(*) FROM {ctx.stage_view} "
                               f"WHERE {inv.violation_sql}")
         metrics[f"{inv.key}_violations"] = n
+        if n:
+            metrics[f"{inv.key}_samples"] = key_samples(
+                ctx.con, f"SELECT DISTINCT {keys} FROM {ctx.stage_view} WHERE {inv.violation_sql}")
     if ctx.rule.key_unique:
-        keys = ", ".join(f'"{k}"' for k in ctx.rule.natural_key)
-        metrics["key_uniqueness_violations"] = _count(
-            ctx.con, f"SELECT count(*) FROM (SELECT {keys}, count(*) c FROM {ctx.stage_view} "
-                     f"GROUP BY ALL HAVING c > 1)")
+        dup = f"SELECT {keys} FROM {ctx.stage_view} GROUP BY ALL HAVING count(*) > 1"
+        n = _count(ctx.con, f"SELECT count(*) FROM ({dup})")
+        metrics["key_uniqueness_violations"] = n
+        if n:
+            metrics["key_uniqueness_samples"] = key_samples(ctx.con, dup)
     bad = {k: v for k, v in metrics.items() if k.endswith("_violations") and int(str(v)) > 0}
+    samples = {k: v for k, v in metrics.items() if k.endswith("_samples")}
     return GateResult("G3", GateStatus.FAIL if bad else GateStatus.PASS,
-                      f"violations={bad}" if bad else "불변식 전부 성립", metrics)
+                      f"violations={bad} 예: {samples}" if bad else "불변식 전부 성립", metrics)
 
 
 def g4_fixtures(ctx: GateContext) -> GateResult:

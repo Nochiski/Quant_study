@@ -687,6 +687,20 @@ def test_corp_map_has_no_clock_column_so_observed_date_is_null(
     assert _gate(r, "G6").status is gates.GateStatus.PASS
 
 
+def test_g3_failure_names_the_duplicate_keys(tmp_path: Path) -> None:
+    """실패 기록에 원인 키(N-83): 12-11 저녁 판은 G3 `key_uniqueness_violations=1` 만 남겨
+    어느 접수번호인지 찾는 데 몇 시간 걸렸다. 위반 키 표본(최대 5)을 G3 metrics · detail 에 싣는다."""
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _write_dart(raw / "dart.db", {**LEDGER, "dart_corp_map": [
+        *CORP_MAP, {"stock_code": "005935", "corp_code": "00126380", "corp_name": "삼성전자"}]})
+    snap = snapshot.make_snapshot({"dart": raw / "dart.db"}, tmp_path / "snapshots", snapshot_id="snap_dup")
+    g3 = _gate(build.build_table(rules.RULES["stg_corp_map"], snap, tmp_path / "stage"), "G3")
+    assert g3.status is gates.GateStatus.FAIL
+    assert g3.metrics["key_uniqueness_samples"] == ["00126380"]
+    assert "00126380" in g3.detail
+
+
 # ── stg_doc_index ──────────────────────────────────────────────────────────────────────────────
 def test_doc_index_folds_refetches_and_keeps_one_row_per_receipt(
     stage: tuple[snapshot.Snapshot, Path]

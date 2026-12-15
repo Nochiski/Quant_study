@@ -127,6 +127,15 @@ def test_fg1_fails_on_each_breach(con, breaker: str, key: str) -> None:
     assert r.status is GateStatus.FAIL and r.metrics[key], (key, r.detail)
 
 
+def test_fg1_failure_names_the_tickers(con) -> None:
+    """실패 기록에 원인 종목(12-14 사용자 '권고대로' 3번): 12-12 보강판은 FG1 `eligible_without_cur_consensus=1`
+    만 남겨 345290 을 찾는 데 몇 시간 걸렸다. 종목 단위 위반은 종목 표본(최대 5)을 metrics · detail 에 싣는다."""
+    con.execute("DELETE FROM g_fi_consensus")
+    r = gates.fg1_rows(_ctx(con))
+    assert r.metrics["samples"] == {"eligible_without_cur_consensus": ["000001"]}
+    assert "eligible_without_cur_consensus=1(예: 000001)" in r.detail
+
+
 def test_fg1_wise_income_statement_ratio_is_record_only(con, monkeypatch) -> None:
     """배포 묶음 7 D7-8: eligible 중 연간 손익(op 또는 ni — WISE cF3002) 비율.
     per·eps(cF4002)만 있고 손익이 비면 per·eps 비율은 통과한다 — 그 결함 부류를 이 비율이

@@ -235,6 +235,8 @@ def test_gate_g3_detects_mktcap_identity_violation(raw: dict[str, Path], tmp_pat
     assert r.status is build.BuildStatus.GATE_FAILED
     assert _gate(r, "G3").status is gates.GateStatus.FAIL
     assert _gate(r, "G3").metrics["mktcap_violations"] == 1
+    assert _gate(r, "G3").metrics["mktcap_samples"] == ["000020 · 2020-01-02"]    # 실패 기록에 원인 키
+    assert "000020 · 2020-01-02" in _gate(r, "G3").detail
     assert not (tmp_path / "stage" / "stg_price_daily" / f"v={r.build_id}").exists()
     assert (tmp_path / "stage" / "_failed" / f"{r.build_id}.json").exists()
 

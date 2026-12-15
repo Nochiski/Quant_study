@@ -58,7 +58,8 @@ class GateContext:
     current_year: int
     lookup_miss: int | None = None          # available lookup 미스 행수 (참조표 없는 테이블은 None)
     parse_metrics: dict[str, object] | None = None   # blob 파서 계상 (blob 테이블 아니면 None)
-    n_dedup_same_day: int = 0     # n_dedup 에 포함된 "같은 날 판본 접기" 건수(build._stage_sql rn_day)
+    n_dedup_same_day: int = 0     # n_dedup 에 포함된 "같은 날 판본 접기" 건수(build._stage_sql rn_day) —
+    # key_conflict_keep_max 표는 다른 날 접힌 판도 든다(N-82)
     # 판정하지 않는 기록형 지표 — G3 metrics 에 그대로 실린다 (build._recorded_metrics)
     recorded_metrics: dict[str, object] | None = None
     # 조각 빌드(slice_build.py) — `stage_view` · `reject_view` 가 이번에 지은 수집일만 담을 때, 앞 판에서 이은

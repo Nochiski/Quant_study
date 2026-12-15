@@ -271,7 +271,7 @@ KRX가 거래를 인정하는 건 59건(0.07%)뿐이다. 반면 `kis_loan_trans.
 스키마 보장이 아니다.** `kis_investor_flow`는 수정주가 컬럼을 포함하므로 재수집 시 값이
 바뀔 수 있다. **접기 전에 충돌 카운트를 매 빌드마다 검사한다.** ~~0이 아니면 실패시킨다~~ `[→ DESIGN 결정 ④′: payload 상이 = 전 행 보존, 판본 좌표 (available_date, observed_date). 충돌 비율은 G6 에 기록]`
 
-> **[09-11 계약 추가 — 같은 날 판본 접기]** 판본 좌표가 `observed_date`(KST 날짜)라 같은 키의 **같은 날** 페이로드가 다른 관측은 두 판으로 표현할 수 없다. 페이즈 A 로 DART 가 하루 두 번(06:47 재스윕·18:05 저녁 스윕) 관측되면서 첫 저녁 슬롯(09-11)에서 `stg_disclosure` 7건·`stg_fin` 86건이 G6 으로 폐기됐다. 규칙: **그날의 판 = 그날의 마지막 관측**(`collected_at` 최댓값; 동률이면 payload_hash 순) 이고 접힌 행은 `n_dedup` 에 포함되며 G1 metrics `n_dedup_same_day` 로 따로 센다(`stage/build.py _stage_sql` `rn_day`). `versioned=False`(콜·유닛 로그)와 관측일 없는 표는 접지 않는다. G6 은 그대로 남아 구성 오류를 잡는다. 모순 관측(같은 날 다른 `rcept_dt` 등)이 조용히 접히는 것은 TECH_DEBT B-19.
+> **[09-11 계약 추가 — 같은 날 판본 접기]** 판본 좌표가 `observed_date`(KST 날짜)라 같은 키의 **같은 날** 페이로드가 다른 관측은 두 판으로 표현할 수 없다. 페이즈 A 로 DART 가 하루 두 번(06:47 재스윕·18:05 저녁 스윕) 관측되면서 첫 저녁 슬롯(09-11)에서 `stg_disclosure` 7건·`stg_fin` 86건이 G6 으로 폐기됐다. 규칙: **그날의 판 = 그날의 마지막 관측**(`collected_at` 최댓값; 동률이면 payload_hash 순) 이고 접힌 행은 `n_dedup` 에 포함되며 G1 metrics `n_dedup_same_day` 로 따로 센다(`stage/build.py _stage_sql` `rn_day`). `versioned=False`(콜·유닛 로그)와 관측일 없는 표는 접지 않는다. G6 은 그대로 남아 구성 오류를 잡는다. 모순 관측(같은 날 다른 `rcept_dt` 등)이 조용히 접히는 것은 TECH_DEBT B-19. **`key_conflict_keep_max` 표(N-82, `stg_rcept_dt_map`)** 는 채택 행을 날짜와 무관하게 키마다 그 열의 최댓값 판 하나로 접는다 — 다른 날 접힌 판도 `n_dedup_same_day` 에 들고(이 표에선 이름과 달리 같은 날만이 아니다), 값이 갈린 키 수는 G3 기록형 `n_key_conflict_kept_max` 다. 격리 행은 위 같은 날 접기 그대로다.
 
 ### 2-13. DART 보조원장은 집계행이 섞여 온다
 
@@ -654,6 +654,7 @@ KRX · 키움 · KIS 세 소스가 **독립 원천이라는 논증이 없다.** 
 >
 > **같은 날 판본 폴드**(`build.py` `rn_day`)는 이 수치와 무관하다: 같은 키가 같은 KST 날에 서로 다른
 > 페이로드로 두 번 관측되면 **그날의 마지막 수집분**만 남고 접힌 수는 G1 `n_dedup_same_day` 에 남는다.
+> `key_conflict_keep_max` 표(N-82)는 다른 날 접힌 판도 여기에 센다(§2-12 09-11 계약).
 > 09-19 실측 `stg_disclosure` 8 · `stg_fin` 86 · 나머지 64표 0.
 
 > ### ⚠ 고정 시점 주의 — 원장이 아직 자라고 있다

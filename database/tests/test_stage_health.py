@@ -553,12 +553,47 @@ def test_c4_선언_시작_전_판본에서_넘어오면_지금처럼_전부_뺀�
 def test_c4_공개일_참조표가_바뀌면_그_표를_쓰는_표도_뺀다(tmp_path: Path, make_stage_tree,
                                                 monkeypatch: pytest.MonkeyPatch) -> None:
     """stg_fin 의 공개일은 stg_rcept_dt_map 룩업이다 — 참조표만 바뀌었다고 선언해도 stg_fin 산출이 따라 바뀐다."""
-    # fake 선언: 참조표를 바꾼 판본은 아직 없다 — 다음 판본 하나를 선언에 잠시 더한다
+    # fake 선언: 판본 2.10.0 → 2.11.0 사이에 참조표를 바꿨다고 잠시 둔다(실제 선언은 2.12.0 — N-82)
     monkeypatch.setitem(model.RULES_CHANGED, "2.11.0", frozenset({"stg_rcept_dt_map"}))
     root = _versioned(tmp_path, make_stage_tree, "stg_fin", "2.10.0", "2.11.0", "10:zz")
     _versioned(tmp_path, make_stage_tree, "stg_b", "2.10.0", "2.11.0", "10:aa")
     c4 = _check(_run(root, tables={"stg_fin": "append_only", "stg_b": "upsert"}), "C4")
     assert c4.metrics["rules_changed"] == ["stg_fin"] and c4.metrics["cross_version"] == ["stg_b"]
+
+
+def _rcept_map_pair(tmp_path: Path, make_stage_tree, prev_conflicts: int, cur_conflicts: int) -> Path:
+    """참조표 두 판(같은 판본) — 접수번호가 늘고, G3 기록형 갈린 키 수가 prev → cur."""
+    t = make_stage_tree(tmp_path, "stg_rcept_dt_map", [{"k": "1"}], build_id="b_seed")
+    for bid, at, n, k in ((PREV_BID, "2026-09-10T23:30:00+00:00", 10, prev_conflicts),
+                          (CUR_BID, CUR_BUILT_AT, 12, cur_conflicts)):
+        manifest.commit(t.table_root, manifest.BuildRecord(
+            build_id=bid, snapshot_id="snap_t", rules_version=model.RULES_VERSION, built_at_utc=at,
+            n_rows=n, content_hash=f"{n}:m{k}",
+            gates=[{"name": "G1", "status": "pass", "detail": "",
+                    "metrics": {"n_src": n, "fanout": 1, "n_dedup": 0, "n_reject": 0, "n_stage": n}},
+                   {"name": "G3", "status": "pass", "detail": "",
+                    "metrics": {"n_key_conflict_kept_max": k, "key_uniqueness_violations": 0}}]))
+    return t.stage_root
+
+
+def test_c4_참조표에서_접수일이_새로_갈린_날은_그_표를_쓰는_동결_표를_뺀다(tmp_path: Path, make_stage_tree) -> None:
+    """N-82 최종 리뷰: DART 가 이른 접수일을 먼저 · 늦은 접수일을 다음 수집에 주면 참조표가 기존 접수번호의 값을 늦은
+    날짜로 바꾼다. 그 접수번호를 가진 조회표(stg_dividend)는 원장이 그대로여도 공개일이 바뀌어 해시가 바뀐다 — 08:10
+    확정판이면 그날 장 마감 판 · 저녁 엑셀까지 멈췄다. 갈린 키 수가 늘어난 판은 그 참조표로 공개일을 찾는 표를 뺀다."""
+    root = _rcept_map_pair(tmp_path, make_stage_tree, 0, 1)
+    _versioned(tmp_path, make_stage_tree, "stg_dividend", model.RULES_VERSION, model.RULES_VERSION, "10:zz")
+    c4 = _check(_run(root, tables={"stg_rcept_dt_map": "append_only", "stg_dividend": "append_only"}), "C4")
+    assert c4.status is health.Status.PASS
+    assert c4.metrics["mismatched"] == [] and c4.metrics["lookup_ref_changed"] == ["stg_dividend"]
+
+
+def test_c4_참조표의_갈린_키가_그대로면_동결_표의_해시_변경은_멈춘다(tmp_path: Path, make_stage_tree) -> None:
+    """대조군 — 참조표에 새 갈림이 없는 날 조회표 해시만 바뀌면 지금처럼 FAIL(빼는 것은 갈린 키가 늘어난 날뿐)."""
+    root = _rcept_map_pair(tmp_path, make_stage_tree, 1, 1)
+    _versioned(tmp_path, make_stage_tree, "stg_dividend", model.RULES_VERSION, model.RULES_VERSION, "10:zz")
+    c4 = _check(_run(root, tables={"stg_rcept_dt_map": "append_only", "stg_dividend": "append_only"}), "C4")
+    assert c4.status is health.Status.FAIL
+    assert [d["table"] for d in c4.metrics["mismatched"]] == ["stg_dividend"]
 
 
 # ── CLI --tables — 장 마감 체인의 표 한 개 단독 판정(컷오버 PR-8) ──────────────────

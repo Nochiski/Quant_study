@@ -23,7 +23,9 @@ from datetime import UTC, datetime
 #        W 계보(feat/equity-wise-fields)에서 2.9.0 으로 매겼던 것을 갈래 병합 때 다시 매김 — 서버 임시 빌드
 #        snap_20261022T232524Z 의 2.9.0 은 이 변경이다(운영 빌드 기록의 2.9.0 은 위 ka10060 줄)
 # 2.11.0: 문서층 `stg_doc_prelim` 추가 — 잠정실적 공정공시 서식 표(파서 p1.6, N-64). 다른 표 산출 불변
-RULES_VERSION = "2.11.0"
+# 2.12.0: `stg_rcept_dt_map` 접수일이 갈린 접수번호는 늦은 날짜 하나(N-82, `key_conflict_keep_max`). 갈린 키가
+#        없으면 산출 불변(12-11 원천 1행 정리 뒤 0건) — 공개일 참조표라 전파는 `rules.affected_between` 이 센다
+RULES_VERSION = "2.12.0"
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a) — 판본을 올리면 여기 한 줄을 더한다(규율 테스트가 현재 판본이
 # 키에 있는지 본다). 건전성 C4·조용한 손실 검사는 판본이 바뀐 날 이 선언과 그 전파(공개일 참조표 `rules.affected_between`,
 # equity 는 표 입력)에 든 표만 '규칙 변경'으로 빼고 나머지는 판본을 넘어 대조한다. 맨 앞 판본이 선언 시작이다 —
@@ -34,7 +36,10 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
                          "stg_consensus_matrix", "stg_consensus_quarterly", "stg_fin_wise",
                          "stg_fin_wise_q"}),
     "2.11.0": frozenset({"stg_doc_prelim"}),
+    "2.12.0": frozenset({"stg_rcept_dt_map"}),
 }
+# N-82 `key_conflict_keep_max` 표의 G3 기록형 지표 — 값이 갈려 최댓값 판을 고른 키 수(build 가 싣고 health C4 가 읽는다)
+KEY_CONFLICT_METRIC = "n_key_conflict_kept_max"
 PS_HEADROOM_DIGITS = 2   # survey 최대 자릿수 + 2 (성장 여유). 초과 = cast_failed → G2
 
 
@@ -258,6 +263,10 @@ class TableRule:
     available: AvailableRule
     payload_columns: tuple[str, ...] | None = None   # 명시하면 이 원장 컬럼들만 payload
     key_unique: bool = False            # G3: natural_key 유일성 (원장 실측으로 확정된 테이블만)
+    # 같은 자연키에 페이로드가 다른 판이 둘 이상이면 이 열의 최댓값 판 하나만 남긴다(N-82 — 원천이 값을 바꾼
+    # 참조표). 버린 판은 n_dedup 에 들고, 갈린 키 수는 G3 기록형 지표 `n_key_conflict_kept_max`. required 열에
+    # 건다 — 지표는 NULL 판을 갈림으로 세지 않는다
+    key_conflict_keep_max: str | None = None
     extras: tuple[ExtraColumn, ...] = ()
     invariants: tuple[Invariant, ...] = ()
     cross_check: CrossCheck | None = None
@@ -292,6 +301,8 @@ class TableRule:
             bad.append(f"available={self.available.kind}:{self.available.column} (fetched_date 열이어야 한다)")
         if self.cross_check is not None:
             bad.append("cross_check 가 있다")
+        if self.key_conflict_keep_max is not None:
+            bad.append("key_conflict_keep_max 가 있다(수집일을 넘어 접는다)")
         if bad:
             raise ValueError(f"sliced table precondition failed — table={self.name}: " + "; ".join(bad))
 

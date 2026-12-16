@@ -3423,6 +3423,12 @@ describe("backtest from the editor (P3-05)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "연환산 거래일: 1 이상이고 정확히 전송 가능한 정수를 입력하세요.",
     );
+    run.focus();
+    expect(run).toHaveFocus();
+    expect(run).toHaveAccessibleDescription(/연환산 거래일/u);
+    await user.click(run);
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Control>}{Shift>}{Enter}{/Shift}{/Control}");
     expect(started).toHaveLength(0);
   });
 

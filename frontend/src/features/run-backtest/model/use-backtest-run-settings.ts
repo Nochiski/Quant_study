@@ -241,17 +241,19 @@ export const useBacktestRunSettings = (
     ): void => {
       const kept = { ...options.fields };
       if (kept.core !== fields.core) delete kept.core;
-      const edited = { ...kept, [field]: value };
-      setOptions((current) => ({ ...current, fields: edited }));
+      const next = { ...kept, [field]: value };
+      setOptions((current) => ({ ...current, fields: next }));
       if (!unsaved && schema.data !== undefined)
-        writeStoredRunOptions(storageKey, edited, optionDefaults);
+        writeStoredRunOptions(storageKey, next, optionDefaults);
     },
     [fields.core, optionDefaults, options.fields, schema.data, storageKey, unsaved],
   );
   const keepOptionsFor = useCallback(
-    (strategyId: string): void =>
-      writeStoredRunOptions(strategyId, options.fields, optionDefaults),
-    [optionDefaults, options.fields],
+    (strategyId: string): void => {
+      if (schema.data !== undefined)
+        writeStoredRunOptions(strategyId, options.fields, optionDefaults);
+    },
+    [optionDefaults, options.fields, schema.data],
   );
   const edit = useCallback(
     (wire: RunEnvironmentValues, typed: RunEnvironmentValues): void => {

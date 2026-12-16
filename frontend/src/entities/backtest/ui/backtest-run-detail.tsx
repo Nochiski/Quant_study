@@ -373,8 +373,8 @@ export const BacktestRunDetail = ({
                     <td>{trade.quantity}</td>
                     <td>
                       <SignedValue
-                        value={Math.round(trade.pnl)}
-                        magnitude={Math.abs(Math.round(trade.pnl)).toLocaleString("ko-KR")}
+                        value={Math.sign(trade.pnl) * Math.round(Math.abs(trade.pnl))}
+                        magnitude={Math.round(Math.abs(trade.pnl)).toLocaleString("ko-KR")}
                       />
                     </td>
                     <td>{trade.fees.toFixed(2)}</td>

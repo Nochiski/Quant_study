@@ -149,7 +149,8 @@ export const NewStrategyPage = () => {
     schemaVersion: assist.schemaVersion,
   });
   // 실행 설정은 전략 문서 밖에 있고 패널이 owner 다(schema 1.2, P3-02). 새 전략은 전략 id 가 없어 한
-  // 칸(`new`)에 두고, 저장 뒤 revision 화면은 마지막 사용값으로 이어받는다.
+  // 칸(`new`)에 두고, 저장 뒤 revision 화면은 마지막 사용값으로 이어받는다. 실행 옵션은 처음 저장될 때
+  // 그 전략에 넘긴다(US-DM-05).
   const runSettings = useBacktestRunSettings(NEW_STRATEGY_RUN_SETTINGS_KEY, { unsaved: true });
   const { keepOptionsFor: keepRunOptionsFor } = runSettings;
   // 실행 계획 sandbox 도 실행과 같은 결측 정책을 싣는다(Phase 2 감사 #3). 기간·유니버스가 비어도

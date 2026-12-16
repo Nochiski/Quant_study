@@ -462,6 +462,49 @@ describe("청산 거래 표", () => {
       screen.getByRole("columnheader", { name: "비용(수수료·세금)" }),
     ).toBeInTheDocument();
   });
+
+  it("거래 손익은 원 단위로 반올림한 값에 부호와 낭독 문구를 붙이고, 0원이 되면 방향을 붙이지 않는다", () => {
+    const base = result();
+    const trade = (security_id: string, pnl: number) => ({
+      security_id,
+      side: "long",
+      opened_on: "2026-01-05",
+      closed_on: "2026-01-06",
+      quantity: "10",
+      entry_price: 100,
+      exit_price: 110,
+      fees: 0,
+      pnl,
+      slippage_cost: 0,
+    });
+    render(
+      <BacktestRunDetail
+        result={{
+          ...base,
+          artifacts: {
+            ...base.artifacts,
+            trades: [
+              trade("005930", 1234.6),
+              trade("000660", -1234.6),
+              trade("035420", -0.4),
+            ],
+          },
+        }}
+        environmentFields={FIELDS}
+      />,
+    );
+
+    const pnl = (securityId: string): HTMLElement => {
+      const row = screen.getByRole("cell", { name: securityId }).closest("tr");
+      return row?.querySelector(".ui-signed") as HTMLElement;
+    };
+    expect(pnl("005930")).toHaveTextContent("상승 +1,235");
+    expect(pnl("005930")).toHaveClass("ui-signed--up");
+    expect(pnl("000660")).toHaveTextContent("하락 −1,235");
+    expect(pnl("000660")).toHaveClass("ui-signed--down");
+    expect(pnl("035420")).toHaveTextContent(/^0$/u);
+    expect(pnl("035420")).not.toHaveClass("ui-signed--down");
+  });
 });
 
 describe("롤링 샤프 차트", () => {

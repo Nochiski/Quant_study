@@ -3,12 +3,14 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import {
   backtestErrorSentence,
+  runStatusLabel,
   useMergeTrialLineage,
   type TrialLedger,
 } from "../../../entities/backtest";
 import { strategiesQuery } from "../../../entities/strategy";
 import { ApiRequestError, failureReason } from "../../../shared/api";
 import { t } from "../../../shared/config";
+import { displayTime } from "../../../shared/lib/display-time";
 import { Link } from "../../../shared/lib/router";
 import {
   Badge,
@@ -243,7 +245,13 @@ export const TrialLedgerPanel = ({
                             params={{ runId: run.run_id }}
                           >
                             <code>{run.run_id.slice(0, 12)}</code>
-                          </Link>
+                          </Link>{" "}
+                          <span className="trial-ledger__run-meta">
+                            {runStatusLabel(run.status)} ·{" "}
+                            <time dateTime={run.created_at}>
+                              {displayTime(run.created_at)}
+                            </time>
+                          </span>
                         </li>
                       ))}
                     </ul>

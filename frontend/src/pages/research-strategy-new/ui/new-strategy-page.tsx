@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -28,7 +28,10 @@ import {
   currentCompileOutcome,
   currentDiagnostics,
   createNewDraftId,
+  isDocumentSettled,
   revisionDraftId,
+  saveBlockedReason,
+  saveBlockedTone,
   saveStatusText,
   saveStatusSummary,
   saveStatusTone,
@@ -115,6 +118,8 @@ export const NewStrategyPage = () => {
   // draftId=null window in which an immediate edit can be mistaken for an already-synced base.
   const [entryDraftId] = useState(createNewDraftId);
   const { save, status, canSave } = useSaveDocument(document, dispatch);
+  const saveStateId = useId();
+  const saveBlocked = saveBlockedReason(document, status);
   const assist = useSchemaAssist(document);
   const serverDraftId =
     document.strategyId !== null &&
@@ -144,8 +149,10 @@ export const NewStrategyPage = () => {
     schemaVersion: assist.schemaVersion,
   });
   // 실행 설정은 전략 문서 밖에 있고 패널이 owner 다(schema 1.2, P3-02). 새 전략은 전략 id 가 없어 한
-  // 칸(`new`)에 두고, 저장 뒤 revision 화면은 마지막 사용값으로 이어받는다.
-  const runSettings = useBacktestRunSettings(NEW_STRATEGY_RUN_SETTINGS_KEY);
+  // 칸(`new`)에 두고, 저장 뒤 revision 화면은 마지막 사용값으로 이어받는다. 실행 옵션은 처음 저장될 때
+  // 그 전략에 넘긴다(US-DM-05).
+  const runSettings = useBacktestRunSettings(NEW_STRATEGY_RUN_SETTINGS_KEY, { unsaved: true });
+  const { keepOptionsFor: keepRunOptionsFor } = runSettings;
   // 실행 계획 sandbox 도 실행과 같은 결측 정책을 싣는다(Phase 2 감사 #3). 기간·유니버스가 비어도
   // 결측 정책 칸 값은 따로 싣는다(#357 C-P3-16).
   const executionPlans = useExecutionPlans(
@@ -281,6 +288,7 @@ export const NewStrategyPage = () => {
       document.baseRevision === null
     )
       return;
+    keepRunOptionsFor(document.strategyId);
     void navigate({
       to: "/research/strategies/$strategyId/revisions/$revision",
       params: {
@@ -296,7 +304,7 @@ export const NewStrategyPage = () => {
       },
       replace: true,
     });
-  }, [leaving, document.strategyId, document.baseRevision, navigate]);
+  }, [leaving, document.strategyId, document.baseRevision, keepRunOptionsFor, navigate]);
 
   // 안내의 AI 도우미 창은 화면 위에 떠 있고 열림 상태는 UI 로컬이다. 처음 값의 우선순위: 주소의 옛 탭 값(`assist`,
   // 하위호환 — `assistant`면 열고 `preview`면 닫는다) → 사용자가 마지막으로 열거나 최소화한 기록 → 공급자 연결
@@ -457,17 +465,23 @@ export const NewStrategyPage = () => {
               {
                 id: "problems",
                 title: t("guide.review.problems"),
-                content: (
-                  <DiagnosticsPanel
-                    diagnostics={problems.diagnostics}
-                    stale={problems.stale}
-                    onSelect={(diagnostic) =>
-                      leaveGuide({
-                        view: "yaml",
-                        path: diagnostic.pointer === "" ? undefined : diagnostic.pointer,
-                      })
-                    }
-                  />
+                content:
+                  problems.diagnostics.length === 0 ? null : (
+                    <DiagnosticsPanel
+                      diagnostics={problems.diagnostics}
+                      stale={problems.stale}
+                      onSelect={(diagnostic) =>
+                        leaveGuide({
+                          view: "yaml",
+                          path: diagnostic.pointer === "" ? undefined : diagnostic.pointer,
+                        })
+                      }
+                    />
+                  ),
+                empty: t(
+                  isDocumentSettled(document)
+                    ? "guide.review.problems.none"
+                    : "guide.review.problems.checking",
                 ),
               },
               {
@@ -495,13 +509,28 @@ export const NewStrategyPage = () => {
             reviewActions={
               <>
                 {/* 저장 상태는 문장이 아니라 배지로 둔다. 막혔으면 막힌 이유가 저장 버튼의 설명이다. */}
-                <Badge tone={canSave ? saveStatusTone(document, status) : "warn"} role="status">
-                  {canSave ? saveStatusText(document, status) : t("guide.saveBlocked")}
+                <Badge
+                  id={saveStateId}
+                  tone={
+                    canSave
+                      ? saveStatusTone(document, status)
+                      : saveBlockedTone(saveBlocked)
+                  }
+                  role="status"
+                >
+                  {canSave
+                    ? saveStatusText(document, status)
+                    : t(`guide.saveBlocked.${saveBlocked}`)}
                 </Badge>
                 <Button tone="secondary" onClick={() => leaveGuide({ view: "graph" })}>
                   {t("guide.openInEditor")}
                 </Button>
-                <Button tone="primary" onClick={save} disabled={!canSave}>
+                <Button
+                  tone="primary"
+                  onClick={save}
+                  disabled={!canSave}
+                  aria-describedby={saveStateId}
+                >
                   {t("guide.saveAndPrepare")}
                 </Button>
               </>

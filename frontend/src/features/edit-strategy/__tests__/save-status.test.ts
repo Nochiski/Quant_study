@@ -8,7 +8,11 @@ import {
   type CompileOutcome,
   type DocumentState,
 } from "../model/document-state";
-import { saveStatusSummary, saveStatusText } from "../model/save-status";
+import {
+  saveBlockedReason,
+  saveStatusSummary,
+  saveStatusText,
+} from "../model/save-status";
 import type { SaveStatus } from "../model/use-save-document";
 
 const validSource = readBackendFixture("strategy_documents/quality_momentum.yaml");
@@ -86,5 +90,45 @@ describe("저장 상태의 짧은 안내", () => {
     for (const state of [initialDocumentState(), clean, edited(validSource)]) {
       expect(saveStatusSummary(state, idle)).toBeNull();
     }
+  });
+});
+
+describe("저장이 막힌 이유", () => {
+  it("고칠 수 있는 오류를 구문·검증으로 나눠 말한다", () => {
+    expect(saveBlockedReason(edited(`${validSource}\nbroken: [\n`), idle)).toBe("syntax");
+    expect(saveBlockedReason(rejectedDocument(), idle)).toBe("invalid");
+  });
+
+  it("검증이 아직 끝나지 않은 문서는 오류가 아니라 확인 중이라고 말한다", () => {
+    expect(saveBlockedReason(edited(validSource), idle)).toBe("checking");
+  });
+
+  it("바꾼 것이 없는 새 문서와 저장한 리비전을 구분한다", () => {
+    const untouched = documentReducer(initialDocumentState(), {
+      type: "load",
+      format: "yaml",
+      source: validSource,
+      strategyId: null,
+      baseRevision: null,
+      baseSpecHash: null,
+    });
+    const parsed = documentReducer(untouched, {
+      type: "parsed",
+      version: untouched.sourceVersion,
+      result: parseSource(validSource, "yaml"),
+    });
+    const settled = documentReducer(parsed, {
+      type: "compiled",
+      version: parsed.sourceVersion,
+      outcome: { ...invalidCompile, diagnostics: [] },
+    });
+    expect(settled.dirty).toBe(false);
+    expect(saveBlockedReason(settled, idle)).toBe("untouched");
+    expect(saveBlockedReason({ ...settled, baseRevision: 3 }, idle)).toBe("unchanged");
+  });
+
+  it("빈 문서와 저장 중은 다른 이유보다 먼저 말한다", () => {
+    expect(saveBlockedReason(initialDocumentState(), idle)).toBe("empty");
+    expect(saveBlockedReason(rejectedDocument(), { kind: "saving", documentEpoch: 0 })).toBe("saving");
   });
 });

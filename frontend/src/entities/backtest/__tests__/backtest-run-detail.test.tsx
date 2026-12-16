@@ -103,6 +103,47 @@ describe("run 상세의 실행 설정", () => {
     expect(events.getByRole("table")).toHaveTextContent("original reason");
   });
 
+  it("결과 머리말에서 기간·유니버스·비용을 먼저 보이고 데이터 경고 건수로 기록을 연다", async () => {
+    const base = result();
+    render(
+      <BacktestRunDetail
+        result={{
+          ...base,
+          manifest: {
+            ...base.manifest,
+            warnings: [
+              { code: "equity.mock_data", message: "서버 문장", severity: "warning" },
+            ],
+          },
+        }}
+        environmentFields={FIELDS}
+        universeName={(id) => `KRX 보통주 (${id})`}
+      />,
+    );
+    const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));
+    expect(
+      brief.getAllByRole("term").map((term) => term.textContent),
+    ).toEqual(["시작일", "종료일", "유니버스", "수수료 (bp)", "슬리피지 (bp)"]);
+    expect(
+      brief.getAllByRole("definition").map((value) => value.textContent),
+    ).toEqual(["2023-01-02", "2026-04-30", "KRX 보통주 (krx.common-stock)", "7bp", "미적용"]);
+
+    const drawer = screen.getByRole("group", {
+      name: "Manifest · 데이터 경고 · 재현성 정보",
+    });
+    expect(within(drawer).getByText("서버 문장")).not.toBeVisible();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("link", { name: "데이터 경고 1건 보기" }));
+    expect(within(drawer).getByText("서버 문장")).toBeVisible();
+  });
+
+  it("경고가 없고 스키마를 못 읽은 결과의 머리말에는 요약과 경고 건수를 두지 않는다", () => {
+    render(<BacktestRunDetail result={result()} />);
+    expect(screen.queryByRole("group", { name: "실행 설정 요약" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /데이터 경고 \d+건/u })).toBeNull();
+  });
+
   it("manifest 의 실행 설정을 스키마 칸 순서·이름·단위·값 이름으로 보이고 environment hash 를 보인다", async () => {
     const recorded = result();
     recorded.manifest.run_spec = { ...recorded.manifest.run_spec, core: "python", initial_cash: 765_432_100, annualization_days: 260 };
@@ -157,8 +198,11 @@ describe("run 상세의 실행 설정", () => {
       sell_tax_bps: 12,
     };
     render(<BacktestRunDetail result={recorded} environmentFields={FIELDS} />);
+    const recordedGroup = within(
+      screen.getByRole("group", { name: "실행 설정", hidden: true }),
+    );
     const row = (label: string) =>
-      screen.getByText(label, { exact: true }).closest("div")!;
+      recordedGroup.getByText(label, { exact: true }).closest("div")!;
     expect(row("슬리피지 (bp)")).toHaveTextContent("3bp");
     expect(row("가격 충격 계수")).toHaveTextContent("미적용");
     expect(row("매도 거래세율 (bp)")).toHaveTextContent("12bp");
@@ -417,6 +461,49 @@ describe("청산 거래 표", () => {
     expect(
       screen.getByRole("columnheader", { name: "비용(수수료·세금)" }),
     ).toBeInTheDocument();
+  });
+
+  it("거래 손익은 원 단위로 반올림한 값에 부호와 낭독 문구를 붙이고, 0원이 되면 방향을 붙이지 않는다", () => {
+    const base = result();
+    const trade = (security_id: string, pnl: number) => ({
+      security_id,
+      side: "long",
+      opened_on: "2026-01-05",
+      closed_on: "2026-01-06",
+      quantity: "10",
+      entry_price: 100,
+      exit_price: 110,
+      fees: 0,
+      pnl,
+      slippage_cost: 0,
+    });
+    render(
+      <BacktestRunDetail
+        result={{
+          ...base,
+          artifacts: {
+            ...base.artifacts,
+            trades: [
+              trade("005930", 1234.6),
+              trade("000660", -1234.6),
+              trade("035420", -0.4),
+            ],
+          },
+        }}
+        environmentFields={FIELDS}
+      />,
+    );
+
+    const pnl = (securityId: string): HTMLElement => {
+      const row = screen.getByRole("cell", { name: securityId }).closest("tr");
+      return row?.querySelector(".ui-signed") as HTMLElement;
+    };
+    expect(pnl("005930")).toHaveTextContent("상승 +1,235");
+    expect(pnl("005930")).toHaveClass("ui-signed--up");
+    expect(pnl("000660")).toHaveTextContent("하락 −1,235");
+    expect(pnl("000660")).toHaveClass("ui-signed--down");
+    expect(pnl("035420")).toHaveTextContent(/^0$/u);
+    expect(pnl("035420")).not.toHaveClass("ui-signed--down");
   });
 });
 

@@ -35,6 +35,35 @@
   font-size: var(--text-size-small);
 }
 
+.run-detail .run-detail__conditions dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-size-small);
+}
+
+.run-detail .run-detail__conditions dl > div {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.run-detail .run-detail__conditions dd {
+  margin: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.run-detail .run-detail__warning-count {
+  display: inline-block;
+  margin-top: var(--space-2);
+  color: var(--status-warn);
+  font-size: var(--text-size-small);
+}
+
 .run-detail .section-kicker {
   color: var(--accent);
   font-size: var(--text-size-small);
@@ -179,14 +208,6 @@
 
 .run-detail .result-table code {
   color: var(--status-info);
-}
-
-.run-detail .is-profit {
-  color: var(--status-ok);
-}
-
-.run-detail .is-loss {
-  color: var(--status-error);
 }
 
 .run-detail .inline-state {

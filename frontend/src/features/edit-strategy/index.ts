@@ -1,10 +1,10 @@
-export { canValidateDocument, currentDiagnostics, currentCompile, currentCompileOutcome, initialDocumentState, type DocumentState } from "./model/document-state";
+export { canValidateDocument, currentDiagnostics, currentCompile, currentCompileOutcome, initialDocumentState, isDocumentSettled, type DocumentState } from "./model/document-state";
 export { STRATEGY_VIEWS, migrateStrategyView, type StrategyView } from "./model/strategy-views";
 
 export { useStrategyDocument } from "./model/use-strategy-document";
 export { type DocumentSource } from "./model/document-source";
 export { useSaveDocument } from "./model/use-save-document";
-export { saveStatusText, saveStatusTone, saveStatusSummary } from "./model/save-status";
+export { saveBlockedReason, saveBlockedTone, saveStatusText, saveStatusTone, saveStatusSummary } from "./model/save-status";
 export { useSchemaAssist } from "./model/use-schema-assist";
 export { useCompileDocument } from "./model/use-compile-document";
 export { DiagnosticsPanel } from "./ui/diagnostics-panel";

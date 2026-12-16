@@ -62,6 +62,7 @@ export const DocumentToolbar = ({
   decision,
   runStatus,
 }: DocumentToolbarProps) => {
+  const runBlocked = !canRun || runStatus.kind === "starting";
   return (
     <div className="doc-toolbar">
       <dl className="doc-toolbar__identity">
@@ -97,8 +98,8 @@ export const DocumentToolbar = ({
         <Tooltip content={runBlockedReason ?? decisionLabel(decision)}>
           <Button
             size="small"
-            onClick={onRun}
-            disabled={!canRun || runStatus.kind === "starting"}
+            onClick={runBlocked ? undefined : onRun}
+            aria-disabled={runBlocked || undefined}
             aria-busy={runStatus.kind === "starting" || undefined}
             aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
           >

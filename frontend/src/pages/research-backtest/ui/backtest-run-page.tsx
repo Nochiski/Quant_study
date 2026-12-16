@@ -19,6 +19,7 @@ import {
   useBacktestStatus,
   useRunEnvironmentSchema,
 } from "../../../entities/backtest";
+import { useEquityUniverses } from "../../../entities/dataset";
 import {
   strategyRevisionLabel,
   useStrategyTitles,
@@ -26,7 +27,7 @@ import {
 import { AssistStrategySidebar } from "../../../features/assist-strategy";
 import { CheckCapacity } from "../../../features/check-capacity";
 import { RobustnessCheck } from "../../../features/check-robustness";
-import { BacktestRunActions } from "../../../features/run-backtest";
+import { BacktestRunActions, universeDisplayName } from "../../../features/run-backtest";
 import { t } from "../../../shared/config";
 import { Link, useNavigate, useParams } from "../../../shared/lib/router";
 import { Badge, Button } from "../../../shared/ui";
@@ -60,6 +61,7 @@ export const BacktestRunPage = () => {
   // run 상세의 실행 설정 칸 이름·단위·값 이름은 실행 설정 스키마에서 읽는다(DEFECT-242-04).
   const runEnvironmentSchema = useRunEnvironmentSchema();
   const environmentFields = runEnvironmentSchema.data === undefined ? null : runEnvironmentSchema.environmentFields;
+  const universes = useEquityUniverses().data;
   const assistantId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<AssistantPanel>({
@@ -101,7 +103,7 @@ export const BacktestRunPage = () => {
   // 설명할 결과는 완료된 실행에만 있다. 진행 중·실패한 실행에는 진입점을 두지 않는다(spec R6).
   const assistantAvailable = completed && result.data !== undefined;
   const assistantOpen = assistantAvailable && panel.open;
-  const provenance = result.data?.manifest.strategy_provenance;
+  const provenance = result.data?.manifest.strategy_provenance ?? source;
   return (
     <div
       className={
@@ -181,6 +183,14 @@ export const BacktestRunPage = () => {
         >
           {runStageLabel(state.stage)} · {Math.round(state.progress * 100)}%
         </p>
+        {RUN_STATUS[state.status].active ? (
+          <progress
+            className="backtest-run-layout__bar"
+            value={state.progress}
+            max={1}
+            aria-label={t("page.backtest.progress")}
+          />
+        ) : null}
         {state.message ? <details className="ui-disclosure"><summary>{t("ui.failure.serverReason")}</summary><p>{state.message}</p></details> : null}
         <BacktestRunFailure
           run={state}
@@ -230,6 +240,7 @@ export const BacktestRunPage = () => {
               />
             }
             environmentFields={environmentFields}
+            universeName={(id) => universeDisplayName(universes, id)}
           />
         ) : null}
       </div>

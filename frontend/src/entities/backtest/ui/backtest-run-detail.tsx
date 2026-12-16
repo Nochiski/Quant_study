@@ -7,8 +7,10 @@ import type {
   MetricValue,
 } from "../../../shared/api";
 import { t, tFill, tOptional } from "../../../shared/config";
+import { SignedValue } from "../../../shared/ui";
 import { type ReactNode, useId, useRef } from "react";
 import { EXPLAINING_WARNING_CODES } from "../model/metric-copy";
+import { RUN_ENVIRONMENT_BRIEF_FIELDS } from "../model/run-environment-brief";
 import {
   runEnvironmentApplies,
   runEnvironmentLabel,
@@ -30,15 +32,24 @@ import { ResultSummary, type ResultMetrics } from "./result-summary";
 const environmentRows = (
   environment: BacktestResult["manifest"]["environment"],
   fields: readonly RunEnvironmentField[] | null,
+  universeName: ((id: string) => string) | undefined,
 ): { key: string; label: string; value: string }[] => {
   const record = environment as unknown as Record<string, unknown>;
   const known = new Set(fields?.map((field) => field.name));
+  const valueLabel = (field: RunEnvironmentField): string => {
+    const value = record[field.name];
+    return field.catalog === "universe" &&
+      typeof value === "string" &&
+      universeName !== undefined
+      ? universeName(value)
+      : runEnvironmentValueLabel(field, value);
+  };
   return [
     ...(fields ?? []).map((field) => ({
       key: field.name,
       label: runEnvironmentLabel(field),
       value: runEnvironmentApplies(field, record)
-        ? runEnvironmentValueLabel(field, record[field.name])
+        ? valueLabel(field)
         : t("backtest.result.environment.notApplied"),
     })),
     ...Object.entries(record)
@@ -66,6 +77,7 @@ const lastValueSummary = (
 export const BacktestRunDetail = ({
   result,
   environmentFields = null,
+  universeName,
   account,
   accountReport,
   validationReport,
@@ -75,6 +87,8 @@ export const BacktestRunDetail = ({
   marketReference,
 }: {
   result: BacktestResult;
+  /** 유니버스 id 를 편집기 요약 띠와 같은 이름으로 바꾼다. 없으면 id 를 그대로 보인다. */
+  universeName?: (id: string) => string;
   /** 같은 기간 코스피·코스닥 참고선. 곡선이 있는 지수만 차트와 요약에 쓴다. */
   marketReference?: MarketReferenceReport;
   /** 계좌 보고서 요약. "결과 한눈에"의 최종 평가액 카드가 읽는다. */
@@ -95,6 +109,19 @@ export const BacktestRunDetail = ({
   const drawer = useRef<HTMLDetailsElement>(null);
   const warnings = result.manifest.warnings ?? [];
   const warningId = (index: number) => `${titleId}-warning-${index}`;
+  const openDrawer = () => {
+    if (drawer.current !== null) drawer.current.open = true;
+  };
+  const environment = environmentRows(
+    result.manifest.environment,
+    environmentFields,
+    universeName,
+  );
+  const briefEnvironment = environment.filter(
+    (row) =>
+      RUN_ENVIRONMENT_BRIEF_FIELDS.has(row.key) &&
+      environmentFields?.some((field) => field.name === row.key),
+  );
   // 사용 불가 사유를 적은 경고로 가는 연결(이슈 #241). 이유 경고가 없으면 사유 문구만 보인다.
   const explanationFor = (metric: MetricValue): MetricExplanation | null => {
     if (metric.value !== null || !metric.unavailable_reason) return null;
@@ -103,9 +130,7 @@ export const BacktestRunDetail = ({
     if (index < 0) return null;
     return {
       href: `#${warningId(index)}`,
-      open: () => {
-        if (drawer.current !== null) drawer.current.open = true;
-      },
+      open: openDrawer,
     };
   };
   const definitions = new Map(
@@ -135,6 +160,33 @@ export const BacktestRunDetail = ({
             {t("backtest.result.registry")}{" "}
             <code>{result.manifest.metric_registry_version}</code>
           </p>
+          {briefEnvironment.length > 0 ? (
+            <div
+              className="run-detail__conditions"
+              role="group"
+              aria-label={t("runEnvironment.summary.label")}
+            >
+              <dl>
+                {briefEnvironment.map((row) => (
+                  <div key={row.key}>
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
+          {warnings.length > 0 ? (
+            <a
+              className="run-detail__warning-count"
+              href={`#${warningId(0)}`}
+              onClick={openDrawer}
+            >
+              {tFill("backtest.result.warnings.count", {
+                count: warnings.length,
+              })}
+            </a>
+          ) : null}
         </div>
         <span className="run-id">{result.manifest.run_id.slice(0, 12)}</span>
       </header>
@@ -160,9 +212,7 @@ export const BacktestRunDetail = ({
         <a href={`#${titleId}-metrics`}>{t("backtest.result.metrics")}</a>
         <a
           href={`#${titleId}-manifest`}
-          onClick={() => {
-            if (drawer.current) drawer.current.open = true;
-          }}
+          onClick={openDrawer}
         >
           {t("backtest.result.manifest")}
         </a>
@@ -321,10 +371,11 @@ export const BacktestRunDetail = ({
                     <td>{trade.opened_on}</td>
                     <td>{trade.closed_on}</td>
                     <td>{trade.quantity}</td>
-                    <td className={trade.pnl >= 0 ? "is-profit" : "is-loss"}>
-                      {trade.pnl.toLocaleString("ko-KR", {
-                        maximumFractionDigits: 0,
-                      })}
+                    <td>
+                      <SignedValue
+                        value={Math.sign(trade.pnl) * Math.round(Math.abs(trade.pnl))}
+                        magnitude={Math.round(Math.abs(trade.pnl)).toLocaleString("ko-KR")}
+                      />
                     </td>
                     <td>{trade.fees.toFixed(2)}</td>
                     <td>{trade.slippage_cost.toFixed(2)}</td>
@@ -461,10 +512,7 @@ export const BacktestRunDetail = ({
             >
               <h5>{t("backtest.result.manifest.environment")}</h5>
               <dl>
-                {environmentRows(
-                  result.manifest.environment,
-                  environmentFields,
-                ).map((row) => (
+                {environment.map((row) => (
                   <div key={row.key}>
                     <dt>{row.label}</dt>
                     <dd title={row.value}>{row.value}</dd>

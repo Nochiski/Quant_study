@@ -1,5 +1,10 @@
 import { t } from "../../../shared/config";
-import { currentCompileOutcome, currentParseOutcome, type DocumentState } from "./document-state";
+import {
+  currentCompileOutcome,
+  currentParseOutcome,
+  isDocumentSettled,
+  type DocumentState,
+} from "./document-state";
 import type { SaveStatus } from "./use-save-document";
 
 /**
@@ -83,3 +88,42 @@ export const saveStatusSummary = (
     return t("save.summary.validation");
   return null;
 };
+
+export type SaveBlockedReason =
+  | "saving"
+  | "empty"
+  | "syntax"
+  | "invalid"
+  | "checking"
+  | "untouched"
+  | "unchanged"
+  | "unknown";
+
+/** 저장할 수 없는 문서가 왜 막혔는지 판정한다(US-DM-13). 고칠 수 있는 오류를 변경 없음보다 먼저 말한다. */
+export const saveBlockedReason = (
+  state: DocumentState,
+  status: SaveStatus,
+): SaveBlockedReason => {
+  if (status.kind === "saving") return "saving";
+  if (state.source.trim().length === 0) return "empty";
+  if (currentParseOutcome(state)?.status === "rejected") return "syntax";
+  if (
+    currentCompileOutcome(state)?.diagnostics.some(
+      (diagnostic) => diagnostic.severity === "error",
+    )
+  )
+    return "invalid";
+  if (!isDocumentSettled(state)) return "checking";
+  if (!state.dirty)
+    return state.baseRevision === null ? "untouched" : "unchanged";
+  return "unknown";
+};
+
+/** 사용자가 고쳐야 풀리는 이유만 주의 색으로 보인다. 기다리면 풀리거나 저장할 것이 없는 상태는 중립이다. */
+export const saveBlockedTone = (reason: SaveBlockedReason): "warn" | "neutral" =>
+  reason === "empty" ||
+  reason === "syntax" ||
+  reason === "invalid" ||
+  reason === "unknown"
+    ? "warn"
+    : "neutral";

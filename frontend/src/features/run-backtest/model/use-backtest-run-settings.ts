@@ -22,6 +22,10 @@ import {
   runSettingsProblems,
 } from "./run-settings-problems";
 import {
+  readStoredRunOptions,
+  writeStoredRunOptions,
+} from "./run-options-storage";
+import {
   buildBacktestRunOptions,
   initialBacktestRunSettings,
   isExecutionCore,
@@ -146,25 +150,43 @@ export type RunSettingsPanelState = {
  *
  * 실행 설정 칸의 값은 사용자가 고치기 전까지 스키마 기본값과 저장된 마지막 사용값에서 파생하고, 고치면
  * 그 키의 local state 가 된다. 스키마를 아직 못 읽었으면 실행 설정이 없는 것으로 보아 실행을 막는다.
+ *
+ * 실행 옵션은 실행 설정과 달리 그 전략에서 고친 값만 기억하고 마지막 사용값으로 대신 채우지 않는다
+ * (US-DM-05). `unsaved` 는 아직 전략 id 가 없는 새 전략이다 — 고친 옵션을 화면에만 두고, 처음 저장되면
+ * 호출자가 `keepOptionsFor` 로 그 전략에 넘긴다.
  */
-export const useBacktestRunSettings = (storageKey: string) => {
+export const useBacktestRunSettings = (
+  storageKey: string,
+  { unsaved = false }: { unsaved?: boolean } = {},
+) => {
   const schema = useRunEnvironmentSchema();
-  const [options, setOptions] = useState({
+  const [options, setOptions] = useState(() => ({
     key: storageKey,
-    fields: {} as Partial<BacktestRunSettingsFields>,
+    fields: unsaved ? {} : readStoredRunOptions(storageKey),
     panel: { open: false, focus: null } as RunSettingsPanelState,
-  });
+  }));
   // 화면 전환 시 commit 전에 owner 상태를 초기화한다. 실행 요청과 패널이 다른 전략의 옵션을 읽지 않는다.
   if (options.key !== storageKey) {
     setOptions({
       key: storageKey,
-      fields: {} as Partial<BacktestRunSettingsFields>,
+      fields: unsaved ? {} : readStoredRunOptions(storageKey),
       panel: { open: false, focus: null },
     });
   }
   const { panel } = options;
-  const fields = useMemo(() => ({ ...initialBacktestRunSettings(schema.data?.options_schema ?? null), ...options.fields }), [options.fields, schema.data]);
+  const optionDefaults = useMemo(
+    () => initialBacktestRunSettings(schema.data?.options_schema ?? null),
+    [schema.data],
+  );
   const coreOptions = useMemo(() => schema.data === undefined ? [] : (runEnvironmentFields(schema.data.options_schema).find((field) => field.name === "core")?.options ?? []).filter(isExecutionCore), [schema.data]);
+  const fields = useMemo(() => {
+    const merged = { ...optionDefaults, ...options.fields };
+    const coreOffered =
+      schema.data === undefined ||
+      merged.core === "" ||
+      coreOptions.includes(merged.core);
+    return coreOffered ? merged : { ...merged, core: optionDefaults.core };
+  }, [coreOptions, optionDefaults, options.fields, schema.data]);
   const [edited, setEdited] = useState<ScopedValues | null>(null);
   // 덜 친 날짜 칸(브라우저 `validity.badInput`). 값은 빈 문자열이라 값 state 로는 표현할 수 없다. 칸 값과
   // 같이 전략별로 묶는다 — 다른 전략으로 옮기면 비운다.
@@ -216,12 +238,22 @@ export const useBacktestRunSettings = (storageKey: string) => {
     <Key extends keyof BacktestRunSettingsFields>(
       field: Key,
       value: BacktestRunSettingsFields[Key],
-    ): void =>
-      setOptions((current) => ({
-        ...current,
-        fields: { ...current.fields, [field]: value },
-      })),
-    [],
+    ): void => {
+      const kept = { ...options.fields };
+      if (kept.core !== fields.core) delete kept.core;
+      const next = { ...kept, [field]: value };
+      setOptions((current) => ({ ...current, fields: next }));
+      if (!unsaved && schema.data !== undefined)
+        writeStoredRunOptions(storageKey, next, optionDefaults);
+    },
+    [fields.core, optionDefaults, options.fields, schema.data, storageKey, unsaved],
+  );
+  const keepOptionsFor = useCallback(
+    (strategyId: string): void => {
+      if (schema.data !== undefined)
+        writeStoredRunOptions(strategyId, options.fields, optionDefaults);
+    },
+    [optionDefaults, options.fields, schema.data],
   );
   const edit = useCallback(
     (wire: RunEnvironmentValues, typed: RunEnvironmentValues): void => {
@@ -327,6 +359,8 @@ export const useBacktestRunSettings = (storageKey: string) => {
     fields,
     coreOptions,
     setField,
+    /** 새 전략(`unsaved`)이 처음 저장돼 전략 id 가 생기면 고쳐 둔 실행 옵션을 그 전략에 보관한다. */
+    keepOptionsFor,
     result,
     // 치는 중인 덜 친 날짜는 표시하지 않지만 실행은 막는다 — 칸을 떠나지 않고 누른 단축키가 덜 친 OOS 를
     // 빈 칸처럼 보내지 않게 한다(#266 재리뷰 P3-1).
@@ -340,7 +374,7 @@ export const useBacktestRunSettings = (storageKey: string) => {
     environmentFields,
     environmentValues,
     /** 실행 옵션의 스키마 기본값. 패널이 "기본값" 배지를 판정한다(저장하지 않는다). */
-    optionDefaults: initialBacktestRunSettings(schema.data?.options_schema ?? null),
+    optionDefaults,
     setEnvironmentValue,
     setDateIncomplete,
     applyEnvironment,

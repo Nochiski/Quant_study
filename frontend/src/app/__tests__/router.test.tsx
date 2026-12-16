@@ -1125,6 +1125,9 @@ describe("App Shell routes", () => {
     expect(row("run-first")).toHaveTextContent("시도로 셈");
     expect(row("run-again")).toHaveTextContent("재확인");
     expect(row("run-cancelled")).toHaveTextContent("시도 수 제외");
+    expect(row("run-first")).toHaveTextContent("완료");
+    expect(row("run-cancelled")).toHaveTextContent("취소됨");
+    expect(within(row("run-first")).getByText(/2026/u).tagName).toBe("TIME");
     expect(
       within(ledger)
         .getAllByRole("button")
@@ -1570,6 +1573,61 @@ describe("App Shell routes", () => {
     expect(screen.getByRole("status", { name: "실행 상태" })).toHaveTextContent(
       "실패",
     );
+    expect(screen.queryByRole("progressbar", { name: "실행 진행" })).toBeNull();
+  });
+
+  it("shows a progress bar while the run is still going", async () => {
+    server.use(
+      http.get(`${API}/api/v1/backtests/:runId`, ({ params }) =>
+        HttpResponse.json({
+          run_id: params.runId,
+          status: "running",
+          progress: 0.4,
+          stage: "engine",
+          message: null,
+          error: null,
+          created_at: "2026-09-04T00:00:00Z",
+          updated_at: "2026-09-04T00:00:01Z",
+        }),
+      ),
+    );
+    mount("/research/backtests/run-going");
+    expect(
+      await screen.findByRole("progressbar", { name: "실행 진행" }),
+    ).toHaveValue(0.4);
+    expect(screen.getByRole("status", { name: "실행 진행" })).toHaveTextContent(
+      "백테스트 계산 · 40%",
+    );
+  });
+
+  it("keeps the edit-rules link on a failed run of a saved revision", async () => {
+    server.use(
+      http.get(`${API}/api/v1/backtests/:runId`, ({ params }) =>
+        HttpResponse.json({
+          run_id: params.runId,
+          status: "failed",
+          progress: 0.05,
+          stage: "data",
+          message: "Run failed",
+          error: "ValueError: malformed security_id",
+          created_at: "2026-09-04T00:00:00Z",
+          updated_at: "2026-09-04T00:00:01Z",
+        }),
+      ),
+      http.get(`${API}/api/v1/backtests/:runId/summary`, ({ params }) =>
+        HttpResponse.json(
+          backtestSummary({
+            runId: String(params.runId),
+            status: "failed",
+            saved: true,
+          }),
+        ),
+      ),
+    );
+    mount("/research/backtests/run-failed");
+    expect(
+      await screen.findByRole("link", { name: "규칙 고치기" }),
+    ).toHaveAttribute("href", "/research/strategies/s1/revisions/2");
   });
 
   it("translates a coded tape-stage failure and keeps the server reason", async () => {

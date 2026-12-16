@@ -49,6 +49,14 @@ import { FormFieldsEditor, type FormCatalogs } from "./strategy-form-panel";
 import { TransactionFeedbackNote } from "./transaction-feedback";
 import "./strategy-guide.css";
 
+type GuideReviewSection = {
+  id: string;
+  title: string;
+  /** 보일 내용이 없으면 null 을 주고 그 사정을 `empty` 문장으로 말한다. */
+  content: ReactNode;
+  empty?: string;
+};
+
 /** 안내의 feedback owner. 캔버스·Form·Graph와 슬롯을 나눈다. */
 const GUIDE_OWNER = "guide";
 
@@ -113,7 +121,7 @@ export const StrategyGuide = ({
    * 확인 단계 본문의 하위 카드들(문제 목록·실행 설정과 선정 미리보기 등). 화면이 내용을 만들고 안내가 제목 붙은
    * 카드로 나란히 그린다.
    */
-  review: readonly { id: string; title: string; content: ReactNode }[];
+  review: readonly GuideReviewSection[];
   /** 확인 단계 카드 바닥의 행동(편집기에서 열기·저장)과 저장 상태. 다른 단계의 "다음" 자리에 놓인다. */
   reviewActions?: ReactNode;
   /** 머리 띠 오른쪽의 초안 저장 상태(서버 초안 동기화 문장). */
@@ -389,7 +397,7 @@ const ReviewStep = ({
 }: {
   steps: readonly GuideStep[];
   parts: readonly StageSummaryParts[];
-  sections: readonly { id: string; title: string; content: ReactNode }[];
+  sections: readonly GuideReviewSection[];
   onStep: (id: string) => void;
 }) => {
   const summaryId = useId();
@@ -445,7 +453,11 @@ const ReviewStep = ({
           aria-labelledby={`${summaryId}-${section.id}`}
         >
           <h4 id={`${summaryId}-${section.id}`}>{section.title}</h4>
-          {section.content}
+          {section.content ?? (
+            <p className="strategy-guide__hint" role="status">
+              {section.empty}
+            </p>
+          )}
         </section>
       ))}
     </>

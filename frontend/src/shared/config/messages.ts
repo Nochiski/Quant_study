@@ -4451,7 +4451,7 @@ export const messages = {
     "backtest.result.manifest.completed": "Completed",
     "backtest.result.warnings": "Data warnings",
     "backtest.result.warnings.empty": "No warnings",
-    "backtest.result.warnings.count": "View {count} data warnings",
+    "backtest.result.warnings.count": "View data warnings ({count})",
     "backtest.warning.equity.reference_rows_dropped":
       "Suspended reference-price rows were excluded from the price path",
     "backtest.warning.equity.provisional_rows_dropped":

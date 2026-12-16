@@ -32,15 +32,24 @@ import { ResultSummary, type ResultMetrics } from "./result-summary";
 const environmentRows = (
   environment: BacktestResult["manifest"]["environment"],
   fields: readonly RunEnvironmentField[] | null,
+  universeName: ((id: string) => string) | undefined,
 ): { key: string; label: string; value: string }[] => {
   const record = environment as unknown as Record<string, unknown>;
   const known = new Set(fields?.map((field) => field.name));
+  const valueLabel = (field: RunEnvironmentField): string => {
+    const value = record[field.name];
+    return field.catalog === "universe" &&
+      typeof value === "string" &&
+      universeName !== undefined
+      ? universeName(value)
+      : runEnvironmentValueLabel(field, value);
+  };
   return [
     ...(fields ?? []).map((field) => ({
       key: field.name,
       label: runEnvironmentLabel(field),
       value: runEnvironmentApplies(field, record)
-        ? runEnvironmentValueLabel(field, record[field.name])
+        ? valueLabel(field)
         : t("backtest.result.environment.notApplied"),
     })),
     ...Object.entries(record)
@@ -68,6 +77,7 @@ const lastValueSummary = (
 export const BacktestRunDetail = ({
   result,
   environmentFields = null,
+  universeName,
   account,
   accountReport,
   validationReport,
@@ -77,6 +87,8 @@ export const BacktestRunDetail = ({
   marketReference,
 }: {
   result: BacktestResult;
+  /** 유니버스 id 를 편집기 요약 띠와 같은 이름으로 바꾼다. 없으면 id 를 그대로 보인다. */
+  universeName?: (id: string) => string;
   /** 같은 기간 코스피·코스닥 참고선. 곡선이 있는 지수만 차트와 요약에 쓴다. */
   marketReference?: MarketReferenceReport;
   /** 계좌 보고서 요약. "결과 한눈에"의 최종 평가액 카드가 읽는다. */
@@ -103,11 +115,13 @@ export const BacktestRunDetail = ({
   const environment = environmentRows(
     result.manifest.environment,
     environmentFields,
+    universeName,
   );
-  const briefEnvironment =
-    environmentFields === null
-      ? []
-      : environment.filter((row) => RUN_ENVIRONMENT_BRIEF_FIELDS.has(row.key));
+  const briefEnvironment = environment.filter(
+    (row) =>
+      RUN_ENVIRONMENT_BRIEF_FIELDS.has(row.key) &&
+      environmentFields?.some((field) => field.name === row.key),
+  );
   // 사용 불가 사유를 적은 경고로 가는 연결(이슈 #241). 이유 경고가 없으면 사유 문구만 보인다.
   const explanationFor = (metric: MetricValue): MetricExplanation | null => {
     if (metric.value !== null || !metric.unavailable_reason) return null;
@@ -359,10 +373,8 @@ export const BacktestRunDetail = ({
                     <td>{trade.quantity}</td>
                     <td>
                       <SignedValue
-                        value={trade.pnl}
-                        magnitude={Math.abs(trade.pnl).toLocaleString("ko-KR", {
-                          maximumFractionDigits: 0,
-                        })}
+                        value={Math.round(trade.pnl)}
+                        magnitude={Math.abs(Math.round(trade.pnl)).toLocaleString("ko-KR")}
                       />
                     </td>
                     <td>{trade.fees.toFixed(2)}</td>

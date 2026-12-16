@@ -19,6 +19,7 @@ import {
   useBacktestStatus,
   useRunEnvironmentSchema,
 } from "../../../entities/backtest";
+import { useEquityUniverses } from "../../../entities/dataset";
 import {
   strategyRevisionLabel,
   useStrategyTitles,
@@ -26,7 +27,7 @@ import {
 import { AssistStrategySidebar } from "../../../features/assist-strategy";
 import { CheckCapacity } from "../../../features/check-capacity";
 import { RobustnessCheck } from "../../../features/check-robustness";
-import { BacktestRunActions } from "../../../features/run-backtest";
+import { BacktestRunActions, universeDisplayName } from "../../../features/run-backtest";
 import { t } from "../../../shared/config";
 import { Link, useNavigate, useParams } from "../../../shared/lib/router";
 import { Badge, Button } from "../../../shared/ui";
@@ -60,6 +61,7 @@ export const BacktestRunPage = () => {
   // run 상세의 실행 설정 칸 이름·단위·값 이름은 실행 설정 스키마에서 읽는다(DEFECT-242-04).
   const runEnvironmentSchema = useRunEnvironmentSchema();
   const environmentFields = runEnvironmentSchema.data === undefined ? null : runEnvironmentSchema.environmentFields;
+  const universes = useEquityUniverses().data;
   const assistantId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<AssistantPanel>({
@@ -238,6 +240,7 @@ export const BacktestRunPage = () => {
               />
             }
             environmentFields={environmentFields}
+            universeName={(id) => universeDisplayName(universes, id)}
           />
         ) : null}
       </div>

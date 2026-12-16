@@ -318,7 +318,8 @@
   빼기", 참여율 "10%")으로 보인다.
 - Given 한 전략에서 초기 자본·벤치마크·연환산 거래일·OOS 시작일·실행 코어를 고친 뒤, When 그 전략을 다시 열면,
   Then 고친 값이 그대로 채워져 있다. 다른 전략에는 그 값이 따라가지 않고 기본값으로 열린다. 새 전략에서 고친 값은
-  처음 저장한 전략으로 넘어간다(frontend `run-settings.test.tsx`).
+  처음 저장한 전략으로 넘어가고, 저장하지 않고 버린 새 전략의 값은 다음 새 전략에 보이지 않는다(frontend
+  `run-settings.test.tsx`, `document-routes.test.tsx`).
 - 비고: schema 1.2(P2-03)에서 기간·유니버스·수수료·체결은 전략 YAML의 `data`·`execution`
   섹션에서 빠져 실행 요청의 `environment` 로 옮겨졌다. P3-02가 실행 설정 패널(필드·기본값·범위는
   `/run-environments/schema`)과 요약 띠를 만들었다. 실행 설정은 전략 문서 밖에 있어 바꿔도 전략

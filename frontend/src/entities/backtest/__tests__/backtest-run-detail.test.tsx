@@ -117,6 +117,7 @@ describe("run 상세의 실행 설정", () => {
           },
         }}
         environmentFields={FIELDS}
+        universeName={(id) => `KRX 보통주 (${id})`}
       />,
     );
     const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));
@@ -125,7 +126,7 @@ describe("run 상세의 실행 설정", () => {
     ).toEqual(["시작일", "종료일", "유니버스", "수수료 (bp)", "슬리피지 (bp)"]);
     expect(
       brief.getAllByRole("definition").map((value) => value.textContent),
-    ).toEqual(["2023-01-02", "2026-04-30", "krx.common-stock", "7bp", "미적용"]);
+    ).toEqual(["2023-01-02", "2026-04-30", "KRX 보통주 (krx.common-stock)", "7bp", "미적용"]);
 
     const drawer = screen.getByRole("group", {
       name: "Manifest · 데이터 경고 · 재현성 정보",

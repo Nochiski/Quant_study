@@ -74,7 +74,6 @@ import {
 } from "../../../features/assist-strategy";
 import {
   BacktestRunSettings,
-  moveStoredRunOptions,
   RunEnvironmentSummary,
   useBacktestRunSettings,
 } from "../../../features/run-backtest";
@@ -151,7 +150,8 @@ export const NewStrategyPage = () => {
   });
   // 실행 설정은 전략 문서 밖에 있고 패널이 owner 다(schema 1.2, P3-02). 새 전략은 전략 id 가 없어 한
   // 칸(`new`)에 두고, 저장 뒤 revision 화면은 마지막 사용값으로 이어받는다.
-  const runSettings = useBacktestRunSettings(NEW_STRATEGY_RUN_SETTINGS_KEY);
+  const runSettings = useBacktestRunSettings(NEW_STRATEGY_RUN_SETTINGS_KEY, { unsaved: true });
+  const { keepOptionsFor: keepRunOptionsFor } = runSettings;
   // 실행 계획 sandbox 도 실행과 같은 결측 정책을 싣는다(Phase 2 감사 #3). 기간·유니버스가 비어도
   // 결측 정책 칸 값은 따로 싣는다(#357 C-P3-16).
   const executionPlans = useExecutionPlans(
@@ -287,7 +287,7 @@ export const NewStrategyPage = () => {
       document.baseRevision === null
     )
       return;
-    moveStoredRunOptions(NEW_STRATEGY_RUN_SETTINGS_KEY, document.strategyId);
+    keepRunOptionsFor(document.strategyId);
     void navigate({
       to: "/research/strategies/$strategyId/revisions/$revision",
       params: {
@@ -303,7 +303,7 @@ export const NewStrategyPage = () => {
       },
       replace: true,
     });
-  }, [leaving, document.strategyId, document.baseRevision, navigate]);
+  }, [leaving, document.strategyId, document.baseRevision, keepRunOptionsFor, navigate]);
 
   // 안내의 AI 도우미 창은 화면 위에 떠 있고 열림 상태는 UI 로컬이다. 처음 값의 우선순위: 주소의 옛 탭 값(`assist`,
   // 하위호환 — `assistant`면 열고 `preview`면 닫는다) → 사용자가 마지막으로 열거나 최소화한 기록 → 공급자 연결

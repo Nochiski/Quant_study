@@ -1497,6 +1497,43 @@ describe("document routes (P2-04)", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
+  it("carries run options edited on the new strategy to the saved strategy and to no later draft (US-DM-05)", async () => {
+    const user = userEvent.setup();
+    const history = mount("/research/strategies/new");
+    const view = await editor();
+    await user.click(screen.getByLabelText("실행 설정 열기"));
+    await user.click(screen.getByLabelText("고급 실행", { selector: "summary" }));
+    fireEvent.change(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+      { target: { value: "1234" } },
+    );
+    replaceText(view, 'schema_version: "1.2"\ntitle: 새 전략 A\n');
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "리비전 저장" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "리비전 저장" }));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(
+        "/research/strategies/s9/revisions/1",
+      ),
+    );
+    await screen.findByRole("heading", { name: "새 전략 A" });
+    await user.click(screen.getByLabelText("실행 설정 열기"));
+    await user.click(screen.getByLabelText("고급 실행", { selector: "summary" }));
+    expect(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+    ).toHaveValue(1234);
+
+    cleanup();
+    mount("/research/strategies/new");
+    await editor();
+    await user.click(screen.getByLabelText("실행 설정 열기"));
+    await user.click(screen.getByLabelText("고급 실행", { selector: "summary" }));
+    expect(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+    ).toHaveValue(100000000);
+  });
+
   it("keeps edits typed during create and saves them before following the new revision", async () => {
     const user = userEvent.setup();
     const revisionRequests: Array<{

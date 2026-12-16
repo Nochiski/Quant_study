@@ -32,7 +32,6 @@ import {
   validateRunEnvironment,
   type RunEnvironmentValidation,
 } from "../model/run-environment";
-import { moveStoredRunOptions } from "../model/run-options-storage";
 import {
   buildBacktestRunOptions,
   initialBacktestRunSettings,
@@ -178,13 +177,21 @@ const schemaHandler = http.get(`${API}/api/v1/run-environments/schema`, () =>
 const Harness = ({
   storageKey = "strategy-1",
   request = null,
+  unsaved = false,
 }: {
   storageKey?: string;
   request?: BacktestRunSpec | null;
+  unsaved?: boolean;
 }) => {
-  const controller = useBacktestRunSettings(storageKey);
+  const controller = useBacktestRunSettings(storageKey, { unsaved });
   return (
     <>
+      <button
+        type="button"
+        onClick={() => controller.keepOptionsFor("strategy-saved")}
+      >
+        keep run options
+      </button>
       <BacktestRunSettings controller={controller} request={request} />
       <RunEnvironmentSummary controller={controller} />
       <output data-testid="request">
@@ -1447,15 +1454,14 @@ describe("run environment panel", () => {
     ).toHaveValue(1234);
   });
 
-  it("새 전략에서 고친 실행 옵션을 처음 저장한 전략으로 옮긴다", async () => {
-    const draft = renderWithQuery(<Harness storageKey="new" />);
+  it("새 전략에서 고친 실행 옵션은 처음 저장한 전략에만 남고 다음 새 전략에는 보이지 않는다", async () => {
+    const draft = renderWithQuery(<Harness storageKey="new" unsaved />);
     const user = await openSettings();
     const cash = screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" });
     await user.clear(cash);
     await user.type(cash, "1234");
+    await user.click(screen.getByRole("button", { name: "keep run options" }));
     draft.unmount();
-
-    moveStoredRunOptions("new", "strategy-saved");
 
     const saved = renderWithQuery(<Harness storageKey="strategy-saved" />);
     await openSettings();
@@ -1464,11 +1470,45 @@ describe("run environment panel", () => {
     ).toHaveValue(1234);
     saved.unmount();
 
-    renderWithQuery(<Harness storageKey="new" />);
+    renderWithQuery(<Harness storageKey="new" unsaved />);
     await openSettings();
     expect(
       screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
     ).toHaveValue(Number(DEFAULT_BACKTEST_RUN_SETTINGS.initialCashKrw));
+  });
+
+  it("저장하지 않고 버린 새 전략의 실행 옵션은 다음 새 전략에 보이지 않는다", async () => {
+    const draft = renderWithQuery(<Harness storageKey="new" unsaved />);
+    const user = await openSettings();
+    const cash = screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" });
+    await user.clear(cash);
+    await user.type(cash, "1234");
+    draft.unmount();
+
+    renderWithQuery(<Harness storageKey="new" unsaved />);
+    await openSettings();
+    expect(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+    ).toHaveValue(Number(DEFAULT_BACKTEST_RUN_SETTINGS.initialCashKrw));
+  });
+
+  it("더는 제공되지 않는 코어를 기억하고 있으면 기본 코어로 실행하고, 다른 칸을 고칠 때 그 코어를 버린다", async () => {
+    const optionsKey = "quant-workbench.run-options.v1:strategy-1";
+    localStorage.setItem(optionsKey, JSON.stringify({ core: "rust" }));
+    const options = structuredClone(RUN_OPTIONS_SCHEMA);
+    const properties = options.properties as Record<string, Record<string, unknown>>;
+    properties.core.default = "python";
+    properties.core.enum = ["python"];
+    server.use(http.get(`${API}/api/v1/run-environments/schema`, () => HttpResponse.json({ schema_hash: "changed-options", schema: RUN_ENVIRONMENT_SCHEMA, options_schema: options })));
+    renderWithQuery(<Harness />);
+    const user = await openSettings();
+    expect(screen.getByRole("combobox", { name: "실행 core" })).toHaveValue("python");
+    const cash = screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" });
+    await user.clear(cash);
+    await user.type(cash, "1234");
+    expect(JSON.parse(localStorage.getItem(optionsKey) ?? "{}")).toEqual({
+      initialCashKrw: "1234",
+    });
   });
 
   it("exposes every run option through accessible controls and reports invalid input", async () => {

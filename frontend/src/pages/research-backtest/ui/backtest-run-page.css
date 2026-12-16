@@ -31,6 +31,13 @@
   font-size: var(--text-size-small);
 }
 
+.backtest-run-layout__bar {
+  display: block;
+  width: 100%;
+  height: var(--space-2);
+  accent-color: var(--status-info);
+}
+
 .backtest-run-layout__assistant {
   position: sticky;
   top: var(--space-4);

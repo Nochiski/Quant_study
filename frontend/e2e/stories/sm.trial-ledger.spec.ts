@@ -148,6 +148,7 @@ test(
     await expect(ledger).toContainText("계열 시도 수 2회");
 
     await expect(runEntry(page, counted)).toContainText("시도로 셈");
+    await expect(runEntry(page, counted)).toContainText("완료");
     await expect(runEntry(page, benchmarkOnly)).toContainText("재확인");
     await expect(runEntry(page, changedRun)).toContainText("시도로 셈");
     await expect(runEntry(page, titleOnly)).toContainText("재확인");

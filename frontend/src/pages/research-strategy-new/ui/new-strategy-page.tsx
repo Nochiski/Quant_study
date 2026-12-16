@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -28,7 +28,10 @@ import {
   currentCompileOutcome,
   currentDiagnostics,
   createNewDraftId,
+  isDocumentSettled,
   revisionDraftId,
+  saveBlockedReason,
+  saveBlockedTone,
   saveStatusText,
   saveStatusSummary,
   saveStatusTone,
@@ -71,6 +74,7 @@ import {
 } from "../../../features/assist-strategy";
 import {
   BacktestRunSettings,
+  moveStoredRunOptions,
   RunEnvironmentSummary,
   useBacktestRunSettings,
 } from "../../../features/run-backtest";
@@ -115,6 +119,8 @@ export const NewStrategyPage = () => {
   // draftId=null window in which an immediate edit can be mistaken for an already-synced base.
   const [entryDraftId] = useState(createNewDraftId);
   const { save, status, canSave } = useSaveDocument(document, dispatch);
+  const saveStateId = useId();
+  const saveBlocked = saveBlockedReason(document, status);
   const assist = useSchemaAssist(document);
   const serverDraftId =
     document.strategyId !== null &&
@@ -281,6 +287,7 @@ export const NewStrategyPage = () => {
       document.baseRevision === null
     )
       return;
+    moveStoredRunOptions(NEW_STRATEGY_RUN_SETTINGS_KEY, document.strategyId);
     void navigate({
       to: "/research/strategies/$strategyId/revisions/$revision",
       params: {
@@ -457,17 +464,23 @@ export const NewStrategyPage = () => {
               {
                 id: "problems",
                 title: t("guide.review.problems"),
-                content: (
-                  <DiagnosticsPanel
-                    diagnostics={problems.diagnostics}
-                    stale={problems.stale}
-                    onSelect={(diagnostic) =>
-                      leaveGuide({
-                        view: "yaml",
-                        path: diagnostic.pointer === "" ? undefined : diagnostic.pointer,
-                      })
-                    }
-                  />
+                content:
+                  problems.diagnostics.length === 0 ? null : (
+                    <DiagnosticsPanel
+                      diagnostics={problems.diagnostics}
+                      stale={problems.stale}
+                      onSelect={(diagnostic) =>
+                        leaveGuide({
+                          view: "yaml",
+                          path: diagnostic.pointer === "" ? undefined : diagnostic.pointer,
+                        })
+                      }
+                    />
+                  ),
+                empty: t(
+                  isDocumentSettled(document)
+                    ? "guide.review.problems.none"
+                    : "guide.review.problems.checking",
                 ),
               },
               {
@@ -495,13 +508,28 @@ export const NewStrategyPage = () => {
             reviewActions={
               <>
                 {/* 저장 상태는 문장이 아니라 배지로 둔다. 막혔으면 막힌 이유가 저장 버튼의 설명이다. */}
-                <Badge tone={canSave ? saveStatusTone(document, status) : "warn"} role="status">
-                  {canSave ? saveStatusText(document, status) : t("guide.saveBlocked")}
+                <Badge
+                  id={saveStateId}
+                  tone={
+                    canSave
+                      ? saveStatusTone(document, status)
+                      : saveBlockedTone(saveBlocked)
+                  }
+                  role="status"
+                >
+                  {canSave
+                    ? saveStatusText(document, status)
+                    : t(`guide.saveBlocked.${saveBlocked}`)}
                 </Badge>
                 <Button tone="secondary" onClick={() => leaveGuide({ view: "graph" })}>
                   {t("guide.openInEditor")}
                 </Button>
-                <Button tone="primary" onClick={save} disabled={!canSave}>
+                <Button
+                  tone="primary"
+                  onClick={save}
+                  disabled={!canSave}
+                  aria-describedby={saveStateId}
+                >
                   {t("guide.saveAndPrepare")}
                 </Button>
               </>

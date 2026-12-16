@@ -804,7 +804,7 @@ describe("professional keyboard workflow (P6-03)", () => {
       // Validate 케이스와 같은 순서: compile 결과가 도착한 뒤 게이트를 본다(cold 실행 1회 flake, #150 리뷰 P1-2).
       await waitFor(() => expect(compiledSources).toContain(initialSource));
       const run = screen.getByRole("button", { name: "백테스트" });
-      await waitFor(() => expect(run).toBeEnabled());
+      await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
 
       fireEvent.keyDown(window, {
         key: "Enter",
@@ -829,7 +829,7 @@ describe("professional keyboard workflow (P6-03)", () => {
       const view = await editor();
       await openOutline();
       const run = screen.getByRole("button", { name: "백테스트" });
-      await waitFor(() => expect(run).toBeEnabled());
+      await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
 
       act(() =>
         view.contentDOM.dispatchEvent(
@@ -944,7 +944,7 @@ describe("professional keyboard workflow (P6-03)", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "백테스트" }),
-      ).toBeEnabled(),
+      ).not.toHaveAttribute("aria-disabled"),
     );
     view.focus();
     replaceText(view, `${GRAPH_SOURCE}broken: [\n`);
@@ -3323,7 +3323,7 @@ describe("backtest from the editor (P3-05)", () => {
     mount("/research/strategies/s1/revisions/2?run=selected&asOf=2026-08-31&security=sec-a&path=%2Ffactors%2F0%2Fgraph%2Fnodes%2F1");
     await waitFor(() => expect(explainedGraphs).toHaveLength(1));
     if (mode !== "loading") await screen.findByRole("alert");
-    expect(screen.getByRole("button", { name: "백테스트" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "백테스트" })).toHaveAttribute("aria-disabled", "true");
     await openTrace();
     expect(screen.getByRole("button", { name: "추적 실행" })).toBeDisabled();
     await user.keyboard("{Control>}{Shift>}{Enter}{/Shift}{/Control}");
@@ -3332,7 +3332,7 @@ describe("backtest from the editor (P3-05)", () => {
     expect(tracedStrategies).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "문서 기본값으로 돌아가기" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "추적 실행" })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "백테스트" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "백테스트" })).not.toHaveAttribute("aria-disabled");
     release();
     expect(started).toHaveLength(0);
     expect(tracedStrategies).toHaveLength(0);
@@ -3349,7 +3349,7 @@ describe("backtest from the editor (P3-05)", () => {
     const user = userEvent.setup();
     mount("/research/strategies/s1/revisions/2?run=selected");
     const run = await screen.findByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]).toMatchObject({ parameter_values: { scale: 0, enabled: false }, environment: RUN_ENVIRONMENT });
@@ -3366,7 +3366,7 @@ describe("backtest from the editor (P3-05)", () => {
     mount("/research/strategies/s1/revisions/2");
     await editor();
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(screen.getByLabelText("실행 설정 열기"));
     await user.click(screen.getByLabelText("고급 실행", { selector: "summary" }));
     const annualization = screen.getByRole("spinbutton", {
@@ -3376,13 +3376,13 @@ describe("backtest from the editor (P3-05)", () => {
     fireEvent.change(annualization, {
       target: { value: "9007199254740993" },
     });
-    await waitFor(() => expect(run).toBeDisabled());
+    await waitFor(() => expect(run).toHaveAttribute("aria-disabled", "true"));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "정확히 전송 가능한 정수",
     );
     // 0 이하도 backend 가 거절하므로 패널이 먼저 막는다(이슈 #260).
     fireEvent.change(annualization, { target: { value: "-1" } });
-    await waitFor(() => expect(run).toBeDisabled());
+    await waitFor(() => expect(run).toHaveAttribute("aria-disabled", "true"));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "연환산 거래일: 1 이상이고 정확히 전송 가능한 정수를 입력하세요.",
     );
@@ -3412,7 +3412,7 @@ describe("backtest from the editor (P3-05)", () => {
     const history = mount("/research/strategies/s1/revisions/2");
     await editor();
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
 
     await waitFor(() => expect(started).toHaveLength(1));
@@ -3454,7 +3454,7 @@ describe("backtest from the editor (P3-05)", () => {
     const user = userEvent.setup();
     mount("/research/strategies/new");
     const run = await screen.findByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
 
     await waitFor(() => expect(started).toHaveLength(1));
@@ -3477,7 +3477,7 @@ describe("backtest from the editor (P3-05)", () => {
     mount("/research/strategies/s1/revisions/2");
     await editor();
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
 
     const alert = await screen.findByRole("alert");
@@ -3518,7 +3518,7 @@ describe("backtest from the editor (P3-05)", () => {
     );
     await editor();
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(screen.getByLabelText("문서 정보", { selector: "summary" }));
     expect(within(globalThis.document.querySelector(".ide__meta")!).getByText("2".repeat(64))).toBeVisible(); // backend 원본 spec hash
     await user.click(run);
@@ -3553,7 +3553,7 @@ describe("backtest from the editor (P3-05)", () => {
     const view = await editor();
     replaceText(view, `${STORED}description: 개정\n`);
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]).toEqual({
@@ -3594,7 +3594,7 @@ describe("backtest from the editor (P3-05)", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "백테스트" }),
-      ).toBeDisabled(),
+      ).toHaveAttribute("aria-disabled", "true"),
     );
     expect(screen.getByRole("button", { name: "리비전 저장" })).toBeDisabled();
   });
@@ -3611,7 +3611,7 @@ describe("backtest from the editor (P3-05)", () => {
     const history = mount("/research/strategies/s1/revisions/2");
     await editor();
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
     await waitFor(() => expect(started).toHaveLength(1));
 
@@ -3649,7 +3649,7 @@ describe("backtest from the editor (P3-05)", () => {
     const history = mount("/research/strategies/s1/revisions/2");
     await editor();
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
 
     await waitFor(() => expect(started).toHaveLength(1));
@@ -3666,7 +3666,7 @@ describe("backtest from the editor (P3-05)", () => {
     expect(banner).toHaveTextContent(
       "저장된 이전 schema revision으로는 백테스트를 실행할 수 없습니다",
     );
-    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute("aria-disabled", "true");
     expect(history.location.pathname).toBe(
       "/research/strategies/s1/revisions/2",
     );
@@ -4585,7 +4585,7 @@ describe("새 전략 화면의 은퇴 버전 업그레이드 (#257)", () => {
       expect(saveButton()).toBeDisabled();
       expect(
         screen.getByRole("button", { name: "백테스트" }),
-      ).toBeDisabled();
+      ).toHaveAttribute("aria-disabled", "true");
 
       await user.click(upgrade);
       await waitFor(() => expect(view.state.doc.toString()).toBe(UPGRADED));
@@ -4610,7 +4610,7 @@ describe("새 전략 화면의 은퇴 버전 업그레이드 (#257)", () => {
 
       // 채운 실행 설정이 실행 요청에 그대로 실린다(초안 실행).
       const run = screen.getByRole("button", { name: "백테스트" });
-      await waitFor(() => expect(run).toBeEnabled());
+      await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
       await user.click(run);
       await waitFor(() => expect(started).toHaveLength(1));
       expect(started[0]).toMatchObject({
@@ -4680,7 +4680,7 @@ describe("새 전략 화면의 은퇴 버전 업그레이드 (#257)", () => {
 
     release();
     const run = screen.getByRole("button", { name: "백테스트" });
-    await waitFor(() => expect(run).toBeEnabled());
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user.click(run);
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]?.environment).toEqual(OLD_ENVIRONMENT);
@@ -5213,9 +5213,14 @@ describe("새 전략 단계별 안내(RD-04-D)", () => {
     // 저장 행동은 카드 바닥에 있고, 저장할 수 없으면 그 이유가 상태 배지다.
     expect(screen.getByRole("button", { name: "저장하고 백테스트 준비" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "편집기에서 열기" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "저장하고 백테스트 준비" }),
+      ).toHaveAccessibleDescription("아직 바꾼 내용이 없어 저장할 것이 없어요."),
+    );
     expect(
-      screen.getAllByRole("status").some((node) => node.textContent?.includes("저장하려면 문제를 먼저 고치세요.")),
-    ).toBe(true);
+      within(screen.getByRole("region", { name: "문제" })).getByRole("status"),
+    ).toHaveTextContent("지금 문서에 고칠 문제가 없어요.");
 
     await user.click(within(summary).getByRole("button", { name: "유니버스 고치기" }));
     await waitFor(() => expect(history.location.search).toContain("step=eligibility"));

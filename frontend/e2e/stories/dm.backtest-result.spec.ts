@@ -254,6 +254,9 @@ test(
       "href",
       /\/research\/strategies\/[^/]+\/revisions\/1$/u,
     );
+    const conditions = page.getByRole("group", { name: "실행 설정 요약", exact: true });
+    for (const label of ["시작일", "종료일"])
+      await expect(conditions.getByText(label, { exact: true })).toBeVisible();
 
     // 실행 화면 머리는 run id 보다 전략 이름·리비전을 먼저 보인다.
     await expect(page.getByText("US-DM-04 결과 읽기 · v1", { exact: true })).toBeVisible();

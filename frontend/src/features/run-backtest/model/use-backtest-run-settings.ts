@@ -22,6 +22,10 @@ import {
   runSettingsProblems,
 } from "./run-settings-problems";
 import {
+  readStoredRunOptions,
+  writeStoredRunOptions,
+} from "./run-options-storage";
+import {
   buildBacktestRunOptions,
   initialBacktestRunSettings,
   isExecutionCore,
@@ -149,22 +153,33 @@ export type RunSettingsPanelState = {
  */
 export const useBacktestRunSettings = (storageKey: string) => {
   const schema = useRunEnvironmentSchema();
-  const [options, setOptions] = useState({
+  const [options, setOptions] = useState(() => ({
     key: storageKey,
-    fields: {} as Partial<BacktestRunSettingsFields>,
+    fields: readStoredRunOptions(storageKey),
     panel: { open: false, focus: null } as RunSettingsPanelState,
-  });
+  }));
   // 화면 전환 시 commit 전에 owner 상태를 초기화한다. 실행 요청과 패널이 다른 전략의 옵션을 읽지 않는다.
   if (options.key !== storageKey) {
     setOptions({
       key: storageKey,
-      fields: {} as Partial<BacktestRunSettingsFields>,
+      fields: readStoredRunOptions(storageKey),
       panel: { open: false, focus: null },
     });
   }
   const { panel } = options;
-  const fields = useMemo(() => ({ ...initialBacktestRunSettings(schema.data?.options_schema ?? null), ...options.fields }), [options.fields, schema.data]);
+  const optionDefaults = useMemo(
+    () => initialBacktestRunSettings(schema.data?.options_schema ?? null),
+    [schema.data],
+  );
   const coreOptions = useMemo(() => schema.data === undefined ? [] : (runEnvironmentFields(schema.data.options_schema).find((field) => field.name === "core")?.options ?? []).filter(isExecutionCore), [schema.data]);
+  const fields = useMemo(() => {
+    const merged = { ...optionDefaults, ...options.fields };
+    const coreOffered =
+      schema.data === undefined ||
+      merged.core === "" ||
+      coreOptions.includes(merged.core);
+    return coreOffered ? merged : { ...merged, core: optionDefaults.core };
+  }, [coreOptions, optionDefaults, options.fields, schema.data]);
   const [edited, setEdited] = useState<ScopedValues | null>(null);
   // 덜 친 날짜 칸(브라우저 `validity.badInput`). 값은 빈 문자열이라 값 state 로는 표현할 수 없다. 칸 값과
   // 같이 전략별로 묶는다 — 다른 전략으로 옮기면 비운다.
@@ -216,12 +231,13 @@ export const useBacktestRunSettings = (storageKey: string) => {
     <Key extends keyof BacktestRunSettingsFields>(
       field: Key,
       value: BacktestRunSettingsFields[Key],
-    ): void =>
-      setOptions((current) => ({
-        ...current,
-        fields: { ...current.fields, [field]: value },
-      })),
-    [],
+    ): void => {
+      const edited = { ...options.fields, [field]: value };
+      setOptions((current) => ({ ...current, fields: edited }));
+      if (schema.data !== undefined)
+        writeStoredRunOptions(storageKey, edited, optionDefaults);
+    },
+    [optionDefaults, options.fields, schema.data, storageKey],
   );
   const edit = useCallback(
     (wire: RunEnvironmentValues, typed: RunEnvironmentValues): void => {
@@ -340,7 +356,7 @@ export const useBacktestRunSettings = (storageKey: string) => {
     environmentFields,
     environmentValues,
     /** 실행 옵션의 스키마 기본값. 패널이 "기본값" 배지를 판정한다(저장하지 않는다). */
-    optionDefaults: initialBacktestRunSettings(schema.data?.options_schema ?? null),
+    optionDefaults,
     setEnvironmentValue,
     setDateIncomplete,
     applyEnvironment,

@@ -32,6 +32,7 @@ import {
   validateRunEnvironment,
   type RunEnvironmentValidation,
 } from "../model/run-environment";
+import { moveStoredRunOptions } from "../model/run-options-storage";
 import {
   buildBacktestRunOptions,
   initialBacktestRunSettings,
@@ -1419,6 +1420,52 @@ describe("run environment panel", () => {
     expect(screen.getByRole("combobox", { name: "실행 core" })).toHaveValue(
       DEFAULT_BACKTEST_RUN_SETTINGS.core,
     );
+    expect(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+    ).toHaveValue(Number(DEFAULT_BACKTEST_RUN_SETTINGS.initialCashKrw));
+  });
+
+  it("고친 실행 옵션을 전략별로 기억하고 다른 전략에는 쓰지 않는다", async () => {
+    const first = renderWithQuery(<Harness storageKey="strategy-a" />);
+    const user = await openSettings();
+    const cash = screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" });
+    await user.clear(cash);
+    await user.type(cash, "1234");
+    first.unmount();
+
+    const second = renderWithQuery(<Harness storageKey="strategy-b" />);
+    await openSettings();
+    expect(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+    ).toHaveValue(Number(DEFAULT_BACKTEST_RUN_SETTINGS.initialCashKrw));
+    second.unmount();
+
+    renderWithQuery(<Harness storageKey="strategy-a" />);
+    await openSettings();
+    expect(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+    ).toHaveValue(1234);
+  });
+
+  it("새 전략에서 고친 실행 옵션을 처음 저장한 전략으로 옮긴다", async () => {
+    const draft = renderWithQuery(<Harness storageKey="new" />);
+    const user = await openSettings();
+    const cash = screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" });
+    await user.clear(cash);
+    await user.type(cash, "1234");
+    draft.unmount();
+
+    moveStoredRunOptions("new", "strategy-saved");
+
+    const saved = renderWithQuery(<Harness storageKey="strategy-saved" />);
+    await openSettings();
+    expect(
+      screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
+    ).toHaveValue(1234);
+    saved.unmount();
+
+    renderWithQuery(<Harness storageKey="new" />);
+    await openSettings();
     expect(
       screen.getByRole("spinbutton", { name: "초기 자본 (KRW)" }),
     ).toHaveValue(Number(DEFAULT_BACKTEST_RUN_SETTINGS.initialCashKrw));

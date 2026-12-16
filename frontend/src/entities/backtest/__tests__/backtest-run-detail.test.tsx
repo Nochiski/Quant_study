@@ -103,6 +103,46 @@ describe("run 상세의 실행 설정", () => {
     expect(events.getByRole("table")).toHaveTextContent("original reason");
   });
 
+  it("결과 머리말에서 기간·유니버스·비용을 먼저 보이고 데이터 경고 건수로 기록을 연다", async () => {
+    const base = result();
+    render(
+      <BacktestRunDetail
+        result={{
+          ...base,
+          manifest: {
+            ...base.manifest,
+            warnings: [
+              { code: "equity.mock_data", message: "서버 문장", severity: "warning" },
+            ],
+          },
+        }}
+        environmentFields={FIELDS}
+      />,
+    );
+    const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));
+    expect(
+      brief.getAllByRole("term").map((term) => term.textContent),
+    ).toEqual(["시작일", "종료일", "유니버스", "수수료 (bp)", "슬리피지 (bp)"]);
+    expect(
+      brief.getAllByRole("definition").map((value) => value.textContent),
+    ).toEqual(["2023-01-02", "2026-04-30", "krx.common-stock", "7bp", "미적용"]);
+
+    const drawer = screen.getByRole("group", {
+      name: "Manifest · 데이터 경고 · 재현성 정보",
+    });
+    expect(within(drawer).getByText("서버 문장")).not.toBeVisible();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("link", { name: "데이터 경고 1건 보기" }));
+    expect(within(drawer).getByText("서버 문장")).toBeVisible();
+  });
+
+  it("경고가 없고 스키마를 못 읽은 결과의 머리말에는 요약과 경고 건수를 두지 않는다", () => {
+    render(<BacktestRunDetail result={result()} />);
+    expect(screen.queryByRole("group", { name: "실행 설정 요약" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /데이터 경고 \d+건/u })).toBeNull();
+  });
+
   it("manifest 의 실행 설정을 스키마 칸 순서·이름·단위·값 이름으로 보이고 environment hash 를 보인다", async () => {
     const recorded = result();
     recorded.manifest.run_spec = { ...recorded.manifest.run_spec, core: "python", initial_cash: 765_432_100, annualization_days: 260 };
@@ -157,8 +197,11 @@ describe("run 상세의 실행 설정", () => {
       sell_tax_bps: 12,
     };
     render(<BacktestRunDetail result={recorded} environmentFields={FIELDS} />);
+    const recordedGroup = within(
+      screen.getByRole("group", { name: "실행 설정", hidden: true }),
+    );
     const row = (label: string) =>
-      screen.getByText(label, { exact: true }).closest("div")!;
+      recordedGroup.getByText(label, { exact: true }).closest("div")!;
     expect(row("슬리피지 (bp)")).toHaveTextContent("3bp");
     expect(row("가격 충격 계수")).toHaveTextContent("미적용");
     expect(row("매도 거래세율 (bp)")).toHaveTextContent("12bp");

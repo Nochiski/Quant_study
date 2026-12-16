@@ -101,7 +101,7 @@ export const BacktestRunPage = () => {
   // 설명할 결과는 완료된 실행에만 있다. 진행 중·실패한 실행에는 진입점을 두지 않는다(spec R6).
   const assistantAvailable = completed && result.data !== undefined;
   const assistantOpen = assistantAvailable && panel.open;
-  const provenance = result.data?.manifest.strategy_provenance;
+  const provenance = result.data?.manifest.strategy_provenance ?? source;
   return (
     <div
       className={
@@ -181,6 +181,14 @@ export const BacktestRunPage = () => {
         >
           {runStageLabel(state.stage)} · {Math.round(state.progress * 100)}%
         </p>
+        {RUN_STATUS[state.status].active ? (
+          <progress
+            className="backtest-run-layout__bar"
+            value={state.progress}
+            max={1}
+            aria-label={t("page.backtest.progress")}
+          />
+        ) : null}
         {state.message ? <details className="ui-disclosure"><summary>{t("ui.failure.serverReason")}</summary><p>{state.message}</p></details> : null}
         <BacktestRunFailure
           run={state}

@@ -28,3 +28,8 @@
   padding: 0;
   list-style: none;
 }
+
+.trial-ledger__run-meta {
+  color: var(--text-muted);
+  font-size: var(--text-size-small);
+}

@@ -247,24 +247,29 @@ fwd AS (
 #           첫 판도 비우므로 그 빈 값은 원장의 지금 상태(뒤 판이 있다)로 정한 것이다 — 값이 새지는 않는다.
 #   규칙 3  종류 이름을 읽을 수 없는 줄(같음표 · 오타 · 칸이 밀린 이름 · 숫자)에 지분이 남아 있으면 합은
 #           빈 값이다. 보통주가 아닌 것이 분명한 이름은 그냥 뺀다.
-# 종류 이름은 공백을 뗀 뒤 판정한다. 보통주 = '보통'이 있거나 '의결권'으로 시작(원천이 '보통주식' ·
-# '의결권있는주식' · '기명식보통주' 등으로 적는다). '보통'과 '우선'을 함께 쓴 이름('보통주,전환우선주')은
-# 두 종류를 한 줄에 묶은 것이라 모름이다. 원장 S05 · S16 종류 어휘(`rules_s05.COMMON_KINDS`,
+# 종류 이름은 공백을 뗀 뒤 판정한다. 이름에 '보통'이 있으면 `MIXED_KIND_WORDS` 가 함께 있을 때 두 종류를
+# 한 줄에 묶은 것이라 모름('보통주,전환우선주' · '보통주/종류주식'), '보통주외'면 보통주가 아님, 그 밖에는
+# '없' · 'DR' 이 있어도 보통주다(의결권이 막힌 상호주 '의결권 없는 보통주', '보통주(DR)'). '보통'이 없으면
+# `NON_COMMON_KIND_WORDS` 가 있을 때 아님, '의결권'으로 시작하면 보통주('의결권있는주식'), 나머지는 모름.
+# 원장 S05 · S16 종류 어휘(`rules_s05.COMMON_KINDS`,
 # 명시 문자열)는 '의결권 있는 주식'을 모호로 두지만 이 표에서는 그 이름만 쓰고 '보통주' 줄이 없는
 # 사업보고서가 843 개라(11-27 사본) 보통주 자리로 읽는다.
 NON_COMMON_KIND_WORDS: tuple[str, ...] = (
     "우선", "종류주", "없", "무의결", "의결권무", "보통주외", "기타주식", "DR", "예탁", "상환",
     "전환", "사채")
+MIXED_KIND_WORDS: tuple[str, ...] = ("우선", "종류주", "상환", "전환")
 _KIND = "regexp_replace({column}, '\\s', '', 'g')"
 
 
 def kind_class_sql(column: str) -> str:
     """종류 이름 칸을 'other'(보통주가 아닌 것이 분명) · 'common' · 'unknown' 으로 가르는 CASE 식."""
     name = _KIND.format(column=column)
+    mixed = " OR ".join(f"{name} LIKE '%{word}%'" for word in MIXED_KIND_WORDS)
     other = " OR ".join(f"{name} LIKE '%{word}%'" for word in NON_COMMON_KIND_WORDS)
-    return (f"CASE WHEN {name} LIKE '%보통%' AND {name} LIKE '%우선%' THEN 'unknown' "
+    return (f"CASE WHEN {name} LIKE '%보통%' THEN (CASE WHEN {mixed} THEN 'unknown' "
+            f"WHEN {name} LIKE '%보통주외%' THEN 'other' ELSE 'common' END) "
             f"WHEN {other} THEN 'other' "
-            f"WHEN {name} LIKE '%보통%' OR {name} LIKE '의결권%' THEN 'common' "
+            f"WHEN {name} LIKE '의결권%' THEN 'common' "
             "ELSE 'unknown' END")
 
 
@@ -1058,7 +1063,8 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
            "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
-           "MACRO_INPUTS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS", "QUARTER_GAP_MAX_DAYS",
+           "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
+           "QUARTER_GAP_MAX_DAYS",
            "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES", "TTM_SPAN_MAX_DAYS",
            "TTM_SPAN_MIN_DAYS", "install_temp_macros", "kind_class_sql", "parquet_source", "render_body",
            "render_macros"]

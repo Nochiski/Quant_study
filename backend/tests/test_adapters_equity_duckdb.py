@@ -933,15 +933,16 @@ def test_고가_저가는_원장의_원주가_그대로다(adapter: EquityDuckdb
 def test_최대주주_지분율은_사업보고서_보통주_줄을_보고서_하나_안에서_더한다(
     adapter: EquityDuckdbAdapter,
 ) -> None:
-    """주주마다 한 줄이라 보통주 줄을 더한다 — 우선주 · 무의결권 · 종류주식 · DR · 보통주 외 주식
-    줄은 보통주가 아닌 것이 분명해 그냥 빼고, 이름 안 공백은 무시한다. 분기보고서는 읽지 않는다
+    """주주마다 한 줄이라 보통주 줄을 더한다 — 의결권이 막힌 보통주 줄도 더하고, 우선주 ·
+    종류주식 · DR · 보통주 외 주식 줄은 보통주가 아닌 것이 분명해 그냥 빼고, 이름 안 공백은
+    무시한다. 분기보고서는 읽지 않는다
     (01-04 에 공개된 분기 값 50 이 나오면 안 된다)."""
     field = "event.largest_holder_stake"
     result = _raw(adapter, start=date(2024, 1, 5), fields=(field,), universe="krx.all")
     before = _cell(result, date(2024, 1, 5), "005930:1", field)
-    assert (before.value, before.available_date) == (15.0, date(2023, 3, 7))
+    assert (before.value, before.available_date) == (15.5, date(2023, 3, 7))
     # 같은 법인의 우선주 티커도 법인 값을 받는다
-    assert _field(result, date(2024, 1, 5), "005935:1", field) == 15.0
+    assert _field(result, date(2024, 1, 5), "005935:1", field) == 15.5
     after = _cell(result, date(2024, 1, 10), "005930:1", field)
     assert (after.value, after.available_date) == (16.0, date(2024, 1, 9))
 
@@ -954,7 +955,7 @@ def test_옛_연도_보고서가_늦게_공개돼도_이미_보인_최신_연도
     field = "event.largest_holder_stake"
     result = _raw(adapter, start=START, end=START, fields=(field,))
     stake = _cell(result, START, "005930:1", field)
-    assert (stake.value, stake.available_date) == (15.0, date(2023, 3, 7))
+    assert (stake.value, stake.available_date) == (15.5, date(2023, 3, 7))
 
 
 def test_같은_날_낸_여러_해_보고서는_최근_해_하나만_쓴다(adapter: EquityDuckdbAdapter) -> None:

@@ -55,6 +55,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -89,6 +90,9 @@ DS005_ENDPOINTS: tuple[str, ...] = (
 BOND_TRUST_ENDPOINTS: tuple[str, ...] = ("bdwtIsDecsn", "exbdIsDecsn", "tsstkAqTrctrCnsDecsn",
                                          "tsstkAqTrctrCcDecsn")
 MAJOR_ENDPOINTS: tuple[str, ...] = DS005_ENDPOINTS + BOND_TRUST_ENDPOINTS
+# 한 런에서 새 4종 실행을 모두 합친 상한 — 하루 최대 172콜도 정상이면 2분 안이고, 넘기면 저녁 판 · 엑셀이 그만큼 늦는다
+BOND_TRUST_TIMEOUT_S = 180
+_RC_TIMEOUT = 124                      # 시간 상한으로 끊은 실행의 종료 코드(coreutils `timeout` 과 같은 값)
 # `--only` 의 나열 순서 = 백필의 순회 순서다. 알파벳순 대신 선언순으로 둔다 —
 # `fin` 이 먼저 끝나야 나머지를 기다리지 않고 재무를 쓸 수 있다(`backfill_dart.py:120-127`).
 _EP_ORDER: dict[str, int] = {ep: i for i, ep in enumerate(
@@ -763,13 +767,18 @@ def _gate_docs(con: sqlite3.Connection, daily_plan: DailyPlan) -> Gate:
 
 
 # ── 6. 하위 도구 실행 ────────────────────────────────────────────────────────────
-def _exec(cmd: Sequence[str], *, cwd: str) -> int:
+def _exec(cmd: Sequence[str], *, cwd: str, timeout_s: float | None = None) -> int:
     """하위 도구 1회 실행. 표준출력은 상속한다(크론 로그에 그대로 남는다).
 
+    `timeout_s` 를 넘기면 하위 프로세스를 끝내고(SIGKILL) `_RC_TIMEOUT` 을 돌려준다.
     테스트는 이 함수를 갈아끼워 실제 콜 없이 인자만 기록한다.
     """
     print("  $ " + " ".join(cmd), flush=True)
-    return subprocess.run(list(cmd), cwd=cwd, check=False).returncode
+    try:
+        return subprocess.run(list(cmd), cwd=cwd, check=False, timeout=timeout_s).returncode
+    except subprocess.TimeoutExpired:
+        print("  시간 상한을 넘겨 끊음", flush=True)
+        return _RC_TIMEOUT
 
 
 def to_date(date_yyyymmdd: str) -> dt.date:
@@ -928,6 +937,7 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
         rc_sweep: int | None = None
         rc_backfill: list[int] = []
         rc_bond_trust: list[int] = []        # 사채·자사주 신탁 4종의 실행 — 하루 판정 밖
+        bond_trust_deadline: float | None = None
         rc_docs: int | None = None
         n_unlocked = 0
         sweep_started_ts: str | None = None
@@ -960,8 +970,15 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
                     if not use:
                         continue
                     path = _write_corps(tmpdir, f"{i:03d}", use)
-                    rc = _exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home)
-                    (rc_bond_trust if eps[0] in BOND_TRUST_ENDPOINTS else rc_backfill).append(rc)
+                    cmd = _backfill_cmd(home, path, eps, year, reprt)
+                    if eps[0] not in BOND_TRUST_ENDPOINTS:
+                        rc_backfill.append(_exec(cmd, cwd=home))
+                        continue
+                    now = time.monotonic()       # 새 4종은 맨 뒤에 잇달아 돈다 — 첫 실행부터 합쳐서 잰다
+                    if bond_trust_deadline is None:
+                        bond_trust_deadline = now + BOND_TRUST_TIMEOUT_S
+                    rc_bond_trust.append(_exec(cmd, cwd=home,
+                                               timeout_s=max(0.0, bond_trust_deadline - now)))
 
             docs_cap = min(max_docs, limit) if dry_run else max_docs
             rc_docs = _exec([sys.executable, os.path.join(home, "src", "backfill_docs.py"),
@@ -998,13 +1015,25 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             runlog.finish(os.path.join(home, "data", "raw", "daily_run.db"), run_id,
                           status=result.status.value, n_calls=result.n_calls,
                           n_rows=result.plan.n_filings, detail=result.detail)
-            if notice and not intraday:          # 낮 런의 실패는 18:05 런이 다시 부른다
-                runlog.finish(run_db, runlog.start(run_db, date=date_yyyymmdd,
-                                                   source=runlog.DART_BOND_TRUST),
-                              status=RunStatus.GATE_FAILED.value, detail=notice)
+            if not intraday:                     # 낮 런의 실패는 18:05 런이 다시 부른다
+                _record_bond_trust(run_db, date_yyyymmdd, notice)
         return result
     finally:
         con.close()
+
+
+def _record_bond_trust(run_db: str, date_yyyymmdd: str, notice: str) -> None:
+    """새 4종을 못 받았으면 주의 줄을, 못 받았던 D 를 다 받았으면 `ok` 줄을 남긴다(N-91). 하루 판정을 이미 적은
+    뒤라 기록 실패(sqlite)는 화면에만 적는다 — 종료 코드가 바뀌면 저녁 판이 전 거래일 공시로 나간다."""
+    source = runlog.DART_BOND_TRUST
+    try:
+        if notice or runlog.first_started_utc(run_db, source=source, date=date_yyyymmdd):
+            runlog.finish(run_db, runlog.start(run_db, date=date_yyyymmdd, source=source),
+                          status=(RunStatus.GATE_FAILED if notice else RunStatus.OK).value,
+                          detail=notice or "못 받았던 유닛을 모두 받음")
+    except sqlite3.Error as e:
+        print(f"  ⚠ 런 기록 실패 source={source} date={date_yyyymmdd}: {e} — 남기려던 내용: {notice or 'ok'}",
+              flush=True)
 
 
 def _notice(gates: Sequence[Gate], bad_rc: Sequence[int]) -> str:
@@ -1012,6 +1041,8 @@ def _notice(gates: Sequence[Gate], bad_rc: Sequence[int]) -> str:
     parts = [f"{g.name}: {g.detail}" for g in gates if not g.ok and not g.required]
     if bad_rc:
         parts.append(f"bond_trust backfill rc={list(bad_rc)}")
+    if _RC_TIMEOUT in bad_rc:
+        parts.append(f"시간 상한 {BOND_TRUST_TIMEOUT_S}초를 넘겨 끊음")
     return "; ".join(parts)
 
 

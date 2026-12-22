@@ -26,7 +26,7 @@ SILENT_LOSS = "silent_loss"
 # 갈래가 실패해 전 거래일 공시 판으로 간 날은 fallback(warn — 판은 그대로 나간다, 갈래 1). 판의 필수 단계(POSTCLOSE_STEPS) 밖이다
 POSTCLOSE_DART = "postclose_dart"
 # 신주인수권부사채 · 교환사채 · 자사주 신탁 4종(N-91, `daily.dart_daily`)을 다 받지 못한 런이 남기는 source. 하루 판정
-# (`dart`)은 이 4종으로 실패하지 않으므로 어느 종류를 못 받았는지는 이 줄의 detail 에만 남는다
+# (`dart`)은 이 4종으로 실패하지 않으므로 어느 종류를 못 받았는지는 이 줄의 detail 에만 남는다. 못 받았던 D 를 뒤 런이 다 받으면 ok 를 남긴다
 DART_BOND_TRUST = "dart_bond_trust"
 WARN_STATUSES: dict[str, frozenset[str]] = {
     # 16:00 컷오프 · 16:00 뒤 시작(콜 0) · 세션 예외일 건너뜀 — 남은 종목은 QL-D 가 21:05 저녁 값

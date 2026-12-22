@@ -683,7 +683,8 @@ def import_ledger_module(name: str) -> ModuleType:
 # 바인딩한다). 다른 매크로를 부르는 매크로는 그 뒤에 둔다(`v_adj_close` → `v_unfolded_event`).
 LEDGER_MACROS = (
     "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus",
-    "v_holder_annual", "v_dividend_annual", "v_shares_annual", "v_treasury_annual",
+    "v_holder_annual", "v_dividend_annual", "v_dividend_dps", "v_shares_annual",
+    "v_treasury_annual",
 )
 
 

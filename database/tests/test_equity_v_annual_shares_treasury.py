@@ -31,11 +31,13 @@ _SRow = tuple[str, str, date, str, float | None, float | None, float | None]
 _DRow = tuple[str, str, date, str, float | None, float | None]
 # (corp, 가격 날짜, 상장주식수, 시가총액) — 법인마다 보통주 티커 하나(`T` + corp), 종가 = 시가총액 ÷ 상장주식수
 _PRow = tuple[str, date, float, float]
+# (corp, 적용일, 공개일, 주식수 계수, factor_ok) — 보통주 티커 `T` + corp 의 조정계수
+_FRow = tuple[str, date, date, float, bool]
 
 
 def _connect(treasury: list[_TReport] | None = None, shares: list[_SRow] | None = None,
-             dividend: list[_DRow] | None = None, prices: list[_PRow] | None = None
-             ) -> duckdb.DuckDBPyConnection:
+             dividend: list[_DRow] | None = None, prices: list[_PRow] | None = None,
+             factors: list[_FRow] | None = None) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE treasury_stock (corp_code VARCHAR, bsns_year VARCHAR, "
                 "reprt_code VARCHAR, acqs_mth3 VARCHAR, stock_knd VARCHAR, rcept_no VARCHAR, "
@@ -68,13 +70,18 @@ def _connect(treasury: list[_TReport] | None = None, shares: list[_SRow] | None 
                 "is_common BOOLEAN)")
     con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, "
                 "shares_out DECIMAL(13,0), mktcap_krw DECIMAL(18,0), close DECIMAL(12,0))")
-    for corp in sorted({p[0] for p in prices or []}):
+    con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, "
+                "available_date DATE, share_factor DOUBLE, factor_ok BOOLEAN)")
+    for corp, day, known, factor, ok in factors or []:
+        con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?)", [f"T{corp}", day, known, factor, ok])
+    for corp in sorted({p[0] for p in prices or []} | {f[0] for f in factors or []}):
         con.execute("INSERT INTO corp_ticker VALUES (?, ?, true)", [f"T{corp}", corp])
     for corp, day, listed, mktcap in prices or []:
         con.execute("INSERT INTO price_daily VALUES (?, ?, ?, ?, ?)",
                     [f"T{corp}", day, listed, mktcap, mktcap / listed])
-    tables = ("treasury_stock", "shares_outstanding", "dividend_event", "corp_ticker", "price_daily")
-    names = ("v_shares_annual", "v_treasury_annual", "v_dividend_annual")
+    tables = ("treasury_stock", "shares_outstanding", "dividend_event", "corp_ticker", "price_daily",
+              "adj_factor")
+    names = ("v_shares_annual", "v_treasury_annual", "v_dividend_annual", "v_dividend_dps")
     assert set(views.install_temp_macros(con, {t: t for t in tables}, names=names)) == set(names)
     return con
 
@@ -111,6 +118,20 @@ def _dps(con: duckdb.DuckDBPyConnection, corp: str) -> list[tuple[str, float | N
         "SELECT bsns_year, dps_krw, dps_blank_reason "
         "FROM v_dividend_annual(?) WHERE corp_code = ? ORDER BY available_date", [_LAST, corp]
     ).fetchall()
+
+
+def _dps_daily(con: duckdb.DuckDBPyConnection, corp: str, as_of: date = _LAST
+               ) -> list[tuple[date, float | None]]:
+    """(공개일, 그날 주식 기준 주당 배당) — `v_dividend_dps` 행, 공개일 순."""
+    return con.execute(
+        "SELECT available_date, dps_krw FROM v_dividend_dps(?) WHERE corp_code = ? "
+        "ORDER BY available_date", [as_of, corp]
+    ).fetchall()
+
+
+def _f(corp: str, day: date, factor: float, ok: bool = True) -> _FRow:
+    """공개일 = 적용일인 조정계수 행(분할 · 병합은 원장에서 그렇다)."""
+    return (corp, day, day, factor, ok)
 
 
 def _one(corp: str, rows: list[_TRow], year: str = "2022", day: date = _DAY,
@@ -414,3 +435,49 @@ def test_주당_배당은_늦게_낸_옛_연도_보고서가_덮지_않는다() 
         ("A", "2022", _DAY, "보통주", 300, None), ("A", "2021", date(2023, 4, 1), "보통주", 999, None),
     ])
     assert _dps(con, "A") == [("2022", 300.0, None)]
+
+
+def test_보고서_뒤에_주식_수가_바뀌면_그날부터_새_주식_기준_주당_배당이다() -> None:
+    """#765 검토 중 2 — 5:1 분할(2023-06-01) 뒤 A 는 1,000 ÷ 5 이고, 다음 보고서(2024-03-10)부터는 그
+    보고서 값을 다시 그 뒤 분할(2024-06-03, 2:1)로 나눈다. 병합(B, 계수 0.1)은 곱해진다. factor_ok 가
+    아니거나 계수가 1 인 사건(C — 인적분할처럼 가격만 바뀐 사건)과 사건 없는 법인(D)은 그대로다.
+    공개일이 적용일보다 늦은 사건(F — 무상증자 꼴)은 공개일부터다. 우선주 티커의 사건(D)은 보지 않고,
+    0 은 나눠도 0 이라 줄을 더하지 않는다(G)."""
+    con = _connect(
+        dividend=[("A", "2022", _DAY, "보통주", 1_000, None),
+                  ("A", "2023", date(2024, 3, 10), "보통주", 300, None),
+                  ("B", "2022", _DAY, "보통주", 100, None),
+                  ("C", "2022", _DAY, "보통주", 500, None),
+                  ("D", "2022", _DAY, "보통주", 700, None),
+                  ("F", "2022", _DAY, "보통주", 900, None),
+                  ("G", "2022", _DAY, "보통주", 0, None)],
+        factors=[_f("A", date(2023, 6, 1), 5.0), _f("A", date(2024, 6, 3), 2.0),
+                 _f("B", date(2023, 6, 1), 0.1),
+                 _f("C", date(2023, 6, 1), 5.0, ok=False), _f("C", date(2023, 7, 3), 1.0),
+                 ("F", date(2023, 6, 1), date(2023, 6, 5), 1.5, True), _f("G", date(2023, 6, 1), 2.0)],
+    )
+    con.execute("INSERT INTO corp_ticker VALUES ('TDP', 'D', false)")
+    con.execute("INSERT INTO adj_factor VALUES ('TDP', DATE '2023-06-01', DATE '2023-06-01', 2.0, true)")
+    assert _dps_daily(con, "A") == [(_DAY, 1_000.0), (date(2023, 6, 1), 200.0),
+                                    (date(2024, 3, 10), 300.0), (date(2024, 6, 3), 150.0)]
+    assert _dps_daily(con, "A", as_of=date(2023, 5, 31)) == [(_DAY, 1_000.0)]
+    assert _dps_daily(con, "B") == [(_DAY, 100.0), (date(2023, 6, 1), 1_000.0)]
+    assert _dps_daily(con, "C") == [(_DAY, 500.0)]
+    assert _dps_daily(con, "D") == [(_DAY, 700.0)]
+    assert _dps_daily(con, "F") == [(_DAY, 900.0), (date(2023, 6, 5), 600.0)]
+    assert _dps_daily(con, "G") == [(_DAY, 0.0)]
+
+
+def test_결산일과_공개일_사이에_주식_수가_바뀌면_보고서_값부터_공개일_주식_기준이다() -> None:
+    """#765 검토 중 2 — 적힌 주당 배당은 결산일 주식 기준이다(11-27 사본에서 결산일과 접수일 사이에
+    분할한 보고서 대부분이 그렇다). 결산일 전 분할(2022-12-01)은 이미 반영된 값이라 나누지 않는다.
+    종가 초과(⑦)도 맞춘 값으로 본다 — E 의 1,500 은 2:1 분할 뒤 750 이라 공개일 종가 1,000 보다 작다."""
+    con = _connect(
+        dividend=[("A", "2022", _DAY, "보통주", 500, None), ("E", "2022", _DAY, "보통주", 1_500, None)],
+        prices=[("E", date(2023, 3, 9), 100, 100_000)],
+        factors=[_f("A", date(2022, 12, 1), 5.0), _f("A", date(2023, 2, 1), 2.0),
+                 _f("E", date(2023, 2, 1), 2.0)],
+    )
+    assert _dps(con, "A") == [("2022", 250.0, None)]
+    assert _dps_daily(con, "A") == [(_DAY, 250.0)]
+    assert _dps(con, "E") == [("2022", 750.0, None)]

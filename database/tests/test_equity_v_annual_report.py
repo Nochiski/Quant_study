@@ -38,7 +38,7 @@ def _connect(own: list[_Own], div: list[_Div] | None = None) -> duckdb.DuckDBPyC
     for r in div or []:
         con.execute("INSERT INTO dividend_event VALUES (?, ?, ?, ?, ?, ?, ?, "
                     "make_date(CAST(? AS INTEGER), 12, 31), NULL, NULL)", [*r, r[1]])
-    # 배당 총액 · 주당 배당의 잣대(N-94 · N-97) — 여기서는 가격 · 주식 총수 행이 없어 검사하지 않는다
+    # 배당 총액 · 주당 배당의 잣대(N-94 · N-97) — 여기서는 가격 · 주식 총수 · 조정계수 행이 없어 검사하지 않는다
     con.execute("CREATE TEMP TABLE corp_ticker (ticker VARCHAR, corp_code VARCHAR, is_common BOOLEAN)")
     con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, shares_out DECIMAL(13,0), "
                 "mktcap_krw DECIMAL(18,0), close DECIMAL(12,0))")
@@ -46,8 +46,10 @@ def _connect(own: list[_Own], div: list[_Div] | None = None) -> duckdb.DuckDBPyC
                 "reprt_code VARCHAR, se VARCHAR, rcept_no VARCHAR, stlm_dt DATE, "
                 "available_date DATE, issued_shr DECIMAL(17,0), treasury_shr DECIMAL(15,0), "
                 "distributed_shr DECIMAL(17,0))")
+    con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, "
+                "available_date DATE, share_factor DOUBLE, factor_ok BOOLEAN)")
     tables = ("ownership_snapshot", "dividend_event", "shares_outstanding", "corp_ticker",
-              "price_daily")
+              "price_daily", "adj_factor")
     names = ("v_holder_annual", "v_dividend_annual")
     assert set(views.install_temp_macros(con, {t: t for t in tables}, names=names)) == set(names)
     return con

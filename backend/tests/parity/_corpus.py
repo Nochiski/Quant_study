@@ -135,9 +135,9 @@ def _business_days(start: date, count: int) -> tuple[date, ...]:
     return tuple(days)
 
 
-# 분기말(2023-12-29)이 L2 전체와 L3 측정 구간(SESSIONS[20]~) 안에 들어 분기 리밸런싱
-# 프레임이 생긴다.
-SESSIONS = _business_days(date(2023, 11, 20), 48)
+# 분기말(2017-12-29)이 L2 전체와 L3 측정 구간(SESSIONS[20]~) 안에 들어 분기 리밸런싱
+# 프레임이 생긴다. 공매도 금지 기간이면 롱숏 사례의 숏이 모두 비어 허용 기간으로 잡는다(N-92).
+SESSIONS = _business_days(date(2017, 11, 20), 48)
 
 
 def _rng(seed: int, name: str) -> np.random.Generator:

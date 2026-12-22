@@ -359,7 +359,8 @@ def test_daily_build_chains_the_supplement_after_the_regular_board(tmp_path: Pat
     assert r.rc == 0, r.out
     mods = [c.split()[0] for c in r.calls]
     assert mods == [*tmd.LEDGER_STEPS, "build_morning", "factor_inputs", "model", "deliver",
-                    "postclose_chain.sh", "daily.silent_loss", "factor_inputs", "model", "deliver"]
+                    "postclose_chain.sh", "daily.silent_loss", "factor_inputs", "model", "deliver",
+                    "daily.value_watch"]
     assert [c for c in r.calls if c.split()[0] in ("factor_inputs", "model", "deliver")] == [
         *MORNING_STEPS, *SUPP_STEPS]
     assert r.board == [(D, "ok", f"W={W}")]

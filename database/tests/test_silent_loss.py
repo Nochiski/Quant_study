@@ -616,11 +616,15 @@ if [ "$1" = "-m" ] && [ "$2" = daily.silent_loss ]; then
   echo "python $*" >> "$HOME/quant-ledger/hook.txt"
   exit "${SL_RC:-0}"
 fi
+if [ "$1" = "-m" ] && [ "$2" = daily.value_watch ]; then
+  echo "python $*" >> "$HOME/quant-ledger/hook.txt"
+  exit "${VW_RC:-0}"
+fi
 exit 0
 """
 
 
-def _daily_build(home: Path, *, sl_rc: int, brc: int = 0) -> tuple[int, list[str], list[str], str]:
+def _daily_build(home: Path, *, sl_rc: int, brc: int = 0, mrc: int = 0, vw_rc: int = 0) -> tuple[int, list[str], list[str], str]:
     root = home / "quant-ledger"
     for sub in ("scripts", "logs", ".venv/bin", "data/raw"):
         (root / sub).mkdir(parents=True, exist_ok=True)
@@ -632,7 +636,7 @@ def _daily_build(home: Path, *, sl_rc: int, brc: int = 0) -> tuple[int, list[str
     stubs = {".venv/bin/python": _BUILD_PY,
              "scripts/postclose_chain.sh": "#!/usr/bin/env bash\n" + order + "exit 0\n",
              "scripts/build_morning.sh": "#!/usr/bin/env bash\n" + order + f"exit {brc}\n",
-             "scripts/model_daily.sh": "#!/usr/bin/env bash\n" + order + "exit 0\n",
+             "scripts/model_daily.sh": "#!/usr/bin/env bash\n" + order + f"exit {mrc}\n",
              "scripts/notify.sh": '#!/usr/bin/env bash\necho "$1|$2|$3" >> notify.txt\n'}
     for rel, body in stubs.items():
         (root / rel).write_text(body, encoding="utf-8")
@@ -643,7 +647,7 @@ def _daily_build(home: Path, *, sl_rc: int, brc: int = 0) -> tuple[int, list[str
     con.commit()
     con.close()
     env = dict(os.environ, HOME=str(home), TMPDIR=str(home / "tmp"), QL_RAW_LOCK_HELD="1",
-               SL_RC=str(sl_rc))
+               SL_RC=str(sl_rc), VW_RC=str(vw_rc))
     for k in ("QL_HOME", "PYTHONPATH", "QL_SKIP_KW", "QL_FORCE"):
         env.pop(k, None)
     p = subprocess.run(["bash", str(root / "scripts/daily_build.sh"), "--date", D],
@@ -662,18 +666,37 @@ NO_SQLITE3 = pytest.mark.skipif(shutil.which("sqlite3") is None,
 
 @NO_SQLITE3
 @pytest.mark.parametrize("sl_rc", [0, 1, 2, 3, 9])
-def test_daily_build_조용한_손실_검사는_체인_끝이고_rc_를_바꾸지_않는다(tmp_path: Path, sl_rc: int) -> None:
+def test_daily_build_조용한_손실_검사는_확정판_뒤이고_rc_를_바꾸지_않는다(tmp_path: Path, sl_rc: int) -> None:
     rc, hook, notes, log = _daily_build(tmp_path, sl_rc=sl_rc)
     assert rc == 0, log
     assert hook == [f"build_morning.sh --date {D}", f"model_daily.sh --date {D}",
                     f"postclose_chain.sh morning --date {D}",
-                    f"python -m daily.silent_loss check --date {D}"]
+                    f"python -m daily.silent_loss check --date {D}",
+                    f"python -m daily.value_watch --date {D} --board-ok"]
     assert f"조용한 손실 검사 종료 rc={sl_rc}" in log
     final = [n for n in notes if n.startswith("info|daily_build 완료|")]
     assert len(final) == 1 and f"조용한 손실 검사 종료 rc={sl_rc}" in final[0]
     warns = [n.split("|")[1] for n in notes if n.startswith("warn|")]
     # 0~3 은 모듈이 스스로 기록·알림한다. 그 밖(모듈이 죽음)만 체인이 warn 1건으로 남긴다(조용한 실패 금지)
     assert warns == ([] if sl_rc in (0, 1, 2, 3) else [f"daily_build 조용한 손실 검사 rc={sl_rc}"])
+
+
+@NO_SQLITE3
+@pytest.mark.parametrize("vw_rc", [1, 142])
+def test_daily_build_백테스트_칸_검사가_실패하거나_죽어도_warn_한_줄뿐이다(tmp_path: Path, vw_rc: int) -> None:
+    rc, hook, notes, log = _daily_build(tmp_path, sl_rc=0, vw_rc=vw_rc)
+    assert rc == 0, log
+    assert hook[-1] == f"python -m daily.value_watch --date {D} --board-ok"
+    assert [n.split("|")[:2] for n in notes] == [
+        ["warn", f"daily_build 백테스트 칸 검사 rc={vw_rc}"], ["info", "daily_build 완료"]]
+
+
+@NO_SQLITE3
+@pytest.mark.parametrize(("brc", "mrc"), [(1, 0), (0, 2)])
+def test_daily_build_엑셀이나_확정판이_덜_끝난_날은_정상이라고_넘기지_않는다(tmp_path: Path, brc: int,
+                                                                             mrc: int) -> None:
+    _, hook, _, _ = _daily_build(tmp_path, sl_rc=0, brc=brc, mrc=mrc)
+    assert hook[-1] == f"python -m daily.value_watch --date {D}"
 
 
 @NO_SQLITE3

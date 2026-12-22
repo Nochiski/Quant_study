@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# 과거를 다시 받을 수 없는 KIS 자료 매일 받기 래퍼(N-90) — 대상 · 시각 규칙 · 저장은 `python -m kis_extra.collect` 한 곳이다.
+#   사용: scripts/kis_extra.sh [--init | --observe]
+#   같은 명령을 한 번 더 돌리면 그날 못 받은 것만 다시 부른다. 크론은 아직 없다(계획 docs/plans/2026-12-22-kis-extra-daily.md).
+#   자기 락만 비대기로 잡는다(쥐고 있으면 rc 3). 원장 락(scripts/raw_lock.sh)은 쓰지 않는다 — kis_extra.db 는 원장 체인이
+#   쓰지 않는 파일이다.
+#   rc → 알림: 0 · 3 은 남기지 않는다. 그 밖은 전부 warn — 점수 경로 밖 수집이라 텔레그램(crit, N-73)으로 보내지 않는다.
+#   QL_KIS_EXTRA_LOCK 은 테스트 전용(락 파일 경로 덮어쓰기)이다.
+set -uo pipefail
+cd "$HOME/quant-ledger" || exit 1
+export QL_HOME="$HOME/quant-ledger" PYTHONPATH="$HOME/quant-ledger/src"
+export QL_ENV="$HOME/quant-ledger/.env"   # 비밀 파일 고정(RG-C7-4)
+export PYTHONUNBUFFERED=1                 # 마지막 줄(알림 본문)이 traceback 보다 늦게 비워지지 않게 한다
+LOCK="${QL_KIS_EXTRA_LOCK:-/tmp/quant_ledger_kis_extra.lock}"
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "[$(TZ=Asia/Seoul date '+%m-%d %H:%M:%S KST')] kis_extra 앞 실행이 $LOCK 을 쥐고 있다 — 이번 실행 건너뜀"
+  exit 3
+fi
+OUT=$(mktemp)
+.venv/bin/python -m kis_extra.collect "$@" 2>&1 | tee "$OUT"
+RC=${PIPESTATUS[0]}
+LAST=$(tail -1 "$OUT")
+rm -f "$OUT"
+case "$RC" in
+  0) ;;
+  5) scripts/notify.sh warn "kis_extra 일부 못 받음" "$LAST | 기록 data/raw/kis_extra.db ingest_log" ;;
+  *) scripts/notify.sh warn "kis_extra 실패 rc=$RC" "$LAST" ;;
+esac
+exit "$RC"

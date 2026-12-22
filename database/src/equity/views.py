@@ -537,12 +537,17 @@ WHERE available_date <= as_of
 #     대차의 `src_omitted` 는 0 이라는 규약이 없어 답이 아니다.
 #   · 아니면 KIS 가 `measured` 일 때만 KIS. KIS 의 생략 · 빈 응답은 쓰지 않고 키움의 사유를 그대로 둔다 —
 #     사유를 옮기면 어댑터가 KIS 의 생략을 0 으로 읽는다.
+#   · 2010-05-24 ~ 06-04(아홉 거래일)의 KIS 공매도는 0 까지 고르지 않는다 — 원천이 앞 거래일 값을 되풀이한다:
+#     0 보다 큰 1,188칸 중 584칸이 앞 거래일과 수량 · 금액이 같다(그 밖의 날은 306,053칸 중 143칸).
+#     표에는 받은 그대로 남는다. 키움 값과 대차는 해당 없다.
 #   · `short_src` · `lending_src` 는 고른 원천이고, 값을 준 원천이 없으면 NULL 이다.
 _SHORT_MERGED = """
 WITH pick AS (
     SELECT *,
            CASE WHEN fill_kind_short_kiwoom.kind IN ('measured', 'src_omitted') THEN 'kiwoom'
-                WHEN fill_kind_short_kis.kind = 'measured' THEN 'kis' END      AS short_src,
+                WHEN fill_kind_short_kis.kind = 'measured'
+                     AND date NOT BETWEEN DATE '2010-05-24' AND DATE '2010-06-04'
+                     THEN 'kis' END                                            AS short_src,
            CASE WHEN fill_kind_lending_kiwoom.kind = 'measured' THEN 'kiwoom'
                 WHEN fill_kind_loan_kis.kind = 'measured' THEN 'kis' END       AS lending_src
     FROM {short_daily}

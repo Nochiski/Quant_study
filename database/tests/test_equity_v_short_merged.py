@@ -98,3 +98,24 @@ def test_둘_다_값이_없으면_키움의_사유를_그대로_두고_출처는
 def test_as_of_뒤의_행은_내지_않는다() -> None:
     con = _connect({"ticker": "A", "date": D1}, {"ticker": "A", "date": D2})
     assert con.execute("SELECT date FROM v_short_merged(?)", [D1]).fetchall() == [(D1,)]
+
+
+def test_KIS_가_앞날_값을_되풀이한_2010년_아홉_거래일은_공매도만_비운다() -> None:
+    """2010-05-24 ~ 06-04. 0 도 되풀이된 0 일 수 있어 함께 비운다. 앞뒤 거래일과 키움 값은 그대로다."""
+    before, first, last, after = (date(2010, 5, 20), date(2010, 5, 24), date(2010, 6, 4),
+                                  date(2010, 6, 7))
+    kis = [{"ticker": "A", "date": d, "kis_vol": v, "kis_val": v * 100, "kis_kind": "measured",
+            "kis_lend": 9, "kis_lend_kind": "measured"}
+           for d, v in ((before, 7), (first, 7), (last, 0), (after, 0))]
+    kiwoom = [{"ticker": "B", "date": d, "kw_vol": 3, "kw_val": 300, "kw_kind": "measured"}
+              for d in (first, last)]
+    con = _connect(*kis, *kiwoom)
+    rows = con.execute("SELECT ticker, date, short_volume_shr, short_value_krw, fill_kind_short.kind, "
+                       "short_src, lending_src FROM v_short_merged(?) ORDER BY ALL", [D2]).fetchall()
+    assert rows == [
+        ("A", before, 7, 700, "measured", "kis", "kis"),
+        ("A", first, None, None, "not_collected", None, "kis"),
+        ("A", last, None, None, "not_collected", None, "kis"),
+        ("A", after, 0, 0, "measured", "kis", "kis"),
+        ("B", first, 3, 300, "measured", "kiwoom", None),
+        ("B", last, 3, 300, "measured", "kiwoom", None)]

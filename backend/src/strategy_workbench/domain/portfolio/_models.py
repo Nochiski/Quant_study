@@ -26,7 +26,7 @@ class ExclusionReason(StrEnum):
     MISSING_RISK = "missing_risk"
     TURNOVER_BUFFER = "turnover_buffer"
     MINIMUM_TRADE = "minimum_trade"
-    # 금지가 없었으면 숏이었을 종목과 이미 숏이던 종목에만 붙는다.
+    # 금지가 없었으면 숏이었을 종목과 이미 숏이던 종목에만 붙는다. 롱으로 뽑힌 종목에는 붙지 않는다.
     SHORT_SALE_BANNED = "short_sale_banned"
 
 

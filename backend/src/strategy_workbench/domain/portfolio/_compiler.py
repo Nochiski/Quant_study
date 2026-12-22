@@ -408,8 +408,8 @@ def _short_sale_warnings(
         )
     if financials:
         sentences.append(
-            f"금융주 공매도만 금지된 {financials}/{len(frames)}회는 금융주를 숏 후보에서 "
-            "뺐습니다. 금융주 명단은 근사입니다."
+            f"금융주 공매도만 금지된 기간의 리밸런싱이 {financials}/{len(frames)}회입니다. "
+            "이때 금융주는 숏 후보에 넣지 않습니다. 금융주 명단은 근사입니다."
         )
     if not sentences:
         return ()
@@ -667,7 +667,9 @@ def _compile_frame(
         held_shorts = {
             security_id for security_id, weight in previous_weights.items() if weight < 0
         }
-        banned_shorts = (unrestricted.short_ids | held_shorts) & short_banned_ids
+        banned_shorts = (
+            (unrestricted.short_ids | held_shorts) & short_banned_ids
+        ) - selection.long_ids
     weight_result = _target_weights(
         spec,
         ranked,
@@ -1293,7 +1295,9 @@ def _target_weights(
             ).items()
         }
     )
-    for security_id in _checkpointed(observations, checkpoint):
+    # 금지로 롱 예산까지 0이면 모두 비운다. 최소 거래로 지킬 이전 비중이 없다.
+    emptied_by_ban = bans_all_shorts(rule) and long_budget == 0
+    for security_id in _checkpointed(() if emptied_by_ban else observations, checkpoint):
         proposed = weights.get(security_id, 0.0)
         previous = previous_weights.get(security_id, 0.0)
         sign_compatible = (security_id in long_ids and previous >= 0) or (

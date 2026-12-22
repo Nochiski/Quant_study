@@ -906,7 +906,7 @@ const ko = {
   "backtest.warning.portfolio.sector_unknown_excluded":
     "섹터를 모르는 종목은 섹터 제약에서 뺐습니다",
   "backtest.warning.portfolio.short_sale_banned":
-    "공매도 금지 기간에는 숏을 담지 않았습니다",
+    "공매도 금지 기간의 숏을 제한했습니다",
   "backtest.warning.benchmark.no_bar_at_start":
     "벤치마크 첫 가격보다 앞선 구간이 있어 전체 구간 벤치마크 비교를 쓸 수 없습니다",
   "backtest.warning.benchmark.suspended_sessions_carried":
@@ -4477,7 +4477,7 @@ export const messages = {
     "backtest.warning.portfolio.sector_unknown_excluded":
       "Securities without a sector were left out of sector constraints",
     "backtest.warning.portfolio.short_sale_banned":
-      "Shorts were not held while short selling was banned",
+      "Shorts were restricted during short-selling bans",
     "backtest.warning.benchmark.no_bar_at_start":
       "Sessions before the benchmark's first price make the full-period benchmark comparison unavailable",
     "backtest.warning.benchmark.suspended_sessions_carried":

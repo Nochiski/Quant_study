@@ -215,6 +215,16 @@ def test_minimum_trade_does_not_keep_longs_above_the_net_exposure() -> None:
     assert sum(_longs(tape.frames[1]).values()) == pytest.approx(0.5)
 
 
+def test_emptied_long_is_not_reported_as_keeping_its_previous_weight() -> None:
+    row = replace(_observation(LAST_OPEN, "900001:1", 1.0), previous_weight=0.3)
+
+    tape = _compile_rows(_spec(count=1, minimum_trade=0.4), (LAST_OPEN, FIRST_BANNED), (row,))
+
+    (decision,) = tape.frames[0].candidates
+    assert tape.frames[0].targets == ()
+    assert ExclusionReason.MINIMUM_TRADE not in decision.exclusion_reasons
+
+
 def test_sector_cap_still_applies_to_the_net_long_book() -> None:
     tape = _compile(_spec(gross=1.5, net=0.5, max_sector=0.3), ACROSS_BAN_START, _ladder())
 
@@ -269,6 +279,35 @@ def test_financial_ban_leaves_financial_longs_alone() -> None:
 
     assert _longs(frame) == pytest.approx({KB_FINANCIAL: 0.5, "900008:1": 0.5})
     assert _banned_ids(frame) == set()
+
+
+def test_financial_ban_does_not_mark_a_held_short_that_turns_long() -> None:
+    day, execution = FINANCIAL_SESSIONS
+    rows = (
+        replace(_observation(day, KB_FINANCIAL, 9.0), previous_weight=-1.0),
+        _observation(day, "900001:1", 1.0),
+    )
+
+    frame = _compile_rows(_spec(count=1), (day, execution), rows).frames[0]
+
+    assert _longs(frame) == pytest.approx({KB_FINANCIAL: 1.0})
+    assert _banned_ids(frame) == set()
+
+
+@pytest.mark.parametrize(
+    "ticker",
+    [
+        "000610",  # 제일화재. 2010년 1월에 폐지됐다.
+        "003545",  # 대신증권우. 명단 회사의 우선주
+        "071057",  # 한국금융지주2우B. 명단 회사의 신형 우선주
+    ],
+)
+def test_financial_ban_covers_delisted_insurer_and_preferred_shares(ticker: str) -> None:
+    scores = {f"{ticker}:1": 0.5, **_ladder()}
+
+    frame = _compile(_spec(), FINANCIAL_SESSIONS, scores).frames[0]
+
+    assert _shorts(frame) == pytest.approx({"900001:1": -0.5, "900002:1": -0.5})
 
 
 def test_buffer_does_not_keep_a_held_financial_short_when_the_short_pool_is_small() -> None:

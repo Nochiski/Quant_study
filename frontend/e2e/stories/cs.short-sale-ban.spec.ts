@@ -156,7 +156,7 @@ test(
       .getByText("Manifest · 데이터 경고 · 재현성 정보", { exact: true })
       .click();
     await expect(
-      manifest.getByText("공매도 금지 기간에는 숏을 담지 않았습니다"),
+      manifest.getByText("공매도 금지 기간의 숏을 제한했습니다"),
     ).toBeVisible();
     await expect(manifest).toContainText(
       /공매도 금지로 숏을 비운 리밸런싱이 \d+\/\d+회입니다/u,

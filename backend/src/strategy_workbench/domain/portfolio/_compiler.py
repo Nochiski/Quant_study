@@ -41,6 +41,7 @@ from ._construction_trace import (
     PortfolioTraceSelection,
     TargetTapeTraceResult,
 )
+from ._krx_short_sale import ShortSaleRule, bans_all_shorts, is_short_banned, short_sale_rule
 from ._models import (
     CandidateDecision,
     CandidateSide,
@@ -257,6 +258,7 @@ def _compile_target_tape(
     # rebalance on, and `PortfolioObservation.previous_weight` seeds only the first (D-002).
     carried: dict[str, float] | None = None
     unknown_sector_frames: list[tuple[date, int]] = []
+    short_sale_frames: list[tuple[TargetFrame, ShortSaleRule]] = []
     frame_count = max(len(prepared_schedule.pairs), 1)
     for frame_index, (signal_as_of, execution_on) in enumerate(
         _checkpointed(prepared_schedule.pairs, checkpoint)
@@ -300,6 +302,7 @@ def _compile_target_tape(
             checkpoint=checkpoint,
         )
         compiled.append(frame)
+        short_sale_frames.append((frame, frame_result.short_sale_rule))
         if selected_ids is not None:
             construction_trace = PortfolioConstructionTrace(
                 signal_as_of=signal_as_of,
@@ -342,7 +345,10 @@ def _compile_target_tape(
             tape_hash=tape_hash,
             frames=frames,
             execution_timing=environment.timing.value,
-            warnings=_sector_unknown_warnings(spec, unknown_sector_frames, len(frames)),
+            warnings=(
+                *_sector_unknown_warnings(spec, unknown_sector_frames, len(frames)),
+                *_short_sale_warnings(short_sale_frames),
+            ),
         ),
         trace=construction_trace,
     )
@@ -376,6 +382,40 @@ def _sector_unknown_warnings(
         f"프레임(signal_as_of): {listed}"
     )
     return (PortfolioWarning(code=PortfolioWarningCode.SECTOR_UNKNOWN_EXCLUDED, message=message),)
+
+
+def _short_sale_warnings(
+    frames: list[tuple[TargetFrame, ShortSaleRule]],
+) -> tuple[PortfolioWarning, ...]:
+    """공매도 금지로 숏을 비우거나 줄인 리밸런싱을 tape 한 건의 경고로 모은다."""
+    emptied = [frame for frame, rule in frames if bans_all_shorts(rule)]
+    index_only = sum(rule is ShortSaleRule.INDEX_MEMBERS_ONLY for _, rule in frames)
+    financials = sum(rule is ShortSaleRule.FINANCIALS_BANNED for _, rule in frames)
+    sentences: list[str] = []
+    if emptied:
+        sentences.append(
+            f"공매도 금지로 숏을 비운 리밸런싱이 {len(emptied)}/{len(frames)}회입니다"
+            f"(execution_on={emptied[0].execution_on}~{emptied[-1].execution_on}). "
+            "이때 롱은 전략의 순 비중까지만 담았습니다."
+        )
+        all_cash = sum(not frame.targets for frame in emptied)
+        if all_cash:
+            sentences.append(f"그중 {all_cash}회는 전부 현금입니다.")
+    if index_only:
+        sentences.append(
+            f"코스피200·코스닥150 종목만 공매도할 수 있던 기간의 {index_only}회도 "
+            "전 종목 금지로 계산했습니다."
+        )
+    if financials:
+        sentences.append(
+            f"금융주 공매도만 금지된 기간의 리밸런싱이 {financials}/{len(frames)}회입니다. "
+            "이때 금융주는 숏 후보에 넣지 않습니다. 금융주 명단은 근사입니다."
+        )
+    if not sentences:
+        return ()
+    return (
+        PortfolioWarning(code=PortfolioWarningCode.SHORT_SALE_BANNED, message=" ".join(sentences)),
+    )
 
 
 def _rebalance_pairs(
@@ -435,6 +475,15 @@ class _FrameCompilation:
     trace_candidates: tuple[PortfolioCandidateTrace, ...] = ()
     # 섹터 제약에서 뺀 종목(이슈 #203). tape 단위 경고로 모은다.
     unknown_sector_ids: tuple[str, ...] = ()
+    # 이 프레임에 적용한 공매도 규칙. 숏이 없는 전략은 언제나 `ALLOWED` 다.
+    short_sale_rule: ShortSaleRule = ShortSaleRule.ALLOWED
+
+
+@dataclass(frozen=True)
+class _SideSelection:
+    long_ids: set[str]
+    short_ids: set[str]
+    buffer_retained: set[str]
 
 
 def _rank_candidates(
@@ -481,14 +530,66 @@ def _short_ranking(
     observations: Mapping[str, PortfolioObservation],
     long_ids: set[str],
     *,
+    short_banned_ids: frozenset[str],
     checkpoint: Callable[[], None],
 ) -> list[CandidateDecision]:
-    ranked = _rank_candidates(spec, decisions, observations, short=True, checkpoint=checkpoint)
+    ranked = [
+        item
+        for item in _rank_candidates(
+            spec, decisions, observations, short=True, checkpoint=checkpoint
+        )
+        if item.security_id not in short_banned_ids
+    ]
     # 보조 방향은 양측에 같아 롱 후보가 숏 순위 앞에도 올 수 있다. 선정·버퍼·비중은
     # 같은 숏 모집단을 읽는다. 미설정 문서의 기존 순위·점수차 비중 계산은 그대로 둔다.
     if spec.portfolio.tie_breaker_factor_id is None:
         return ranked
     return [item for item in _checkpointed(ranked, checkpoint) if item.security_id not in long_ids]
+
+
+def _select_sides(
+    spec: StrategySpec,
+    ranked: list[CandidateDecision],
+    observations: Mapping[str, PortfolioObservation],
+    previous_weights: Mapping[str, float],
+    *,
+    short_banned_ids: frozenset[str],
+    checkpoint: Callable[[], None],
+) -> _SideSelection:
+    """순위와 회전 완충으로 롱·숏 종목을 고른다."""
+    long_count, short_count = _selection_counts(spec, len(ranked))
+    long_ids = {item.security_id for item in ranked[:long_count]}
+    short_ranked = _short_ranking(
+        spec,
+        ranked,
+        observations,
+        long_ids,
+        short_banned_ids=short_banned_ids,
+        checkpoint=checkpoint,
+    )
+    short_ids = (
+        {
+            item.security_id
+            for item in [
+                candidate for candidate in short_ranked if candidate.security_id not in long_ids
+            ][:short_count]
+        }
+        if spec.portfolio.side is PortfolioSide.LONG_SHORT
+        else set()
+    )
+    buffer_retained = _apply_turnover_buffer(
+        spec,
+        ranked,
+        previous_weights,
+        long_ids=long_ids,
+        short_ids=short_ids,
+        long_count=long_count,
+        short_count=short_count,
+        short_ranked=short_ranked,
+        short_banned_ids=short_banned_ids,
+        checkpoint=checkpoint,
+    )
+    return _SideSelection(long_ids, short_ids, buffer_retained)
 
 
 def _compile_frame(
@@ -536,50 +637,60 @@ def _compile_frame(
         replace(decision, rank=rank_by_id.get(decision.security_id))
         for decision in _checkpointed(decisions, checkpoint)
     ]
-    long_count, short_count = _selection_counts(spec, len(ranked))
-    long_ids = {item.security_id for item in ranked[:long_count]}
-    short_ranked = _short_ranking(
-        spec, decisions, observations_by_id, long_ids, checkpoint=checkpoint
-    )
-    short_ids = (
-        {
-            item.security_id
-            for item in [
-                candidate for candidate in short_ranked if candidate.security_id not in long_ids
-            ][:short_count]
-        }
+    rule = (
+        short_sale_rule(execution_on)
         if spec.portfolio.side is PortfolioSide.LONG_SHORT
-        else set()
+        else ShortSaleRule.ALLOWED
     )
-    buffer_retained = _apply_turnover_buffer(
+    short_banned_ids = frozenset(
+        security_id for security_id in observations_by_id if is_short_banned(rule, security_id)
+    )
+    selection = _select_sides(
         spec,
         ranked,
+        observations_by_id,
         previous_weights,
-        long_ids=long_ids,
-        short_ids=short_ids,
-        long_count=long_count,
-        short_count=short_count,
-        short_ranked=short_ranked,
+        short_banned_ids=short_banned_ids,
         checkpoint=checkpoint,
     )
+    # 금지를 알릴 종목은 금지가 없었을 때의 선정을 한 번 더 구해야 안다.
+    banned_shorts: set[str] = set()
+    if short_banned_ids:
+        unrestricted = _select_sides(
+            spec,
+            ranked,
+            observations_by_id,
+            previous_weights,
+            short_banned_ids=frozenset(),
+            checkpoint=checkpoint,
+        )
+        held_shorts = {
+            security_id for security_id, weight in previous_weights.items() if weight < 0
+        }
+        banned_shorts = (
+            (unrestricted.short_ids | held_shorts) & short_banned_ids
+        ) - selection.long_ids
     weight_result = _target_weights(
         spec,
         ranked,
         observations_by_id,
         previous_weights,
-        long_ids=long_ids,
-        short_ids=short_ids,
+        long_ids=selection.long_ids,
+        short_ids=selection.short_ids,
+        rule=rule,
+        short_banned_ids=short_banned_ids,
         checkpoint=checkpoint,
     )
     decisions = [
         _finalize_decision(
             decision,
             previous_weights.get(decision.security_id, 0.0),
-            long_ids,
-            short_ids,
+            selection.long_ids,
+            selection.short_ids,
             weight_result.constrained,
             weight_result.reasons,
-            buffer_retained,
+            selection.buffer_retained,
+            banned_shorts,
         )
         for decision in _checkpointed(decisions, checkpoint)
     ]
@@ -621,6 +732,7 @@ def _compile_frame(
         ),
         trace_candidates=trace_candidates,
         unknown_sector_ids=weight_result.unknown_sector_ids,
+        short_sale_rule=rule,
     )
 
 
@@ -1090,6 +1202,7 @@ def _apply_turnover_buffer(
     long_count: int,
     short_count: int,
     short_ranked: list[CandidateDecision],
+    short_banned_ids: frozenset[str],
     checkpoint: Callable[[], None] = _noop_checkpoint,
 ) -> set[str]:
     retained: set[str] = set()
@@ -1109,6 +1222,7 @@ def _apply_turnover_buffer(
         )
         if (
             previous < 0
+            and candidate.security_id not in short_banned_ids
             and spec.portfolio.side is PortfolioSide.LONG_SHORT
             and from_bottom <= short_count + buffer_count
         ):
@@ -1127,25 +1241,31 @@ def _target_weights(
     *,
     long_ids: set[str],
     short_ids: set[str],
+    rule: ShortSaleRule,
+    short_banned_ids: frozenset[str],
     checkpoint: Callable[[], None] = _noop_checkpoint,
 ) -> _TargetWeightResult:
-    long_budget = (
-        (spec.risk.gross_exposure + spec.risk.net_exposure) / 2
-        if spec.portfolio.side is PortfolioSide.LONG_SHORT
-        else spec.risk.gross_exposure
-    )
-    short_budget = (
-        max((spec.risk.gross_exposure - spec.risk.net_exposure) / 2, 0.0)
-        if spec.portfolio.side is PortfolioSide.LONG_SHORT
-        else 0.0
-    )
+    if spec.portfolio.side is not PortfolioSide.LONG_SHORT:
+        long_budget, short_budget = spec.risk.gross_exposure, 0.0
+    elif bans_all_shorts(rule):
+        long_budget, short_budget = max(spec.risk.net_exposure, 0.0), 0.0
+    else:
+        long_budget = (spec.risk.gross_exposure + spec.risk.net_exposure) / 2
+        short_budget = max((spec.risk.gross_exposure - spec.risk.net_exposure) / 2, 0.0)
     reasons: dict[str, ExclusionReason] = {}
     long_scores = _weight_scores(
         spec, ranked, observations, long_ids, reasons, short=False, checkpoint=checkpoint
     )
     short_scores = _weight_scores(
         spec,
-        _short_ranking(spec, ranked, observations, long_ids, checkpoint=checkpoint),
+        _short_ranking(
+            spec,
+            ranked,
+            observations,
+            long_ids,
+            short_banned_ids=short_banned_ids,
+            checkpoint=checkpoint,
+        ),
         observations,
         short_ids,
         reasons,
@@ -1175,7 +1295,9 @@ def _target_weights(
             ).items()
         }
     )
-    for security_id in _checkpointed(observations, checkpoint):
+    # 금지로 롱 예산까지 0이면 모두 비운다. 최소 거래로 지킬 이전 비중이 없다.
+    emptied_by_ban = bans_all_shorts(rule) and long_budget == 0
+    for security_id in _checkpointed(() if emptied_by_ban else observations, checkpoint):
         proposed = weights.get(security_id, 0.0)
         previous = previous_weights.get(security_id, 0.0)
         sign_compatible = (security_id in long_ids and previous >= 0) or (
@@ -1464,6 +1586,7 @@ def _finalize_decision(
     weights: dict[str, float],
     weight_reasons: dict[str, ExclusionReason],
     buffer_retained: set[str],
+    banned_shorts: set[str],
 ) -> CandidateDecision:
     reasons = list(decision.exclusion_reasons)
     if decision.security_id in buffer_retained:
@@ -1476,7 +1599,9 @@ def _finalize_decision(
         else None
     )
     selected = side is not None and decision.security_id not in weight_reasons
-    if decision.eligible and side is None:
+    if decision.security_id in banned_shorts:
+        reasons.append(ExclusionReason.SHORT_SALE_BANNED)
+    elif decision.eligible and side is None:
         reasons.append(ExclusionReason.OUTSIDE_SELECTION)
     weight_reason = weight_reasons.get(decision.security_id)
     if weight_reason is not None:

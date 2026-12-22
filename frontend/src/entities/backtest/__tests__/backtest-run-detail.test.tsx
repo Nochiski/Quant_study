@@ -268,6 +268,7 @@ describe("run 상세의 데이터 경고", () => {
     "benchmark.delisted_sessions_frozen",
     "benchmark.invalid_bar_sessions_carried",
     "portfolio.sector_unknown_excluded",
+    "portfolio.short_sale_banned",
     "analytics.base_rate_carried_forward",
     "equity.reference_rows_dropped",
     "equity.provisional_rows_dropped",

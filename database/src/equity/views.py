@@ -402,7 +402,8 @@ WHERE rn = 1
     #        있는데, 그 시점 12개월 값은 보고된 연간이 가장 정확하다. 공개일은 창 규칙 그대로다.
     #      · 회계연도가 12개월이 아닌 사업보고서(`short_fy`, 분할 신설 · 결산기 변경)의 자기 TTM 은 손익 · 현금흐름 모두
     #        NULL 이다(N-85) — 창 폭은 분기말 간격이라 첫 분기가 한 달이어도 통과한다. 그 4분기는 바른 3개월 값이라 다음
-    #        해 창에는 그대로 쓴다. 기간 시작일이 없으면 짧다는 증거가 없어 세운다.
+    #        해 창에는 그대로 쓴다. 단 사업보고서가 직전 분기 말 뒤에 시작하면(결산기 변경) 그 누계가 9개월 누계를
+    #        품지 않으므로 현금흐름 4분기를 만들지 않는다. 기간 시작일이 없으면 짧다는 증거가 없어 세운다.
     #      · 현금흐름: 1분기 보고서는 누계 그대로, 나머지는 누계 − 바로 앞 분기 보고서 누계(간격
     #        QUARTER_GAP, 같은 fs_div).
     #      · 분기값의 공개일 = 그 값을 만든 행들의 available_date max(창 밖 행에 기대는 파생 포함) —
@@ -484,7 +485,8 @@ chain AS (
                                                   WHEN '11011' THEN '11014' END
             AND r.p1_fs_div = r.fs_div
             AND date_diff('day', r.p1_period_end, r.period_end)
-                BETWEEN {quarter_gap_min} AND {quarter_gap_max})     AS cf_prev_ok,
+                BETWEEN {quarter_gap_min} AND {quarter_gap_max}
+            AND (r.report_code = '11011' AND r.period_start > r.p1_period_end) IS NOT TRUE) AS cf_prev_ok,
            (r.report_code = '11011'
             AND date_diff('day', r.period_start, r.period_end) + 1
                 NOT BETWEEN {fiscal_year_min} AND {fiscal_year_max}) IS TRUE AS short_fy

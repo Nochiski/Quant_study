@@ -189,6 +189,9 @@ TIER_CAPEX_COMBINED = "e_ppe_combined"
 _BASIS_METRICS: tuple[str, ...] = ("revenue", "capex_ytd")
 
 
+# 비지배지분에 귀속되는 순이익 — 지배순이익 판정에만 쓰고 열로 내지 않는다(N-85, `.sql` 의 `owners_unproven`)
+NCI_CONCEPT = "ProfitLossAttributableToNoncontrollingInterests"
+
 # 회사가 줄에 상대 계정의 ID 를 붙인 원본 오류가 있는 짝(N-85). 계정 ID 로 찾는 tier 는 줄 이름이 상대 계정의
 # 이름이면 받지 않고, 그러면 다음 tier 가 고른다.
 _MISTAGGED_WITH: dict[str, str] = {"op_profit": "revenue", "revenue": "op_profit"}
@@ -483,35 +486,50 @@ def _owners_sign_opposite_sql(owners: str, net_income: str, eps: str) -> str:
             f"AND sign({owners}) = -sign({eps}))")
 
 
-def _owners_sign_blanked(ctx: EquityGateContext) -> dict[str, object]:
-    """부호가 뒤집혀 비운 지배순이익 칸 수(N-85, 기록형) — 산출에는 값이 없으므로 원천 줄로 다시 센다.
+def _owners_sign_split(ctx: EquityGateContext) -> dict[str, object]:
+    """순이익 · 기본EPS 와 부호가 둘 다 반대인 지배순이익의 갈래별 수(N-85, 기록형).
 
-    `n_net_income_owners_sign_blanked` 는 자기 값이 뒤집혀 비운 행, `n_net_income_owners_q4_ytd_sign_blanked` 는
-    지배순이익은 남았는데 같은 해 3분기 보고서의 9개월 누계가 뒤집혀 4분기 파생만 비운 사업보고서 행이다.
+    비운 값은 산출에 없으므로 원천 줄로 다시 센다. `_sign_kept_by_nci` 는 `순이익 = 지배 + 비지배` 가 맞아 남긴
+    수, `_sign_blanked_nci_mismatch` 는 비지배 줄이 있는데 식이 맞지 않아 비운 수, `_sign_blanked_no_nci` 는
+    비지배 줄이 없어 비운 수다. `q4_ytd` 셋은 지배순이익이 남은 사업보고서 행에서 뺄 3분기 9개월 누계의 갈래다.
     """
     v = ctx.out_view
-    concepts = _list_sql(list(FIN_MAP["net_income_owners"]["concept"]))
-    lines = ("(SELECT DISTINCT corp_code, bsns_year, fs_div, rcept_no, thstrm_amount, thstrm_add_amount "
-             "FROM stg_fin WHERE sj_div IN ('IS', 'CIS') AND "
-             f"list_contains({concepts}, regexp_replace(account_id, '{CONCEPT_PREFIX_PATTERN}', '')))")
-    same_report = ("l.corp_code = {o}.corp_code AND l.bsns_year = {o}.bsns_year "
-                   "AND l.fs_div = {o}.fs_div AND l.rcept_no = {o}.rcept_no")
-    own = _owners_sign_opposite_sql("l.thstrm_amount", "o.net_income", "o.eps_basic")
-    ytd = _owners_sign_opposite_sql("l.thstrm_add_amount", "(a.net_income - a.net_income_q4_derived)",
-                                    "(a.eps_basic - a.eps_basic_q4_derived)")
+
+    def lines(concepts: list[str], column: str) -> str:
+        return (f"(SELECT corp_code, bsns_year, fs_div, rcept_no, {column} AS amount FROM stg_fin "
+                f"WHERE sj_div IN ('IS', 'CIS') AND {column} IS NOT NULL AND list_contains("
+                f"{_list_sql(concepts)}, regexp_replace(account_id, '{CONCEPT_PREFIX_PATTERN}', '')))")
+
+    def split(prefix: str, source: str, report: str, column: str, kept_value: str,
+              net_income: str, eps: str) -> dict[str, object]:
+        same_report = " AND ".join(f"{{0}}.{c} = {report}.{c}"
+                                   for c in ("corp_code", "bsns_year", "fs_div", "rcept_no"))
+        owners = lines(list(FIN_MAP["net_income_owners"]["concept"]), column)
+        rows = ctx.con.execute(f"""
+            SELECT branch, count(*) FROM (
+                SELECT DISTINCT o.rcept_no, o.fs_div,
+                       CASE WHEN {kept_value} IS NOT NULL THEN 'kept_by_nci'
+                            WHEN EXISTS (SELECT 1 FROM {lines([NCI_CONCEPT], column)} n
+                                         WHERE {same_report.format("n")})
+                            THEN 'blanked_nci_mismatch' ELSE 'blanked_no_nci' END AS branch
+                FROM {source} JOIN {owners} l ON {same_report.format("l")}
+                WHERE {_owners_sign_opposite_sql("l.amount", net_income, eps)}
+                  AND ({kept_value} IS NULL OR {kept_value} = l.amount))
+            GROUP BY branch""").fetchall()
+        counts = {str(b): int(n) for b, n in rows}
+        return {f"{prefix}_sign_{b}": counts.get(b, 0)
+                for b in ("kept_by_nci", "blanked_nci_mismatch", "blanked_no_nci")}
+
     return {
-        "n_net_income_owners_sign_blanked": _n(
-            ctx, f'SELECT count(*) FROM (SELECT DISTINCT o.rcept_no, o.fs_div FROM "{v}" o '
-                 f"JOIN {lines} l ON {same_report.format(o='o')} "
-                 f"WHERE o.net_income_owners IS NULL AND {own})"),
-        "n_net_income_owners_q4_ytd_sign_blanked": _n(
-            ctx, f'SELECT count(*) FROM (SELECT DISTINCT a.rcept_no, a.fs_div FROM "{v}" a '
-                 f'JOIN "{v}" q ON q.corp_code = a.corp_code AND q.fs_div = a.fs_div '
-                 "AND q.report_code = '11014' "
-                 "AND q.period_end = last_day(a.period_end - INTERVAL 3 MONTH) "
-                 f"JOIN {lines} l ON {same_report.format(o='q')} "
-                 "WHERE a.report_code = '11011' AND a.net_income_owners IS NOT NULL "
-                 f"AND a.net_income_owners_q4_derived IS NULL AND {ytd})"),
+        **split("n_net_income_owners", f'"{v}" o', "o", "thstrm_amount", "o.net_income_owners",
+                "o.net_income", "o.eps_basic"),
+        **split("n_net_income_owners_q4_ytd",
+                f"(SELECT * FROM \"{v}\" WHERE report_code = '11011' "
+                f'AND net_income_owners IS NOT NULL) o JOIN "{v}" q ON q.corp_code = o.corp_code '
+                "AND q.fs_div = o.fs_div AND q.report_code = '11014' "
+                "AND q.period_end = last_day(o.period_end - INTERVAL 3 MONTH)", "q",
+                "thstrm_add_amount", "(o.net_income_owners - o.net_income_owners_q4_derived)",
+                "(o.net_income - o.net_income_q4_derived)", "(o.eps_basic - o.eps_basic_q4_derived)"),
     }
 
 
@@ -663,7 +681,7 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
                  "- CAST(total_equity AS DOUBLE)) "
                  f"> {_BS_IDENTITY_GAP_RATIO} * CAST(total_asset AS DOUBLE)"),
         # **기록형**(N-85). 원본 태그 · 부호 오류와 짧은 회계연도의 크기.
-        **_owners_sign_blanked(ctx),
+        **_owners_sign_split(ctx),
         "n_op_profit_eq_revenue": _n(
             ctx, f'SELECT count(*) FROM "{v}" WHERE op_profit = revenue AND revenue <> 0'),
         "n_interest_expense_negative": _n(

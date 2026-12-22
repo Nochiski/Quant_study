@@ -411,6 +411,24 @@ def test_짧은_회계연도_다음_해_분기_TTM_은_그대로_선다() -> Non
         30 + 30 + 30 + 31, 30 + 30 + 31 + 32, 30 + 31 + 32 + 33]
 
 
+def test_9개월_누계를_품지_않는_사업보고서는_현금흐름_4분기를_만들지_않는다() -> None:
+    """법인 00125150 의 2020 모양 — 1~3분기 보고서 뒤 두 달짜리 사업보고서(11-01~12-31)가 왔다. 그 누계에서
+    9개월 누계를 빼면 4분기가 아니므로 그 분기를 품은 다음 해 1~3분기 TTM 도 비고, 다음 사업보고서부터 선다."""
+    old, new, following = date(2020, 1, 1), date(2020, 11, 1), date(2021, 1, 1)
+    con = _connect([
+        _fin("S8", date(2020, 3, 31), date(2020, 5, 15), cf_ytd=10, period_start=old),
+        _fin("S8", date(2020, 6, 30), date(2020, 8, 14), cf_ytd=25, period_start=old),
+        _fin("S8", date(2020, 9, 30), date(2020, 11, 16), cf_ytd=39, period_start=old),
+        _fin("S8", date(2020, 12, 31), date(2021, 3, 23), cf_ytd=-23, period_start=new),
+        _fin("S8", date(2021, 3, 31), date(2021, 5, 17), cf_ytd=30, period_start=following),
+        _fin("S8", date(2021, 6, 30), date(2021, 8, 17), cf_ytd=50, period_start=following),
+        _fin("S8", date(2021, 9, 30), date(2021, 11, 15), cf_ytd=70, period_start=following),
+        _fin("S8", date(2021, 12, 31), date(2022, 3, 23), cf_ytd=95, period_start=following)])
+    ends = (date(2020, 12, 31), date(2021, 3, 31), date(2021, 6, 30), date(2021, 9, 30))
+    assert [_ttm(con, "S8", e, "ttm_cf_operating") for e in ends] == [None] * 4
+    assert _ttm(con, "S8", date(2021, 12, 31), "ttm_cf_operating") == 95
+
+
 @pytest.mark.parametrize("period_start", [None, date(2022, 1, 1)], ids=["시작일_없음", "12개월"])
 def test_기간_시작일이_없는_사업보고서는_지금처럼_연간_값을_세운다(period_start: date | None) -> None:
     """시작일이 없으면 짧은 해라는 증거가 없다(266690 의 2025 — 네 분기 합이 연간과 같은 12개월)."""

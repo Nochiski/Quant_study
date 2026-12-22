@@ -726,6 +726,41 @@ wide_acct AS (
      AND a.reprt_code = g.reprt_code AND a.fs_div = g.fs_div AND a.rp = g.rp
     GROUP BY g.corp_code, g.bsns_year, g.reprt_code, g.fs_div, g.rp
 ),
+owners_unproven AS (
+    -- 비울 지배순이익(N-85) — 순이익 · 기본EPS 와 부호가 둘 다 반대인데 같은 보고서의 비지배 순이익으로도 설명되지
+    -- 않는 값. 비지배 몫이 크면 부호는 정상으로 갈리므로 `순이익 = 지배 + 비지배` 가 맞으면 여기 들지 않는다. 비지배
+    -- 줄이 없으면 확인할 길이 없어 든다. axis 'own' = 3개월(연간) 값, 'ytd' = 연초 누계 — 둘은 따로 틀린다.
+    -- 허용 차이는 세 값의 공통 표시 단위(원 · 천원 · 백만원) 하나다: 셋을 저마다 반올림한 오차는 1.5단위 이하이고
+    -- 차이는 단위의 배수다.
+    SELECT x.corp_code, x.bsns_year, x.reprt_code, x.fs_div, x.rp, x.axis
+    FROM (SELECT corp_code, bsns_year, reprt_code, fs_div, rp, s.axis,
+                 max(CASE s.axis WHEN 'own' THEN v ELSE v_ytd END)
+                     FILTER (WHERE metric = 'net_income_owners')           AS owners,
+                 max(CASE s.axis WHEN 'own' THEN v ELSE v_ytd END)
+                     FILTER (WHERE metric = 'net_income')                  AS net_income,
+                 max(CASE s.axis WHEN 'own' THEN v ELSE v_ytd END)
+                     FILTER (WHERE metric = 'eps_basic')                   AS eps
+          FROM val
+          CROSS JOIN (VALUES ('own'), ('ytd')) s(axis)
+          WHERE metric IN ('net_income_owners', 'net_income', 'eps_basic')
+          GROUP BY corp_code, bsns_year, reprt_code, fs_div, rp, s.axis) x
+    LEFT JOIN (SELECT corp_code, bsns_year, reprt_code, fs_div, rp, thstrm_amount, thstrm_add_amount
+               FROM fin
+               WHERE sj_div IN ('IS', 'CIS')
+                 AND concept = 'ProfitLossAttributableToNoncontrollingInterests') n
+      ON n.corp_code = x.corp_code AND n.bsns_year = x.bsns_year
+     AND n.reprt_code = x.reprt_code AND n.fs_div = x.fs_div AND n.rp = x.rp
+    CROSS JOIN LATERAL (SELECT CASE x.axis WHEN 'own' THEN n.thstrm_amount
+                                           ELSE n.thstrm_add_amount END AS nci) c
+    WHERE x.owners <> 0 AND sign(x.owners) = -sign(x.net_income) AND sign(x.owners) = -sign(x.eps)
+    GROUP BY x.corp_code, x.bsns_year, x.reprt_code, x.fs_div, x.rp, x.axis
+    HAVING NOT coalesce(bool_or(
+        abs(x.net_income - x.owners - c.nci)
+        <= CASE WHEN x.net_income % 1000000 = 0 AND x.owners % 1000000 = 0 AND c.nci % 1000000 = 0
+                THEN 1000000
+                WHEN x.net_income % 1000 = 0 AND x.owners % 1000 = 0 AND c.nci % 1000 = 0
+                THEN 1000 ELSE 1 END), FALSE)
+),
 capex_zero AS (
     -- **유형자산 취득 줄이 없는 그룹**(F-A3) — 값 있는 PPE 취득 줄이 하나도 없는 현금흐름표.
     -- 현금흐름표는 그 기간의 현금흐름을 **다 적는 표**다. 리스·무형자산·소프트웨어·금융자산
@@ -764,13 +799,10 @@ wide AS (
     -- 뒤집어 쓴다: 영업·투자 소계가 둘 다 없으면 현금흐름표를 읽은 적이 없고
     -- (`no_cf_statement`), 있으면 표는 있었는데 못 잡은 것이다(`unmapped`). 매출은 같은 자리를
     -- `req`(IS·CIS 행이 있는 그룹)가 맡는다 — 행이 없으면 `no_is_statement`, 있으면 `unmapped`.
-    -- 지배순이익의 부호가 순이익 · 기본EPS 와 둘 다 반대면 원본 XBRL 의 부호 오류라 비운다(N-85). 이름 줄로 대신하지
-    -- 않는다 — 포괄손익의 지배주주 몫과 이름이 같다(fin_map 규칙 4).
+    -- `owners_unproven` 의 지배순이익은 비운다. 이름 줄로 대신하지 않는다 — 포괄손익의 지배주주 몫과 이름이
+    -- 같다(fin_map 규칙 4).
     SELECT w.* REPLACE (
-             CASE WHEN w.net_income_owners <> 0
-                       AND sign(w.net_income_owners) = -sign(w.net_income)
-                       AND sign(w.net_income_owners) = -sign(w.eps_basic)
-                  THEN NULL ELSE w.net_income_owners END        AS net_income_owners,
+             CASE WHEN u.corp_code IS NULL THEN w.net_income_owners END AS net_income_owners,
              CASE WHEN w.revenue_basis IS NOT NULL THEN w.revenue_basis
                   WHEN r.corp_code IS NOT NULL     THEN 'unmapped'
                   ELSE 'no_is_statement' END                    AS revenue_basis,
@@ -791,6 +823,9 @@ wide AS (
     LEFT JOIN req r
       ON r.corp_code = w.corp_code AND r.bsns_year = w.bsns_year
      AND r.reprt_code = w.reprt_code AND r.fs_div = w.fs_div AND r.rp = w.rp
+    LEFT JOIN owners_unproven u
+      ON u.corp_code = w.corp_code AND u.bsns_year = w.bsns_year
+     AND u.reprt_code = w.reprt_code AND u.fs_div = w.fs_div AND u.rp = w.rp AND u.axis = 'own'
 ),
 basis_prev AS (
     -- 직전 회계연도(`bsns_year` − 1) 의 같은 `report_code`·`fs_div` 행이 어떤 매출 기준으로
@@ -815,18 +850,6 @@ basis_prev AS (
     WHERE j.pre_reject IS NULL AND (d.n_grain = 1 OR d.keep_year = j.bsns_year)
     GROUP BY j.corp_code, TRY_CAST(j.bsns_year AS INTEGER), j.report_code, j.fs_div
 ),
-owners_ytd_flipped AS (
-    -- 3분기 보고서의 지배순이익 9개월 누계가 순이익 · 기본EPS 누계와 둘 다 반대 부호인 회계연도(N-85) — `wide` 의
-    -- 판정을 누계에 적용한 것이다. 3개월 값의 부호와는 따로 틀린다(3개월만 뒤집힌 해의 누계는 대개 바르다).
-    SELECT corp_code, bsns_year, fs_div, rp
-    FROM (SELECT corp_code, bsns_year, fs_div, rp,
-                 max(ytd_9m) FILTER (WHERE metric = 'net_income_owners') AS owners,
-                 max(ytd_9m) FILTER (WHERE metric = 'net_income')        AS net_income,
-                 max(ytd_9m) FILTER (WHERE metric = 'eps_basic')         AS eps
-          FROM q4src
-          GROUP BY corp_code, bsns_year, fs_div, rp)
-    WHERE owners <> 0 AND sign(owners) = -sign(net_income) AND sign(owners) = -sign(eps)
-),
 q4gate AS (
     -- 성립한 4분기(구성 넷)마다 손익 4분기 묶음의 라벨 하나(e1.32.0 연구 DB S1-d, `q4_derived_basis`).
     --   revenue_basis_mismatch — 연간과 3분기의 매출 기준(`revenue_basis`)이 다르다: 두 매출의 차는 4분기 매출이
@@ -841,8 +864,8 @@ q4gate AS (
            CASE WHEN wa.revenue_basis IS DISTINCT FROM w3.revenue_basis THEN 'revenue_basis_mismatch'
                 WHEN r.v < 0                                          THEN 'negative_revenue'
                 ELSE 'ytd_9m' END                                AS basis,
-           -- 연간 값이 비었거나(부호 오류) 뺄 누계가 뒤집혔으면 지배순이익 4분기는 틀린 차다(N-85)
-           wa.net_income_owners IS NOT NULL AND o.corp_code IS NULL AS owners_ok
+           -- 연간 값을 비웠거나 뺄 누계를 믿을 수 없으면 지배순이익 4분기도 비운다(N-85)
+           wa.net_income_owners IS NOT NULL AND u.corp_code IS NULL AS owners_ok
     FROM q4meta m
     JOIN q4member t
       ON t.corp_code = m.corp_code AND t.bsns_year = m.bsns_year AND t.fs_div = m.fs_div
@@ -856,9 +879,9 @@ q4gate AS (
     LEFT JOIN q4 r
       ON r.corp_code = m.corp_code AND r.bsns_year = m.bsns_year AND r.fs_div = m.fs_div
      AND r.rp = m.rp AND r.metric = 'revenue'
-    LEFT JOIN owners_ytd_flipped o
-      ON o.corp_code = m.corp_code AND o.bsns_year = m.bsns_year AND o.fs_div = m.fs_div
-     AND o.rp = m.rp
+    LEFT JOIN owners_unproven u
+      ON u.corp_code = t.corp_code AND u.bsns_year = t.m_bsns_year
+     AND u.reprt_code = t.m_reprt_code AND u.fs_div = t.fs_div AND u.rp = t.m_rp AND u.axis = 'ytd'
     WHERE m.n_rows = 1 + (SELECT count(*) FROM _qcode)
 ),
 q4ok AS (

@@ -189,7 +189,7 @@ def test_default_paths_follow_ql_home(world: World, tmp_path: Path, monkeypatch:
     (home / "data" / "raw").mkdir(parents=True)
     make_krx_ledger(home / "data" / "raw" / "krx.db", ok=[DAY])
     monkeypatch.setenv("QL_HOME", str(home))
-    assert collect.main(["--source", "krx", "--only", "idx/*"], clock=clock()) == 0
+    assert collect.main(["--source", "krx", "--only", "idx/*", "--backfill", "--from", DAY], clock=clock()) == 0
     con = store.open_for_plan(home / "data" / "raw" / "macro.db")
     try:
         assert con.execute("SELECT count(*) FROM krx_drv_drvprod_dd_trd").fetchone()[0] == len(idx_rows())

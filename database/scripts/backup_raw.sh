@@ -66,6 +66,11 @@ if [ -z "$FAILED" ]; then
       FAILED="$FAILED $name(원본없음)"
       continue
     fi
+    if [ "$name" = macro ] && [ ! -s "$SRC" ]; then   # 빈 파일도 integrity_check 는 ok 다
+      echo "  $name: 0바이트 ($SRC)"
+      FAILED="$FAILED $name(0바이트)"
+      continue
+    fi
     if [ -n "$DRY" ]; then
       echo "  DRY: sqlite3 $SRC \".backup '$DST'\" ($(du -m "$SRC" | cut -f1) MB)"
       OK_LIST="$OK_LIST $name"

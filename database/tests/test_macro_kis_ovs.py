@@ -165,6 +165,22 @@ def test_a_code_whose_last_date_stands_still_is_a_failure(
     assert [d for d, _, _ in _stored(con, series)] == weekdays("20261105", last)      # 받은 행은 남긴다
 
 
+def test_a_standing_still_or_empty_code_is_logged_without_touching_budget_or_backfill_marks(
+        con: sqlite3.Connection, server: KisServer, now) -> None:
+    server.values = {SPX: {"20261106": "1.00"}}                   # 14일 전에 멈춤, US10Y 는 행이 없다
+    tally = _run(con, now, [SPX, US10Y])
+    why = con.execute("SELECT series, status, n_calls, n_rows, n_new, note FROM ingest_log WHERE status<>'ok' "
+                      "ORDER BY series").fetchall()
+    assert [r[:5] for r in why] == [(US10Y, "no_data", 0, 0, 0), (SPX, "stale", 0, 0, 0)]
+    assert "20261106" in why[1][5]
+    assert store.calls_today(con, "kis_ovs", now()) == tally.n_calls == len(server.seen)
+
+    server.values = {s: {"20261119": "2.00"} for s in (SPX, US10Y)}
+    assert _run(con, now, [SPX, US10Y]).clean                      # 앞 실행의 실패 기록이 다음 판정을 바꾸지 않는다
+    assert _stored(con, SPX) == [("20261106", "1.00", 1), ("20261119", "2.00", 0)]
+    assert _stored(con, US10Y) == [("20261119", "2.00", 0)]
+
+
 def test_a_backfill_of_an_old_range_is_not_judged_as_standing_still(con: sqlite3.Connection, server: KisServer,
                                                                     now) -> None:
     server.values = {SPX: {d: "1.00" for d in weekdays("20260105", "20260116")}}

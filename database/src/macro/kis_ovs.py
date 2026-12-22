@@ -124,6 +124,10 @@ def run(con: sqlite3.Connection, ctx: store.RunContext, *, frm: str | None, to: 
             status, note = "no_data", f"{d1}~{d2} 에 행이 없다"
         if status == "ok" and not ctx.backfill and newest < _days_before(d2, code.stale_days):
             status, note = "stale", f"마지막 날짜 {newest} 가 {d2} 보다 {code.stale_days}일 넘게 앞이다"
+        if status in ("no_data", "stale"):      # 쪽 기록은 모두 ok 다 — 경고가 가리키는 ingest_log 에 이유를 남긴다
+            with con:
+                store.log(con, ctx, source=SOURCE, series=code.series, req_from=d1, req_to=d2, n_calls=0, n_rows=0,
+                          n_new=0, status=status, backfill=backfill, note=note)
         if status == "ok":
             tally.ok += 1
             continue

@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+from macro import collect
+from macro_fake import clock, make_krx_ledger
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "backup_raw.sh"
 LEDGERS = {"krx", "kiwoom", "kis", "dart", "wisereport", "wiseindex", "daily_run", "postclose"}
@@ -87,6 +89,28 @@ def test_a_macro_file_that_disappeared_fails_and_keeps_the_set_that_still_has_it
     r = _run(home)
     assert (r.rc, r.copied, r.sets) == (2, LEDGERS, {OLD, NEW})
     assert r.notify == ["crit|backup_raw 실패: macro(원본없음)"]
+
+
+@pytest.mark.parametrize(("emptied", "reason"), [(False, "원본없음"), (True, "0바이트")])
+def test_a_live_run_after_macro_was_lost_does_not_let_the_backup_drop_the_last_good_set(
+        home: Path, monkeypatch: pytest.MonkeyPatch, emptied: bool, reason: str) -> None:
+    """온전한 백업 → 원본이 사라짐(또는 0바이트) → 실시간 실행 → 토요일 백업. 실시간 실행이 새 파일을 만들면 백업이 성공으로
+    끝나 마지막 온전한 세트를 지운다(#759 리뷰 중-1)."""
+    raw = home / "quant-ledger" / "data" / "raw"
+    _make_db(home / "backups" / "quant-ledger" / OLD / "macro.db")
+    if emptied:
+        (raw / "macro.db").touch()
+    make_krx_ledger(raw / "krx.db", ok=[])                         # 거래일이 없어 외부 호출도 없다
+    secrets = home / "fake.env"
+    secrets.write_text("KRX_API_KEY=krx\nKRX_ID=id\nKRX_PW=pw\n", encoding="utf-8")
+    monkeypatch.setenv("QL_ENV", str(secrets))
+    monkeypatch.setenv("QL_HOME", str(home / "quant-ledger"))
+    live_rc = collect.main(["--source", "krx"], clock=clock())
+
+    r = _run(home)
+    assert (r.rc, r.copied, r.sets) == (2, LEDGERS, {OLD, NEW})
+    assert r.notify == [f"crit|backup_raw 실패: macro({reason})"]
+    assert live_rc == 1                                            # 래퍼가 warn 으로 알린다
 
 
 def test_a_broken_macro_file_does_not_stop_the_other_ledgers(home: Path) -> None:

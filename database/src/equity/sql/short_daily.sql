@@ -95,20 +95,20 @@ shard AS (
     WHERE src_api = 'ka10014'
     GROUP BY ticker
 ),
-kw_late AS (
-    -- 샤드 창 뒤(또는 샤드가 없는 종목)의 키움 공매도 줄 — 매일 받기가 넣은 줄이다
-    SELECT k.ticker, k.date, k.observed_date,
-           row_number() OVER (PARTITION BY k.ticker ORDER BY k.date) AS rn
-    FROM kw k LEFT JOIN shard sh ON sh.ticker = k.ticker
-    WHERE sh.ticker IS NULL OR k.date > sh.req_end
+kw_seq AS (
+    -- 키움 공매도 줄에 종목 안 순번을 붙인다. 샤드 창 안 줄도 센다 — 빼면 받다 만 샤드에서 응답이 끊긴
+    -- 자리를 못 본다
+    SELECT ticker, date, observed_date,
+           row_number() OVER (PARTITION BY ticker ORDER BY date) AS rn
+    FROM kw
 ),
 kw_reach AS (
     -- 그 줄을 처음 실은 응답이 줄보다 더 과거까지 닿았나: 줄 ~ 수집일의 줄 수가 상한보다 적다
     SELECT r.ticker, r.date,
            o.rn - r.rn + 1 < (SELECT max(cap) FROM stg_shards_kiwoom WHERE src_api = 'ka10014')
                AS reaches_back
-    FROM kw_late r
-    ASOF JOIN kw_late o ON o.ticker = r.ticker AND r.observed_date >= o.date
+    FROM kw_seq r
+    ASOF JOIN kw_seq o ON o.ticker = r.ticker AND r.observed_date >= o.date
 ),
 shard_lend AS (
     -- 같은 규약의 대차 샤드(ka20068). `shard` 와 한 CTE 로 묶어 `src_api` 로 가르지 않는 이유는

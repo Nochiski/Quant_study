@@ -688,6 +688,26 @@ def test_상한까지_찬_응답은_그_앞_날을_덮었다고_보지_않는다
         "measured:none", "src_omitted:later_row", "measured:none"]
 
 
+def test_받다_만_샤드의_창_안_줄도_상한에_센다(tmp_path: Path, make_stage_tree) -> None:
+    """`partial` 샤드는 창을 다 덮었다는 증거가 아니다. 창 안 줄까지 세야 창 뒤 줄을 실은 응답이
+    어디서 끊겼는지 안다 — 빼고 세면 응답이 닿지 못한 첫 날이 0 이 된다."""
+    r = _synthetic(tmp_path, make_stage_tree,
+                   kw_rows=[_seen("A00001", SD[i], SD[5]) for i in (1, 2, 3, 5)],
+                   kw_shards=[_shard("A00001", SD[3], "partial"), _shard("B00002", SD[5], "empty")])
+    assert r.ok, _fails(r)
+    assert _short_kinds(r, "A00001") == [
+        "not_collected:none", "measured:none", "measured:none", "measured:none",
+        "src_omitted:later_row", "measured:none"]
+
+
+def test_샤드가_empty면_뒤_줄이_있어도_0이_아니다(tmp_path: Path, make_stage_tree) -> None:
+    r = _synthetic(tmp_path, make_stage_tree, kw_rows=[_seen("B00002", SD[5], SD[5])],
+                   kw_shards=[_shard("B00002", SD[3], "empty")])
+    assert r.ok, _fails(r)
+    assert _short_kinds(r, "B00002") == ["empty_response:shard_empty"] * 4 + [
+        "src_omitted:later_row", "measured:none"]
+
+
 def test_ETF와_폐지상태는_격자_밖이다(syn: build.BuildResult) -> None:
     assert syn.out_dir is not None
     assert dict(_query(syn.out_dir, "SELECT ticker, count(*) FROM o GROUP BY 1")) == {

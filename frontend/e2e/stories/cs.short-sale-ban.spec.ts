@@ -1,5 +1,5 @@
 /**
- * 김철수의 스토리 e2e — 공매도 금지 기간에 롱숏 전략의 숏이 비는 것과 그 이유를 본다(US-CS-19).
+ * 김철수의 스토리 e2e — 공매도 금지 기간에 롱숏 전략의 숏이 비는 것과 그 이유를 본다(US-CS-20).
  *
  * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/cs.md`다. 어느 날이 금지인지는 backend
  * `_krx_short_sale.py` 가 정한다. 여기서는 금지 첫날(2020-03-16) 앞뒤의 화면만 본다.
@@ -76,12 +76,12 @@ const traceOn = async (page: Page, asOf: string) => {
 };
 
 test(
-  "US-CS-19 공매도 금지 첫날부터 숏 후보에 공매도 금지 사유가 보이고 백테스트 결과가 비운 횟수를 알린다",
-  { tag: ["@story", "@US-CS-19"] },
+  "US-CS-20 공매도 금지 첫날부터 숏 후보에 공매도 금지 사유가 보이고 백테스트 결과가 비운 횟수를 알린다",
+  { tag: ["@story", "@US-CS-20"] },
   async ({ page }) => {
     test.setTimeout(180_000);
     await openEditor(page, "/research/strategies/new");
-    await replaceSource(page, longShort("US-CS-19 롱숏 추적"));
+    await replaceSource(page, longShort("US-CS-20 롱숏 추적"));
     await expectPhase(page, "검증 통과");
     await fillRunEnvironment(page, {}, ENVIRONMENT);
     await openTraceWorkspace(page);
@@ -109,7 +109,7 @@ test(
           client: apiClient,
           body: {
             format: "yaml",
-            source: longShort(`US-CS-19 롱숏 실행 ${Date.now()}`),
+            source: longShort(`US-CS-20 롱숏 실행 ${Date.now()}`),
           },
         })
       ).data,

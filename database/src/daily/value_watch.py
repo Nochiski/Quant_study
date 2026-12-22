@@ -5,8 +5,8 @@
 `_engine/strategy_workbench` 이고 부르는 길은 계약 검사와 같은 `equity.contract.load_adapter` 다. 칸 목록도 어댑터가 준다.
 
 기준은 하루 5% 이상 감소 하나다(2024-01 ~ 2026-11 실측 — 근거와 울렸을 날은 N-99). 늘어난 날과 새로 생긴 칸은 조용하다.
-원천을 읽을 수 없어 어댑터가 뺀 칸은 0 으로 본다. 앞 거래일 기록이 없으면 그보다 앞의 가장 가까운 기록과 견주고, 기록이
-하나도 없으면 적기만 한다.
+원천을 읽을 수 없어 어댑터가 뺀 칸은 0 으로 본다. 앞 거래일 기록이 없거나 깨졌으면 그보다 앞의 가장 가까운 기록과 견주고,
+읽을 기록이 하나도 없으면 적기만 한다. 알림을 보내지 못한 날은 기록을 쓰지 않아 다음 날 줄기 전 기록과 견줘 다시 알린다.
 
 쓰는 것은 `logs/value_watch/<D>.json` 과 `scripts/notify.sh` 한 번뿐이다. 원장은 읽기만 한다. 아침 체인(`daily_build.sh`)의
 맨 끝에서 돌고, 상한 시간을 넘으면 스스로 죽는다. 실패는 rc 로만 알리고 warn 은 체인이 남긴다.
@@ -121,18 +121,27 @@ def write_record(out: Path, day: dt.date, fields: Mapping[str, Field], *, notifi
     os.replace(tmp, _path(out, day))
 
 
-def _read(path: Path) -> tuple[dict[str, Field], bool]:
-    body = json.loads(path.read_text(encoding="utf-8"))
-    return {k: Field(v["label"], v["n"]) for k, v in body["fields"].items()}, body["notified"]
+def _read(path: Path) -> tuple[dict[str, Field], bool] | None:
+    """기록 하나(칸별 수, 알렸나). 못 읽는 파일이면 까닭을 찍고 None."""
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+        return {k: Field(v["label"], int(v["n"])) for k, v in body["fields"].items()}, bool(body["notified"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"  ! 못 읽는 기록을 건너뛴다 — {path.name}: {type(e).__name__}: {e}")
+        return None
 
 
 def _previous(out: Path, day: dt.date) -> tuple[dt.date, dict[str, Field]] | None:
-    """`day` 보다 앞의 가장 가까운 기록."""
-    names = sorted(p.stem for p in out.glob("*.json") if p.stem < f"{day:%Y%m%d}")
-    if not names:
-        return None
-    before = dt.datetime.strptime(names[-1], "%Y%m%d").date()
-    return before, _read(_path(out, before))[0]
+    """`day` 보다 앞의 가장 가까운, 읽을 수 있는 기록."""
+    for path in sorted(out.glob("*.json"), reverse=True):
+        try:
+            before = dt.datetime.strptime(path.stem, "%Y%m%d").date()
+        except ValueError as e:
+            print(f"  ! 이름이 날짜가 아닌 기록을 건너뛴다 — {path.name}: {e}")
+            continue
+        if before < day and (record := _read(path)) is not None:
+            return before, record[0]
+    return None
 
 
 def watch(home: Path, engine_src: Path, day: dt.date, *, board_ok: bool, dry_run: bool) -> None:
@@ -143,17 +152,17 @@ def watch(home: Path, engine_src: Path, day: dt.date, *, board_ok: bool, dry_run
     drops = find_drops(previous[1], fields, fields.unavailable) if previous else []
     print(f"칸 {len(fields)}개를 셌다 — date={day} 앞 기록={previous[0] if previous else '없음'} "
           f"크게 준 칸={len(drops)} {time.monotonic() - started:.1f}초")
-    notified = _path(out, day).exists() and _read(_path(out, day))[1]
+    today = _read(_path(out, day)) if _path(out, day).exists() else None
+    notified = today is not None and today[1]
+    if previous is not None and drops:
+        title, body = message(previous[0], day, drops, board_ok=board_ok)
+        print(f"{title}\n{body}")
+        if not dry_run and not notified:
+            # 기록보다 먼저 보낸다 — 줄어든 수를 먼저 적으면 발송이 실패한 날의 감소를 다음 날 다시 알리지 못한다
+            subprocess.run([str(home / NOTIFY), "crit", title, body], cwd=home, check=True)
+            notified = True
     if not dry_run:
         write_record(out, day, fields, notified=notified)
-    if previous is None or not drops:
-        return
-    title, body = message(previous[0], day, drops, board_ok=board_ok)
-    print(f"{title}\n{body}")
-    if dry_run or notified:
-        return
-    subprocess.run([str(home / NOTIFY), "crit", title, body], cwd=home, check=True)
-    write_record(out, day, fields, notified=True)
 
 
 def main(argv: list[str] | None = None) -> int:

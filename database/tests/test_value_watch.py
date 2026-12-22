@@ -113,6 +113,7 @@ def _fields(**counts: int) -> dict[str, vw.Field]:
     (1170, 966, True),       # 11-16
     (966, 707, True),        # 11-17
     (100, 95, True),         # 꼭 5%
+    (100, 96, False),
     (1252, 1233, False),     # 11-12 — 1.5%
     (2076, 2664, False),     # 비던 칸이 채워진 날
     (500, 500, False),
@@ -205,15 +206,68 @@ def test_원장_표_하나가_없으면_그_표의_칸이_알림에_한글_이�
 
 
 @pytest.mark.usefixtures("once")
-def test_알림을_보내지_못하면_실패로_끝나고_다시_돌리면_보낸다(home: Path, counted: vw.LedgerFields) -> None:
-    _previous(home, counted, {"price.close": 100})
+@pytest.mark.parametrize(("name", "content"), [
+    (f"{_ymd(PREV)}.json", '{"date": "2024'),                                  # 쓰다 만 파일
+    (f"{_ymd(PREV)}.json", "[]"),
+    (f"{_ymd(PREV)}.json", '{"notified": false, "fields": {"price.close": {"label": "종가"}}}'),
+    (f"{_ymd(PREV)} 2.json", "{}"),                                            # 복사본 이름
+    ("memo.json", "{}"),
+])
+def test_못_읽는_기록은_건너뛰고_그_앞_기록과_견준다(home: Path, counted: vw.LedgerFields, name: str, content: str,
+                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    _previous(home, counted, {"price.close": 100}, SESSIONS[-3])
+    (home / vw.OUT_DIR / name).write_text(content, encoding="utf-8")
+    assert _run(home) == 0
+    [(_, _, body)] = _sent(home)
+    assert f"{SESSIONS[-3].month}월 {SESSIONS[-3].day}일" in body
+    assert name in capsys.readouterr().out
+    assert _record(home, D)["notified"] is True
+
+
+@pytest.mark.usefixtures("once")
+def test_그날_기록이_깨졌으면_다시_쓴다(home: Path, counted: vw.LedgerFields) -> None:
+    _previous(home, counted, {})
+    (home / vw.OUT_DIR / f"{_ymd(D)}.json").write_text("{", encoding="utf-8")
+    assert _run(home) == 0
+    assert _record(home, D)["notified"] is False
+
+
+def _break_notify(home: Path) -> str:
     notify = home / "scripts/notify.sh"
     good = notify.read_text(encoding="utf-8")
     notify.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
-    assert _run(home) == 1
-    assert _record(home, D)["notified"] is False
-    notify.write_text(good, encoding="utf-8")
-    assert _run(home) == 0
+    return good
+
+
+@pytest.mark.usefixtures("once")
+def test_보내지_못한_날은_기록이_없고_다음_날_다시_알린다(home: Path, counted: vw.LedgerFields) -> None:
+    _previous(home, counted, {"price.close": 100}, SESSIONS[-4])
+    good = _break_notify(home)
+    assert _run(home, SESSIONS[-3]) == 1
+    assert not (home / vw.OUT_DIR / f"{_ymd(SESSIONS[-3])}.json").exists()
+    (home / "scripts/notify.sh").write_text(good, encoding="utf-8")
+    assert _run(home, PREV) == 0
+    assert len(_sent(home)) == 1
+    assert _run(home, D) == 0
+    assert len(_sent(home)) == 1
+
+
+def test_같은_날_다시_돌려_줄었는데_보내지_못하면_첫_기록이_남아_다음_날_알린다(
+        home: Path, counted: vw.LedgerFields, monkeypatch: pytest.MonkeyPatch) -> None:
+    _previous(home, counted, {}, SESSIONS[-3])
+    less = vw.LedgerFields(counted)
+    less["price.close"] = vw.Field(counted["price.close"].label, 0)
+    now = {"fields": counted}
+    # mock: 같은 날 두 번째 실행에서만 수가 준 상황은 손 원장 하나로 만들 수 없다
+    monkeypatch.setattr(vw, "count_fields", lambda *_: now["fields"])
+    assert _run(home, PREV) == 0
+    first = _record(home, PREV)
+    good = _break_notify(home)
+    now["fields"] = less
+    assert _run(home, PREV) == 1
+    assert _record(home, PREV) == first
+    (home / "scripts/notify.sh").write_text(good, encoding="utf-8")
+    assert _run(home, D) == 0
     assert len(_sent(home)) == 1
 
 

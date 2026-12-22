@@ -223,10 +223,11 @@ if [ -z "$DRY" ]; then
   fi
 fi
 # 백테스트 칸 값 감시(N-99) — 화면 칸마다 값이 있는 종목 수를 앞 거래일과 견준다. 확정판이 선 날에만, 주말 보강판까지 끝난 뒤
-# 돈다. 모듈이 스스로 상한 시간에 죽고 rc 는 이 체인의 rc·요약 등급에 넣지 않는다
+# 돈다. 모듈이 스스로 상한 시간에 죽고 rc 는 이 체인의 rc·요약 등급에 넣지 않는다. 보강판을 지은 날이 아니면 원장 락을 쥔
+# 채 돈다. 최대 10분이고, 기다리는 작업은 있어도 잃는 작업은 없다. 보강 엑셀이 실패한 날은 '엑셀 정상'을 붙이지 않는다
 if [ -n "$SLRC" ]; then
   VW_OK=""
-  if [ "$BRC" -eq 0 ] && [ "$MRC" -eq 0 ]; then VW_OK="--board-ok"; fi
+  if [ "$BRC" -eq 0 ] && [ "$MRC" -eq 0 ] && [ "${SUPP_RC:-0}" -eq 0 ]; then VW_OK="--board-ok"; fi
   echo "──── 백테스트 칸 검사 시작 $(kst) ────"
   $PY -m daily.value_watch --date "$D" $VW_OK; VWRC=$?
   echo "──── 백테스트 칸 검사 종료 rc=$VWRC $(kst) ────"

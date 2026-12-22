@@ -33,13 +33,18 @@ def _connect(own: list[_Own], div: list[_Div] | None = None) -> duckdb.DuckDBPyC
                     "make_date(CAST(? AS INTEGER), 12, 31))", [*r, r[1]])
     con.execute("CREATE TEMP TABLE dividend_event (corp_code VARCHAR, bsns_year VARCHAR, "
                 "reprt_code VARCHAR, stock_knd VARCHAR, rcept_no VARCHAR, available_date DATE, "
-                "payout_pct DECIMAL(15,2), stlm_dt DATE)")
+                "payout_pct DECIMAL(15,2), stlm_dt DATE, dps_krw DECIMAL(15,2), "
+                "cash_total_krw DECIMAL(18,2))")
     for r in div or []:
         con.execute("INSERT INTO dividend_event VALUES (?, ?, ?, ?, ?, ?, ?, "
-                    "make_date(CAST(? AS INTEGER), 12, 31))", [*r, r[1]])
-    made = views.install_temp_macros(
-        con, {"ownership_snapshot": "ownership_snapshot", "dividend_event": "dividend_event"})
-    assert {"v_holder_annual", "v_dividend_annual"} <= set(made)
+                    "make_date(CAST(? AS INTEGER), 12, 31), NULL, NULL)", [*r, r[1]])
+    # 배당 총액의 단위 오류 잣대(N-94) — 여기서는 가격 행이 없어 검사하지 않는다
+    con.execute("CREATE TEMP TABLE corp_ticker (ticker VARCHAR, corp_code VARCHAR, is_common BOOLEAN)")
+    con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, shares_out DECIMAL(13,0), "
+                "mktcap_krw DECIMAL(18,0))")
+    tables = ("ownership_snapshot", "dividend_event", "corp_ticker", "price_daily")
+    names = ("v_holder_annual", "v_dividend_annual")
+    assert set(views.install_temp_macros(con, {t: t for t in tables}, names=names)) == set(names)
     return con
 
 
@@ -59,12 +64,14 @@ def _report(corp: str, year: str, day: date, rows: list[tuple[str | None, float 
 
 
 def test_보통주_줄을_보고서_하나_안에서_더하고_보통주가_아닌_이름은_뺀다() -> None:
+    """의결권이 막힌 보통주(상호주) · 보통주 DR 처럼 이름에 '보통'이 있는 줄은 보통주로 더한다."""
     con = _connect(_report("A", "2022", date(2023, 3, 10), [
         ("보통주", 30.0), ("보 통 주", 5.0), ("의결권있는주식", 2.0), ("기명식보통주", 1.0),
-        ("우선주", 9.0), ("종류주식", 9.0), ("의결권 없는 주식", 9.0), ("의결권없는주식(보통주)", 9.0),
+        ("의결권없는주식(보통주)", 0.5), ("의결권 없는 보통주", 0.25),
+        ("우선주", 9.0), ("종류주식", 9.0), ("의결권 없는 주식", 9.0),
         ("기타주식", 9.0), ("증권예탁증권(DR)", 9.0), ("상환전환우선주", 9.0), ("보통주외의주식", 9.0),
     ]))
-    assert _holder(con, "A") == [("2022", date(2023, 3, 10), 38.0, None)]
+    assert _holder(con, "A") == [("2022", date(2023, 3, 10), 38.75, None)]
 
 
 def test_늦게_낸_옛_연도_보고서와_같은_날_낸_옛_연도_보고서는_행을_내지_않는다() -> None:
@@ -148,11 +155,14 @@ def test_공개일이_그날_뒤인_보고서는_내지_않는다() -> None:
 @pytest.mark.parametrize(("name", "kind"), [
     ("보통주", "common"), ("보통주식", "common"), ("기명식 보통주", "common"),
     ("의결권있는주식", "common"), ("의결권 있는 주식", "common"),
+    ("의결권 없는 보통주", "common"), ("의결권없는주식(보통주)", "common"), ("보통주(DR)", "common"),
+    ("의결권무보통주", "common"),
     ("우선주", "other"), ("종류주식", "other"), ("A종종류주식", "other"), ("의결권없는주식", "other"),
     ("의결권무", "other"), ("무의결권주", "other"), ("보통주외의주식", "other"), ("기타주식", "other"),
     ("DR", "other"), ("증권예탁증권", "other"), ("상환전환주", "other"), ("전환사채", "other"),
     ("신주인수권부사채권", "other"),
-    ("〃", "unknown"), ("보퉁주", "unknown"), ("보통주,전환우선주", "unknown"), ("기타", "unknown"), ("최대주주", "unknown"),
+    ("〃", "unknown"), ("보퉁주", "unknown"), ("보통주,전환우선주", "unknown"),
+    ("보통주/종류주식", "unknown"), ("보통주(상환)", "unknown"), ("보통주,전환주", "unknown"), ("기타", "unknown"), ("최대주주", "unknown"),
     ("특수관계인", "unknown"), ("180,000", "unknown"), ("-", "unknown"), (None, "unknown"),
 ])
 def test_종류_이름은_보통주_아닌_것_보통주_모름_셋으로_가른다(name: str | None, kind: str) -> None:

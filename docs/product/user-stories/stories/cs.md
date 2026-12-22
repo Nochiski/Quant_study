@@ -559,9 +559,10 @@ US-CS-05·06은 해당 예제 E2E가 추가돼도 정규화 3종 기여도·100�
   저장 칸은 바뀌지 않는다.
 - 비고: 중첩 규칙(±허용 폭·서로 다른 종류 2개 이상·같은 종류는 1종)은 backend `domain/chart_analysis` 테스트가 본다.
 
-### US-CS-19 원장의 최대주주 지분율·배당성향과 고가·저가를 팩터 재료로 쓴다
+### US-CS-19 원장의 지분·자사주·주식 수·배당과 고가·저가를 팩터 재료로 쓴다
 
-> 김철수로서 원장에 이미 쌓여 있는 최대주주 지분율, 배당성향, 고가·저가를 팩터 그래프의 필드로 쓰고 싶다.
+> 김철수로서 원장에 이미 쌓여 있는 최대주주 지분율, 자사주 취득·처분·소각, 주식 수, 배당 총액·성향, 고가·저가를 팩터
+> 그래프의 필드로 쓰고 싶다.
 > 그래야 지배구조·주주환원 팩터를 원장을 따로 읽지 않고 만든다.
 
 - 상태: `구현됨-e2e`
@@ -577,12 +578,16 @@ US-CS-05·06은 해당 예제 E2E가 추가돼도 정규화 3종 기여도·100�
   Then 문서가 "검증 통과"가 된다(연결된 데이터의 필드 계약에 그 필드가 있다).
 - Given 저장한 그 전략과 실행 설정, When 그 팩터의 표준화 노드를 추적하면, Then 원시 데이터 탭에 종목마다 그 필드 값이
   숫자로 있고 선택 노드 탭의 표준화 값이 "계산됨"이다.
-- 비고: 이 스토리로 연 필드는 4개다 — `price.high`·`price.low`(원주가, 하루 안 비율에만), `event.largest_holder_stake`,
-  `event.dividend_payout`. 뒤 둘은 그날까지 공개된 가장 최근 사업보고서의 값이고, 그 보고서에서 값을 읽을 수 없으면
-  (보통주 · 법인 줄 없음, 종류를 읽을 수 없는 줄에 지분이 남음, 같은 해 보고서를 두 번 냄) 옛 해 값이 아니라 빈 값이다.
+- 비고: 이 스토리로 연 필드는 11개다 — `price.high`·`price.low`(원주가, 하루 안 비율에만), `event.largest_holder_stake`,
+  `event.dividend_payout`(N-93), `event.treasury_acquired`·`treasury_disposed`·`treasury_retired`,
+  `financial.shares_issued`·`shares_treasury`·`shares_distributed`, `event.dividend_total`(N-94). 고가·저가 밖의 9개는
+  그날까지 공개된 가장 최근 사업보고서의 값이고, 그 보고서에서 값을 읽을 수 없으면(보통주 · 법인 줄 없음, 종류를 읽을 수
+  없는 줄에 값이 남음, 같은 해 보고서를 두 번 냄) 옛 해 값이 아니라 빈 값이다. 자사주 · 배당 총액은 거래 · 배당이 없던
+  해가 0 이고, 단위를 틀리게 적은 보고서(상장주식수의 500배 이상인 주식 수, 시가총액보다 큰 배당 총액 등)는 빈 값이다.
   정정된 보고서는 정정 접수일부터 보여 그 전까지는 전년 값이 보인다. 보고서 · 줄 고르기는 원장 뷰(`v_holder_annual` ·
-  `v_dividend_annual`, N-93)가 하고 database `tests/test_equity_v_annual_report.py` 와 backend
-  `tests/test_adapters_equity_duckdb.py` 가 손 픽스처로 본다. 브라우저 e2e 는 mock 데이터라 그 규칙을 단언하지 않는다.
+  `v_dividend_annual` · `v_shares_annual` · `v_treasury_annual`)가 하고 database `tests/test_equity_v_annual_report.py` ·
+  `tests/test_equity_v_annual_shares_treasury.py` 와 backend `tests/test_adapters_equity_duckdb.py` 가 손 픽스처로 본다.
+  브라우저 e2e 는 mock 데이터라 그 규칙을 단언하지 않는다.
 
 ### US-CS-20 공매도 금지 기간에 롱숏 전략의 숏이 왜 비었는지 본다
 

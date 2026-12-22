@@ -1314,7 +1314,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         disclosure_basis="DART 사업보고서 접수일(결산일 + 3~8개월)",
         evidence=(
             "v_dividend_annual.dps_krw ← dividend_event.dps_krw 보통주 줄 → 법인 줄 '-' → 못 읽는 "
-            "이름 줄, reprt_code='11011', 빈 값 사유는 dps_blank_reason"
+            "이름 줄 → 총액 ÷ 보통주 유통주식수와 맞는 우선주 줄, reprt_code='11011', 빈 값 사유는 "
+            "dps_blank_reason"
         ),
     ),
     # 사업보고서 확정치(treasury_stock)와는 축도 시점도 다르다. 창·감쇠는 팩터층 몫이다.

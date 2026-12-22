@@ -121,7 +121,7 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_adj_close": ("price_adj_daily", "adj_factor"),
     "v_sector": ("sector_snapshot",),
     "v_holder_annual": ("ownership_snapshot",),
-    "v_dividend_annual": ("dividend_event", "corp_ticker", "price_daily"),
+    "v_dividend_annual": ("dividend_event", "shares_outstanding", "corp_ticker", "price_daily"),
     "v_shares_annual": ("shares_outstanding", "corp_ticker", "price_daily"),
     "v_treasury_annual": ("treasury_stock", "shares_outstanding", "corp_ticker", "price_daily"),
 }
@@ -495,7 +495,9 @@ WHERE available_date <= as_of
 # 보통주 주당 현금배당(N-97, 같은 보고서 안에서 위에서부터)
 #   ① 보통주로 읽히는 줄(값이 다른 줄이 둘이면 큰 값) ② 법인 줄 '-' ③ 종류를 못 읽는 이름의 줄 —
 #      '중간' · '분기'가 든 줄의 합에 나머지 줄의 최댓값을 더한다('중간배당' + '기말배당').
-#   ④ 우선주 등에만 값이 있으면 보통주는 배당이 없던 해다(⑥과 같다).
+#   ④ 우선주 등에만 값이 있으면 보통주는 배당이 없던 해다(⑥과 같다). 단 총액 ÷ (적힌 배당금 × 같은 해
+#      주식 총수 표의 보통주 유통주식수)가 0.9 ~ 1.1 이면 보통주 배당을 우선주 줄에 적은 것이라 그 값을
+#      쓴다(#765 검토 중 1 — 11-27 사본 19 보고서는 0.99 ~ 1.00, 우선주만 배당한 40 보고서는 0.39 이하).
 #   ⑤ 주당 값이 어느 줄에도 없는데 총액이 있으면 빈 값(`total_without_dps`).
 #   ⑥ 배당이 없던 해는 `_NO_DIVIDEND_DPS_IS_ZERO` 가 정한다 — 참이면 0(배당 총액과 같은 뜻), 거짓이면
 #      빈 값(`no_dividend`).
@@ -519,6 +521,7 @@ rep AS (
            min(dps_krw) AS dps_min,
            max(dps_krw) FILTER (WHERE kind = 'common' AND dps_krw > 0) AS dps_common,
            max(dps_krw) FILTER (WHERE kind = 'corp' AND dps_krw > 0) AS dps_corp,
+           max(dps_krw) FILTER (WHERE kind = 'other' AND dps_krw > 0) AS dps_other,
            coalesce(sum(dps_krw) FILTER (WHERE kind = 'unknown' AND dps_krw > 0 AND interim), 0)
            + coalesce(max(dps_krw) FILTER (WHERE kind = 'unknown' AND dps_krw > 0 AND NOT interim), 0)
                                                                              AS dps_unknown
@@ -526,17 +529,23 @@ rep AS (
     GROUP BY corp_code, bsns_year, available_date
     {_ANNUAL_FRONTIER}
 ),
+{_SHARES_REPORT},
 {_listing_cte("rep")},
 j AS (
     SELECT rep.*, l.close_krw,
            CASE WHEN dps_common > 0 THEN dps_common WHEN dps_corp > 0 THEN dps_corp
-                WHEN dps_unknown > 0 THEN dps_unknown END AS dps_pick,
+                WHEN dps_unknown > 0 THEN dps_unknown
+                WHEN dps_other > 0 AND sh.is_common_row AND sh.distributed_shr > 0
+                 AND cash_total_krw / (dps_other * sh.distributed_shr) BETWEEN 0.9 AND 1.1
+                     THEN dps_other END AS dps_pick,
            CASE WHEN n_corp_row = 0 THEN 'no_corp_row'
                 WHEN cash_total_krw < 0 THEN 'negative'
                 WHEN coalesce(cash_total_krw, 0) = 0 AND n_dps > 0 THEN 'dps_without_total'
                 WHEN l.mktcap_krw > 0 AND cash_total_krw > l.mktcap_krw THEN 'unit_mismatch'
            END AS total_blank_reason
     FROM rep LEFT JOIN listing l USING (corp_code, available_date)
+    ASOF LEFT JOIN sh ON sh.corp_code = rep.corp_code AND sh.bsns_year = rep.bsns_year
+                     AND rep.available_date >= sh.available_date
 ),
 k AS (
     SELECT *,

@@ -10,6 +10,8 @@
   하루 예산  `DAY_BUDGET` 콜(KST 날짜, 이 실행이 연 `macro.db` 의 `ingest_log` 로 센다 — v3 가 같은 키로 쓴 콜은 모른다).
              콜 하나가 재시도로 `RETRY` 콜까지 쓰므로 그만큼 남아 있을 때만 부른다. ECOS 는 '허용량 초과 시 사전 통보
              없이 키 사용 중단'이라 v3 가 같이 멈출 수 있다. 키 오류 · 이용 제한 응답이면 남은 항목을 부르지 않는다.
+  빈 응답    INFO-200 을 준 항목은 나머지를 다 부른 뒤 한 번 더 부르고, 그래도 비면 실패다 — 자료가 있는 항목이 빈 응답을
+             한 번 주고 다음 실행에서 정상으로 온 일이 있다(12-11~12-18 관측 276콜에 2번). 다시 부른 콜도 하루 예산에 든다.
   응답 코드  INFO-200(자료 없음) · INFO-100(키) · ERROR-602(호출 과다)만 따로 판정하고 나머지는 실패로 둔다 — 코드표는
              공개 개발 가이드 기준이고 실응답으로 확인한 것은 정상 응답뿐이다.
 """
@@ -20,6 +22,7 @@ import sqlite3
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 
 import requests
 
@@ -173,13 +176,17 @@ def run(con: sqlite3.Connection, ctx: store.RunContext, *, frm: str | None, to: 
         return tally
     used = store.calls_today(con, SOURCE, ctx.clock())
     streak = 0
-    for i, item in enumerate(items):
+    again: list[Item] = []               # 빈 응답을 준 항목 — `chain` 이 `items` 를 다 돈 뒤에 읽는다
+    for i, item in enumerate(chain(items, again)):
+        retried = i >= len(items)
+        if i == len(items):
+            streak = 0
         if used + RETRY > DAY_BUDGET:
             tally.stopped = f"하루 예산 {DAY_BUDGET}콜(오늘 {used}콜 씀 · 재시도 몫 {RETRY}콜)"
         elif streak >= ABORT_STREAK:
             tally.stopped = f"연속 실패 {streak}건"
         if tally.stopped:
-            tally.skipped += len(items) - i
+            tally.skipped += max(len(items) - i, 0)
             break
         p1, p2 = item_range(item, ctx.clock(), frm, to, ctx.backfill)
         backfill = store.is_backfill(con, ctx, SOURCE, item.series)
@@ -217,14 +224,17 @@ def run(con: sqlite3.Connection, ctx: store.RunContext, *, frm: str | None, to: 
         tally.n_new += n_new
         if status == "ok":
             tally.ok += 1
+            tally.failed -= retried      # 첫 빈 응답 때 센 실패를 되돌린다
             streak = 0
             continue
-        tally.failed += 1
+        tally.failed += not retried
+        if status == "no_data" and not retried:
+            again.append(item)
         streak += 1
         print(f"[macro] ecos {item.series} ({item.label}) {status} {note}".rstrip())
         if status in ("key", "quota"):   # 키 오류 · 이용 제한 — 같은 키를 더 두드리지 않는다
             tally.stopped = f"{status} {note}"
-            tally.skipped += len(items) - i - 1
+            tally.skipped += max(len(items) - i - 1, 0)
             break
     return tally
 

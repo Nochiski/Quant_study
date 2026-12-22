@@ -403,7 +403,12 @@ DividendRow = tuple[str, str, str, str, float | None, date, date]
 """corp_code, bsns_year, reprt_code, stock_knd, dps_krw, stlm_dt, available_date."""
 
 
-def dividend_table(rows: list[DividendRow]) -> pa.Table:
+def dividend_table(
+    rows: list[DividendRow],
+    totals: dict[tuple[str, str, str], tuple[float | None, float | None]] | None = None,
+) -> pa.Table:
+    """`totals` 는 (법인, 사업연도, 종류) → (현금배당금총액, 현금배당성향) 이다. 없는 행은 NULL."""
+    found = [(totals or {}).get((r[0], r[1], r[3]), (None, None)) for r in rows]
     return pa.table(
         {
             "corp_code": pa.array([r[0] for r in rows], type=pa.string()),
@@ -413,6 +418,30 @@ def dividend_table(rows: list[DividendRow]) -> pa.Table:
             "rcept_no": pa.array([f"D{r[1]}{r[0]}" for r in rows], type=pa.string()),
             "stlm_dt": pa.array([r[5] for r in rows], type=pa.date32()),
             "dps_krw": _dec4([r[4] for r in rows]),
+            "cash_total_krw": _decimal([t[0] for t in found], pa.decimal128(38, 2)),
+            "payout_pct": _decimal([t[1] for t in found], pa.decimal128(15, 2)),
+            "available_date": pa.array([r[6] for r in rows], type=pa.date32()),
+            "available_basis": pa.array(["derived"] * len(rows), type=pa.string()),
+        }
+    )
+
+
+OwnershipRow = tuple[str, str, str, str, str, float | None, date]
+"""corp_code, bsns_year, reprt_code, nm, stock_knd, trmend_rate_pct, available_date."""
+
+
+def ownership_table(rows: list[OwnershipRow]) -> pa.Table:
+    """`ownership_snapshot`(S15) 관심 컬럼 — 주주마다 한 줄이고 합계 줄이 없다."""
+    return pa.table(
+        {
+            "corp_code": pa.array([r[0] for r in rows], type=pa.string()),
+            "bsns_year": pa.array([r[1] for r in rows], type=pa.string()),
+            "reprt_code": pa.array([r[2] for r in rows], type=pa.string()),
+            "nm": pa.array([r[3] for r in rows], type=pa.string()),
+            "stock_knd": pa.array([r[4] for r in rows], type=pa.string()),
+            "rcept_no": pa.array([f"O{r[6]:%Y%m%d}{r[0]}" for r in rows], type=pa.string()),
+            "stlm_dt": pa.array([date(int(r[1]), 12, 31) for r in rows], type=pa.date32()),
+            "trmend_rate_pct": _decimal([r[5] for r in rows], pa.decimal128(7, 2)),
             "available_date": pa.array([r[6] for r in rows], type=pa.date32()),
             "available_basis": pa.array(["derived"] * len(rows), type=pa.string()),
         }
@@ -589,7 +618,8 @@ def import_ledger_module(name: str) -> ModuleType:
 # 손 픽스처 표가 그 매크로가 읽는 열을 다 가질 때만 이렇게 쓸 수 있다(duckdb 는 매크로를 만들 때
 # 바인딩한다). 다른 매크로를 부르는 매크로는 그 뒤에 둔다(`v_adj_close` → `v_unfolded_event`).
 LEDGER_MACROS = (
-    "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus"
+    "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus",
+    "v_holder_annual", "v_dividend_annual",
 )
 
 
@@ -889,7 +919,56 @@ WB_DIVIDEND_ROWS: list[DividendRow] = [
     ("C05930", "2022", "11011", "-", None, date(2022, 12, 31), date(2023, 3, 7)),
     # 2023 사업연도 — 창 안(01-09)에 공개돼 as-of 가 갈린다
     ("C05930", "2023", "11011", "보통주", 400, date(2023, 12, 31), date(2024, 1, 9)),
+    ("C05930", "2023", "11011", "-", None, date(2023, 12, 31), date(2024, 1, 9)),
     ("C00660", "2022", "11011", "보통주", 1_200, date(2022, 12, 31), date(2023, 3, 8)),
+    # 2024 사업연도 — 법인 줄('-')이 없는 보고서다. 배당성향은 앞 해 값이 아니라 빈 값이다.
+    ("C05930", "2024", "11011", "보통주", 450, date(2024, 12, 31), date(2024, 1, 11)),
+]
+# 현금배당금총액·성향은 법인 축이라 원장이 `-` 줄에만 싣는다. 보통주 줄의 값(111 · 1.0)은 그 규칙을
+# 가르는 미끼다. 000660 보고서에는 `-` 줄이 없어 성향이 빈 값이다.
+WB_DIVIDEND_TOTALS: dict[tuple[str, str, str], tuple[float | None, float | None]] = {
+    ("C05930", "2022", "-"): (9_000_000_000, 20.5),
+    ("C05930", "2022", "보통주"): (111, 1.0),
+    ("C05930", "2023", "-"): (10_000_000_000, 25.0),
+}
+# 사업보고서 지분 표(S15)는 한 보고서가 주주마다 여러 줄이다. 원장 뷰 `v_holder_annual` 이 그날까지
+# 공개된 가장 최근 사업연도 보고서를 먼저 고르고 그 안에서 보통주 줄을 더한다.
+#   005930 — 2021 사업보고서를 01-05 에 늦게 냈다(옛 연도라 최신 값을 덮으면 안 된다). 2024 보고서
+#            (01-11)는 둘째 줄부터 같음표라 합이 빈다(규칙 3).
+#   000660 — 2021 · 2022 사업보고서를 같은 날(01-04) 냈다(최근 해만 남는다). 2023 사업보고서는 두
+#            판(01-08 · 01-10)이 주주 줄을 나눠 실어 두 판 모두 빈 값이다(규칙 2).
+#   036220 — 2023 사업보고서(01-09)에 종류가 '-' 인 빈 줄뿐이라 빈 값이다(규칙 1).
+_OWNERSHIP_2022 = date(2023, 3, 7)
+_STALE_OLD_YEAR = date(2024, 1, 5)
+_SAME_DAY_YEARS = date(2024, 1, 4)
+WB_OWNERSHIP_ROWS: list[OwnershipRow] = [
+    # 2022 — 보통주 줄 합 10 + 5 = 15. 우선주 · 무의결권 · 종류주식 · DR · 보통주 외 주식 줄은
+    # 보통주가 아닌 것이 분명해 그냥 빠진다.
+    ("C05930", "2022", "11011", "이대주", "보통주", 10.0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "이특수", "보통 주", 5.0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "이대주", "우선주", 1.0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "재단", "의결권없는주식(보통주)", 0.5, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "계열사", "보통주외의주식", 0.25, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "이우선", "종류주식", 3.0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "해외", "증권예탁증권(DR)", 2.0, _OWNERSHIP_2022),
+    # 분기보고서는 읽지 않는다
+    ("C05930", "2023", "11014", "이대주", "보통주", 50.0, date(2024, 1, 4)),
+    ("C05930", "2021", "11011", "이대주", "보통주", 99.0, _STALE_OLD_YEAR),
+    # 2023 — 12 + 4 = 16, 01-09 공개 → 01-10 부터
+    ("C05930", "2023", "11011", "이대주", "보통주", 12.0, date(2024, 1, 9)),
+    ("C05930", "2023", "11011", "이특수", "의결권있는주식", 4.0, date(2024, 1, 9)),
+    # 2024 — 같음표 줄에 5 가 남아 합(20)을 내지 않는다. 창이 1월이라 손 픽스처의 2024 보고서는
+    # 공개일이 결산일보다 앞선다 — 뷰는 사업연도와 공개일로 고르고 결산일을 쓰지 않는다.
+    ("C05930", "2024", "11011", "이대주", "보통주", 20.0, date(2024, 1, 11)),
+    ("C05930", "2024", "11011", "이특수", "〃", 5.0, date(2024, 1, 11)),
+    ("C00660", "2021", "11011", "최대주", "보통주", 30.0, _SAME_DAY_YEARS),
+    ("C00660", "2021", "11011", "최특수", "보통주", 5.0, _SAME_DAY_YEARS),
+    ("C00660", "2022", "11011", "최대주", "보통주", 20.0, _SAME_DAY_YEARS),
+    ("C00660", "2022", "11011", "최특수", "보통주", 3.0, _SAME_DAY_YEARS),
+    ("C00660", "2023", "11011", "최대주", "보통주", 18.0, date(2024, 1, 8)),
+    ("C00660", "2023", "11011", "최특수", "보통주", 6.0, date(2024, 1, 10)),
+    ("C36220", "2022", "11011", "정대주", "보통주", 40.0, _SAME_DAY_YEARS),
+    ("C36220", "2023", "11011", "-", "-", None, date(2024, 1, 9)),
 ]
 # 000660 무상증자 — 01-02 공시, 권리락일 01-04. 원장 뷰 `v_credit_balance` 가 권리락일부터
 # 신용잔고를 가린다(#249).
@@ -1138,9 +1217,13 @@ def wise_ratio_table() -> pa.Table:
 # 때만 원천 상수로 폴백한다. 원장 선언과 같은지는 `tests/contract/test_equity_fallback_lag.py` 가
 # 본다(이슈 #246).
 WB_PROFILE_LAG_THREE = ("credit.margin_balance",)
+# 사업보고서 뷰(`v_holder_annual` · `v_dividend_annual`)에서 여는 필드 — 접수일 다음 세션부터 쓴다
+WB_REPORT_FIELDS = ("event.largest_holder_stake", "event.dividend_payout")
 WB_PROFILE_LAG_ZERO = (
     "price.close",
     "price.open",
+    "price.high",
+    "price.low",
     "price.volume",
     "price.trading_value",
     "price.adj_close",
@@ -1177,6 +1260,7 @@ WB_PROFILE_FIELDS = (
     "event.dividend_per_share",
     "event.buyback_amount",
     "event.insider_net_buy",
+    *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
 )
 WB_PROFILE_ROWS = [
@@ -1351,7 +1435,10 @@ def build_workbench_root(
     write_equity_table(
         root, "opinion_daily", opinion_table(WB_OPINION_ROWS), year_column="obs_date"
     )
-    write_equity_table(root, "dividend_event", dividend_table(WB_DIVIDEND_ROWS))
+    write_equity_table(
+        root, "dividend_event", dividend_table(WB_DIVIDEND_ROWS, WB_DIVIDEND_TOTALS)
+    )
+    write_equity_table(root, "ownership_snapshot", ownership_table(WB_OWNERSHIP_ROWS))
     write_equity_table(
         root, "corp_event", corp_event_table(WB_EVENT_ROWS), year_column="announce_date"
     )

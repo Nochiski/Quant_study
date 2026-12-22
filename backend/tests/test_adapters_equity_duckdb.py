@@ -113,6 +113,7 @@ from tests.equity_fixture import (
     WB_PROFILE_LAG_THREE,
     WB_PROFILE_LAG_ZERO,
     WB_PROFILE_ROWS,
+    WB_REPORT_FIELDS,
     WB_SESSIONS,
     WB_SPLIT_DATE,
     WB_WISE_FIELDS,
@@ -134,6 +135,8 @@ PRICE_FIELDS = ("price.close", "price.adj_close", "price.market_cap")
 ALL_FIELDS = (
     "price.close",
     "price.open",
+    "price.high",
+    "price.low",
     "price.volume",
     "price.market_cap",
     "price.shares_outstanding",
@@ -167,6 +170,7 @@ ALL_FIELDS = (
     "event.dividend_per_share",
     "event.buyback_amount",
     "event.insider_net_buy",
+    *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
 )
 
@@ -913,6 +917,128 @@ def test_event_fields_are_the_latest_filing_with_its_publication_date(
     assert (old.value, old.available_date) == (361.0, date(2023, 3, 7))
     assert _field(result, START, "005935:1", "event.dividend_per_share") == 361.0
     assert _field(result, date(2024, 1, 10), "005930:1", "event.dividend_per_share") == 400.0
+
+
+def test_고가_저가는_원장의_원주가_그대로다(adapter: EquityDuckdbAdapter) -> None:
+    """고가 · 저가는 그날 장 마감에 확정되는 원주가이고, 정지일은 0 이 아니라 결측이다."""
+    result = _raw(adapter, fields=("price.high", "price.low"))
+    close = wb_close("005930", START)
+    high = _cell(result, START, "005930:1", "price.high")
+    assert (high.value, high.available_date) == (close + 200, START)
+    assert _field(result, START, "005930:1", "price.low") == close - 200
+    halted = _cell(result, WB_HALT_DATE, "000660:1", "price.high")
+    assert (halted.value, halted.kind) == (None, CellKind.MISSING)
+
+
+def test_최대주주_지분율은_사업보고서_보통주_줄을_보고서_하나_안에서_더한다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """주주마다 한 줄이라 보통주 줄을 더한다 — 우선주 · 무의결권 · 종류주식 · DR · 보통주 외 주식
+    줄은 보통주가 아닌 것이 분명해 그냥 빼고, 이름 안 공백은 무시한다. 분기보고서는 읽지 않는다
+    (01-04 에 공개된 분기 값 50 이 나오면 안 된다)."""
+    field = "event.largest_holder_stake"
+    result = _raw(adapter, start=date(2024, 1, 5), fields=(field,), universe="krx.all")
+    before = _cell(result, date(2024, 1, 5), "005930:1", field)
+    assert (before.value, before.available_date) == (15.0, date(2023, 3, 7))
+    # 같은 법인의 우선주 티커도 법인 값을 받는다
+    assert _field(result, date(2024, 1, 5), "005935:1", field) == 15.0
+    after = _cell(result, date(2024, 1, 10), "005930:1", field)
+    assert (after.value, after.available_date) == (16.0, date(2024, 1, 9))
+
+
+def test_옛_연도_보고서가_늦게_공개돼도_이미_보인_최신_연도_값을_덮지_않는다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """005930 의 2021 사업보고서가 2022 보고서 뒤(01-05)에 공개됐다. 01-08 셀은 그대로 2022 값이다
+    (옛 연도 값 99 가 나오면 안 된다)."""
+    field = "event.largest_holder_stake"
+    result = _raw(adapter, start=START, end=START, fields=(field,))
+    stake = _cell(result, START, "005930:1", field)
+    assert (stake.value, stake.available_date) == (15.0, date(2023, 3, 7))
+
+
+def test_같은_날_낸_여러_해_보고서는_최근_해_하나만_쓴다(adapter: EquityDuckdbAdapter) -> None:
+    """000660 은 2021 · 2022 사업보고서를 같은 날 냈다 — 두 해를 더하지 않고(58) 옛 해 값(35)도
+    쓰지 않는다."""
+    field = "event.largest_holder_stake"
+    result = _raw(adapter, start=date(2024, 1, 4), end=START, fields=(field,))
+    assert not _has(result, date(2024, 1, 4), "000660:1", field)
+    stake = _cell(result, date(2024, 1, 5), "000660:1", field)
+    assert (stake.value, stake.available_date) == (23.0, date(2024, 1, 4))
+
+
+def test_최신_사업보고서에_읽을_줄이_없으면_옛_해_값으로_돌아가지_않고_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 1 — 그날까지 공개된 가장 최근 사업연도 보고서를 먼저 고르고 줄은 그 안에서 고른다.
+
+    036220 의 2023 사업보고서(01-09)는 종류가 '-' 인 빈 줄뿐이고, 005930 의 2024 배당 표(01-11)에는
+    법인 줄('-')이 없다. 두 셀 모두 앞 보고서 값(40 · 25.0)이 아니라 빈 값이다.
+    """
+    fields = ("event.largest_holder_stake", "event.dividend_payout")
+    result = _raw(adapter, start=date(2024, 1, 5), fields=fields, universe="krx.all")
+    # 036220 은 01-08 재상장(구간 2)이라 그 전에는 행이 없다
+    assert _field(result, date(2024, 1, 9), "036220:2", fields[0]) == 40.0
+    stale = _cell(result, date(2024, 1, 10), "036220:2", fields[0])
+    assert (stale.value, stale.kind, stale.available_date) == (
+        None,
+        CellKind.MISSING,
+        date(2024, 1, 9),
+    )
+    assert _field(result, date(2024, 1, 11), "005930:1", fields[1]) == 25.0
+    payout = _cell(result, END, "005930:1", fields[1])
+    assert (payout.value, payout.kind, payout.available_date) == (
+        None,
+        CellKind.MISSING,
+        date(2024, 1, 11),
+    )
+
+
+def test_같은_사업연도에_접수번호가_둘이면_지분율은_두_보고서_모두_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 2 — 원장 표는 (법인, 사업연도, 이름, 종류)마다 한 줄만 남겨 두 보고서의 주주 줄을 한쪽씩
+    나눠 싣는다. 000660 의 2023 사업보고서 두 판(01-08 · 01-10)은 어느 쪽 합(18 · 6)도 명단 일부라
+    두 공개일 모두 빈 값이다. 앞 해 값(23)으로 돌아가지도 않는다."""
+    field = "event.largest_holder_stake"
+    result = _raw(adapter, start=START, fields=(field,))
+    assert _field(result, START, "000660:1", field) == 23.0
+    first = _cell(result, date(2024, 1, 9), "000660:1", field)
+    assert (first.value, first.kind, first.available_date) == (
+        None,
+        CellKind.MISSING,
+        date(2024, 1, 8),
+    )
+    second = _cell(result, date(2024, 1, 11), "000660:1", field)
+    assert (second.value, second.available_date) == (None, date(2024, 1, 10))
+
+
+def test_종류_이름을_읽을_수_없는_줄에_지분이_남으면_지분율은_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 3 — 005930 의 2024 사업보고서(01-11)는 둘째 줄부터 같음표('〃')다. 같음표 줄 5%p 를 빼고
+    20 만 내면 일부 합이라 빈 값으로 낸다."""
+    field = "event.largest_holder_stake"
+    result = _raw(adapter, start=date(2024, 1, 11), fields=(field,))
+    assert _field(result, date(2024, 1, 11), "005930:1", field) == 16.0
+    unknown = _cell(result, END, "005930:1", field)
+    assert (unknown.value, unknown.kind, unknown.available_date) == (
+        None,
+        CellKind.MISSING,
+        date(2024, 1, 11),
+    )
+
+
+def test_배당성향은_법인_줄에서만_읽는다(adapter: EquityDuckdbAdapter) -> None:
+    """현금배당성향은 종류 이름이 '-' 인 법인 줄에만 실린다. 보통주 줄 값(1.0)이 아니다. 법인 줄이
+    없는 000660 보고서는 빈 값이다(보통주 줄로 대신하지 않는다)."""
+    field = "event.dividend_payout"
+    result = _raw(adapter, start=START, fields=(field,), universe="krx.all")
+    payout = _cell(result, START, "005930:1", field)
+    assert (payout.value, payout.available_date) == (20.5, date(2023, 3, 7))
+    assert _field(result, START, "005935:1", field) == 20.5
+    assert _field(result, date(2024, 1, 10), "005930:1", field) == 25.0
+    assert _field(result, START, "000660:1", field) is None
 
 
 def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(

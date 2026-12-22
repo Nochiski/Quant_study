@@ -3,7 +3,8 @@
 S06 이 내는 4개: `v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_firm_mktcap` + S21 후속(09-05, 전방
 조정) 2개: `v_adj_price_fwd`·`v_adj_volume_fwd` + S17 1개: `v_consensus` + S21 본판 1개:
 `v_fin_latest` + #249 1개: `v_credit_balance`(무상증자 척도 창을 가린 신용잔고) + #220·#369 2개:
-`v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가). 본문은 하나의
+`v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가) + N-93 2개:
+`v_holder_annual` · `v_dividend_annual`(사업보고서 표의 그날 최근 보고서 한 줄). 본문은 하나의
 템플릿이고 읽는 자리(`{price_daily}` 등)만 두 방식으로 채운다 —
   카탈로그: `render_macros(equity_root)` 가 커밋된 테이블의 MANIFEST 파티션 경로(**절대경로**,
             P1c)를 `read_parquet([...])` 로 넣어 `catalog.write_catalog` 에 준다.
@@ -100,6 +101,8 @@ SIGNATURES: dict[str, str] = {
     "v_unfolded_event": "v_unfolded_event(as_of)",
     "v_adj_close": "v_adj_close(as_of)",
     "v_sector": "v_sector(as_of)",                                  # S25 WICS 주간 스냅샷 as-of
+    "v_holder_annual": "v_holder_annual(as_of)",                    # N-93 사업보고서 지분 합
+    "v_dividend_annual": "v_dividend_annual(as_of)",                # N-93 사업보고서 배당 법인 줄
 }
 MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_cum_adj": ("price_daily", "adj_factor", "trading_calendar"),
@@ -114,6 +117,8 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_unfolded_event": ("adj_factor",),
     "v_adj_close": ("price_adj_daily", "adj_factor"),
     "v_sector": ("sector_snapshot",),
+    "v_holder_annual": ("ownership_snapshot",),
+    "v_dividend_annual": ("dividend_event",),
 }
 # 매크로가 다른 매크로를 부르는 경우 — 같은 카탈로그(또는 같은 세션)에 함께 있어야 한다.
 MACRO_DEPENDS: dict[str, tuple[str, ...]] = {
@@ -223,6 +228,89 @@ fwd AS (
     ASOF LEFT JOIN po_pre q
       ON q.ticker = p.ticker AND q.span_seq = p.span_seq AND p.date >= q.fold_date
 )
+"""
+
+# ── 사업보고서 표 뷰(N-93) — 그날 최근 사업보고서 한 줄 ─────────────────────────────────
+# 정기보고서 표(S15 · S16)는 한 보고서가 주주 · 주식 종류마다 여러 줄이고 원장 대장이 줄 고르기를
+# 소비자에게 맡겼다. 두 뷰가 그 규칙을 한 곳에서 정한다.
+#   규칙 1  그날까지 공개된 사업보고서(`reprt_code='11011'`) 가운데 가장 최근 사업연도 보고서를 먼저
+#           고른다 — 보고서 = (법인, 사업연도, 공개일). 줄 고르기는 그 안에서 하고, 읽을 줄이 없으면
+#           빈 값이다(옛 해 값으로 돌아가지 않는다). 이미 보인(같은 날 포함) 연도보다 옛 연도 보고서는
+#           행을 내지 않는다 — 늦게 낸 옛 연도 보고서가 최신 값을 덮지 않는다.
+#   규칙 2  더하는 값은 같은 사업연도에 접수번호가 둘 이상이면 빈 값이다. 원장 표 grain 에 접수번호가
+#           없어 두 보고서의 같은 주주 줄이 한쪽에만 남는다(`ownership_snapshot.sql` 의 `folded`).
+#           첫 판도 비우므로 그 빈 값은 원장의 지금 상태(뒤 판이 있다)로 정한 것이다 — 값이 새지는 않는다.
+#   규칙 3  종류 이름을 읽을 수 없는 줄(같음표 · 오타 · 칸이 밀린 이름 · 숫자)에 지분이 남아 있으면 합은
+#           빈 값이다. 보통주가 아닌 것이 분명한 이름은 그냥 뺀다.
+# 종류 이름은 공백을 뗀 뒤 판정한다. 보통주 = '보통'이 있거나 '의결권'으로 시작(원천이 '보통주식' ·
+# '의결권있는주식' · '기명식보통주' 등으로 적는다). '보통'과 '우선'을 함께 쓴 이름('보통주,전환우선주')은
+# 두 종류를 한 줄에 묶은 것이라 모름이다. 원장 S05 · S16 종류 어휘(`rules_s05.COMMON_KINDS`,
+# 명시 문자열)는 '의결권 있는 주식'을 모호로 두지만 이 표에서는 그 이름만 쓰고 '보통주' 줄이 없는
+# 사업보고서가 843 개라(11-27 사본) 보통주 자리로 읽는다.
+NON_COMMON_KIND_WORDS: tuple[str, ...] = (
+    "우선", "종류주", "없", "무의결", "의결권무", "보통주외", "기타주식", "DR", "예탁", "상환",
+    "전환", "사채")
+_KIND = "regexp_replace({column}, '\\s', '', 'g')"
+
+
+def kind_class_sql(column: str) -> str:
+    """종류 이름 칸을 'other'(보통주가 아닌 것이 분명) · 'common' · 'unknown' 으로 가르는 CASE 식."""
+    name = _KIND.format(column=column)
+    other = " OR ".join(f"{name} LIKE '%{word}%'" for word in NON_COMMON_KIND_WORDS)
+    return (f"CASE WHEN {name} LIKE '%보통%' AND {name} LIKE '%우선%' THEN 'unknown' "
+            f"WHEN {other} THEN 'other' "
+            f"WHEN {name} LIKE '%보통%' OR {name} LIKE '의결권%' THEN 'common' "
+            "ELSE 'unknown' END")
+
+
+# 보고서(법인, 사업연도, 공개일) 가운데 공개일 순으로 이미 보인 연도의 최댓값과 같은 보고서만 남긴다.
+_ANNUAL_FRONTIER = (
+    "QUALIFY bsns_year = max(bsns_year) OVER (PARTITION BY corp_code ORDER BY available_date "
+    "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)")
+_HOLDER_ANNUAL = f"""
+WITH r AS (
+    SELECT o.corp_code, o.bsns_year, o.rcept_no, o.stlm_dt, o.available_date, o.trmend_rate_pct,
+           {kind_class_sql('o.stock_knd')} AS kind,
+           count(DISTINCT o.rcept_no) OVER (PARTITION BY o.corp_code, o.bsns_year) AS n_rcept_year
+    FROM {{ownership_snapshot}} o
+    WHERE o.reprt_code = '11011' AND o.available_date IS NOT NULL
+),
+rep AS (
+    SELECT corp_code, bsns_year, available_date,
+           max(rcept_no) AS rcept_no, max(stlm_dt) AS stlm_dt, max(n_rcept_year) AS n_rcept_year,
+           sum(trmend_rate_pct) FILTER (WHERE kind = 'common') AS common_sum,
+           count(*) FILTER (WHERE kind = 'unknown' AND trmend_rate_pct <> 0) AS n_unknown
+    FROM r
+    GROUP BY corp_code, bsns_year, available_date
+    {_ANNUAL_FRONTIER}
+)
+SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
+       CASE WHEN n_rcept_year > 1 OR n_unknown > 0 THEN NULL
+            ELSE CAST(common_sum AS DOUBLE) END                      AS largest_holder_stake_pct,
+       CASE WHEN n_rcept_year > 1 THEN 'multi_rcept'
+            WHEN n_unknown > 0 THEN 'unknown_kind'
+            WHEN common_sum IS NULL THEN 'no_common_row' END          AS stake_blank_reason
+FROM rep
+WHERE available_date <= as_of
+"""
+# 배당 표는 (법인, 사업연도, 보고서, 종류)마다 한 줄이고 법인 값(배당성향)은 종류 '-' 줄에만 있다.
+_DIVIDEND_ANNUAL = f"""
+WITH rep AS (
+    SELECT corp_code, bsns_year, available_date,
+           max(rcept_no) AS rcept_no, max(stlm_dt) AS stlm_dt,
+           max(payout_pct) FILTER (WHERE stock_knd = '-') AS payout_pct,
+           count(*) FILTER (WHERE stock_knd = '-') AS n_corp_row
+    FROM {{dividend_event}}
+    WHERE reprt_code = '11011' AND available_date IS NOT NULL
+    GROUP BY corp_code, bsns_year, available_date
+    {_ANNUAL_FRONTIER}
+)
+SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
+       CAST(payout_pct AS DOUBLE) AS payout_pct,
+       CASE WHEN n_corp_row = 0 THEN 'no_corp_row'
+            WHEN payout_pct IS NULL THEN 'blank' END AS payout_blank_reason
+FROM rep
+WHERE available_date <= as_of
 """
 
 TEMPLATES: dict[str, str] = {
@@ -677,6 +765,8 @@ LEFT JOIN (
 ) g ON g.ticker = a.ticker AND g.apply_date = a.date
 WHERE a.date <= as_of
 """,
+    "v_holder_annual": _HOLDER_ANNUAL,
+    "v_dividend_annual": _DIVIDEND_ANNUAL,
 }
 
 
@@ -758,7 +848,7 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
            "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
-           "MACRO_INPUTS", "PRICE_LAG_SESSIONS", "QUARTER_GAP_MAX_DAYS",
+           "MACRO_INPUTS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS", "QUARTER_GAP_MAX_DAYS",
            "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES", "TTM_SPAN_MAX_DAYS",
-           "TTM_SPAN_MIN_DAYS", "install_temp_macros", "parquet_source", "render_body",
+           "TTM_SPAN_MIN_DAYS", "install_temp_macros", "kind_class_sql", "parquet_source", "render_body",
            "render_macros"]

@@ -9,12 +9,14 @@
   `--refetch`    KRX 파생에서 이미 받은 날짜도 다시 부른다(내용이 같으면 새 판본을 만들지 않는다). 이어 받기가 없다 —
                  매번 구간의 처음부터 다시 부르므로 `--from/--to` 로 하루 예산 안 구간만 준다.
   `--plan`       부르지 않고 대상 · 콜 수만 찍는다. 파일도 만들지 않는다.
-  `--db`         원장 경로(기본 `$QL_HOME/data/raw/macro.db`). 관측 · 시험은 다른 경로로 돌린다. 하루 예산은 이 파일의
+  `--db`         원장 경로(기본 `$QL_HOME/data/raw/macro.db`). 기본 경로의 원장이 없거나 0바이트면 실시간 실행은 만들지 않고 실패로
+                 끝낸다 — 사라진 원장을 새 파일이 덮으면 토요일 백업이 마지막 온전한 사본을 지운다(N-84). 새로 만드는 것은
+                 `--backfill` 이나 `--db` 를 준 실행뿐이다. 관측 · 시험은 다른 경로로 돌린다. 하루 예산은 이 파일의
                  기록으로 세므로 파일마다 따로다 — 같은 날 두 파일로 돌리면 각자 예산을 쓴다.
   `--krx-db`     KRX 파생의 거래일을 읽을 원장 KRX 경로(기본 `$QL_HOME/data/raw/krx.db`, 읽기 전용).
 
 원천끼리는 격리한다 — 하나가 예외로 죽어도 나머지는 끝까지 간다. 마지막 줄이 실행 요약이다(래퍼가 알림 본문으로 쓴다).
-종료코드: 0 전부 받음 · 5 못 받은 단위가 있거나 중간에 멈춤(래퍼가 warn) · 1 예상 밖 예외 · 2 인자 오류.
+종료코드: 0 전부 받음 · 5 못 받은 단위가 있거나 중간에 멈춤(래퍼가 warn) · 1 예상 밖 예외 · 원장 파일 없음 · 2 인자 오류.
 운영 DB 로는 `scripts/macro_collect.sh` 로만 돌린다 — 래퍼 밖에서 돌리면 자기 락이 없어 두 실행이 같은 콜을 두 번 쓴다.
 """
 from __future__ import annotations
@@ -90,6 +92,11 @@ def main(argv: Sequence[str] | None = None, clock: Callable[[], dt.datetime] | N
         finally:
             con.close()
         return 0
+
+    if not a.backfill and not a.db and (not db.exists() or db.stat().st_size == 0):
+        print("[macro] 원장 data/raw/macro.db 가 없거나 0바이트다 — 새로 만들지 않는다. 백업에서 되살린다"
+              "(처음 만드는 것이면 --backfill)")
+        return 1
 
     con = store.connect(db)
     try:

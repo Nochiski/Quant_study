@@ -737,7 +737,9 @@ _REPORT_LATEST = (
 )
 
 # 자사주 표 세 필드의 빈 값 문장(N-94)
-_TREASURY_BLANK = "거래가 없던 해는 0 이고, 표를 읽을 수 없거나 단위가 틀린 보고서는 빈 값입니다. "
+_TREASURY_BLANK = "거래가 없던 해는 0, 표를 못 읽거나 숫자 · 단위가 어긋난 보고서는 빈 값입니다. "
+# 수량은 보고서 때 주식 수라 그날 상장주식수로 나누면 분할 뒤 틀린다(N-98)
+_TREASURY_RATIO = "비율은 같은 보고서의 발행주식수로 나눕니다. "
 
 # WISE 3표(원장 S26, #608) 필드의 공통 문장
 _WISE_SINCE = "2026-09-01 수집분부터만 값이 있습니다."
@@ -1418,9 +1420,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
         description=(
-            "최근 사업보고서의 현금배당금 총액(원)입니다. 배당이 없던 해는 0 이고, "
-            "주당 배당만 적고 총액을 비운 보고서, 음수로 적은 총액, 그날 시가총액보다 큰 총액은 빈 "
-            "값입니다. "
+            "최근 사업보고서의 현금배당금 총액(원)입니다. 배당이 없던 해와 배당 표를 비운 해는 "
+            "0 이고, 주당 배당 · 성향만 적고 총액을 비운 보고서, 음수 총액, 시가총액보다 큰 총액은 "
+            "빈 값입니다. "
             + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,
@@ -1437,8 +1439,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "최근 사업보고서 한 해 동안 새로 취득한 자기주식(보통주, 주)입니다. 신탁이 회사로 옮긴 "
-            "주식은 뺍니다. " + _TREASURY_BLANK + _REPORT_LATEST
+            "사업연도 동안 취득한 자기주식(보통주, 주)입니다. 신탁이 회사로 옮긴 "
+            "주식은 뺍니다. " + _TREASURY_BLANK + _TREASURY_RATIO + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,
         evidence=(
@@ -1454,13 +1456,13 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "최근 사업보고서 한 해 동안 처분한 자기주식(보통주, 주)입니다. 신탁이 회사로 옮긴 몫은 "
-            "빼고 시장에 판 몫은 남깁니다. " + _TREASURY_BLANK + _REPORT_LATEST
+            "사업연도 동안 처분한 자기주식(보통주, 주)입니다. 신탁이 회사로 옮긴 몫은 "
+            "뺍니다. " + _TREASURY_BLANK + _TREASURY_RATIO + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,
         evidence=(
-            "v_treasury_annual.disposed_shr ← |treasury_stock.disposed_shr| 보통주 잎 행 합 − "
-            "적힌 신탁 처분에 한해 옮긴 수량, reprt_code='11011'"
+            "v_treasury_annual.disposed_shr ← |treasury_stock.disposed_shr| 보통주 잎 행 합(같은 "
+            "크기의 음수 · 양수 처분 짝은 뺌) − 적힌 신탁 처분에 한해 옮긴 수량, reprt_code='11011'"
         ),
     ),
     FieldSpec(
@@ -1471,8 +1473,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "최근 사업보고서 한 해 동안 소각한 자기주식(보통주, 주)입니다. "
+            "사업연도 동안 소각한 자기주식(보통주, 주)입니다. "
             + _TREASURY_BLANK
+            + _TREASURY_RATIO
             + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,

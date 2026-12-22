@@ -2283,7 +2283,9 @@ class EquityDuckdbAdapter:
         where.append(f"{source.key_column} IN (SELECT {_KEYS_SQL})")
         predicate = " AND ".join(where)
         picks = ", ".join(outputs)
-        if source.reduce is Reduce.SUM:
+        if source.period_column is not None:
+            sql = self._latest_by_period_sql(source, relation, predicate, columns, picks)
+        elif source.reduce is Reduce.SUM:
             sql = (
                 f"SELECT {source.key_column} AS k, {source.available_expr} AS av, "
                 f"max({source.content_expr}) AS ct, {columns} "
@@ -2300,6 +2302,37 @@ class EquityDuckdbAdapter:
                 f"FROM {relation} WHERE {predicate}) WHERE rn = 1 ORDER BY k, av"
             )
         return _LatestSql(sql, late)
+
+    @staticmethod
+    def _latest_by_period_sql(
+        source: SourceSpec, relation: str, predicate: str, columns: str, picks: str
+    ) -> str:
+        """보고 기간 칸(`period_column`)을 둔 원천 — 보고서마다 접고 옛 기간 보고서를 버린다.
+
+        보고서 (축 키, 기간)마다 `sum` 은 합, `pick` 은 정렬 첫 행으로 접고, 그 보고서의 공개일은
+        마지막 줄의 공개일이다(앞 줄만으로 값을 내지 않는다). 공개일 순으로 이미 보인(같은 날 포함)
+        기간보다 옛 기간 보고서는 버리므로 (축 키, 공개일)마다 한 행이 남는다.
+        """
+        key, period = source.key_column, source.period_column
+        if source.reduce is Reduce.SUM:
+            folded = (
+                f"SELECT {key} AS k, {period} AS p, max({source.available_expr}) AS av, "
+                f"max({source.content_expr}) AS ct, {columns} "
+                f"FROM {relation} WHERE {predicate} GROUP BY {key}, {period}"
+            )
+        else:
+            folded = (
+                f"SELECT k, p, av, ct, {picks} FROM ("
+                f"SELECT {key} AS k, {period} AS p, max({source.available_expr}) OVER ("
+                f"PARTITION BY {key}, {period}) AS av, {source.content_expr} AS ct, {columns}, "
+                f"row_number() OVER (PARTITION BY {key}, {period} ORDER BY {source.pick_order}) "
+                f"AS rn FROM {relation} WHERE {predicate}) WHERE rn = 1"
+            )
+        return (
+            f"SELECT k, av, ct, {picks} FROM ({folded}) "
+            "QUALIFY p = max(p) OVER (PARTITION BY k ORDER BY av "
+            "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) ORDER BY k, av"
+        )
 
     def _latest(
         self,

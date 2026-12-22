@@ -61,6 +61,10 @@ DISCLOSURE_TABLE = "disclosure_version"
 CONSENSUS_TABLE = "consensus_daily"
 OPINION_TABLE = "opinion_daily"
 DIVIDEND_TABLE = "dividend_event"
+# 정기보고서 표(원장 S15 · S16) — 한 보고서가 주주 · 취득방법 · 주식 종류마다 여러 줄이다.
+OWNERSHIP_TABLE = "ownership_snapshot"
+TREASURY_TABLE = "treasury_stock"
+SHARES_TABLE = "shares_outstanding"
 EVENT_TABLE = "corp_event"
 HOLDER_TABLE = "holder_daily"
 FLOW_TABLE = "flow_daily"
@@ -141,6 +145,12 @@ class SourceSpec:
     따로 이어, 한 원천의 두 필드를 시점을 달리해 섞는 식은 같은 행의 층 이동을 건너도 결측이 되지
     않는다(필드를 더하려면 평가기를 먼저 원천 단위로 바꾼다, #349 리뷰 P3-3).
 
+    `period_column` 은 한 보고서가 여러 줄인 정기보고서 표(LATEST)의 보고 기간 칸(사업연도)이다.
+    두면 행을 (축 키, 기간)마다 먼저 접고(`sum` 은 합, `pick` 은 정렬 첫 행), 그 보고서는 마지막
+    줄이 공개된 날부터 보인다. 이미 보인 기간보다 옛 기간의 보고서(늦게 낸 옛 연도 보고서 · 옛 연도
+    정정)는 버린다 — 같은 날 여러 해 보고서를 낸 법인도 최근 해 하나만 남는다. 없으면 (축 키,
+    공개일)로만 접어, 같은 날 공개된 다른 해 보고서끼리 더하거나 옛 해 값으로 되돌아간다.
+
     `omitted_is_zero` 는 그 원천의 `src_omitted`(원천이 행을 뺀 칸)가 원장 규약상 "그날 0" 이라는
     선언이다. 참이면 어댑터가 그 칸을 값 0 의 SOURCE_OMITTED_ZERO 로 내고, 거짓이면 MISSING 으로
     접는다(#371). 어느 원천이 참인가의 정본은 FIELD_MAP §1 「결측 어휘」다.
@@ -168,6 +178,7 @@ class SourceSpec:
     omitted_is_zero: bool = False
     date_expr: str | None = None
     carry_sessions: int | None = None
+    period_column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -248,6 +259,25 @@ _WISE_LAG_BASIS = (
     "09:00 KST 전 수집분은 직전 세션, 그 뒤 수집분은 그 세션) → dataset_profile(S19) 선언과 "
     "같은 1 세션이라 장 전 수집분은 그날 쓴다"
 )
+# 정기보고서 표의 사업보고서 줄. 분기 · 반기 보고서 줄은 기간 합의 창(3 · 6 · 9 · 12개월)이 섞이고
+# 원장에 드문드문 있어(사업보고서 25,639 대 그 밖 1,929 보고서, 11-27 사본) 읽지 않는다.
+_ANNUAL_REPORT = "reprt_code = '11011'"
+
+
+def _common_stock(column: str) -> str:
+    """주식 종류 이름이 보통주인 줄 — 공백을 뗀 이름에 '보통'이 있거나 '의결권'으로 시작한다.
+
+    원천이 같은 보통주를 '보통주' · '보통주식' · '의결권있는주식' · '기명식보통주' 등으로 적는다.
+    '우선' · '없' · '무의결' · '의결권무'(무의결권 표기)와 '보통주외'(보통주가 아닌 주식)는 뺀다.
+    """
+    name = f"regexp_replace({column}, '\\s', '', 'g')"
+    excluded = " ".join(
+        f"AND {name} NOT LIKE '%{word}%'"
+        for word in ("우선", "없", "무의결", "의결권무", "보통주외")
+    )
+    return f"({name} LIKE '%보통%' OR {name} LIKE '의결권%') {excluded}"
+
+
 # WISE 판(수집분)이 통째로 빠진 세션에 직전 판을 잇는 한도. 운영 fi 의 추정치 유예 상한
 # (`FI_COVERAGE_GRACE_MAX` 5 거래일, N-47)과 같은 크기 — 그보다 오래 끊기면 값이 아니라 수집 장애다.
 _WISE_SNAPSHOT_CARRY_SESSIONS = 5
@@ -484,6 +514,91 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         requires=(EVENT_TABLE,),
         frequency=FieldFrequency.EVENT,
     ),
+    # ── 정기보고서 표(원장 S15 · S16) — 사업보고서만, 보고서마다 접는다(`period_column`) ─────
+    # 원장 대장이 소비자에게 맡긴 행 규칙(보통주 줄 · 잎 행 · 법인 줄)을 행 필터와 집계식으로 건다.
+    SourceSpec(
+        name="ownership",
+        dataset_id=OWNERSHIP_TABLE,
+        relation=OWNERSHIP_TABLE,
+        is_macro=False,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.CORP,
+        key_column="corp_code",
+        available_expr="available_date",
+        content_expr="coalesce(stlm_dt, available_date)",
+        # 주주마다 한 줄이고 합계 줄이 없다 — 보통주 줄을 더하면 최대주주와 특수관계인 합이다
+        reduce=Reduce.SUM,
+        row_filter=f"{_ANNUAL_REPORT} AND {_common_stock('stock_knd')}",
+        pick_order=None,
+        lag_sessions=1,
+        lag_basis=_DART_LAG_BASIS,
+        requires=(OWNERSHIP_TABLE, CORP_TICKER_TABLE),
+        frequency=FieldFrequency.ANNUAL,
+        period_column="bsns_year",
+    ),
+    SourceSpec(
+        name="treasury",
+        dataset_id=TREASURY_TABLE,
+        relation=TREASURY_TABLE,
+        is_macro=False,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.CORP,
+        key_column="corp_code",
+        available_expr="available_date",
+        content_expr="coalesce(stlm_dt, available_date)",
+        # 취득방법 3축마다 한 줄이고 소계 줄과 빈 줄('-')이 함께 실린다 — 잎 행만 더한다
+        # (원장 대장 근거 "acqs_mth3 <> '소계' 인 잎 행만").
+        reduce=Reduce.SUM,
+        row_filter=(
+            f"{_ANNUAL_REPORT} AND acqs_mth3 NOT IN ('소계', '-') AND {_common_stock('stock_knd')}"
+        ),
+        pick_order=None,
+        lag_sessions=1,
+        lag_basis=_DART_LAG_BASIS,
+        requires=(TREASURY_TABLE, CORP_TICKER_TABLE),
+        frequency=FieldFrequency.ANNUAL,
+        period_column="bsns_year",
+    ),
+    SourceSpec(
+        name="shares",
+        dataset_id=SHARES_TABLE,
+        relation=SHARES_TABLE,
+        is_macro=False,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.CORP,
+        key_column="corp_code",
+        available_expr="available_date",
+        content_expr="coalesce(stlm_dt, available_date)",
+        reduce=Reduce.PICK,
+        row_filter=f"{_ANNUAL_REPORT} AND {_common_stock('se')}",
+        # 보통주로 읽히는 줄이 둘인 보고서(11-27 사본 24건)는 발행주식수가 큰 줄을 고른다
+        pick_order="issued_shr DESC NULLS LAST, se",
+        lag_sessions=1,
+        lag_basis=_DART_LAG_BASIS,
+        requires=(SHARES_TABLE, CORP_TICKER_TABLE),
+        frequency=FieldFrequency.ANNUAL,
+        period_column="bsns_year",
+    ),
+    SourceSpec(
+        name="dividend_corp",
+        dataset_id=DIVIDEND_TABLE,
+        relation=DIVIDEND_TABLE,
+        is_macro=False,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.CORP,
+        key_column="corp_code",
+        available_expr="available_date",
+        content_expr="coalesce(stlm_dt, available_date)",
+        reduce=Reduce.PICK,
+        # 배당 총액 · 성향은 법인 축이라 원장이 종류 '-' 줄에만 싣는다(원장 대장 근거)
+        row_filter=f"{_ANNUAL_REPORT} AND stock_knd = '-'",
+        pick_order="rcept_no DESC",
+        lag_sessions=1,
+        lag_basis=_DART_LAG_BASIS,
+        requires=(DIVIDEND_TABLE, CORP_TICKER_TABLE),
+        frequency=FieldFrequency.ANNUAL,
+        period_column="bsns_year",
+    ),
     # ── 격자 3테이블 (S08~S10) — `fill_kind` 축을 갖는 GRID 원천 ──────────────
     SourceSpec(
         name="flow",
@@ -644,6 +759,13 @@ _FIN_DISCLOSURE = "DART 정기보고서 접수일(rcept_no 의 rcept_dt) — 정
 # `SourceSpec.omitted_is_zero` 와 FIELD_MAP §1 「결측 어휘」가 정본이다.
 _BLANK_NOT_ZERO = "값이 없는 날은 0 이 아니라 빈 값입니다."
 
+# 정기보고서 표(S15 · S16) 필드의 공통 문장과 식
+_REPORT_DISCLOSURE = "DART 사업보고서 접수일(rcept_dt) 다음 거래일"
+_REPORT_YEARLY = "거래가 없던 해는 빈 값일 수 있습니다."
+# 신탁이 들고 있던 주식을 회사로 옮긴 수량 — 취득 표의 '현물보유량' 줄 취득이다(Beta c03 합
+# 254.8억 주가 '수탁자보유물량' 처분 254.4억 주와 짝을 이룬다)
+_TRUST_MOVED = "coalesce(sum(acquired_shr) FILTER (WHERE acqs_mth3 = '현물보유량'), 0)"
+
 # WISE 3표(원장 S26, #608) 필드의 공통 문장
 _WISE_SINCE = "2026-09-01 수집분부터만 값이 있습니다."
 _WISE_DISCLOSURE = (
@@ -730,6 +852,35 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         description="KRX 시가(원주가)입니다. 원천이 시가를 주지 않은 날은 0 이 아니라 빈 값입니다.",
         disclosure_basis="정규장 종가 확정 시점",
         evidence="price_daily.open ← stg_price_daily ∪ stg_etf_price_daily (원주가 무수정)",
+    ),
+    # 고가 · 저가는 원주가다. 분할 반영 고가 · 저가는 원장 선언(S23)이 아직 없다.
+    FieldSpec(
+        field_id="price.high",
+        source="price",
+        expr="high",
+        label="고가(원주가)",
+        unit="KRW",
+        value_type=FieldValueType.PRICE,
+        description=(
+            "KRX 고가(원주가)입니다. 분할 · 병합 전후를 이어 견주면 틀리므로 하루 안의 비율"
+            "(장중 변동폭 · 종가 위치)에만 쓰세요. 원천이 고가를 주지 않은 날은 빈 값입니다."
+        ),
+        disclosure_basis="정규장 종가 확정 시점",
+        evidence="price_daily.high ← stg_price_daily ∪ stg_etf_price_daily (원주가 무수정)",
+    ),
+    FieldSpec(
+        field_id="price.low",
+        source="price",
+        expr="low",
+        label="저가(원주가)",
+        unit="KRW",
+        value_type=FieldValueType.PRICE,
+        description=(
+            "KRX 저가(원주가)입니다. 분할 · 병합 전후를 이어 견주면 틀리므로 하루 안의 비율"
+            "(장중 변동폭 · 종가 위치)에만 쓰세요. 원천이 저가를 주지 않은 날은 빈 값입니다."
+        ),
+        disclosure_basis="정규장 종가 확정 시점",
+        evidence="price_daily.low ← stg_price_daily ∪ stg_etf_price_daily (원주가 무수정)",
     ),
     # 분할 구간을 잇는 거래량 시계열은 원장 매크로 v_adj_volume_fwd 축이다(내부 스코프).
     FieldSpec(
@@ -1248,6 +1399,133 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         disclosure_basis="DART 소유보고 접수일(rcept_dt)",
         evidence="holder_daily.qty_change_shr (src='elestock'), 법인→티커는 corp_ticker",
     ),
+    # ── 정기보고서 표(원장 S15 · S16) — 사업보고서 보통주 기준, 법인 값이 종류주 티커에도 간다 ──
+    FieldSpec(
+        field_id="event.largest_holder_stake",
+        source="ownership",
+        expr="sum(trmend_rate_pct)",
+        label="최대주주·특수관계인 지분율 합(최근 사업보고서, %)",
+        unit="pct",
+        value_type=FieldValueType.RATIO,
+        description=(
+            "최근 사업보고서의 최대주주와 특수관계인 기말 지분율 합(퍼센트)입니다. 보통주 줄만 "
+            "더합니다. 연 1회 값이고 보고서 접수일 다음 거래일부터 보입니다."
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence=(
+            "ownership_snapshot.trmend_rate_pct 보통주 줄 합(주주마다 한 줄, 합계 줄 없음, Beta "
+            "c04: 27,568 보고서 중 23,570 이 여러 줄), reprt_code='11011'"
+        ),
+    ),
+    FieldSpec(
+        field_id="event.treasury_acquired",
+        source="treasury",
+        # 신탁이 회사로 옮긴 주식(현물보유량 취득)은 새 매수가 아니다 — 빼야 두 번 세지 않는다
+        expr=f"sum(acquired_shr) - {_TRUST_MOVED}",
+        label="자기주식 취득 수량(최근 사업보고서, 주)",
+        unit="shares",
+        value_type=FieldValueType.COUNT,
+        description=(
+            "최근 사업보고서 한 해 동안 회사가 새로 취득한 자기주식(보통주, 주)입니다. 신탁이 "
+            "들고 있던 주식을 회사로 옮긴 수량은 새 매수가 아니라서 뺍니다. " + _REPORT_YEARLY
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence=(
+            "treasury_stock.acquired_shr 보통주 잎 행 합 − 현물보유량 취득(o08: 옮긴 주식이 있는 "
+            "사업보고서 1,448), reprt_code='11011'"
+        ),
+    ),
+    FieldSpec(
+        field_id="event.treasury_disposed",
+        source="treasury",
+        # 신탁 처분 가운데 회사로 옮긴 몫만 뺀다. 신탁이 시장에 판 몫은 처분에 남는다.
+        expr=(
+            "sum(disposed_shr) - least(coalesce(sum(disposed_shr) FILTER (WHERE acqs_mth3 = "
+            f"'수탁자보유물량'), 0), {_TRUST_MOVED})"
+        ),
+        label="자기주식 처분 수량(최근 사업보고서, 주)",
+        unit="shares",
+        value_type=FieldValueType.COUNT,
+        description=(
+            "최근 사업보고서 한 해 동안 처분한 자기주식(보통주, 주)입니다. 신탁이 회사로 옮긴 "
+            "몫은 처분이 아니라서 빼고, 신탁이 시장에 판 몫은 남깁니다. " + _REPORT_YEARLY
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence=(
+            "treasury_stock.disposed_shr 보통주 잎 행 합 − min(수탁자보유물량 처분, 현물보유량 "
+            "취득), reprt_code='11011'. 수탁자 처분이 옮긴 수량보다 작은 656 보고서(o08)는 "
+            "옮긴 기록이 앞 보고서에 있는 경우로 보지만 미확인"
+        ),
+    ),
+    FieldSpec(
+        field_id="event.treasury_retired",
+        source="treasury",
+        expr="sum(retired_shr)",
+        label="자기주식 소각 수량(최근 사업보고서, 주)",
+        unit="shares",
+        value_type=FieldValueType.COUNT,
+        description=(
+            "최근 사업보고서 한 해 동안 소각한 자기주식(보통주, 주)입니다. " + _REPORT_YEARLY
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence="treasury_stock.retired_shr 보통주 잎 행 합, reprt_code='11011'",
+    ),
+    *(
+        FieldSpec(
+            field_id=f"financial.shares_{kind}",
+            source="shares",
+            expr=f"{kind}_shr",
+            label=f"{name}(보통주, 최근 사업보고서, 주)",
+            unit="shares",
+            value_type=FieldValueType.COUNT,
+            description=(
+                f"최근 사업보고서 주식 총수 표의 보통주 {name}(주)입니다. 거래소 상장주식수와 뜻이 "
+                "달라 신주 상장 전에는 값이 갈립니다. 연 1회 값이고 보고서 접수일 다음 거래일부터 "
+                "보입니다."
+            ),
+            disclosure_basis=_REPORT_DISCLOSURE,
+            evidence=(
+                f"shares_outstanding.{kind}_shr 보통주 줄 하나, reprt_code='11011' — "
+                "price.shares_outstanding(KRX 상장주식수)의 대체가 아니다(원장 대장 근거)"
+            ),
+        )
+        for kind, name in (
+            ("issued", "발행주식수"),
+            ("treasury", "자기주식수"),
+            ("distributed", "유통주식수"),
+        )
+    ),
+    FieldSpec(
+        field_id="event.dividend_total",
+        source="dividend_corp",
+        expr="cash_total_krw",
+        label="현금배당금 총액(최근 사업보고서)",
+        unit="KRW",
+        value_type=FieldValueType.AMOUNT,
+        description=(
+            "최근 사업보고서의 현금배당금 총액(원)입니다. 배당락일이 없어 보고서 접수일 다음 "
+            "거래일부터 보이며, 배당이 없거나 회사가 총액을 적지 않은 해는 빈 값입니다."
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence="dividend_event.cash_total_krw (stock_knd='-' 법인 줄), reprt_code='11011'",
+    ),
+    FieldSpec(
+        field_id="event.dividend_payout",
+        source="dividend_corp",
+        expr="payout_pct",
+        label="현금배당성향(최근 사업보고서, %)",
+        unit="pct",
+        value_type=FieldValueType.RATIO,
+        description=(
+            "최근 사업보고서의 현금배당성향(퍼센트)입니다. 회사가 적은 값 그대로이고 "
+            "연결 · 별도 중 어느 이익 기준인지는 회사마다 다를 수 있습니다."
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence=(
+            "dividend_event.payout_pct (stock_knd='-' 법인 줄, 기준은 payout_basis), "
+            "reprt_code='11011'"
+        ),
+    ),
     # ── WISE 3표(원장 S26, #608) ──────────────────────────────────────────────
     *(
         _wise_matrix_field(metric, lookback)
@@ -1346,11 +1624,24 @@ def _reject_unread_declarations(
         spec.field_id
         for spec in field_specs
         if spec.available_expr is not None
-        and (by_name[spec.source].mode, by_name[spec.source].reduce)
-        != (SourceMode.LATEST, Reduce.PICK)
+        and (
+            (by_name[spec.source].mode, by_name[spec.source].reduce)
+            != (SourceMode.LATEST, Reduce.PICK)
+            or by_name[spec.source].period_column is not None
+        )
     ]
     if misplaced:
-        raise ValueError(f"available_expr needs a LATEST PICK source — fields={misplaced}")
+        raise ValueError(
+            f"available_expr needs a LATEST PICK source without period_column — fields={misplaced}"
+        )
+    # 보고 기간 칸은 LATEST 질의만 읽는다 — 격자 질의는 조용히 무시한다.
+    unread = [
+        spec.name
+        for spec in source_specs
+        if spec.period_column is not None and spec.mode is not SourceMode.LATEST
+    ]
+    if unread:
+        raise ValueError(f"period_column needs a LATEST source — sources={unread}")
     unread = [
         spec.name
         for spec in source_specs

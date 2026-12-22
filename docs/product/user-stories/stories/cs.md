@@ -558,3 +558,27 @@ US-CS-05·06은 해당 예제 E2E가 추가돼도 정규화 3종 기여도·100�
 - When "내가 그은 선도 중첩 계산에 넣기"를 끄면, Then 그 중첩이 사라지고 중첩 줄이 "자동 선만"으로 바뀐다. 선의 보이기
   저장 칸은 바뀌지 않는다.
 - 비고: 중첩 규칙(±허용 폭·서로 다른 종류 2개 이상·같은 종류는 1종)은 backend `domain/chart_analysis` 테스트가 본다.
+
+### US-CS-19 원장의 지분·자사주·주식 수·배당 총액을 팩터 재료로 쓴다
+
+> 김철수로서 원장에 이미 쌓여 있는 최대주주 지분율, 자사주 취득·처분·소각 수량, 보통주 주식 수, 배당 총액·성향,
+> 고가·저가를 팩터 그래프의 필드로 쓰고 싶다. 그래야 지배구조·주주환원 팩터를 원장을 따로 읽지 않고 만든다.
+
+- 상태: `구현됨-e2e`
+- 담당 PR: 없음
+- e2e 담당: 없음
+- 기능 영역: 팩터 그래프(field) · 필드 계약 · 중간 결과 추적
+- e2e:
+  - `frontend/e2e/stories/cs.ledger-fields.spec.ts` :: US-CS-19 최대주주 지분율 필드로 팩터를 만들면 검증을 통과하고 추적 원시 데이터에 종목마다 값이 보인다
+
+수용 기준
+
+- Given 새 전략 편집기, When 최대주주 지분율 필드(`event.largest_holder_stake`)를 읽어 횡단면 표준화하는 팩터를 더하면,
+  Then 문서가 "검증 통과"가 된다(연결된 데이터의 필드 계약에 그 필드가 있다).
+- Given 저장한 그 전략과 실행 설정, When 그 팩터의 표준화 노드를 추적하면, Then 원시 데이터 탭에 종목마다 그 필드 값이
+  숫자로 있고 선택 노드 탭의 표준화 값이 "계산됨"이다.
+- 비고: 이 스토리로 연 필드는 11개다 — `price.high`·`price.low`(원주가, 하루 안 비율에만), `event.largest_holder_stake`,
+  `event.treasury_acquired`·`treasury_disposed`·`treasury_retired`, `financial.shares_issued`·`shares_treasury`·
+  `shares_distributed`, `event.dividend_total`·`dividend_payout`. 정기보고서 표의 줄 고르기(사업보고서만 · 보통주 줄 ·
+  자사주 잎 행과 신탁이 옮긴 주식 빼기 · 배당은 법인 줄 · 같은 날 여러 해 보고서와 늦게 낸 옛 연도 보고서는 최근 해만)는
+  backend `tests/test_adapters_equity_duckdb.py` 가 손 픽스처로 본다. 브라우저 e2e 는 mock 데이터라 그 규칙을 단언하지 않는다.

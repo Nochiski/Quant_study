@@ -403,7 +403,12 @@ DividendRow = tuple[str, str, str, str, float | None, date, date]
 """corp_code, bsns_year, reprt_code, stock_knd, dps_krw, stlm_dt, available_date."""
 
 
-def dividend_table(rows: list[DividendRow]) -> pa.Table:
+def dividend_table(
+    rows: list[DividendRow],
+    totals: dict[tuple[str, str, str], tuple[float | None, float | None]] | None = None,
+) -> pa.Table:
+    """`totals` 는 (법인, 사업연도, 종류) → (현금배당금총액, 현금배당성향) 이다. 없는 행은 NULL."""
+    found = [(totals or {}).get((r[0], r[1], r[3]), (None, None)) for r in rows]
     return pa.table(
         {
             "corp_code": pa.array([r[0] for r in rows], type=pa.string()),
@@ -413,7 +418,83 @@ def dividend_table(rows: list[DividendRow]) -> pa.Table:
             "rcept_no": pa.array([f"D{r[1]}{r[0]}" for r in rows], type=pa.string()),
             "stlm_dt": pa.array([r[5] for r in rows], type=pa.date32()),
             "dps_krw": _dec4([r[4] for r in rows]),
+            "cash_total_krw": _decimal([t[0] for t in found], pa.decimal128(38, 2)),
+            "payout_pct": _decimal([t[1] for t in found], pa.decimal128(15, 2)),
             "available_date": pa.array([r[6] for r in rows], type=pa.date32()),
+            "available_basis": pa.array(["derived"] * len(rows), type=pa.string()),
+        }
+    )
+
+
+OwnershipRow = tuple[str, str, str, str, str, float | None, date]
+"""corp_code, bsns_year, reprt_code, nm, stock_knd, trmend_rate_pct, available_date."""
+
+
+def ownership_table(rows: list[OwnershipRow]) -> pa.Table:
+    """`ownership_snapshot`(S15) 관심 컬럼 — 주주마다 한 줄이고 합계 줄이 없다."""
+    return pa.table(
+        {
+            "corp_code": pa.array([r[0] for r in rows], type=pa.string()),
+            "bsns_year": pa.array([r[1] for r in rows], type=pa.string()),
+            "reprt_code": pa.array([r[2] for r in rows], type=pa.string()),
+            "nm": pa.array([r[3] for r in rows], type=pa.string()),
+            "stock_knd": pa.array([r[4] for r in rows], type=pa.string()),
+            "rcept_no": pa.array([f"O{r[1]}{r[2]}{r[0]}" for r in rows], type=pa.string()),
+            "stlm_dt": pa.array([date(int(r[1]), 12, 31) for r in rows], type=pa.date32()),
+            "trmend_rate_pct": _decimal([r[5] for r in rows], pa.decimal128(7, 2)),
+            "available_date": pa.array([r[6] for r in rows], type=pa.date32()),
+            "available_basis": pa.array(["derived"] * len(rows), type=pa.string()),
+        }
+    )
+
+
+TreasuryRow = tuple[str, str, str, tuple[str, str, str], str, int | None, int | None, int | None,
+                    date]
+"""corp_code, bsns_year, reprt_code, (acqs_mth1, acqs_mth2, acqs_mth3), stock_knd, acquired_shr,
+disposed_shr, retired_shr, available_date."""
+
+
+def treasury_table(rows: list[TreasuryRow]) -> pa.Table:
+    """`treasury_stock`(S16) 관심 컬럼 — 취득방법 3축마다 한 줄이고 소계 줄이 함께 실린다."""
+    return pa.table(
+        {
+            "corp_code": pa.array([r[0] for r in rows], type=pa.string()),
+            "bsns_year": pa.array([r[1] for r in rows], type=pa.string()),
+            "reprt_code": pa.array([r[2] for r in rows], type=pa.string()),
+            "acqs_mth1": pa.array([r[3][0] for r in rows], type=pa.string()),
+            "acqs_mth2": pa.array([r[3][1] for r in rows], type=pa.string()),
+            "acqs_mth3": pa.array([r[3][2] for r in rows], type=pa.string()),
+            "stock_knd": pa.array([r[4] for r in rows], type=pa.string()),
+            "rcept_no": pa.array([f"T{r[1]}{r[2]}{r[0]}" for r in rows], type=pa.string()),
+            "stlm_dt": pa.array([date(int(r[1]), 12, 31) for r in rows], type=pa.date32()),
+            "acquired_shr": _decimal([r[5] for r in rows], pa.decimal128(14, 0)),
+            "disposed_shr": _decimal([r[6] for r in rows], pa.decimal128(14, 0)),
+            "retired_shr": _decimal([r[7] for r in rows], pa.decimal128(10, 0)),
+            "available_date": pa.array([r[8] for r in rows], type=pa.date32()),
+            "available_basis": pa.array(["derived"] * len(rows), type=pa.string()),
+        }
+    )
+
+
+SharesRow = tuple[str, str, str, str, int | None, int | None, int | None, date]
+"""corp_code, bsns_year, reprt_code, se, issued_shr, treasury_shr, distributed_shr,
+available_date."""
+
+
+def shares_table(rows: list[SharesRow]) -> pa.Table:
+    """`shares_outstanding`(S16) 관심 컬럼 — 주식 종류(`se`)마다 한 줄이다."""
+    return pa.table(
+        {
+            "corp_code": pa.array([r[0] for r in rows], type=pa.string()),
+            "bsns_year": pa.array([r[1] for r in rows], type=pa.string()),
+            "reprt_code": pa.array([r[2] for r in rows], type=pa.string()),
+            "se": pa.array([r[3] for r in rows], type=pa.string()),
+            "rcept_no": pa.array([f"S{r[1]}{r[2]}{r[0]}" for r in rows], type=pa.string()),
+            "stlm_dt": pa.array([date(int(r[1]), 12, 31) for r in rows], type=pa.date32()),
+            "issued_shr": _decimal([r[4] for r in rows], pa.decimal128(17, 0)),
+            "treasury_shr": _decimal([r[5] for r in rows], pa.decimal128(15, 0)),
+            "distributed_shr": _decimal([r[6] for r in rows], pa.decimal128(17, 0)),
+            "available_date": pa.array([r[7] for r in rows], type=pa.date32()),
             "available_basis": pa.array(["derived"] * len(rows), type=pa.string()),
         }
     )
@@ -889,7 +970,72 @@ WB_DIVIDEND_ROWS: list[DividendRow] = [
     ("C05930", "2022", "11011", "-", None, date(2022, 12, 31), date(2023, 3, 7)),
     # 2023 사업연도 — 창 안(01-09)에 공개돼 as-of 가 갈린다
     ("C05930", "2023", "11011", "보통주", 400, date(2023, 12, 31), date(2024, 1, 9)),
+    ("C05930", "2023", "11011", "-", None, date(2023, 12, 31), date(2024, 1, 9)),
     ("C00660", "2022", "11011", "보통주", 1_200, date(2022, 12, 31), date(2023, 3, 8)),
+]
+# 현금배당금총액·성향은 법인 축이라 원장이 `-` 줄에만 싣는다. 보통주 줄의 값(111)은 그 규칙을 가르는
+# 미끼다. 000660 은 `-` 줄이 없어 셀이 없다.
+WB_DIVIDEND_TOTALS: dict[tuple[str, str, str], tuple[float | None, float | None]] = {
+    ("C05930", "2022", "-"): (9_000_000_000, 20.5),
+    ("C05930", "2022", "보통주"): (111, 1.0),
+    ("C05930", "2023", "-"): (10_000_000_000, 25.0),
+}
+# 정기보고서 표(S15 · S16)는 한 보고서가 여러 줄이다. 어댑터는 사업보고서(11011)의 보통주 줄만
+# 보고서마다 접는다. 005930 은 2021 사업보고서를 01-05 에 늦게 냈다(옛 연도라 최신 값을 덮으면 안
+# 된다). 000660 은 2021 · 2022 사업보고서를 같은 날(01-04) 냈다(최근 해만 남는다).
+_OWNERSHIP_2022 = date(2023, 3, 7)
+_STALE_OLD_YEAR = date(2024, 1, 5)
+_SAME_DAY_YEARS = date(2024, 1, 4)
+WB_OWNERSHIP_ROWS: list[OwnershipRow] = [
+    # 2022 — 보통주 줄 합 10 + 5 = 15. 우선주 · 무의결권 · 보통주 외 주식 줄은 빠진다.
+    ("C05930", "2022", "11011", "이대주", "보통주", 10.0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "이특수", "보통 주", 5.0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "이대주", "우선주", 1.0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "재단", "의결권없는주식(보통주)", 0.5, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "계열사", "보통주외의주식", 0.25, _OWNERSHIP_2022),
+    # 분기보고서는 읽지 않는다
+    ("C05930", "2023", "11014", "이대주", "보통주", 50.0, date(2024, 1, 4)),
+    ("C05930", "2021", "11011", "이대주", "보통주", 99.0, _STALE_OLD_YEAR),
+    # 2023 — 12 + 4 = 16, 01-09 공개 → 01-10 부터
+    ("C05930", "2023", "11011", "이대주", "보통주", 12.0, date(2024, 1, 9)),
+    ("C05930", "2023", "11011", "이특수", "의결권있는주식", 4.0, date(2024, 1, 9)),
+    ("C00660", "2021", "11011", "최대주", "보통주", 30.0, _SAME_DAY_YEARS),
+    ("C00660", "2021", "11011", "최특수", "보통주", 5.0, _SAME_DAY_YEARS),
+    ("C00660", "2022", "11011", "최대주", "보통주", 20.0, _SAME_DAY_YEARS),
+    ("C00660", "2022", "11011", "최특수", "보통주", 3.0, _SAME_DAY_YEARS),
+]
+_DIRECT = ("배당가능이익범위 이내 취득", "직접취득", "장내직접취득")
+_TRUST = "신탁계약에 의한취득"
+WB_TREASURY_ROWS: list[TreasuryRow] = [
+    # 2022 보통주 잎 행: 장내 100 · 수탁자 50(처분 70 = 회사로 옮긴 40 + 시장 매도 30) · 현물
+    # 40(신탁이 옮긴 주식, 처분 10 · 소각 20) · 기타 5. 소계 · '-' · 우선주 줄은 더하지 않는다.
+    # 취득 195 − 옮긴 40 = 155, 처분 80 − min(70, 40) = 40, 소각 20.
+    ("C05930", "2022", "11011", _DIRECT, "보통주", 100, 0, 0, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", (_DIRECT[0], "직접취득", "소계"), "보통주", 100, 0, 0,
+     _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", (_DIRECT[0], _TRUST, "수탁자보유물량"), "보통주", 50, 70, 0,
+     _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", (_DIRECT[0], _TRUST, "현물보유량"), "보통주", 40, 10, 20,
+     _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", (_DIRECT[0], _TRUST, "소계"), "보통주", 90, 80, 20,
+     _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", ("기타취득", "기타취득", "기타취득"), "보통주", 5, 0, 0,
+     _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", ("-", "-", "-"), "보통주", 999, 999, 999, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", _DIRECT, "우선주", 7, 7, 7, _OWNERSHIP_2022),
+    ("C05930", "2023", "11014", _DIRECT, "보통주", 77, 0, 0, date(2024, 1, 4)),
+    ("C00660", "2021", "11011", _DIRECT, "보통주", 1_000, 0, 0, _SAME_DAY_YEARS),
+    ("C00660", "2022", "11011", _DIRECT, "보통주", 300, 0, 0, _SAME_DAY_YEARS),
+]
+WB_SHARES_ROWS: list[SharesRow] = [
+    # 보통주 줄 하나만 읽는다 — 우선주 · 보통주 외 주식 · 합계 · 비고 줄은 아니다
+    ("C05930", "2022", "11011", "보통주", 1_000, 100, 900, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "우선주", 200, 0, 200, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "보통주외의주식", 200, 0, 200, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "합계", 1_200, 100, 1_100, _OWNERSHIP_2022),
+    ("C05930", "2022", "11011", "비고", None, None, None, _OWNERSHIP_2022),
+    ("C05930", "2021", "11011", "보통주", 1, 1, 1, _STALE_OLD_YEAR),
+    ("C05930", "2023", "11011", "보통주", 1_000, 150, 850, date(2024, 1, 9)),
 ]
 # 000660 무상증자 — 01-02 공시, 권리락일 01-04. 원장 뷰 `v_credit_balance` 가 권리락일부터
 # 신용잔고를 가린다(#249).
@@ -1138,9 +1284,23 @@ def wise_ratio_table() -> pa.Table:
 # 때만 원천 상수로 폴백한다. 원장 선언과 같은지는 `tests/contract/test_equity_fallback_lag.py` 가
 # 본다(이슈 #246).
 WB_PROFILE_LAG_THREE = ("credit.margin_balance",)
+# 정기보고서 표(S15 · S16)에서 여는 필드 — 사업보고서 접수일 다음 세션부터 쓴다
+WB_REPORT_FIELDS = (
+    "event.largest_holder_stake",
+    "event.treasury_acquired",
+    "event.treasury_disposed",
+    "event.treasury_retired",
+    "financial.shares_issued",
+    "financial.shares_treasury",
+    "financial.shares_distributed",
+    "event.dividend_total",
+    "event.dividend_payout",
+)
 WB_PROFILE_LAG_ZERO = (
     "price.close",
     "price.open",
+    "price.high",
+    "price.low",
     "price.volume",
     "price.trading_value",
     "price.adj_close",
@@ -1177,6 +1337,7 @@ WB_PROFILE_FIELDS = (
     "event.dividend_per_share",
     "event.buyback_amount",
     "event.insider_net_buy",
+    *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
 )
 WB_PROFILE_ROWS = [
@@ -1351,7 +1512,12 @@ def build_workbench_root(
     write_equity_table(
         root, "opinion_daily", opinion_table(WB_OPINION_ROWS), year_column="obs_date"
     )
-    write_equity_table(root, "dividend_event", dividend_table(WB_DIVIDEND_ROWS))
+    write_equity_table(
+        root, "dividend_event", dividend_table(WB_DIVIDEND_ROWS, WB_DIVIDEND_TOTALS)
+    )
+    write_equity_table(root, "ownership_snapshot", ownership_table(WB_OWNERSHIP_ROWS))
+    write_equity_table(root, "treasury_stock", treasury_table(WB_TREASURY_ROWS))
+    write_equity_table(root, "shares_outstanding", shares_table(WB_SHARES_ROWS))
     write_equity_table(
         root, "corp_event", corp_event_table(WB_EVENT_ROWS), year_column="announce_date"
     )

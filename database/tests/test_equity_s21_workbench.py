@@ -401,7 +401,7 @@ def test_2018_05_04_격자_3테이블은_stage_원장_값_그대로다(adapter) 
         -53_845_000_000.0, SPLIT, CellKind.OBSERVED)
     assert _value(r, AFTER_SPLIT, "005930:1", "flow.retail_net_buy") == 655_449_000_000.0
     assert _value(r, AFTER_SPLIT, "005930:1", "flow.institution_net_buy") == -591_578_000_000.0
-    # ② 공매도 거래대금 — 키움 축 고정(같은 셀의 KIS 축은 not_collected 라 섞이면 결측이 된다)
+    # ② 공매도 거래대금 — 키움이 답한 셀이라 키움 값이다(KIS 축은 not_collected)
     short = _cell(r, AFTER_SPLIT, "005930:1", "short.short_sale_value")
     assert (short.value, short.kind) == (103_425_481_000.0, CellKind.OBSERVED)
     # 대차 — S09-2(09-08) 로 키움 축(ka20068)이 붙으면서 **결측이던 셀이 관측이 됐다**. 예전에는
@@ -427,6 +427,31 @@ def test_2018_05_04_격자_3테이블은_stage_원장_값_그대로다(adapter) 
     omitted = next(c for c in panel.cells if c.as_of == BACKFILL_END)
     assert (omitted.value, omitted.kind) == (None, CellKind.MISSING)
     assert omitted.available_date == BACKFILL_END
+
+
+def test_폐지_종목의_공매도와_대차는_KIS_원장_값이다(adapter) -> None:
+    """키움은 폐지 종목(000030, 2019-02 폐지)을 주지 않는다 — 화면이 통째로 비던 자리다(N-105).
+
+    기대값은 stage 절단본의 KIS 표에서 읽는다(시세 값을 시험에 옮겨 적지 않는다). 랙 1 이라 05-04 행이
+    다음 세션(05-08)에 보인다.
+    """
+    import duckdb
+    from strategy_workbench.domain.equity.facade.research_data import CellKind
+
+    def stage(table: str, column: str) -> float:
+        rows = duckdb.sql(f"""SELECT {column} FROM read_parquet('{STAGE_SLICE}/{table}/**/*.parquet')
+                              WHERE ticker = '000030' AND date = DATE '{SPLIT}'""").fetchall()
+        assert len(rows) == 1 and rows[0][0] > 0
+        return float(rows[0][0])
+
+    fields = ("short.short_sale_volume", "short.short_sale_value", "short.borrowed_quantity")
+    r = _raw(adapter, date(2018, 5, 2), date(2018, 5, 31), fields=fields)
+    assert r.ok, r.detail
+    got = [(c.value, c.kind) for c in (_cell(r, AFTER_SPLIT, "000030:1", f) for f in fields)]
+    assert got == [
+        (stage("stg_short_daily_kis", "ssts_cntg_qty_shr"), CellKind.OBSERVED),
+        (stage("stg_short_daily_kis", "ssts_tr_pbmn_krw"), CellKind.OBSERVED),
+        (stage("stg_loan_daily_kis", "rmnd_stcn_shr"), CellKind.OBSERVED)]
 
 
 def test_247540_무상증자_척도_창의_신용잔고는_원장이_가린_셀이다(adapter) -> None:

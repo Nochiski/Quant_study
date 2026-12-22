@@ -67,7 +67,7 @@
   "source": "decl:rules_s08.FIELDS — 2026-09-07 GAP-03 종결. 「기관」 = 원장 합계 컬럼으로 확정했다. 서버 전수 실측에서 orgn 은 부분의 합으로 재구성되지 않고(7주체 정확 일치 80.9%·100만원 이내 94.0%, 국가를 더한 8주체도 82.9%/97.7%), 어긋나는 방향이 부호 반반이라 특정 주체 누락이 아니라 원장 자체의 반올림·집계 잡음이다. 원장이 정본이라는 원칙대로 합계를 쓰고, 7주체 컬럼은 그대로 다 나가므로 소비자가 재합산할 수 있다"},
  {"id": "FX-6-022", "key": {"field_id": "short.short_sale_value"}, "column": "column_scope",
   "expect": "short_value_kiwoom_krw",
-  "source": "decl:rules_s09.FIELDS — 원천 고정(키움), KIS 축으로 폴백 병합하지 않는다"},
+  "source": "decl:rules_s09.FIELDS — 표의 정본 축은 키움이고 폐지 종목 빈칸은 뷰 v_short_merged 가 KIS 로 채운다(N-105)"},
  {"id": "FX-6-022", "key": {"field_id": "short.short_sale_value"},
   "column": "supported_cell_kinds", "expect": "[observed, source_omitted_zero, missing, not_collected, coverage_gap]",
   "source": "derive:rules_s19.supported_cell_kinds — short_daily 는 fill_kind_<원천> 접미사 컬럼이라 접두로 격자 표를 판별한다(DESIGN §4-3 구현 결과 ②)"},

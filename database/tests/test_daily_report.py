@@ -285,6 +285,28 @@ def test_신용잔고_일부_종목_실패는_crit_이_아니라_warn(tmp_path: 
     assert r2.status is dr.ReportStatus.CRIT and "수집 실패 런 kis_credit" in r2.text
 
 
+def test_새_사채_신탁_공시만_못_받은_날은_crit_이_아니라_warn(tmp_path: Path) -> None:
+    """N-91 — 하루 판정(dart)은 ok 이고 새 4종의 주의 런만 있다. 같은 상태라도 dart 자체의 gate_failed 는 crit."""
+    home = _full(tmp_path)
+    _runs(home, rows=(("ledger_chain", "ok"), ("evening_chain", "ok"), ("dart", "ok"),
+                      ("dart_bond_trust", "gate_failed")))
+    r = _build(home)
+    assert r.status is dr.ReportStatus.WARN
+    assert "주의 런 dart_bond_trust gate_failed" in r.text and "수집 실패 런" not in r.text
+
+
+@pytest.mark.parametrize(("last", "warned"), [("ok", False), ("gate_failed", True)])
+def test_새_사채_신탁_공시는_마지막_줄이_ok_면_주의에서_빠진다(tmp_path: Path, last: str, warned: bool) -> None:
+    """N-91 — 06:00 에 다 받은 날과 손으로 받아야 하는 날을 경고로 구별한다."""
+    home = _full(tmp_path)
+    _runs(home, rows=(("ledger_chain", "ok"), ("evening_chain", "ok"), ("dart", "ok"),
+                      ("dart_bond_trust", "gate_failed"), ("dart", "ok"), ("dart_bond_trust", last)))
+    r = _build(home)
+    assert ("주의 런 dart_bond_trust gate_failed" in r.text) is warned
+    assert ("회복 dart_bond_trust" in r.text) is not warned
+    assert "수집 실패 런" not in r.text
+
+
 def test_장_마감_수집은_같은_날_재실행이_ok_면_회복(tmp_path: Path) -> None:
     """kiwoom_postclose 는 런마다 그날 대상 전체를 다시 본다(이미 받은 종목만 빼고 남은 종목을 받는다)
     — 첫 런 error 뒤 같은 날 재실행이 ok 면 마지막 런 기준으로 회복이다(LAST_RUN_SOURCES)."""

@@ -1041,6 +1041,121 @@ def test_배당성향은_법인_줄에서만_읽는다(adapter: EquityDuckdbAdap
     assert _field(result, START, "000660:1", field) is None
 
 
+_TREASURY = ("event.treasury_acquired", "event.treasury_disposed", "event.treasury_retired")
+_SHARES = ("financial.shares_issued", "financial.shares_treasury", "financial.shares_distributed")
+
+
+def _values(result, day: date, key: str, fields: tuple[str, ...]) -> tuple[object, ...]:
+    return tuple(_field(result, day, key, field) for field in fields)
+
+
+def _blank_since(result, day: date, key: str, fields: tuple[str, ...], since: date) -> None:
+    """셋 다 셀은 나가되 값이 비었고(MISSING), 그 보고서의 공개일이 `since` 다."""
+    for field in fields:
+        cell = _cell(result, day, key, field)
+        assert (cell.value, cell.kind, cell.available_date) == (None, CellKind.MISSING, since)
+
+
+def test_자사주_처분_소각은_크기로_읽고_신탁이_옮긴_수량은_취득과_처분에서_뺀다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 4 · 5 — 005930 의 2022 사업보고서는 처분 −10 · 소각 −20 을 음수로 적었다. 신탁이 판 70
+    가운데 회사로 옮긴 40 은 새 매수도 처분도 아니다. 취득 155 · 처분 50 · 소각 20 이고, 같은 법인의
+    우선주 티커도 법인 값을 받는다."""
+    result = _raw(adapter, start=START, end=START, fields=_TREASURY, universe="krx.all")
+    assert _values(result, START, "005930:1", _TREASURY) == (155.0, 50.0, 20.0)
+    assert _values(result, START, "005935:1", _TREASURY) == (155.0, 50.0, 20.0)
+    assert _cell(result, START, "005930:1", _TREASURY[0]).available_date == date(2023, 3, 7)
+
+
+def test_신탁_줄이_비었으면_현물보유량_취득은_새로_산_주식이고_빈_칸은_0_이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 5 · 6 — 005930 의 2023 사업보고서(01-09)는 신탁 줄이 통째로 비었고 전년 신탁 기말이
+    0 이다. 현물보유량 취득 300 을 빼지 않는다. 처분 · 소각 칸은 '-' 라 0 이다."""
+    result = _raw(adapter, start=date(2024, 1, 10), end=date(2024, 1, 10), fields=_TREASURY)
+    assert _values(result, date(2024, 1, 10), "005930:1", _TREASURY) == (300.0, 0.0, 0.0)
+
+
+def test_종류를_읽을_수_없는_줄에_수량이_남으면_자사주는_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 3 — 005930 의 2024 사업보고서(01-11)는 같음표('〃') 줄에 취득 3 이 남았다. 보통주 줄
+    7 만 내면 일부 합이라 세 칸 모두 빈 값이다."""
+    result = _raw(adapter, start=END, end=END, fields=_TREASURY)
+    _blank_since(result, END, "005930:1", _TREASURY, date(2024, 1, 11))
+
+
+def test_같은_사업연도에_접수번호가_둘이면_자사주는_두_판_모두_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 2 — 000660 의 2023 사업보고서 두 판(01-08 · 01-10)은 줄을 나눠 실었다(300 · 20)."""
+    result = _raw(adapter, start=date(2024, 1, 9), end=date(2024, 1, 11), fields=_TREASURY)
+    _blank_since(result, date(2024, 1, 9), "000660:1", _TREASURY, date(2024, 1, 8))
+    _blank_since(result, date(2024, 1, 11), "000660:1", _TREASURY, date(2024, 1, 10))
+
+
+def test_자사주_표가_비면_주식_총수_표의_자기주식수로_0_과_빈_값을_가른다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 7 · 1 — 036220 의 2022 사업보고서는 표가 빈 줄뿐이고 자기주식수가 0 이라 세 칸 모두 0
+    이다. 000660 의 2024 사업보고서(01-11)는 표가 빈 줄뿐인데 2023 자기주식수가 50 이라 빈 값이고,
+    앞 판 값으로 돌아가지 않는다."""
+    result = _raw(adapter, start=START, end=END, fields=_TREASURY, universe="krx.all")
+    assert _values(result, START, "036220:2", _TREASURY) == (0.0, 0.0, 0.0)
+    _blank_since(result, END, "000660:1", _TREASURY, date(2024, 1, 11))
+
+
+def test_자사주_취득이_상장주식수보다_크면_단위_오류로_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 12 — 036220 의 2023 사업보고서(01-09)는 취득 2,000,000 을 적었는데 그날 상장주식수는
+    1,000,000 이다."""
+    result = _raw(adapter, start=START, end=END, fields=_TREASURY, universe="krx.all")
+    _blank_since(result, date(2024, 1, 10), "036220:2", _TREASURY, date(2024, 1, 9))
+
+
+def test_주식_수는_보통주_줄_하나를_읽고_자기주식수가_비었으면_유통과_발행으로_0_을_정한다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 8 — 005930 의 2023 사업보고서(01-09)는 자기주식수가 '-' 이고 유통 = 발행(1,000)이다."""
+    result = _raw(adapter, start=START, end=date(2024, 1, 10), fields=_SHARES, universe="krx.all")
+    assert _values(result, START, "005930:1", _SHARES) == (1_000.0, 100.0, 900.0)
+    assert _values(result, START, "005935:1", _SHARES) == (1_000.0, 100.0, 900.0)
+    assert _values(result, date(2024, 1, 10), "005930:1", _SHARES) == (1_000.0, 0.0, 1_000.0)
+
+
+def test_주식_수가_상장주식수의_500배_이상이면_세_칸_모두_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 10 — 000660 의 2022 사업보고서(01-04)는 발행 · 유통을 상장주식수의 100만 배로 적었다."""
+    result = _raw(adapter, start=START, end=START, fields=_SHARES)
+    _blank_since(result, START, "000660:1", _SHARES, date(2024, 1, 4))
+
+
+def test_최신_사업보고서에_보통주_줄이_없으면_주식_수는_옛_해로_돌아가지_않는다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 1 — 036220 의 2023 사업보고서(01-09)는 '비고' 줄뿐이다(검토 111710 의 모양)."""
+    result = _raw(adapter, start=START, end=END, fields=_SHARES, universe="krx.all")
+    assert _values(result, date(2024, 1, 9), "036220:2", _SHARES) == (1_000_000.0, 0.0, 1_000_000.0)
+    _blank_since(result, date(2024, 1, 10), "036220:2", _SHARES, date(2024, 1, 9))
+
+
+def test_배당_총액은_주당_배당이_없을_때만_0_이고_시가총액보다_크면_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """규칙 9 · 11 — 036220 의 2022 는 총액 · 주당 배당이 모두 비어 0, 2023(01-09)은 주당 배당만
+    적어 빈 값이다. 000660 의 2023(01-09) 총액은 그날 시가총액보다 커 빈 값이다."""
+    field = "event.dividend_total"
+    result = _raw(adapter, start=START, end=END, fields=(field,), universe="krx.all")
+    assert _field(result, START, "005930:1", field) == 9_000_000_000.0
+    assert _field(result, date(2024, 1, 10), "005930:1", field) == 10_000_000_000.0
+    assert _field(result, START, "036220:2", field) == 0.0
+    _blank_since(result, date(2024, 1, 10), "036220:2", (field,), date(2024, 1, 9))
+    _blank_since(result, date(2024, 1, 10), "000660:1", (field,), date(2024, 1, 9))
+
+
 def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(
     adapter: EquityDuckdbAdapter,
 ) -> None:

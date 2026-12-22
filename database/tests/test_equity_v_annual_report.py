@@ -33,13 +33,18 @@ def _connect(own: list[_Own], div: list[_Div] | None = None) -> duckdb.DuckDBPyC
                     "make_date(CAST(? AS INTEGER), 12, 31))", [*r, r[1]])
     con.execute("CREATE TEMP TABLE dividend_event (corp_code VARCHAR, bsns_year VARCHAR, "
                 "reprt_code VARCHAR, stock_knd VARCHAR, rcept_no VARCHAR, available_date DATE, "
-                "payout_pct DECIMAL(15,2), stlm_dt DATE)")
+                "payout_pct DECIMAL(15,2), stlm_dt DATE, dps_krw DECIMAL(15,2), "
+                "cash_total_krw DECIMAL(18,2))")
     for r in div or []:
         con.execute("INSERT INTO dividend_event VALUES (?, ?, ?, ?, ?, ?, ?, "
-                    "make_date(CAST(? AS INTEGER), 12, 31))", [*r, r[1]])
-    made = views.install_temp_macros(
-        con, {"ownership_snapshot": "ownership_snapshot", "dividend_event": "dividend_event"})
-    assert {"v_holder_annual", "v_dividend_annual"} <= set(made)
+                    "make_date(CAST(? AS INTEGER), 12, 31), NULL, NULL)", [*r, r[1]])
+    # 배당 총액의 단위 오류 잣대(N-94) — 여기서는 가격 행이 없어 검사하지 않는다
+    con.execute("CREATE TEMP TABLE corp_ticker (ticker VARCHAR, corp_code VARCHAR, is_common BOOLEAN)")
+    con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, shares_out DECIMAL(13,0), "
+                "mktcap_krw DECIMAL(18,0))")
+    tables = ("ownership_snapshot", "dividend_event", "corp_ticker", "price_daily")
+    names = ("v_holder_annual", "v_dividend_annual")
+    assert set(views.install_temp_macros(con, {t: t for t in tables}, names=names)) == set(names)
     return con
 
 

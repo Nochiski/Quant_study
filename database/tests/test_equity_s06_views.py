@@ -73,9 +73,12 @@ def test_카탈로그는_매크로_7개이고_뷰_게이트를_통과한다(
     # S17 `v_consensus`(consensus_daily) · S21 `v_fin_latest`(fin_std·disclosure_version) ·
     # #249 `v_credit_balance`(credit_daily) · #220 `v_adj_close`(price_adj_daily) · S25
     # `v_sector`(sector_snapshot) 는 입력이 이 체인에 없어 렌더되지 않는다(깨진 매크로를 카탈로그에
-    # 싣지 않는다 — views.render_macros). #369 `v_unfolded_event` 는 `adj_factor` 만 읽어 이
-    # 체인에서도 선다.
-    absent = {"v_consensus", "v_fin_latest", "v_credit_balance", "v_adj_close", "v_sector"}
+    # 싣지 않는다 — views.render_macros). N-93 `v_holder_annual`(ownership_snapshot) ·
+    # `v_dividend_annual`(dividend_event) · N-94 `v_shares_annual`(shares_outstanding) ·
+    # `v_treasury_annual`(treasury_stock) 도 같다. #369 `v_unfolded_event` 는 `adj_factor` 만 읽어
+    # 이 체인에서도 선다.
+    absent = {"v_consensus", "v_fin_latest", "v_credit_balance", "v_adj_close", "v_sector",
+              "v_holder_annual", "v_dividend_annual", "v_shares_annual", "v_treasury_annual"}
     assert sorted(p.macros) == sorted(v for k, v in views.SIGNATURES.items() if k not in absent)
     assert sorted(p.skipped) == sorted(absent)
     assert [g.name for g in p.gates] == ["EG11", "EG5c", "EG3_firm_mktcap"]

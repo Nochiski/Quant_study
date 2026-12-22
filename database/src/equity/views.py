@@ -561,8 +561,13 @@ WHERE available_date <= as_of
 #      빈 값(`no_dividend`).
 #   ⑦ 음수가 적힌 보고서(`negative`)와 공개일 무렵 보통주 종가보다 큰 값(`over_price`)은 빈 값.
 #   ⑧ 적힌 값은 결산일 주식 기준이다(#765 검토 중 2 — 11-27 사본에서 결산일과 접수일 사이에 주식 수가
-#      바뀐 100 보고서 중 결산일 기준 83 · 접수일 기준 5). 그 사이에 보통주 주식 수가 바뀌었으면
-#      (`_DPS_SHARE_EVENTS`) 계수로 나눠 공개일 주식 기준으로 맞춘다. ⑦의 종가 비교도 맞춘 값으로 한다.
+#      바뀐 100 보고서 중 결산일 기준 95 · 접수일 기준 3 · 가릴 수 없음 2, #765 재검토). 그 사이에 보통주
+#      주식 수가 바뀌었으면(`_DPS_SHARE_EVENTS`) 계수로 나눠 공개일 주식 기준으로 맞춘다. 단 계수가 1.5
+#      이상이거나 1/1.5 이하이고 총액 ÷ (적힌 값 × 결산일 보통주 상장주식수 × 계수)가 0.9 ~ 1.1 이면 이미
+#      새 기준으로 적은 것이라 나누지 않는다(접수일 기준 3 보고서, #765 재검토 경 1). 계수가 그보다 1 에
+#      가까우면 우선주 배당이 총액의 30% 쯤인 회사의 작은 무상증자와 가려지지 않고, 접수일 상장주식수로는
+#      신주 상장이 늦은 보고서까지 걸린다. 총액이나 결산일 상장주식수가 없으면 나눈다. ⑦의 종가 비교도
+#      맞춘 값으로 한다.
 #      공개일 뒤 사건은 `v_dividend_dps` 가 사건마다 한 줄씩 더 나눈다(줄 날짜는 그 주석).
 #   ⑨ 고른 값이 없는데(0 이 될 자리) 우선주 등이 아닌 줄의 배당수익률이 0 이 아니거나, 주당 배당이 어느 줄에도
 #      없는데 배당성향이나 어느 줄 수익률이 0 이 아니면 빈 값(`ratio_without_dps`, N-98 고칠 것 5). 우선주에만
@@ -611,16 +616,17 @@ rep AS (
     {_ANNUAL_FRONTIER}
 ),
 {_SHARES_REPORT},
-{_listing_cte("rep")},
 {_DPS_SHARE_EVENTS},
 fx_rep AS (
-    SELECT rep.corp_code, rep.available_date, product(fx.sf) AS sf
+    SELECT rep.corp_code, rep.available_date, rep.stlm_dt, product(fx.sf) AS sf
     FROM rep JOIN fx ON fx.corp_code = rep.corp_code
      AND fx.eff_date > coalesce(rep.stlm_dt, rep.available_date) AND fx.eff_date <= rep.available_date
-    GROUP BY rep.corp_code, rep.available_date
+    GROUP BY rep.corp_code, rep.available_date, rep.stlm_dt
 ),
+stlm AS (SELECT corp_code, stlm_dt AS available_date FROM fx_rep),
+{_listing_cte("rep", "stlm")},
 j AS (
-    SELECT rep.*, l.close_krw, coalesce(b.sf, 1) AS sf_between,
+    SELECT rep.*, l.close_krw, coalesce(b.sf, 1) AS sf_between, ls.listed_shr AS stlm_shr,
            CASE WHEN dps_common > 0 THEN dps_common WHEN dps_corp > 0 THEN dps_corp
                 WHEN dps_unknown > 0 THEN dps_unknown
                 WHEN dps_other > 0 AND sh.is_common_row AND sh.distributed_shr > 0
@@ -635,8 +641,15 @@ j AS (
            END AS total_blank_reason
     FROM rep LEFT JOIN listing l USING (corp_code, available_date)
     LEFT JOIN fx_rep b USING (corp_code, available_date)
+    LEFT JOIN listing ls ON ls.corp_code = rep.corp_code AND ls.available_date = b.stlm_dt
     ASOF LEFT JOIN sh ON sh.corp_code = rep.corp_code AND sh.bsns_year = rep.bsns_year
                      AND rep.available_date >= sh.available_date
+),
+j2 AS (
+    SELECT * REPLACE (CASE WHEN (sf_between >= 1.5 OR sf_between <= 1 / 1.5)
+                            AND cash_total_krw / (dps_pick * stlm_shr * sf_between) BETWEEN 0.9 AND 1.1
+                           THEN 1 ELSE sf_between END AS sf_between)
+    FROM j
 ),
 k AS (
     SELECT *, dps_pick / sf_between AS dps_now,
@@ -648,7 +661,7 @@ k AS (
                      THEN 'ratio_without_dps'
                 {_NO_DIVIDEND_DPS_REASON}
            END AS dps_blank_reason
-    FROM j
+    FROM j2
 )
 SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
        CAST(payout_pct AS DOUBLE) AS payout_pct,

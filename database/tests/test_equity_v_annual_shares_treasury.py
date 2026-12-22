@@ -560,6 +560,37 @@ def test_주당_배당은_우선주에만_배당했거나_배당이_없던_해�
     assert _dps(con, "C") == [("2022", None, "total_without_dps")]
 
 
+def test_주당_배당이_0_인데_배당성향이나_보통주_쪽_수익률이_있으면_빈_값이다() -> None:
+    """N-98 고칠 것 5 — 같은 보고서가 배당을 말하는데 주당 배당이 없다. 우선주에만 배당한 해(D)의 배당성향과
+    우선주 줄 수익률은 우선주 배당이라 0 그대로고, 종류를 못 읽는 줄(H)의 수익률은 보통주일 수 있어 빈 값이다."""
+    con = _connect(dividend=[
+        ("A", "2022", _DAY, "보통주", None, None, None, 1.90),
+        ("A", "2022", _DAY, "-", None, None, 16.0, None),
+        ("B", "2022", _DAY, "보통주", None, None, None, None),
+        ("B", "2022", _DAY, "-", None, None, 16.0, None),
+        ("C", "2022", _DAY, "보통주", None, None, None, 1.20),
+        ("C", "2022", _DAY, "우선주", 100, None, None, 1.50),
+        ("C", "2022", _DAY, "-", None, 5_000, 10.0, None),
+        ("D", "2022", _DAY, "보통주", None, None, None, 0),
+        ("D", "2022", _DAY, "우선주", 100, None, None, 1.50),
+        ("D", "2022", _DAY, "-", None, 5_000, 10.0, None),
+        ("E", "2022", _DAY, "보통주", None, None, None, 0),
+        ("E", "2022", _DAY, "-", None, None, 0, None),
+        ("F", "2022", _DAY, "보통주", 300, None, None, 2.0),
+        ("F", "2022", _DAY, "-", None, 9_000, 20.0, None),
+        ("H", "2022", _DAY, "기말배당", None, None, None, 1.0),
+        ("H", "2022", _DAY, "우선주", 100, None, None, 1.50),
+        ("H", "2022", _DAY, "-", None, 5_000, 10.0, None),
+    ])
+    assert _dps(con, "A") == [("2022", None, "ratio_without_dps")]
+    assert _dps(con, "B") == [("2022", None, "ratio_without_dps")]
+    assert _dps(con, "C") == [("2022", None, "ratio_without_dps")]
+    assert _dps(con, "D") == [("2022", 0.0, None)]
+    assert _dps(con, "E") == [("2022", 0.0, None)]
+    assert _dps(con, "F") == [("2022", 300.0, None)]
+    assert _dps(con, "H") == [("2022", None, "ratio_without_dps")]
+
+
 def test_보통주_배당을_우선주_줄에_적었으면_총액과_보통주_유통주식수로_가려_보통주_값으로_쓴다() -> None:
     """④ 앞 — 총액 ÷ (적힌 배당금 × 같은 해 보통주 유통주식수)가 0.9 ~ 1.1 이면 보통주 배당이다(검토 088350
     2016). 비율이 그 밖이거나 유통주식수 · 총액이 없어 못 내면 ④ 대로 우선주만 배당한 해다."""

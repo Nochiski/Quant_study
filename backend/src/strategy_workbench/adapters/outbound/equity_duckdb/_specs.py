@@ -1329,9 +1329,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         # 주당 금액이다. 원장 dataset_profile 의 value_type='amount' 와 같다(#230).
         value_type=FieldValueType.AMOUNT,
         description=(
-            "보통주 주당 현금배당금을 그날 주식 수로 맞춘 값입니다(분할 날은 옛 기준). 배당 "
-            "없던 해 · 우선주만 배당한 해는 0, 총액만 있거나 음수 · 종가 초과면 빈 값입니다. "
-            "재투자엔 못 쓰고 우선주도 같은 값입니다. " + _REPORT_LATEST
+            "그날 주식 수로 맞춘 보통주 주당 현금배당금입니다(분할 날은 옛 값). 무배당 · 우선주만 "
+            "배당한 해는 0, 총액 · 성향 · 수익률만 있거나 음수 · 종가 초과면 빈 값입니다. "
+            "재투자엔 못 쓰고 우선주도 같습니다. " + _REPORT_LATEST
         ),
         disclosure_basis="DART 사업보고서 접수일(결산일 + 3~8개월)",
         evidence=(

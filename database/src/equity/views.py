@@ -564,6 +564,9 @@ WHERE available_date <= as_of
 #      바뀐 100 보고서 중 결산일 기준 83 · 접수일 기준 5). 그 사이에 보통주 주식 수가 바뀌었으면
 #      (`_DPS_SHARE_EVENTS`) 계수로 나눠 공개일 주식 기준으로 맞춘다. ⑦의 종가 비교도 맞춘 값으로 한다.
 #      공개일 뒤 사건은 `v_dividend_dps` 가 사건 날마다 한 줄씩 더 나눈다.
+#   ⑨ 고른 값이 없는데(0 이 될 자리) 우선주 등이 아닌 줄의 배당수익률이 0 이 아니거나, 주당 배당이 어느 줄에도
+#      없는데 배당성향이나 어느 줄 수익률이 0 이 아니면 빈 값(`ratio_without_dps`, N-98 고칠 것 5). 우선주에만
+#      배당한 해의 배당성향 · 우선주 줄 수익률은 우선주 배당이라 0 그대로다.
 _NO_DIVIDEND_DPS_IS_ZERO = True
 _NO_DIVIDEND_DPS_REASON = "" if _NO_DIVIDEND_DPS_IS_ZERO else "WHEN dps_pick IS NULL THEN 'no_dividend'"
 # 보통주 주식 수가 바뀐 사건 — factor_ok 이고 주식수 계수(이후 ÷ 이전)가 1 이 아닌 조정계수만(인적분할
@@ -595,6 +598,7 @@ rep AS (
            count(*) FILTER (WHERE kind = 'corp') AS n_corp_row,
            count(*) FILTER (WHERE dps_krw > 0) AS n_dps,
            count(*) FILTER (WHERE coalesce(yield_pct, 0) <> 0) AS n_yield,
+           count(*) FILTER (WHERE coalesce(yield_pct, 0) <> 0 AND kind <> 'other') AS n_yield_common,
            min(dps_krw) AS dps_min,
            max(dps_krw) FILTER (WHERE kind = 'common' AND dps_krw > 0) AS dps_common,
            max(dps_krw) FILTER (WHERE kind = 'corp' AND dps_krw > 0) AS dps_corp,
@@ -639,6 +643,9 @@ k AS (
            CASE WHEN dps_min < 0 THEN 'negative'
                 WHEN dps_pick IS NULL AND n_dps = 0 AND cash_total_krw > 0 THEN 'total_without_dps'
                 WHEN close_krw > 0 AND dps_pick / sf_between > close_krw THEN 'over_price'
+                WHEN dps_pick IS NULL AND (n_yield_common > 0
+                     OR (n_dps = 0 AND (coalesce(payout_pct, 0) <> 0 OR n_yield > 0)))
+                     THEN 'ratio_without_dps'
                 {_NO_DIVIDEND_DPS_REASON}
            END AS dps_blank_reason
     FROM j

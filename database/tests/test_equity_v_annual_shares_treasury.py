@@ -5,7 +5,8 @@
   자사주  규칙 4 처분 · 소각은 크기로 · 규칙 5 신탁이 옮긴 주식 · 규칙 6 읽을 줄이 있으면 '-' 는 0 ·
           규칙 7 읽을 줄이 없으면 주식 총수 표의 자기주식수로 0 / 빈 값 · 규칙 12 단위 오류
   주식 수 규칙 8 자기주식수 '-' 이고 유통 = 발행이면 0 · 규칙 10 단위 오류
-  배당    규칙 9 총액 '-' 는 주당 배당이 없을 때만 0 · 음수 총액 · 규칙 11 시가총액보다 큰 총액
+  배당    규칙 9 총액 '-' 는 주당 배당이 없을 때만 0 · 음수 총액 · 규칙 11 시가총액보다 큰 총액 ·
+          N-97 보통주 주당 배당(줄 고르기 ① ~ ⑦)
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ _TReport = tuple[str, str, date, list[_TRow], str | None]
 _SRow = tuple[str, str, date, str, float | None, float | None, float | None]
 # (corp, bsns_year, available_date, stock_knd, 주당 배당, 총액)
 _DRow = tuple[str, str, date, str, float | None, float | None]
-# (corp, 가격 날짜, 상장주식수, 시가총액) — 법인마다 보통주 티커 하나(`T` + corp)
+# (corp, 가격 날짜, 상장주식수, 시가총액) — 법인마다 보통주 티커 하나(`T` + corp), 종가 = 시가총액 ÷ 상장주식수
 _PRow = tuple[str, date, float, float]
 
 
@@ -66,11 +67,12 @@ def _connect(treasury: list[_TReport] | None = None, shares: list[_SRow] | None 
     con.execute("CREATE TEMP TABLE corp_ticker (ticker VARCHAR, corp_code VARCHAR, "
                 "is_common BOOLEAN)")
     con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, "
-                "shares_out DECIMAL(13,0), mktcap_krw DECIMAL(18,0))")
+                "shares_out DECIMAL(13,0), mktcap_krw DECIMAL(18,0), close DECIMAL(12,0))")
     for corp in sorted({p[0] for p in prices or []}):
         con.execute("INSERT INTO corp_ticker VALUES (?, ?, true)", [f"T{corp}", corp])
     for corp, day, listed, mktcap in prices or []:
-        con.execute("INSERT INTO price_daily VALUES (?, ?, ?, ?)", [f"T{corp}", day, listed, mktcap])
+        con.execute("INSERT INTO price_daily VALUES (?, ?, ?, ?, ?)",
+                    [f"T{corp}", day, listed, mktcap, mktcap / listed])
     tables = ("treasury_stock", "shares_outstanding", "dividend_event", "corp_ticker", "price_daily")
     names = ("v_shares_annual", "v_treasury_annual", "v_dividend_annual")
     assert set(views.install_temp_macros(con, {t: t for t in tables}, names=names)) == set(names)
@@ -99,6 +101,14 @@ def _total(con: duckdb.DuckDBPyConnection, corp: str) -> list[tuple[str, float |
     """(사업연도, 현금배당금 총액, 빈 값 사유) — 공개일 순."""
     return con.execute(
         "SELECT bsns_year, cash_total_krw, total_blank_reason "
+        "FROM v_dividend_annual(?) WHERE corp_code = ? ORDER BY available_date", [_LAST, corp]
+    ).fetchall()
+
+
+def _dps(con: duckdb.DuckDBPyConnection, corp: str) -> list[tuple[str, float | None, str | None]]:
+    """(사업연도, 보통주 주당 배당, 빈 값 사유) — 공개일 순."""
+    return con.execute(
+        "SELECT bsns_year, dps_krw, dps_blank_reason "
         "FROM v_dividend_annual(?) WHERE corp_code = ? ORDER BY available_date", [_LAST, corp]
     ).fetchall()
 
@@ -327,3 +337,59 @@ def test_배당_총액이_그날_시가총액보다_크면_빈_값이다() -> No
     )
     assert _total(con, "A") == [("2022", None, "unit_mismatch")]
     assert _total(con, "B") == [("2022", 500.0, None)]
+
+
+# ── 보통주 주당 배당 (N-97) ───────────────────────────────────────────────────
+
+
+def test_주당_배당은_보통주_줄_법인_줄_못_읽는_이름_줄_순으로_읽는다() -> None:
+    """① 보통주 줄(둘이면 큰 값) ② 법인 줄 '-' ③ 못 읽는 이름 — '중간' · '분기' 줄 합 + 나머지 최댓값."""
+    con = _connect(dividend=[
+        ("A", "2022", _DAY, "보통주", 300, None), ("A", "2022", _DAY, "보통주(소액주주)", 350, None),
+        ("A", "2022", _DAY, "-", 500, 9_000), ("A", "2022", _DAY, "기말배당", 900, None),
+        ("B", "2022", _DAY, "-", 500, 9_000), ("B", "2022", _DAY, "우선주", 600, None),
+        ("C", "2022", _DAY, "중간배당", 100, None), ("C", "2022", _DAY, "분기배당", 50, None),
+        ("C", "2022", _DAY, "기말배당", 300, None), ("C", "2022", _DAY, "대주주", 200, None),
+        ("C", "2022", _DAY, "-", None, 9_000),
+        ("D", "2022", _DAY, "대주주", 500, None), ("D", "2022", _DAY, "소액주주", 400, None),
+        ("D", "2022", _DAY, "-", None, 9_000),
+    ])
+    assert _dps(con, "A") == [("2022", 350.0, None)]
+    assert _dps(con, "B") == [("2022", 500.0, None)]
+    assert _dps(con, "C") == [("2022", 450.0, None)]
+    assert _dps(con, "D") == [("2022", 500.0, None)]
+
+
+def test_주당_배당은_우선주에만_배당했거나_배당이_없던_해에_0_이고_총액만_있으면_빈_값이다() -> None:
+    """④ · ⑥ 보통주는 배당이 없던 해라 0 · ⑤ 주당 값이 어느 줄에도 없는데 총액이 있으면 빈 값."""
+    con = _connect(dividend=[
+        ("A", "2022", _DAY, "보통주", None, None), ("A", "2022", _DAY, "우선주", 100, None),
+        ("A", "2022", _DAY, "-", None, 5_000),
+        ("B", "2022", _DAY, "보통주", None, None), ("B", "2022", _DAY, "-", None, None),
+        ("C", "2022", _DAY, "보통주", None, None), ("C", "2022", _DAY, "-", None, 9_000),
+    ])
+    assert _dps(con, "A") == [("2022", 0.0, None)]
+    assert _dps(con, "B") == [("2022", 0.0, None)]
+    assert _dps(con, "C") == [("2022", None, "total_without_dps")]
+
+
+def test_주당_배당은_음수가_적혔거나_공개일_종가보다_크면_빈_값이다() -> None:
+    """⑦ 단위 · 칸을 틀리게 적은 보고서는 고쳐 채우지 않고 비운다."""
+    con = _connect(
+        dividend=[
+            ("A", "2022", _DAY, "보통주", -100, None), ("A", "2022", _DAY, "-", None, 9_000),
+            ("B", "2022", _DAY, "보통주", 2_000, None), ("C", "2022", _DAY, "보통주", 900, None),
+        ],
+        prices=[("B", date(2023, 3, 9), 100, 100_000), ("C", date(2023, 3, 9), 100, 100_000)],
+    )
+    assert _dps(con, "A") == [("2022", None, "negative")]
+    assert _dps(con, "B") == [("2022", None, "over_price")]
+    assert _dps(con, "C") == [("2022", 900.0, None)]
+
+
+def test_주당_배당은_늦게_낸_옛_연도_보고서가_덮지_않는다() -> None:
+    """규칙 1 — 2022 사업보고서 뒤에 낸 2021 보고서는 행을 내지 않는다."""
+    con = _connect(dividend=[
+        ("A", "2022", _DAY, "보통주", 300, None), ("A", "2021", date(2023, 4, 1), "보통주", 999, None),
+    ])
+    assert _dps(con, "A") == [("2022", 300.0, None)]

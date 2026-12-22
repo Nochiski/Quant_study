@@ -1157,6 +1157,64 @@ def test_배당_총액은_주당_배당이_없을_때만_0_이고_시가총액�
     _blank_since(result, date(2024, 1, 10), "000660:1", (field,), date(2024, 1, 9))
 
 
+_DPS = "event.dividend_per_share"
+
+
+def test_주당_배당은_분기_보고서의_분기_배당이_사업보고서_값을_지우지_않는다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """N-97 문제 1 — 005930 의 2024 3분기 보고서(01-10)가 분기 배당 100 을 적었다. 01-11 셀은 그날
+    최근 사업보고서(2023, 01-09)의 400 이다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, date(2024, 1, 11), "005930:1", _DPS)
+    assert (cell.value, cell.available_date) == (400.0, date(2024, 1, 9))
+
+
+def test_주당_배당은_늦게_낸_옛_연도_보고서가_최신_값을_덮지_않는다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """N-97 문제 2 — 005930 의 2021 사업보고서(999)를 2022 보고서 뒤(01-05)에 냈다."""
+    result = _raw(adapter, start=START, end=START, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, START, "005930:1", _DPS)
+    assert (cell.value, cell.available_date) == (361.0, date(2023, 3, 7))
+
+
+def test_주당_배당은_보통주_줄이_둘이면_큰_값이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 1 — 036220 의 2023 사업보고서는 보통주 줄을 100 · 120 두 줄로 나눠 적었다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    assert _field(result, date(2024, 1, 10), "036220:2", _DPS) == 120.0
+
+
+def test_주당_배당은_못_읽는_이름뿐이면_중간_배당_합에_나머지_최댓값을_더한다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """N-97 규칙 3 — 036220 의 2024 사업보고서(01-11)는 '중간배당' 50 · '기말배당' 70 두 줄이다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, date(2024, 1, 12), "036220:2", _DPS)
+    assert (cell.value, cell.available_date) == (120.0, date(2024, 1, 11))
+
+
+def test_주당_배당은_우선주에만_배당한_해에_보통주가_0_이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 4 — 000660 의 2023 사업보고서(01-09)는 우선주 줄에만 300 을 적었다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, date(2024, 1, 10), "000660:1", _DPS)
+    assert (cell.value, cell.available_date) == (0.0, date(2024, 1, 9))
+
+
+def test_주당_배당은_배당이_없던_해에_0_이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 6 — 036220 의 2022 사업보고서(01-04)는 주당 배당 · 총액이 모두 비었다."""
+    result = _raw(adapter, start=START, end=START, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, START, "036220:2", _DPS)
+    assert (cell.value, cell.available_date) == (0.0, date(2024, 1, 4))
+
+
+def test_주당_배당이_공개일_종가보다_크면_빈_값이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 7 — 005930 의 2024 사업보고서(01-11) 주당 배당 90,000 은 그날 종가 75,500 보다
+    크다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    _blank_since(result, date(2024, 1, 12), "005930:1", (_DPS,), date(2024, 1, 11))
+
+
 def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(
     adapter: EquityDuckdbAdapter,
 ) -> None:

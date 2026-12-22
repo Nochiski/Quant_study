@@ -313,11 +313,11 @@ _UNIT_MISMATCH_RATIO = 500
 
 def _listing_cte(*reports: str) -> str:
     """CTE `listing` — `reports`(corp_code · available_date 열이 있는 CTE)의 공개일마다 보통주 상장주식수 ·
-    시가총액."""
+    시가총액 · 종가."""
     pairs = " UNION ".join(f"SELECT corp_code, available_date FROM {r}" for r in reports)
     return f"""listing AS (
     SELECT q.corp_code, q.available_date,
-           max(p.shares_out) AS listed_shr, max(p.mktcap_krw) AS mktcap_krw
+           max(p.shares_out) AS listed_shr, max(p.mktcap_krw) AS mktcap_krw, max(p.close) AS close_krw
     FROM ({pairs}) q
     JOIN {{corp_ticker}} t ON t.corp_code = q.corp_code AND t.is_common
     ASOF JOIN {{price_daily}} p ON p.ticker = t.ticker AND q.available_date >= p.date
@@ -492,28 +492,60 @@ WHERE available_date <= as_of
 #           없거나 0 이면 빈 값.
 #   음수는 빈 값이다 — 주당순손실 같은 다른 숫자가 든 보고서가 있어 크기로 읽지 않는다.
 #   규칙 11 그날 보통주 시가총액보다 크면 단위 오류라 빈 값.
+# 보통주 주당 현금배당(N-97, 같은 보고서 안에서 위에서부터)
+#   ① 보통주로 읽히는 줄(값이 다른 줄이 둘이면 큰 값) ② 법인 줄 '-' ③ 종류를 못 읽는 이름의 줄 —
+#      '중간' · '분기'가 든 줄의 합에 나머지 줄의 최댓값을 더한다('중간배당' + '기말배당').
+#   ④ 우선주 등에만 값이 있으면 보통주는 배당이 없던 해다(⑥과 같다).
+#   ⑤ 주당 값이 어느 줄에도 없는데 총액이 있으면 빈 값(`total_without_dps`).
+#   ⑥ 배당이 없던 해는 `_NO_DIVIDEND_DPS_IS_ZERO` 가 정한다 — 참이면 0(배당 총액과 같은 뜻), 거짓이면
+#      빈 값(`no_dividend`).
+#   ⑦ 음수가 적힌 보고서(`negative`)와 공개일 무렵 보통주 종가보다 큰 값(`over_price`)은 빈 값.
+_NO_DIVIDEND_DPS_IS_ZERO = True
+_NO_DIVIDEND_DPS_REASON = "" if _NO_DIVIDEND_DPS_IS_ZERO else "WHEN dps_pick IS NULL THEN 'no_dividend'"
 _DIVIDEND_ANNUAL = f"""
-WITH rep AS (
-    SELECT corp_code, bsns_year, available_date,
-           max(rcept_no) AS rcept_no, max(stlm_dt) AS stlm_dt,
-           max(payout_pct) FILTER (WHERE stock_knd = '-') AS payout_pct,
-           max(cash_total_krw) FILTER (WHERE stock_knd = '-') AS cash_total_krw,
-           count(*) FILTER (WHERE stock_knd = '-') AS n_corp_row,
-           count(*) FILTER (WHERE dps_krw > 0) AS n_dps
+WITH d AS (
+    SELECT *, CASE WHEN stock_knd = '-' THEN 'corp' ELSE {kind_class_sql('stock_knd')} END AS kind,
+           regexp_matches(coalesce(stock_knd, ''), '중간|분기') AS interim
     FROM {{dividend_event}}
     WHERE reprt_code = '11011' AND available_date IS NOT NULL
+),
+rep AS (
+    SELECT corp_code, bsns_year, available_date,
+           max(rcept_no) AS rcept_no, max(stlm_dt) AS stlm_dt,
+           max(payout_pct) FILTER (WHERE kind = 'corp') AS payout_pct,
+           max(cash_total_krw) FILTER (WHERE kind = 'corp') AS cash_total_krw,
+           count(*) FILTER (WHERE kind = 'corp') AS n_corp_row,
+           count(*) FILTER (WHERE dps_krw > 0) AS n_dps,
+           min(dps_krw) AS dps_min,
+           max(dps_krw) FILTER (WHERE kind = 'common' AND dps_krw > 0) AS dps_common,
+           max(dps_krw) FILTER (WHERE kind = 'corp' AND dps_krw > 0) AS dps_corp,
+           coalesce(sum(dps_krw) FILTER (WHERE kind = 'unknown' AND dps_krw > 0 AND interim), 0)
+           + coalesce(max(dps_krw) FILTER (WHERE kind = 'unknown' AND dps_krw > 0 AND NOT interim), 0)
+                                                                             AS dps_unknown
+    FROM d
     GROUP BY corp_code, bsns_year, available_date
     {_ANNUAL_FRONTIER}
 ),
 {_listing_cte("rep")},
 j AS (
-    SELECT rep.*,
+    SELECT rep.*, l.close_krw,
+           CASE WHEN dps_common > 0 THEN dps_common WHEN dps_corp > 0 THEN dps_corp
+                WHEN dps_unknown > 0 THEN dps_unknown END AS dps_pick,
            CASE WHEN n_corp_row = 0 THEN 'no_corp_row'
                 WHEN cash_total_krw < 0 THEN 'negative'
                 WHEN coalesce(cash_total_krw, 0) = 0 AND n_dps > 0 THEN 'dps_without_total'
                 WHEN l.mktcap_krw > 0 AND cash_total_krw > l.mktcap_krw THEN 'unit_mismatch'
            END AS total_blank_reason
     FROM rep LEFT JOIN listing l USING (corp_code, available_date)
+),
+k AS (
+    SELECT *,
+           CASE WHEN dps_min < 0 THEN 'negative'
+                WHEN dps_pick IS NULL AND n_dps = 0 AND cash_total_krw > 0 THEN 'total_without_dps'
+                WHEN close_krw > 0 AND dps_pick > close_krw THEN 'over_price'
+                {_NO_DIVIDEND_DPS_REASON}
+           END AS dps_blank_reason
+    FROM j
 )
 SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
        CAST(payout_pct AS DOUBLE) AS payout_pct,
@@ -521,8 +553,10 @@ SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
             WHEN payout_pct IS NULL THEN 'blank' END AS payout_blank_reason,
        CASE WHEN total_blank_reason IS NULL THEN CAST(coalesce(cash_total_krw, 0) AS DOUBLE) END
                                                     AS cash_total_krw,
-       total_blank_reason
-FROM j
+       total_blank_reason,
+       CASE WHEN dps_blank_reason IS NULL THEN CAST(coalesce(dps_pick, 0) AS DOUBLE) END AS dps_krw,
+       dps_blank_reason
+FROM k
 WHERE available_date <= as_of
 """
 

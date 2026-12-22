@@ -455,26 +455,6 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         frequency=FieldFrequency.DAILY,
     ),
     SourceSpec(
-        name="dividend",
-        dataset_id=DIVIDEND_TABLE,
-        relation=DIVIDEND_TABLE,
-        is_macro=False,
-        mode=SourceMode.LATEST,
-        axis=SourceAxis.CORP,
-        key_column="corp_code",
-        available_expr="available_date",
-        content_expr="coalesce(stlm_dt, available_date)",
-        reduce=Reduce.PICK,
-        row_filter=None,
-        # 종류(stock_knd) 축을 접는다 — 값이 있는 행 우선, 최신 사업연도, 동률은 stock_knd 사전순
-        # (한글 정렬상 '보통주' 가 '우선주' 앞). 고른 한 값이 그 법인의 전 종류주 티커로 나간다.
-        pick_order="(dps_krw IS NULL), bsns_year DESC, reprt_code DESC, stock_knd",
-        lag_sessions=1,
-        lag_basis=_DART_LAG_BASIS,
-        requires=(DIVIDEND_TABLE, CORP_TICKER_TABLE),
-        frequency=FieldFrequency.ANNUAL,
-    ),
-    SourceSpec(
         name="buyback",
         dataset_id=EVENT_TABLE,
         relation=EVENT_TABLE,
@@ -1316,23 +1296,26 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         ),
     ),
     # ── 사건 (FIELD_MAP §2 event.*) ──────────────────────────────────────────
-    # 연 1회(reprt_code='11011') 값이고 종류(stock_knd) 축을 접는다. 락일이 없어 TR·배당
-    # 재투자 팩터의 재료가 아니다(DESIGN §4-5 5·§11).
+    # 연 1회(reprt_code='11011') 값이고 줄 고르기는 원장 뷰 `v_dividend_annual` 이 한다(N-97).
+    # 락일이 없어 TR·배당 재투자 팩터의 재료가 아니다(DESIGN §4-5 5·§11).
     FieldSpec(
         field_id="event.dividend_per_share",
-        source="dividend",
+        source="dividend_annual",
         expr="dps_krw",
         label="주당 현금배당금(최근 사업보고서)",
         unit="KRW",
         # 주당 금액이다. 원장 dataset_profile 의 value_type='amount' 와 같다(#230).
         value_type=FieldValueType.AMOUNT,
         description=(
-            "최근 사업보고서의 주당 현금배당금(원)입니다. 배당락일·기준일이 없어 보고서 "
-            "접수일부터 보이므로 배당 재투자 계산에는 쓸 수 없습니다. 우선주도 보통주 배당금을 "
-            "받습니다."
+            "최근 사업보고서의 보통주 주당 현금배당금입니다. 배당이 없던 해 · 우선주만 배당한 "
+            "해는 0, 총액만 적었거나 음수 · 종가 초과면 빈 값입니다. 재투자 계산엔 못 쓰고 "
+            "우선주도 보통주 값을 받습니다. " + _REPORT_LATEST
         ),
         disclosure_basis="DART 사업보고서 접수일(결산일 + 3~8개월)",
-        evidence="dividend_event.dps_krw ← stg_dividend(se wide 전개), 법인→티커는 corp_ticker",
+        evidence=(
+            "v_dividend_annual.dps_krw ← dividend_event.dps_krw 보통주 줄 → 법인 줄 '-' → 못 읽는 "
+            "이름 줄, reprt_code='11011', 빈 값 사유는 dps_blank_reason"
+        ),
     ),
     # 사업보고서 확정치(treasury_stock)와는 축도 시점도 다르다. 창·감쇠는 팩터층 몫이다.
     FieldSpec(

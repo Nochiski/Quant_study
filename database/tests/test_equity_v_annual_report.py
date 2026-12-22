@@ -34,10 +34,10 @@ def _connect(own: list[_Own], div: list[_Div] | None = None) -> duckdb.DuckDBPyC
     con.execute("CREATE TEMP TABLE dividend_event (corp_code VARCHAR, bsns_year VARCHAR, "
                 "reprt_code VARCHAR, stock_knd VARCHAR, rcept_no VARCHAR, available_date DATE, "
                 "payout_pct DECIMAL(15,2), stlm_dt DATE, dps_krw DECIMAL(15,2), "
-                "cash_total_krw DECIMAL(18,2))")
+                "cash_total_krw DECIMAL(18,2), yield_pct DECIMAL(15,2))")
     for r in div or []:
         con.execute("INSERT INTO dividend_event VALUES (?, ?, ?, ?, ?, ?, ?, "
-                    "make_date(CAST(? AS INTEGER), 12, 31), NULL, NULL)", [*r, r[1]])
+                    "make_date(CAST(? AS INTEGER), 12, 31), NULL, NULL, NULL)", [*r, r[1]])
     # 배당 총액 · 주당 배당의 잣대(N-94 · N-97) — 여기서는 가격 · 주식 총수 · 조정계수 행이 없어 검사하지 않는다
     con.execute("CREATE TEMP TABLE corp_ticker (ticker VARCHAR, corp_code VARCHAR, is_common BOOLEAN)")
     con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, shares_out DECIMAL(13,0), "

@@ -1188,14 +1188,25 @@ def test_주당_배당은_보통주_줄이_둘이면_큰_값이다(adapter: Equi
 
 
 def test_주당_배당은_보고서_뒤_분할_날부터_새_주식_기준이다(adapter: EquityDuckdbAdapter) -> None:
-    """N-97 규칙 8 — 000660 의 2022 사업보고서(1,200)는 01-08 에 2:1 분할했다. 분할 날 줄(공개일
-    01-08)은 원천 랙 1세션을 지나 01-09 부터 보여 분할 날 하루는 옛 기준이고, 01-10 은 2023 보고서
-    (01-09, 우선주만 배당 → 0)다."""
-    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    """N-97 규칙 8 — 000660 의 2022 사업보고서(1,200)는 01-08(월요일)에 2:1 분할했다. 분할 줄은
+    적용일의 직전 거래일(01-05)에 내 원천 랙 1세션을 지나 분할 날부터 새 기준이다(#765 검토
+    분할 날). 01-10 은 2023 보고서(01-09, 우선주만 배당 → 0)다."""
+    result = _raw(adapter, start=date(2024, 1, 5), end=END, fields=(_DPS,), universe="krx.all")
     cells = [_cell(result, day, "000660:1", _DPS) for day in
-             (date(2024, 1, 8), date(2024, 1, 9), date(2024, 1, 10))]
+             (date(2024, 1, 5), date(2024, 1, 8), date(2024, 1, 9), date(2024, 1, 10))]
     assert [(c.value, c.available_date) for c in cells] == [
-        (1_200.0, date(2023, 3, 8)), (600.0, date(2024, 1, 8)), (0.0, date(2024, 1, 9))]
+        (1_200.0, date(2023, 3, 8)), (600.0, date(2024, 1, 5)), (600.0, date(2024, 1, 5)),
+        (0.0, date(2024, 1, 9))]
+
+
+def test_주당_배당의_분할_날_셀은_창이_분할_날에_끝나도_같다(adapter: EquityDuckdbAdapter) -> None:
+    """#765 검토 분할 날 — 매크로는 창 끝을 `as_of` 로 받는다. 분할 날(01-08)에 끝나는 창과 그
+    뒤까지 가는 창에서 분할 날 셀이 같다."""
+    day = date(2024, 1, 8)
+    short = _raw(adapter, start=START, end=day, fields=(_DPS,), universe="krx.all")
+    long = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cells = [_cell(result, day, "000660:1", _DPS) for result in (short, long)]
+    assert [(c.value, c.available_date) for c in cells] == [(600.0, date(2024, 1, 5))] * 2
 
 
 def test_주당_배당은_못_읽는_이름뿐이면_중간_배당_합에_나머지_최댓값을_더한다(

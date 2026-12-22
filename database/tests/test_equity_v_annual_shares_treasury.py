@@ -36,6 +36,8 @@ _DRow = (tuple[str, str, date, str, float | None, float | None]
 _PRow = tuple[str, date, float, float]
 # (corp, 적용일, 공개일, 주식수 계수, factor_ok) — 보통주 티커 `T` + corp 의 조정계수
 _FRow = tuple[str, date, date, float, bool]
+# 거래일 달력은 2021 ~ 2026 평일에서 이 날을 뺀다(2023-06-06 화요일 현충일)
+_HOLIDAYS = (date(2023, 6, 6),)
 
 
 def _connect(treasury: list[_TReport] | None = None, shares: list[_SRow] | None = None,
@@ -83,8 +85,12 @@ def _connect(treasury: list[_TReport] | None = None, shares: list[_SRow] | None 
     for corp, day, listed, mktcap in prices or []:
         con.execute("INSERT INTO price_daily VALUES (?, ?, ?, ?, ?)",
                     [f"T{corp}", day, listed, mktcap, mktcap / listed])
+    con.execute("CREATE TEMP TABLE trading_calendar AS SELECT CAST(d AS DATE) AS date "
+                "FROM generate_series(DATE '2021-01-01', DATE '2026-12-31', INTERVAL 1 DAY) g(d) "
+                "WHERE isodow(d) <= 5")
+    con.executemany("DELETE FROM trading_calendar WHERE date = ?", [[d] for d in _HOLIDAYS])
     tables = ("treasury_stock", "shares_outstanding", "dividend_event", "corp_ticker", "price_daily",
-              "adj_factor")
+              "adj_factor", "trading_calendar")
     names = ("v_shares_annual", "v_treasury_annual", "v_dividend_annual", "v_dividend_dps")
     assert set(views.install_temp_macros(con, {t: t for t in tables}, names=names)) == set(names)
     return con
@@ -636,10 +642,11 @@ def test_주당_배당은_늦게_낸_옛_연도_보고서가_덮지_않는다() 
 
 def test_보고서_뒤에_주식_수가_바뀌면_그날부터_새_주식_기준_주당_배당이다() -> None:
     """#765 검토 중 2 — 5:1 분할(2023-06-01) 뒤 A 는 1,000 ÷ 5 이고, 다음 보고서(2024-03-10)부터는 그
-    보고서 값을 다시 그 뒤 분할(2024-06-03, 2:1)로 나눈다. 병합(B, 계수 0.1)은 곱해진다. factor_ok 가
-    아니거나 계수가 1 인 사건(C — 인적분할처럼 가격만 바뀐 사건)과 사건 없는 법인(D)은 그대로다.
-    공개일이 적용일보다 늦은 사건(F — 무상증자 꼴)은 공개일부터다. 우선주 티커의 사건(D)은 보지 않고,
-    0 은 나눠도 0 이라 줄을 더하지 않는다(G)."""
+    보고서 값을 다시 그 뒤 분할(2024-06-03 월요일, 2:1)로 나눈다. 사건 줄 날짜는 적용일의 직전 거래일
+    이라(#765 검토 분할 날) 원천 랙 1세션을 지나 적용일부터 보인다. 병합(B, 계수 0.1)은 곱해진다.
+    factor_ok 가 아니거나 계수가 1 인 사건(C — 인적분할처럼 가격만 바뀐 사건)과 사건 없는 법인(D)은
+    그대로다. 공개일이 적용일보다 늦은 사건(F — 무상증자 꼴)은 공개일 그대로다. 우선주 티커의 사건(D)은
+    보지 않고, 0 은 나눠도 0 이라 줄을 더하지 않는다(G)."""
     con = _connect(
         dividend=[("A", "2022", _DAY, "보통주", 1_000, None),
                   ("A", "2023", date(2024, 3, 10), "보통주", 300, None),
@@ -655,14 +662,55 @@ def test_보고서_뒤에_주식_수가_바뀌면_그날부터_새_주식_기준
     )
     con.execute("INSERT INTO corp_ticker VALUES ('TDP', 'D', false)")
     con.execute("INSERT INTO adj_factor VALUES ('TDP', DATE '2023-06-01', DATE '2023-06-01', 2.0, true)")
-    assert _dps_daily(con, "A") == [(_DAY, 1_000.0), (date(2023, 6, 1), 200.0),
-                                    (date(2024, 3, 10), 300.0), (date(2024, 6, 3), 150.0)]
+    assert _dps_daily(con, "A") == [(_DAY, 1_000.0), (date(2023, 5, 31), 200.0),
+                                    (date(2024, 3, 10), 300.0), (date(2024, 5, 31), 150.0)]
     assert _dps_daily(con, "A", as_of=date(2023, 5, 31)) == [(_DAY, 1_000.0)]
-    assert _dps_daily(con, "B") == [(_DAY, 100.0), (date(2023, 6, 1), 1_000.0)]
+    assert _dps_daily(con, "B") == [(_DAY, 100.0), (date(2023, 5, 31), 1_000.0)]
     assert _dps_daily(con, "C") == [(_DAY, 500.0)]
     assert _dps_daily(con, "D") == [(_DAY, 700.0)]
     assert _dps_daily(con, "F") == [(_DAY, 900.0), (date(2023, 6, 5), 600.0)]
     assert _dps_daily(con, "G") == [(_DAY, 0.0)]
+
+
+def test_분할_날_줄은_적용일의_직전_거래일에_내고_같은_날짜면_새_기준_한_줄만_남긴다() -> None:
+    """#765 검토 분할 날 — 사건 줄 날짜는 적용일의 직전 거래일(달력 `trading_calendar`)이다.
+    P1 보고서를 분할 직전 거래일에 냈다 → 그 날짜에 새 기준 한 줄. P2 보고서를 토요일에 냈고 다음 거래일
+    (월요일)이 분할 날 → 앞 보고서는 금요일에 새 기준, 그 보고서는 접수일에 새 기준 한 줄(접수일 앞으로
+    당기지 않는다). P3 다음 보고서를 분할 날에 냈다 → 앞 보고서가 직전 거래일에 새 기준. P4 다음 보고서를
+    분할 직전 거래일에 냈다 → 그 보고서가 새 기준 한 줄. P5 월요일 적용 → 금요일. P6 휴장(06-06) 다음 날
+    적용 → 휴장 전 거래일. P7 이어진 두 거래일의 사건 → 날마다 그때까지 곱한 값."""
+    split, monday, after_holiday = date(2023, 6, 1), date(2023, 6, 5), date(2023, 6, 7)
+    con = _connect(
+        dividend=[("P1", "2022", date(2023, 5, 31), "보통주", 1_000, None),
+                  ("P2", "2021", _DAY, "보통주", 800, None),
+                  ("P2", "2022", date(2023, 6, 3), "보통주", 1_000, None),
+                  ("P3", "2021", _DAY, "보통주", 1_000, None),
+                  ("P3", "2022", split, "보통주", 600, None),
+                  ("P4", "2021", _DAY, "보통주", 1_000, None),
+                  ("P4", "2022", date(2023, 5, 31), "보통주", 600, None),
+                  ("P5", "2022", _DAY, "보통주", 1_000, None),
+                  ("P6", "2022", _DAY, "보통주", 1_000, None),
+                  ("P7", "2022", _DAY, "보통주", 1_000, None)],
+        factors=[_f("P1", split, 2.0), _f("P2", monday, 2.0), _f("P3", split, 2.0),
+                 _f("P4", split, 2.0), _f("P5", monday, 2.0), _f("P6", after_holiday, 2.0),
+                 _f("P7", split, 2.0), _f("P7", date(2023, 6, 2), 5.0)],
+    )
+    assert _dps_daily(con, "P1") == [(date(2023, 5, 31), 500.0)]
+    assert _dps_daily(con, "P2") == [(_DAY, 800.0), (date(2023, 6, 2), 400.0), (date(2023, 6, 3), 500.0)]
+    assert _dps_daily(con, "P3") == [(_DAY, 1_000.0), (date(2023, 5, 31), 500.0), (split, 300.0)]
+    assert _dps_daily(con, "P4") == [(_DAY, 1_000.0), (date(2023, 5, 31), 300.0)]
+    assert _dps_daily(con, "P5") == [(_DAY, 1_000.0), (date(2023, 6, 2), 500.0)]
+    assert _dps_daily(con, "P6") == [(_DAY, 1_000.0), (monday, 500.0)]
+    assert _dps_daily(con, "P7") == [(_DAY, 1_000.0), (date(2023, 5, 31), 500.0), (split, 100.0)]
+
+
+def test_적용일_전_as_of_로_부르면_분할_날_줄이_없다() -> None:
+    """#765 검토 분할 날 — 사건 줄은 적용일이 `as_of` 이하일 때만 낸다. 직전 거래일(금요일)에 부르면
+    그 날짜의 사건 줄이 없고 보고서 줄(옛 기준)만 있다."""
+    con = _connect(dividend=[("A", "2022", date(2023, 6, 2), "보통주", 1_000, None)],
+                   factors=[_f("A", date(2023, 6, 5), 2.0)])
+    assert _dps_daily(con, "A", as_of=date(2023, 6, 2)) == [(date(2023, 6, 2), 1_000.0)]
+    assert _dps_daily(con, "A", as_of=date(2023, 6, 5)) == [(date(2023, 6, 2), 500.0)]
 
 
 def test_결산일과_공개일_사이에_주식_수가_바뀌면_보고서_값부터_공개일_주식_기준이다() -> None:

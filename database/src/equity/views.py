@@ -6,7 +6,7 @@ S06 이 내는 4개: `v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_firm_mktcap`
 `v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가) + N-93 2개:
 `v_holder_annual` · `v_dividend_annual`(사업보고서 표의 그날 최근 보고서 한 줄) + N-94 2개:
 `v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감) + N-97 1개: `v_dividend_dps`
-(주당 배당을 그날 주식 기준으로 — 분할 · 병합 날마다 한 줄). 본문은 하나의
+(주당 배당을 그날 주식 기준으로 — 분할 · 병합마다 한 줄). 본문은 하나의
 템플릿이고 읽는 자리(`{price_daily}` 등)만 두 방식으로 채운다 —
   카탈로그: `render_macros(equity_root)` 가 커밋된 테이블의 MANIFEST 파티션 경로(**절대경로**,
             P1c)를 `read_parquet([...])` 로 넣어 `catalog.write_catalog` 에 준다.
@@ -126,7 +126,7 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_dividend_annual": ("dividend_event", "shares_outstanding", "corp_ticker", "price_daily",
                           "adj_factor"),
     "v_dividend_dps": ("dividend_event", "shares_outstanding", "corp_ticker", "price_daily",
-                       "adj_factor"),
+                       "adj_factor", "trading_calendar"),
     "v_shares_annual": ("shares_outstanding", "corp_ticker", "price_daily"),
     "v_treasury_annual": ("treasury_stock", "shares_outstanding", "corp_ticker", "price_daily"),
 }
@@ -563,7 +563,7 @@ WHERE available_date <= as_of
 #   ⑧ 적힌 값은 결산일 주식 기준이다(#765 검토 중 2 — 11-27 사본에서 결산일과 접수일 사이에 주식 수가
 #      바뀐 100 보고서 중 결산일 기준 83 · 접수일 기준 5). 그 사이에 보통주 주식 수가 바뀌었으면
 #      (`_DPS_SHARE_EVENTS`) 계수로 나눠 공개일 주식 기준으로 맞춘다. ⑦의 종가 비교도 맞춘 값으로 한다.
-#      공개일 뒤 사건은 `v_dividend_dps` 가 사건 날마다 한 줄씩 더 나눈다.
+#      공개일 뒤 사건은 `v_dividend_dps` 가 사건마다 한 줄씩 더 나눈다(줄 날짜는 그 주석).
 #   ⑨ 고른 값이 없는데(0 이 될 자리) 우선주 등이 아닌 줄의 배당수익률이 0 이 아니거나, 주당 배당이 어느 줄에도
 #      없는데 배당성향이나 어느 줄 수익률이 0 이 아니면 빈 값(`ratio_without_dps`, N-98 고칠 것 5). 우선주에만
 #      배당한 해의 배당성향 · 우선주 줄 수익률은 우선주 배당이라 0 그대로다.
@@ -572,11 +572,11 @@ _NO_DIVIDEND_DPS_REASON = "" if _NO_DIVIDEND_DPS_IS_ZERO else "WHEN dps_pick IS 
 # 보통주 주식 수가 바뀐 사건 — factor_ok 이고 주식수 계수(이후 ÷ 이전)가 1 이 아닌 조정계수만(인적분할
 # 처럼 가격만 바뀐 사건은 factor_ok 가 아니거나 계수 1 이라 빠진다). 날짜는 적용일과 공개일 중 늦은 날
 # (주식 수가 실제로 바뀌고 알려진 날)이고 같은 날 여러 성분은 곱한다. 법인에 보통주 티커가 여럿이면 큰
-# 계수를 쓴다(11-27 사본에는 없다).
+# 계수를 쓴다(11-27 사본에는 없다). `on_apply` 는 계수가 적용일까지 공개됐는지다(`v_dividend_dps` 줄 날짜).
 _DPS_SHARE_EVENTS = """fx AS (
-    SELECT corp_code, eff_date, max(sf) AS sf
+    SELECT corp_code, eff_date, max(sf) AS sf, bool_and(on_apply) AS on_apply
     FROM (SELECT t.corp_code, f.ticker, greatest(f.apply_date, f.available_date) AS eff_date,
-                 product(f.share_factor) AS sf
+                 product(f.share_factor) AS sf, bool_and(f.available_date <= f.apply_date) AS on_apply
           FROM {adj_factor} f JOIN {corp_ticker} t ON t.ticker = f.ticker AND t.is_common
           WHERE f.factor_ok
           GROUP BY t.corp_code, f.ticker, eff_date)
@@ -662,26 +662,43 @@ SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
 FROM k
 WHERE available_date <= as_of
 """
-# 주당 배당의 그날 주식 기준 판(N-97 ⑧) — `v_dividend_annual` 의 보고서 줄에 더해, 공개일 뒤 다음
-# 보고서 전에 보통주 주식 수가 바뀐 날(`fx.eff_date ≤ as_of`)마다 그때까지 계수를 곱해 나눈 줄을 낸다.
-# 0 · 빈 값은 나눠도 같아 줄을 더하지 않는다. 사건 날 줄은 그날 공개된 값이라 원천 랙(DART 1세션)을
-# 지나야 보인다 — 원장 계수의 공개일이 적용일이라 분할 날 하루는 옛 주식 기준이 남는다.
+# 주당 배당의 그날 주식 기준 판(N-97 ⑧) — `v_dividend_annual` 의 보고서 줄에 더해, 공개일 뒤 다음 보고서가
+# 보이기 전에 보통주 주식 수가 바뀐 사건(적용일 ≤ as_of)마다 그때까지 계수를 곱해 나눈 줄을 낸다. 0 · 빈 값은
+# 나눠도 같아 줄을 더하지 않는다. 줄 날짜는 적용일의 직전 거래일이라(#765 검토 분할 날) 원천 랙 1세션을
+# 지나 적용일부터 보여, 적용일 종가와 같은 주식 기준이다 — 분할 · 병합은 미리 공시되고 그날 기준가가 이미
+# 새 기준이다. 계수가 적용일 뒤에 공개된 사건은 공개일 그대로다. 줄 날짜가 보고서 공개일보다 이르면(휴장일
+# 접수) 공개일로 올리고, 한 날짜에 줄이 둘이면 나중 사건까지 나눈 새 기준 한 줄만 남긴다. 랙을 1세션이
+# 아닌 값으로 바꿔 읽으면 분할 날이 그만큼 어긋난다.
 _DIVIDEND_DPS = f"""
 WITH r AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
            lead(available_date) OVER (PARTITION BY corp_code ORDER BY available_date) AS next_date
     FROM v_dividend_annual(as_of)
 ),
-{_DPS_SHARE_EVENTS}
-SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason FROM r
-UNION ALL
-SELECT r.corp_code, r.bsns_year, r.rcept_no, r.stlm_dt, fx.eff_date AS available_date,
-       r.dps_krw / product(fx.sf) OVER (PARTITION BY r.corp_code, r.available_date
-                                        ORDER BY fx.eff_date) AS dps_krw,
-       r.dps_blank_reason
-FROM r JOIN fx ON fx.corp_code = r.corp_code AND fx.eff_date > r.available_date
-              AND (r.next_date IS NULL OR fx.eff_date < r.next_date)
-WHERE r.dps_krw > 0 AND fx.eff_date <= as_of
+{_DPS_SHARE_EVENTS},
+ev AS (
+    SELECT fx.corp_code, fx.eff_date, fx.sf,
+           CASE WHEN fx.on_apply THEN coalesce(c.date, fx.eff_date) ELSE fx.eff_date END AS row_date
+    FROM fx ASOF LEFT JOIN {{trading_calendar}} c ON fx.eff_date > c.date
+    WHERE fx.eff_date <= as_of
+),
+u AS (
+    SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
+           NULL::DATE AS eff_date
+    FROM r
+    UNION ALL
+    SELECT r.corp_code, r.bsns_year, r.rcept_no, r.stlm_dt, greatest(ev.row_date, r.available_date),
+           r.dps_krw / product(ev.sf) OVER (PARTITION BY r.corp_code, r.available_date
+                                            ORDER BY ev.eff_date),
+           r.dps_blank_reason, ev.eff_date
+    FROM r JOIN ev ON ev.corp_code = r.corp_code AND ev.eff_date > r.available_date
+                  AND (r.next_date IS NULL OR ev.row_date < r.next_date)
+    WHERE r.dps_krw > 0
+)
+SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason
+FROM u
+QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
+                           ORDER BY eff_date DESC NULLS LAST) = 1
 """
 
 TEMPLATES: dict[str, str] = {

@@ -150,6 +150,27 @@ def test_a_code_with_no_rows_at_all_is_a_failure(con: sqlite3.Connection, server
     assert "I/Y0202 (미국 10년) no_data" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(("series", "last", "failed"), [
+    (SPX, "20261110", 0),                # 10일 전 — 기준과 같으면 아직 멈춘 것이 아니다
+    (SPX, "20261109", 1),
+    ("N/TW#WT", "20261106", 0),          # 설 연휴 휴장(실측 최장 13일)은 멈춘 것이 아니다
+])
+def test_a_code_whose_last_date_stands_still_is_a_failure(
+        con: sqlite3.Connection, server: KisServer, now, capsys: pytest.CaptureFixture[str], series: str, last: str,
+        failed: int) -> None:
+    server.values = {series: {d: "1.00" for d in weekdays("20261105", last)}}
+    tally = _run(con, now, [series])
+    assert (tally.ok, tally.failed) == (1 - failed, failed)
+    assert (f"stale 마지막 날짜 {last}" in capsys.readouterr().out) == bool(failed)
+    assert [d for d, _, _ in _stored(con, series)] == weekdays("20261105", last)      # 받은 행은 남긴다
+
+
+def test_a_backfill_of_an_old_range_is_not_judged_as_standing_still(con: sqlite3.Connection, server: KisServer,
+                                                                    now) -> None:
+    server.values = {SPX: {d: "1.00" for d in weekdays("20260105", "20260116")}}
+    assert _run(con, now, [SPX], backfill=True, frm="20260101", to="20260131").clean
+
+
 def test_token_error_stops_the_remaining_codes(con: sqlite3.Connection, server: KisServer, now) -> None:
     server.error[SPX] = "EGW00123"
     tally = _run(con, now, THREE)

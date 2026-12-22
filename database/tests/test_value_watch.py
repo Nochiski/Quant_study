@@ -253,7 +253,8 @@ def test_보내지_못한_날은_기록이_없고_다음_날_다시_알린다(ho
 
 
 def test_같은_날_다시_돌려_줄었는데_보내지_못하면_첫_기록이_남아_다음_날_알린다(
-        home: Path, counted: vw.LedgerFields, monkeypatch: pytest.MonkeyPatch) -> None:
+        home: Path, counted: vw.LedgerFields, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
     _previous(home, counted, {}, SESSIONS[-3])
     less = vw.LedgerFields(counted)
     less["price.close"] = vw.Field(counted["price.close"].label, 0)
@@ -265,6 +266,8 @@ def test_같은_날_다시_돌려_줄었는데_보내지_못하면_첫_기록이
     good = _break_notify(home)
     now["fields"] = less
     assert _run(home, PREV) == 1
+    # 그날 첫 기록이 아니라 앞 거래일 기록과 견준다
+    assert f"{SESSIONS[-3].month}월 {SESSIONS[-3].day}일과 견줬습니다" in capsys.readouterr().out
     assert _record(home, PREV) == first
     (home / "scripts/notify.sh").write_text(good, encoding="utf-8")
     assert _run(home, D) == 0

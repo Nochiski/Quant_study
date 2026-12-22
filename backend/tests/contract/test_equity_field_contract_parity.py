@@ -264,10 +264,8 @@ _CONTEXT_FREQUENCIES = {
     ("fin_std", "report"): "quarterly",
     ("dividend_event", "report"): "annual",
     ("fin_ratio_wise", "report"): "annual",
-    # 정기보고서 표는 어댑터가 사업보고서(11011)만 읽는다 — 분기보고서 행이 있어도 연 1회 값이다.
+    # 정기보고서 표는 원장 뷰가 사업보고서(11011)만 읽는다 — 분기보고서 행이 있어도 연 1회 값이다.
     ("ownership_snapshot", "report"): "annual",
-    ("treasury_stock", "report"): "annual",
-    ("shares_outstanding", "report"): "annual",
 }
 
 

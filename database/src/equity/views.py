@@ -379,6 +379,8 @@ WHERE available_date <= as_of
 #   규칙 5  신탁이 회사로 옮긴 주식(현물보유량 취득)은 새 매수가 아니다. 옮긴 수량 = min(현물보유량 취득,
 #           신탁에서 나간 수량)이고, 신탁에서 나간 수량은 신탁 줄(수탁자보유물량)의 처분 → 처분이 비었으면
 #           신탁 줄의 기초 + 취득 − 소각 − 기말 → 신탁 줄이 통째로 비었으면 전년 사업보고서의 신탁 기말이다.
+#           단 신탁 줄이 비었는데 기초 합이 전년 기말 합과 같으면 회사가 신탁 잔고를 이미 기초에 넣은 것이라
+#           옮긴 수량은 0 이다(#767 재검토 중 1 — 그해 취득은 실제 매수다).
 #           취득에서 옮긴 수량을 빼고, 처분에서는 신탁 처분이 적혀 있을 때만 같은 만큼 뺀다.
 #   규칙 6  읽을 잎 줄이 있으면 '-' 는 0 이다.
 #   규칙 7  읽을 잎 줄이 없으면 주식 총수 표의 자기주식수가 올해와 전년 모두 없거나 0 일 때만 0 이다.
@@ -387,10 +389,14 @@ WHERE available_date <= as_of
 #   규칙 2 · 3 은 `v_holder_annual` 과 같다.
 # N-98(#764 검토) — 같은 보고서 · 전년 보고서의 숫자와 어긋나는 값
 #   음수 처분이 같은 보고서 다른 줄의 양수 처분과 크기가 같으면 옮겨 적은 것이라 둘 다 처분에서 뺀다(규칙 4 앞).
-#   기말 합이 자기주식수의 꼭 2배면 같은 물량을 두 줄에 적은 것이라 빈 값(`double_counted`).
-#   취득 · 처분 · 소각이 모두 0 인데 기초 합 ≠ 기말 합이면 거래를 적지 않은 것이라 빈 값(`flow_missing`).
-#   기초가 비었고 취득 = 기말 = 전년 사업보고서(올해 공개일까지 공개된 것)의 기말이면 보유량을 취득 칸에
-#   적은 것이라 빈 값(`holding_as_acquired`). 전년 보고서가 없거나 기말이 다르면 첫해 취득으로 둔다.
+#   그렇게 계산한 취득이나 처분이 음수면 빈 값(`negative_flow`).
+#   기말 합이 자기주식수의 꼭 2배이고 거래가 적혀 있으면 같은 물량을 두 줄에 적은 것이라 빈 값
+#   (`double_counted`). 거래가 없으면 0 이다(기초 ≠ 기말이면 아래 `flow_missing` 이 막는다).
+#   적힌 취득 · 처분 · 소각(옮긴 수량을 빼기 전)이 모두 0 인데 기초 합 ≠ 기말 합이면 거래를 적지 않은 것이라
+#   빈 값(`flow_missing`).
+#   기초가 비었고 적힌 취득 = 기말이며, 전년 사업보고서 기말이나 주식 총수 표의 자기주식수(전년 · 올해 모두)도
+#   그 수면 보유량을 취득 칸에 적은 것이라 빈 값(`holding_as_acquired`). 전년 표는 올해 공개일까지 공개된
+#   것만 본다. 전년 표가 없거나 수가 다르면 첫해 취득으로 둔다.
 _TREASURY_ANNUAL = f"""
 WITH t AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, acqs_mth3,
@@ -466,7 +472,8 @@ j AS (
     SELECT rep.*, pt.trust_end AS prev_trust_end, pe.end_sum AS prev_end_sum,
            coalesce(c.cancelled, 0) AS cancelled, coalesce(h.held, false) AS held, l.listed_shr,
            CASE WHEN {_shares_unit_bad('s', 'l.listed_shr')} THEN NULL ELSE {_shares_treasury('s')} END
-                                                                             AS shares_treasury
+                                                                             AS shares_treasury,
+           CASE WHEN ps.is_common_row THEN {_shares_treasury('ps')} END   AS prev_shares_treasury
     FROM rep
     ASOF LEFT JOIN prev_trust pt
            ON pt.corp_code = rep.corp_code AND pt.bsns_year = rep.prev_year
@@ -484,12 +491,16 @@ j AS (
     LEFT JOIN sh s
            ON s.corp_code = rep.corp_code AND s.bsns_year = rep.bsns_year
           AND s.available_date = rep.available_date AND s.is_common_row
+    ASOF LEFT JOIN sh ps
+           ON ps.corp_code = rep.corp_code AND ps.bsns_year = rep.prev_year
+          AND rep.available_date >= ps.available_date
 ),
 moved AS (
     SELECT *,
            greatest(least(moved_in,
                           CASE WHEN trust_disp IS NOT NULL THEN trust_disp
                                WHEN n_trust_written > 0 THEN trust_flow
+                               WHEN begin_sum = prev_end_sum THEN 0
                                ELSE coalesce(prev_trust_end, 0) END), 0) AS moved_net
     FROM j
 ),
@@ -503,13 +514,17 @@ out AS (
            CASE WHEN n_rcept_year > 1 THEN 'multi_rcept'
                 WHEN n_unknown > 0 THEN 'unknown_kind'
                 WHEN n_leaf = 0 AND held THEN 'no_rows_held'
+                WHEN acquired < 0 OR disposed < 0 THEN 'negative_flow'
                 WHEN (shares_treasury > 0 AND end_sum >= {_UNIT_MISMATCH_RATIO} * shares_treasury)
                   OR (listed_shr > 0 AND greatest(acquired, disposed) > listed_shr) THEN 'unit_mismatch'
-                WHEN shares_treasury > 0 AND end_sum = 2 * shares_treasury THEN 'double_counted'
-                WHEN n_leaf > 0 AND acquired = 0 AND disposed = 0 AND ret = 0
+                WHEN shares_treasury > 0 AND end_sum = 2 * shares_treasury
+                 AND (acq <> 0 OR disp <> 0 OR ret <> 0) THEN 'double_counted'
+                WHEN n_leaf > 0 AND acq = 0 AND disp = 0 AND ret = 0
                  AND begin_sum <> end_sum THEN 'flow_missing'
-                WHEN begin_sum = 0 AND acquired > 0 AND acquired = end_sum
-                 AND prev_end_sum = end_sum THEN 'holding_as_acquired'
+                WHEN begin_sum = 0 AND acq > 0 AND acq = end_sum
+                 AND (prev_end_sum = end_sum
+                      OR (shares_treasury = end_sum AND prev_shares_treasury = end_sum))
+                     THEN 'holding_as_acquired'
            END AS treasury_blank_reason
     FROM v
 )

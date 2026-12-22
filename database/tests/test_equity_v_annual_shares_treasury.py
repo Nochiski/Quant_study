@@ -264,16 +264,87 @@ def test_기초를_비우고_전년과_같은_보유량을_취득에_적으면_�
              day=date(2022, 3, 10)),
         _one("C", held),
         _one("D", held, year="2021", day=date(2023, 6, 1)), _one("D", held),
+        # 조건 하나씩(#767 재검토 경 4) — E 는 기초가 있고, F 는 취득 ≠ 기말이고, G 는 전년 보고서에
+        # 소계 줄이 함께 있다(전년 기말은 잎 줄만 더한다)
+        _one("E", [(_DIRECT, "보통주", 1_000, None, None, None, 1_000)], year="2021",
+             day=date(2022, 3, 10)),
+        _one("E", [(_DIRECT, "보통주", 100, 1_000, None, None, 1_000)]),
+        _one("F", [(_DIRECT, "보통주", 1_000, None, None, None, 1_000)], year="2021",
+             day=date(2022, 3, 10)),
+        _one("F", [(_DIRECT, "보통주", None, 900, None, None, 1_000)]),
+        _one("G", [(_DIRECT, "보통주", 1_000, None, None, None, 1_000),
+                   ("소계", "보통주", 1_000, None, None, None, 1_000)], year="2021",
+             day=date(2022, 3, 10)),
+        _one("G", [(_DIRECT, "보통주", None, 1_000, None, None, 1_000)]),
     ])
     assert _treasury(con, "A") == [("2021", 1_610_257.0, 0.0, 0.0, None),
                                    ("2022", None, None, None, "holding_as_acquired")]
     assert _treasury(con, "B") == [("2022", 1_610_257.0, 0.0, 0.0, None)]
     assert _treasury(con, "C")[-1] == ("2022", 1_610_257.0, 0.0, 0.0, None)
     assert _treasury(con, "D") == [("2022", 1_610_257.0, 0.0, 0.0, None)]
+    assert _treasury(con, "E")[-1] == ("2022", 1_000.0, 0.0, 0.0, None)
+    assert _treasury(con, "F")[-1] == ("2022", 900.0, 0.0, 0.0, None)
+    assert _treasury(con, "G")[-1] == ("2022", None, None, None, "holding_as_acquired")
+
+
+def test_보유량을_취득에_적었는지는_옮긴_수량을_빼기_전_취득과_주식_총수_표로도_본다() -> None:
+    """#767 재검토 경 2 — A 는 전년 신탁 잔고가 있어 규칙 5 가 취득을 줄이지만 적힌 취득(1,700)이 기말 ·
+    전년 기말과 같다(검토 049480 2025). B 는 전년 자사주 표가 없지만 주식 총수 표의 자기주식수가 전년과
+    올해 모두 그 수다(036460 2019). C 는 총수 표가 그해에 늘어 산 것이고, D 는 전년 총수 표가 올해
+    보고서보다 늦게 공개돼 보지 않는다."""
+    prev = [(_DIRECT, "보통주", 1_000, None, None, None, 1_000), (_TRUST, "보통주", 700, None, None, None, 700)]
+    bought = [(_DIRECT, "보통주", None, 4_000, None, None, 4_000)]
+    con = _connect(
+        [_one("A", prev, year="2021", day=date(2022, 3, 10)),
+         _one("A", [(_MOVED, "보통주", None, 1_700, None, None, 1_700)]),
+         _one("B", bought), _one("C", bought), _one("D", bought)],
+        shares=[("B", "2021", date(2022, 3, 10), "보통주", 100_000, 4_000, 96_000),
+                ("B", "2022", _DAY, "보통주", 100_000, 4_000, 96_000),
+                ("C", "2021", date(2022, 3, 10), "보통주", 100_000, 0, 100_000),
+                ("C", "2022", _DAY, "보통주", 100_000, 4_000, 96_000),
+                ("D", "2021", date(2023, 6, 1), "보통주", 100_000, 4_000, 96_000),
+                ("D", "2022", _DAY, "보통주", 100_000, 4_000, 96_000)],
+    )
+    assert _treasury(con, "A")[-1] == ("2022", None, None, None, "holding_as_acquired")
+    assert _treasury(con, "B") == [("2022", None, None, None, "holding_as_acquired")]
+    assert _treasury(con, "C") == [("2022", 4_000.0, 0.0, 0.0, None)]
+    assert _treasury(con, "D") == [("2022", 4_000.0, 0.0, 0.0, None)]
+
+
+def test_신탁이_끝난_다음_해에_기초에_신탁_잔고를_넣었으면_적힌_취득을_그대로_읽는다() -> None:
+    """#767 재검토 중 1 — 신탁 줄이 비고 전년 신탁 기말(500)이 있다. A 는 현물 줄 기초가 전년 기말 전체
+    (1,500)라 신탁 잔고가 이미 기초에 들어 있고 취득 800 은 실제 매수다(검토 058850 2022). B 는 기초에
+    신탁 잔고가 없고 현물 줄 취득 500 이 신탁에서 옮긴 것뿐이라 0 이다(058860 2023) — 옮긴 수량을 빼기
+    전 취득이 있으니 거래를 적지 않은 보고서(`flow_missing`)도 아니다."""
+    prev = [(_DIRECT, "보통주", 1_000, None, None, None, 1_000), (_TRUST, "보통주", 500, None, None, None, 500)]
+    con = _connect([
+        _one("A", prev, year="2021", day=date(2022, 3, 10)),
+        _one("A", [(_MOVED, "보통주", 1_500, 800, None, None, 2_300)]),
+        _one("B", prev, year="2021", day=date(2022, 3, 10)),
+        _one("B", [(_DIRECT, "보통주", 1_000, None, None, None, 1_000),
+                   (_MOVED, "보통주", None, 500, None, None, 500)]),
+    ])
+    assert _treasury(con, "A") == [("2021", 0.0, 0.0, 0.0, None), ("2022", 800.0, 0.0, 0.0, None)]
+    assert _treasury(con, "B")[-1] == ("2022", 0.0, 0.0, 0.0, None)
+
+
+def test_계산한_취득이나_처분이_음수면_빈_값이다() -> None:
+    """#767 재검토 경 3 — 음수 처분 둘에 같은 크기 양수 처분 하나면 짝 지우기가 음수를 둘 다 지워 처분이
+    −50 이 된다. 지금 원장에는 이런 보고서가 없다. 양수 둘에 음수 하나(B)는 50 으로 맞다."""
+    con = _connect([
+        _one("A", [(_DIRECT, "보통주", 100, None, -50, None, 50),
+                   ("기타취득", "보통주", None, None, -50, None, None),
+                   (_MOVED, "보통주", None, None, 50, None, None)]),
+        _one("B", [(_DIRECT, "보통주", 100, None, 50, None, 50),
+                   ("기타취득", "보통주", None, None, 50, None, None),
+                   (_MOVED, "보통주", None, None, -50, None, None)]),
+    ])
+    assert _treasury(con, "A") == [("2022", None, None, None, "negative_flow")]
+    assert _treasury(con, "B") == [("2022", 0.0, 50.0, 0.0, None)]
 
 
 def test_취득_처분_소각이_모두_비었는데_기초와_기말이_다르면_빈_값이다() -> None:
-    """N-98 — 0 이 아니라 모름이다(검토 058850 2022). 기초 = 기말이면 규칙 6 대로 0 이다."""
+    """N-98 — 0 이 아니라 모름이다. 기초 = 기말이면 규칙 6 대로 0 이다."""
     con = _connect([_one("A", [(_DIRECT, "보통주", 2_544_056, None, None, None, 4_746_271)]),
                     _one("B", [(_DIRECT, "보통주", None, None, None, None, 300)]),
                     _one("C", [(_DIRECT, "보통주", 500, None, None, None, 500)])])
@@ -302,12 +373,17 @@ def test_기말_합이_자기주식수의_꼭_2배면_같은_물량을_두_줄�
     con = _connect(
         [_one("A", [(_TRUST, "보통주", 11_776_656, 5_237_623, None, None, 17_014_279),
                     (_MOVED, "보통주", None, 17_014_279, None, None, 17_014_279)]),
-         _one("B", [(_DIRECT, "보통주", 0, 100, 0, 0, 100)])],
+         _one("B", [(_DIRECT, "보통주", 0, 100, 0, 0, 100)]),
+         _one("C", [(_TRUST, "보통주", 100, None, None, None, 100),
+                    (_MOVED, "보통주", 100, None, None, None, 100)])],
         shares=[("A", "2022", _DAY, "보통주", 100_000_000, 17_014_279, 82_985_721),
-                ("B", "2022", _DAY, "보통주", 1_000, 100, 900)],
+                ("B", "2022", _DAY, "보통주", 1_000, 100, 900),
+                ("C", "2022", _DAY, "보통주", 1_000, 100, 900)],
     )
     assert _treasury(con, "A") == [("2022", None, None, None, "double_counted")]
     assert _treasury(con, "B") == [("2022", 100.0, 0.0, 0.0, None)]
+    # 거래가 없는 보고서는 2배여도 0 이다(#767 재검토 — 기초 ≠ 기말이면 `flow_missing` 이 따로 막는다)
+    assert _treasury(con, "C") == [("2022", 0.0, 0.0, 0.0, None)]
 
 
 # ── 주식 수 ───────────────────────────────────────────────────────────────────
@@ -407,7 +483,10 @@ def test_배당성향이나_수익률이_있는데_총액이_0_이면_빈_값이
         ("B", "2022", _DAY, "-", None, 0, None, None),
         ("C", "2022", _DAY, "보통주", None, None, None, 0),
         ("C", "2022", _DAY, "-", None, None, 0, None),
+        ("D", "2022", _DAY, "보통주", None, None, None, None),
+        ("D", "2022", _DAY, "-", None, None, 16.0, None),
     ])
     assert _total(con, "A") == [("2022", None, "ratio_without_total")]
     assert _total(con, "B") == [("2022", None, "ratio_without_total")]
     assert _total(con, "C") == [("2022", 0.0, None)]
+    assert _total(con, "D") == [("2022", None, "ratio_without_total")]

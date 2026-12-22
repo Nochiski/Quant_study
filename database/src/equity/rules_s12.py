@@ -88,6 +88,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import duckdb
+
 from fin_map import CAPEX_COMBINED, CAPEX_FALLBACK, FIN_MAP, REVENUE_FALLBACK
 from stage.gates import GateResult, GateStatus
 
@@ -191,6 +193,8 @@ _BASIS_METRICS: tuple[str, ...] = ("revenue", "capex_ytd")
 
 # 비지배지분에 귀속되는 순이익 — 지배순이익 판정에만 쓰고 열로 내지 않는다(N-85, `.sql` 의 `owners_unproven`)
 NCI_CONCEPT = "ProfitLossAttributableToNoncontrollingInterests"
+# 재무제표 표시 단위(원 · 천원 · 백만원) — 그 식의 허용 차이가 공통 표시 단위 하나다
+DISPLAY_UNITS: tuple[int, ...] = (1, 1_000, 1_000_000)
 
 # 회사가 줄에 상대 계정의 ID 를 붙인 원본 오류가 있는 짝(N-85). 계정 ID 로 찾는 tier 는 줄 이름이 상대 계정의
 # 이름이면 받지 않고, 그러면 다음 tier 가 고른다.
@@ -478,6 +482,12 @@ def _inferred_recent(ctx: EquityGateContext) -> dict[str, object]:
             "n_inferred": n_inferred, "n_pending": n_pending, "ratio": ratio,
             "ratio_max": None if ratio_max is None else float(str(ratio_max)),
             "over_max": over}
+
+
+def install_declarations(con: duckdb.DuckDBPyConnection, rule: EquityTable) -> None:
+    """`.sql` 이 읽는 표시 단위 어휘를 `_display_unit` 으로 올린다(`EquityTable.declarations`)."""
+    con.execute("CREATE OR REPLACE TEMP TABLE _display_unit AS SELECT unnest(?::BIGINT[]) AS unit",
+                [list(DISPLAY_UNITS)])
 
 
 def _owners_sign_opposite_sql(owners: str, net_income: str, eps: str) -> str:
@@ -1243,6 +1253,7 @@ FIN_STD = register(EquityTable(
             "half_months", "three_quarter_months", "unit_scale_log10_min", "unit_scale_min_rows"),
     extra_gates=(eg3_fin_std, eg8_fin_std_coverage, eg6_fin_std),
     field_profiles=FIELDS_FIN,
+    declarations=install_declarations,
 ))
 
 TABLES: tuple[EquityTable, ...] = (FIN_STD,)

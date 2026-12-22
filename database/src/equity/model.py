@@ -581,7 +581,7 @@ class EquityTable:
     """이 테이블이 소비자에게 내는 필드 선언 (S19 `dataset_profile` 의 원천, DESIGN §4-7).
     비어 있으면 축·파생 전용 테이블이다(`security_span`·`trading_calendar`·`universe_policy`…)."""
     declarations: DeclareHook | None = None
-    """`.sql` 실행 직전에 선언 레지스트리를 TEMP TABLE 로 올리는 훅(S19·S20 선언표 전용).
+    """`.sql` 실행 직전에 파이썬 선언을 TEMP TABLE 로 올리는 훅(S19·S20 선언 레지스트리 · S12 표시 단위).
     `_const` 와 같은 통로다 — 파이썬 선언을 `.sql` 이 조인으로만 보고, `__main__ gate` 재판정도
     같은 훅을 돌려 빌드와 같은 테이블 위에서 판정한다."""
 

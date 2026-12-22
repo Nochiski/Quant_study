@@ -730,8 +730,8 @@ owners_unproven AS (
     -- 비울 지배순이익(N-85) — 순이익 · 기본EPS 와 부호가 둘 다 반대인데 같은 보고서의 비지배 순이익으로도 설명되지
     -- 않는 값. 비지배 몫이 크면 부호는 정상으로 갈리므로 `순이익 = 지배 + 비지배` 가 맞으면 여기 들지 않는다. 비지배
     -- 줄이 없으면 확인할 길이 없어 든다. axis 'own' = 3개월(연간) 값, 'ytd' = 연초 누계 — 둘은 따로 틀린다.
-    -- 허용 차이는 세 값의 공통 표시 단위(원 · 천원 · 백만원) 하나다: 셋을 저마다 반올림한 오차는 1.5단위 이하이고
-    -- 차이는 단위의 배수다.
+    -- 허용 차이는 세 값의 공통 표시 단위(`_display_unit`, `rules_s12.DISPLAY_UNITS`) 하나다: 셋을 저마다 반올림한
+    -- 오차는 1.5단위 이하이고 차이는 단위의 배수다.
     SELECT x.corp_code, x.bsns_year, x.reprt_code, x.fs_div, x.rp, x.axis
     FROM (SELECT corp_code, bsns_year, reprt_code, fs_div, rp, s.axis,
                  max(CASE s.axis WHEN 'own' THEN v ELSE v_ytd END)
@@ -752,14 +752,12 @@ owners_unproven AS (
      AND n.reprt_code = x.reprt_code AND n.fs_div = x.fs_div AND n.rp = x.rp
     CROSS JOIN LATERAL (SELECT CASE x.axis WHEN 'own' THEN n.thstrm_amount
                                            ELSE n.thstrm_add_amount END AS nci) c
+    CROSS JOIN _display_unit d
     WHERE x.owners <> 0 AND sign(x.owners) = -sign(x.net_income) AND sign(x.owners) = -sign(x.eps)
     GROUP BY x.corp_code, x.bsns_year, x.reprt_code, x.fs_div, x.rp, x.axis
     HAVING NOT coalesce(bool_or(
-        abs(x.net_income - x.owners - c.nci)
-        <= CASE WHEN x.net_income % 1000000 = 0 AND x.owners % 1000000 = 0 AND c.nci % 1000000 = 0
-                THEN 1000000
-                WHEN x.net_income % 1000 = 0 AND x.owners % 1000 = 0 AND c.nci % 1000 = 0
-                THEN 1000 ELSE 1 END), FALSE)
+        x.net_income % d.unit = 0 AND x.owners % d.unit = 0 AND c.nci % d.unit = 0
+        AND abs(x.net_income - x.owners - c.nci) <= d.unit), FALSE)
 ),
 capex_zero AS (
     -- **유형자산 취득 줄이 없는 그룹**(F-A3) — 값 있는 PPE 취득 줄이 하나도 없는 현금흐름표.

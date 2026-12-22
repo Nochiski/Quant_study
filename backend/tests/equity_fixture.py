@@ -439,7 +439,7 @@ def ownership_table(rows: list[OwnershipRow]) -> pa.Table:
             "reprt_code": pa.array([r[2] for r in rows], type=pa.string()),
             "nm": pa.array([r[3] for r in rows], type=pa.string()),
             "stock_knd": pa.array([r[4] for r in rows], type=pa.string()),
-            "rcept_no": pa.array([f"O{r[1]}{r[2]}{r[0]}" for r in rows], type=pa.string()),
+            "rcept_no": pa.array([f"O{r[6]:%Y%m%d}{r[0]}" for r in rows], type=pa.string()),
             "stlm_dt": pa.array([date(int(r[1]), 12, 31) for r in rows], type=pa.date32()),
             "trmend_rate_pct": _decimal([r[5] for r in rows], pa.decimal128(7, 2)),
             "available_date": pa.array([r[6] for r in rows], type=pa.date32()),
@@ -489,7 +489,7 @@ def shares_table(rows: list[SharesRow]) -> pa.Table:
             "bsns_year": pa.array([r[1] for r in rows], type=pa.string()),
             "reprt_code": pa.array([r[2] for r in rows], type=pa.string()),
             "se": pa.array([r[3] for r in rows], type=pa.string()),
-            "rcept_no": pa.array([f"S{r[1]}{r[2]}{r[0]}" for r in rows], type=pa.string()),
+            "rcept_no": pa.array([f"S{r[7]:%Y%m%d}{r[0]}" for r in rows], type=pa.string()),
             "stlm_dt": pa.array([date(int(r[1]), 12, 31) for r in rows], type=pa.date32()),
             "issued_shr": _decimal([r[4] for r in rows], pa.decimal128(17, 0)),
             "treasury_shr": _decimal([r[5] for r in rows], pa.decimal128(15, 0)),
@@ -986,6 +986,9 @@ WB_DIVIDEND_TOTALS: dict[tuple[str, str, str], tuple[float | None, float | None]
 _OWNERSHIP_2022 = date(2023, 3, 7)
 _STALE_OLD_YEAR = date(2024, 1, 5)
 _SAME_DAY_YEARS = date(2024, 1, 4)
+# 결산월을 바꾼 법인은 같은 사업연도 이름으로 사업보고서를 한 번 더 낸다(11-27 사본 지분 56 ·
+# 주식 수 2 법인-연도) — 000660 의 두 번째 2022 보고서.
+_SECOND_SAME_YEAR = date(2024, 1, 10)
 WB_OWNERSHIP_ROWS: list[OwnershipRow] = [
     # 2022 — 보통주 줄 합 10 + 5 = 15. 우선주 · 무의결권 · 보통주 외 주식 줄은 빠진다.
     ("C05930", "2022", "11011", "이대주", "보통주", 10.0, _OWNERSHIP_2022),
@@ -1003,6 +1006,8 @@ WB_OWNERSHIP_ROWS: list[OwnershipRow] = [
     ("C00660", "2021", "11011", "최특수", "보통주", 5.0, _SAME_DAY_YEARS),
     ("C00660", "2022", "11011", "최대주", "보통주", 20.0, _SAME_DAY_YEARS),
     ("C00660", "2022", "11011", "최특수", "보통주", 3.0, _SAME_DAY_YEARS),
+    ("C00660", "2022", "11011", "최대주", "보통주", 4.0, _SECOND_SAME_YEAR),
+    ("C00660", "2022", "11011", "최특수", "보통주", 3.0, _SECOND_SAME_YEAR),
 ]
 _DIRECT = ("배당가능이익범위 이내 취득", "직접취득", "장내직접취득")
 _TRUST = "신탁계약에 의한취득"
@@ -1036,6 +1041,8 @@ WB_SHARES_ROWS: list[SharesRow] = [
     ("C05930", "2022", "11011", "비고", None, None, None, _OWNERSHIP_2022),
     ("C05930", "2021", "11011", "보통주", 1, 1, 1, _STALE_OLD_YEAR),
     ("C05930", "2023", "11011", "보통주", 1_000, 150, 850, date(2024, 1, 9)),
+    ("C00660", "2022", "11011", "보통주", 500, 50, 450, _SAME_DAY_YEARS),
+    ("C00660", "2022", "11011", "보통주", 400, 40, 360, _SECOND_SAME_YEAR),
 ]
 # 000660 무상증자 — 01-02 공시, 권리락일 01-04. 원장 뷰 `v_credit_balance` 가 권리락일부터
 # 신용잔고를 가린다(#249).

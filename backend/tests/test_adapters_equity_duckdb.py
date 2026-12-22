@@ -986,6 +986,25 @@ def test_같은_날_낸_여러_해_보고서는_최근_해_하나만_쓴다(adap
     assert _field(result, date(2024, 1, 5), "000660:1", fields[1]) == 300.0
 
 
+def test_같은_해_사업보고서를_두_번_내면_보고서마다_따로_읽고_늦게_낸_보고서가_잇는다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """000660 은 결산월을 바꿔 2022 사업보고서를 01-04 · 01-10 두 번 냈다. 두 보고서 줄을 더하거나
+    (23 + 7 = 30) 섞지 않는다 — 01-05 부터 첫 보고서(23 · 500), 01-11 부터 두 번째(7 · 400)."""
+    fields = ("event.largest_holder_stake", "financial.shares_issued")
+    result = _raw(adapter, start=date(2024, 1, 5), fields=fields)
+    first = [_cell(result, date(2024, 1, 5), "000660:1", f) for f in fields]
+    assert [(c.value, c.available_date) for c in first] == [
+        (23.0, date(2024, 1, 4)),
+        (500.0, date(2024, 1, 4)),
+    ]
+    second = [_cell(result, date(2024, 1, 11), "000660:1", f) for f in fields]
+    assert [(c.value, c.available_date) for c in second] == [
+        (7.0, date(2024, 1, 10)),
+        (400.0, date(2024, 1, 10)),
+    ]
+
+
 def test_주식_수는_사업보고서의_보통주_줄_하나만_읽는다(adapter: EquityDuckdbAdapter) -> None:
     """종류마다 한 줄인 표에서 보통주 줄만 고른다 — 우선주 · 보통주 외 주식 · 합계 · 비고 줄이
     아니다."""

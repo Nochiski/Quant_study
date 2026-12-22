@@ -2309,23 +2309,24 @@ class EquityDuckdbAdapter:
     ) -> str:
         """보고 기간 칸(`period_column`)을 둔 원천 — 보고서마다 접고 옛 기간 보고서를 버린다.
 
-        보고서 (축 키, 기간)마다 `sum` 은 합, `pick` 은 정렬 첫 행으로 접고, 그 보고서의 공개일은
-        마지막 줄의 공개일이다(앞 줄만으로 값을 내지 않는다). 공개일 순으로 이미 보인(같은 날 포함)
-        기간보다 옛 기간 보고서는 버리므로 (축 키, 공개일)마다 한 행이 남는다.
+        보고서 (축 키, 기간, 공개일)마다 `sum` 은 합, `pick` 은 정렬 첫 행으로 접는다. 같은 기간을
+        다른 날 다시 낸 보고서(결산월 변경)는 더하지 않고 따로 두어, 늦게 낸 쪽이 그 공개일부터
+        잇는다. 공개일 순으로 이미 보인(같은 날 포함) 기간보다 옛 기간 보고서는 버리므로 (축 키,
+        공개일)마다 한 행이 남는다.
         """
-        key, period = source.key_column, source.period_column
+        key, period, available = source.key_column, source.period_column, source.available_expr
         if source.reduce is Reduce.SUM:
             folded = (
-                f"SELECT {key} AS k, {period} AS p, max({source.available_expr}) AS av, "
+                f"SELECT {key} AS k, {period} AS p, {available} AS av, "
                 f"max({source.content_expr}) AS ct, {columns} "
-                f"FROM {relation} WHERE {predicate} GROUP BY {key}, {period}"
+                f"FROM {relation} WHERE {predicate} GROUP BY {key}, {period}, {available}"
             )
         else:
             folded = (
                 f"SELECT k, p, av, ct, {picks} FROM ("
-                f"SELECT {key} AS k, {period} AS p, max({source.available_expr}) OVER ("
-                f"PARTITION BY {key}, {period}) AS av, {source.content_expr} AS ct, {columns}, "
-                f"row_number() OVER (PARTITION BY {key}, {period} ORDER BY {source.pick_order}) "
+                f"SELECT {key} AS k, {period} AS p, {available} AS av, "
+                f"{source.content_expr} AS ct, {columns}, row_number() OVER ("
+                f"PARTITION BY {key}, {period}, {available} ORDER BY {source.pick_order}) "
                 f"AS rn FROM {relation} WHERE {predicate}) WHERE rn = 1"
             )
         return (

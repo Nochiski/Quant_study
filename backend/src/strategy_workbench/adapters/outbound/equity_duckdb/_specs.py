@@ -1381,8 +1381,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="pct",
         value_type=FieldValueType.RATIO,
         description=(
-            "최근 사업보고서의 최대주주와 특수관계인 기말 지분율 합(퍼센트, 보통주 줄)입니다. 종류를 "
-            "읽을 수 없는 줄에 지분이 남았거나 같은 해 보고서를 두 번 낸 해는 빈 값입니다. "
+            "최근 사업보고서의 최대주주와 특수관계인 기말 지분율 합(퍼센트, 보통주 줄)입니다. "
+            "종류를 읽을 수 없는 줄에 지분이 남았거나 같은 해 보고서를 두 번 낸 해는 빈 값입니다. "
             + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,

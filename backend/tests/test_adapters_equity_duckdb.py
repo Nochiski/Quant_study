@@ -1866,10 +1866,20 @@ def test_catalog_view_without_its_mask_column_drops_only_that_source(tmp_path: P
     assert "missing=['adj_gap']" in denied.detail
 
 
-def test_catalog_view_without_a_field_column_drops_only_that_source(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("absent", "field_id"),
+    [
+        ("cash_total_krw, total_blank_reason", "event.dividend_total"),
+        ("dps_krw, dps_blank_reason", "event.dividend_per_share"),
+    ],
+)
+def test_catalog_view_without_a_field_column_drops_only_that_source(
+    tmp_path: Path, absent: str, field_id: str
+) -> None:
     """필드가 읽는 열이 없는 옛 뷰도 그 원천만 뺀다 — #763 판 카탈로그의 `v_dividend_annual` 에는
-    배당 총액 열(`cash_total_krw`, N-94)이 없다. 커버율 질의가 필드 식을 그대로 읽어, 부팅 열 확인이
-    필드 식을 보지 않으면 카탈로그를 다시 만들기 전까지 `list_fields()` 전체가 죽는다."""
+    배당 총액 열(`cash_total_krw`, N-94)이, #764 판에는 주당 배당 열(`dps_krw`, N-97)이 없다. 커버율
+    질의가 필드 식을 그대로 읽어, 부팅 열 확인이 필드 식을 보지 않으면 카탈로그를 다시 만들기 전까지
+    `list_fields()` 전체가 죽는다."""
     import duckdb
 
     root = build_workbench_root(tmp_path / "equity")
@@ -1882,17 +1892,17 @@ def test_catalog_view_without_a_field_column_drops_only_that_source(tmp_path: Pa
         assert row is not None
         catalog.execute(
             "CREATE OR REPLACE MACRO v_dividend_annual(as_of) AS TABLE "
-            f"SELECT * EXCLUDE (cash_total_krw, total_blank_reason) FROM ({row[0]})"
+            f"SELECT * EXCLUDE ({absent}) FROM ({row[0]})"
         )
     finally:
         catalog.close()
     adapter = EquityDuckdbAdapter(root)
     served = {p.field_id for p in adapter.list_fields()}
     assert "price.close" in served
-    assert not served & {"event.dividend_total", "event.dividend_payout"}
-    denied = _raw(adapter, fields=("event.dividend_total",))
+    assert not served & {"event.dividend_total", "event.dividend_payout", field_id}
+    denied = _raw(adapter, fields=(field_id,))
     assert denied.detail is not None and "catalog_columns_missing" in denied.detail
-    assert "missing=['cash_total_krw']" in denied.detail
+    assert f"missing=['{absent.split(',')[0]}']" in denied.detail
 
 
 @pytest.mark.parametrize(

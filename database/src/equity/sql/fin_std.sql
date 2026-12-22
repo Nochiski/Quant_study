@@ -841,7 +841,7 @@ q4gate AS (
            CASE WHEN wa.revenue_basis IS DISTINCT FROM w3.revenue_basis THEN 'revenue_basis_mismatch'
                 WHEN r.v < 0                                          THEN 'negative_revenue'
                 ELSE 'ytd_9m' END                                AS basis,
-           -- 연간 값이 비었거나(부호 오류) 뺄 누계가 뒤집혔으면 지배순이익 4분기는 틀린 차다
+           -- 연간 값이 비었거나(부호 오류) 뺄 누계가 뒤집혔으면 지배순이익 4분기는 틀린 차다(N-85)
            wa.net_income_owners IS NOT NULL AND o.corp_code IS NULL AS owners_ok
     FROM q4meta m
     JOIN q4member t

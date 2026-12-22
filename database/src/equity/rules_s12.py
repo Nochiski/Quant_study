@@ -232,7 +232,7 @@ def acct_rows() -> tuple[tuple[object, ...], ...]:
         agg = str(spec["agg"])
         fam = _FAMILY[metric]
         basis = "standard" if metric in _BASIS_METRICS else None
-        ban_nms = (norm_nm(list(_spec(_MISTAGGED_WITH[metric])["nm"]))   # type: ignore[arg-type]
+        ban_nms = (norm_nm(list(FIN_MAP[_MISTAGGED_WITH[metric]]["nm"]))
                    if metric in _MISTAGGED_WITH else None)
         for tier, key, kind in ((TIER_CONCEPT, "concept", "concept"),
                                 (TIER_CONCEPT_ALT, "concept_alt", "concept"),
@@ -286,7 +286,7 @@ def acct_values_sql() -> str:
             _list_sql(tokens),          # type: ignore[arg-type]
             _list_sql(sjs),             # type: ignore[arg-type]
             _lit(agg), _lit(req), _lit(basis), _lit(fam),
-            _lit(None) if ban is None else _list_sql(ban))) + ")"   # type: ignore[arg-type]
+            _list_sql(ban) if isinstance(ban, list) else _lit(None))) + ")"
         for m, tier, kind, tokens, sjs, agg, req, basis, fam, ban in acct_rows())
 
 

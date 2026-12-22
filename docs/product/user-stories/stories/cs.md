@@ -583,7 +583,8 @@ US-CS-05·06은 해당 예제 E2E가 추가돼도 정규화 3종 기여도·100�
   `financial.shares_issued`·`shares_treasury`·`shares_distributed`, `event.dividend_total`(N-94). 고가·저가 밖의 9개는
   그날까지 공개된 가장 최근 사업보고서의 값이고, 그 보고서에서 값을 읽을 수 없으면(보통주 · 법인 줄 없음, 종류를 읽을 수
   없는 줄에 값이 남음, 같은 해 보고서를 두 번 냄) 옛 해 값이 아니라 빈 값이다. 자사주 · 배당 총액은 거래 · 배당이 없던
-  해가 0 이고, 단위를 틀리게 적은 보고서(상장주식수의 500배 이상인 주식 수, 시가총액보다 큰 배당 총액 등)는 빈 값이다.
+  해가 0 이고, 단위를 틀리게 적은 보고서(상장주식수의 500배 이상인 주식 수, 시가총액보다 큰 배당 총액 등)와 숫자가
+  서로 어긋나는 보고서(보유량을 취득 칸에 적음, 거래 없이 기초 ≠ 기말, 성향만 적고 총액은 0 등, N-98)는 빈 값이다.
   정정된 보고서는 정정 접수일부터 보여 그 전까지는 전년 값이 보인다. 보고서 · 줄 고르기는 원장 뷰(`v_holder_annual` ·
   `v_dividend_annual` · `v_shares_annual` · `v_treasury_annual`)가 하고 database `tests/test_equity_v_annual_report.py` ·
   `tests/test_equity_v_annual_shares_treasury.py` 와 backend `tests/test_adapters_equity_duckdb.py` 가 손 픽스처로 본다.

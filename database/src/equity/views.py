@@ -309,7 +309,7 @@ WHERE available_date <= as_of
 # 단위를 틀리게 적은 보고서(규칙 10 · 11 · 12, N-94)를 가리는 잣대 — 보고서 공개일 이전 20일 안의 마지막
 # 가격 행에서 읽은 보통주 상장주식수 · 시가총액이다. 법인에 보통주 티커가 여럿이면 큰 값을 쓰고, 못 찾으면
 # 잣대가 없어 검사하지 않는다. 주식 수 칸이 상장주식수의 500배 이상이면 단위 오류로 본다(11-27 사본의
-# 보고서들은 거의 정확히 1,000배 · 100만 배였고 정상 보고서는 20배를 넘지 않았다).
+# 보고서들은 거의 정확히 1,000배 · 100만 배였고 정상 보고서는 50배를 넘지 않았다).
 _LISTING_WINDOW_DAYS = 20
 _UNIT_MISMATCH_RATIO = 500
 
@@ -382,18 +382,30 @@ WHERE available_date <= as_of
 #   규칙 5  신탁이 회사로 옮긴 주식(현물보유량 취득)은 새 매수가 아니다. 옮긴 수량 = min(현물보유량 취득,
 #           신탁에서 나간 수량)이고, 신탁에서 나간 수량은 신탁 줄(수탁자보유물량)의 처분 → 처분이 비었으면
 #           신탁 줄의 기초 + 취득 − 소각 − 기말 → 신탁 줄이 통째로 비었으면 전년 사업보고서의 신탁 기말이다.
+#           단 신탁 줄이 비었는데 기초 합이 전년 기말 합과 같으면 회사가 신탁 잔고를 이미 기초에 넣은 것이라
+#           옮긴 수량은 0 이다(#767 재검토 중 1 — 그해 취득은 실제 매수다).
 #           취득에서 옮긴 수량을 빼고, 처분에서는 신탁 처분이 적혀 있을 때만 같은 만큼 뺀다.
 #   규칙 6  읽을 잎 줄이 있으면 '-' 는 0 이다.
 #   규칙 7  읽을 잎 줄이 없으면 주식 총수 표의 자기주식수가 올해와 전년 모두 없거나 0 일 때만 0 이다.
 #   규칙 12 기말 합이 같은 보고서 자기주식수(규칙 8 · 10 을 거친 값)의 500배 이상이거나 취득 · 처분이
 #           상장주식수보다 크면 세 칸 모두 빈 값이다. 소각은 상장주식수를 줄이므로 뒤 조건에서 뺀다.
 #   규칙 2 · 3 은 `v_holder_annual` 과 같다.
+# N-98(#764 검토) — 같은 보고서 · 전년 보고서의 숫자와 어긋나는 값
+#   음수 처분이 같은 보고서 다른 줄의 양수 처분과 크기가 같으면 옮겨 적은 것이라 둘 다 처분에서 뺀다(규칙 4 앞).
+#   그렇게 계산한 취득이나 처분이 음수면 빈 값(`negative_flow`).
+#   기말 합이 자기주식수의 꼭 2배이고 거래가 적혀 있으면 같은 물량을 두 줄에 적은 것이라 빈 값
+#   (`double_counted`). 거래가 없으면 0 이다(기초 ≠ 기말이면 아래 `flow_missing` 이 막는다).
+#   적힌 취득 · 처분 · 소각(옮긴 수량을 빼기 전)이 모두 0 인데 기초 합 ≠ 기말 합이면 거래를 적지 않은 것이라
+#   빈 값(`flow_missing`).
+#   기초가 비었고 적힌 취득 = 기말이며, 전년 사업보고서 기말이나 주식 총수 표의 자기주식수(전년 · 올해 모두)도
+#   그 수면 보유량을 취득 칸에 적은 것이라 빈 값(`holding_as_acquired`). 전년 표는 올해 공개일까지 공개된
+#   것만 본다. 전년 표가 없거나 수가 다르면 첫해 취득으로 둔다.
 _TREASURY_ANNUAL = f"""
 WITH t AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, acqs_mth3,
            {kind_class_sql('stock_knd')} AS kind,
            coalesce(acqs_mth3, '-') NOT IN ('소계', '-') AS leaf,
-           begin_shr, acquired_shr, abs(disposed_shr) AS disposed_abs,
+           begin_shr, acquired_shr, disposed_shr, abs(disposed_shr) AS disposed_abs,
            abs(retired_shr) AS retired_abs, end_shr,
            coalesce(begin_shr, acquired_shr, disposed_shr, retired_shr, end_shr) IS NOT NULL AS written,
            (coalesce(begin_shr, 0) <> 0 OR coalesce(acquired_shr, 0) <> 0
@@ -413,6 +425,7 @@ rep AS (
            coalesce(sum(disposed_abs) FILTER (WHERE kind = 'common' AND leaf), 0) AS disp,
            coalesce(sum(retired_abs) FILTER (WHERE kind = 'common' AND leaf), 0) AS ret,
            coalesce(sum(end_shr) FILTER (WHERE kind = 'common' AND leaf), 0) AS end_sum,
+           coalesce(sum(begin_shr) FILTER (WHERE kind = 'common' AND leaf), 0) AS begin_sum,
            coalesce(sum(acquired_shr) FILTER (WHERE kind = 'common' AND acqs_mth3 = '현물보유량'), 0)
                                                                              AS moved_in,
            sum(disposed_abs) FILTER (WHERE kind = 'common' AND acqs_mth3 = '수탁자보유물량') AS trust_disp,
@@ -431,6 +444,22 @@ prev_trust AS (
     WHERE kind = 'common' AND acqs_mth3 = '수탁자보유물량'
     GROUP BY corp_code, bsns_year, available_date
 ),
+prev_end AS (
+    SELECT corp_code, bsns_year, available_date, sum(end_shr) AS end_sum
+    FROM t
+    WHERE kind = 'common' AND leaf
+    GROUP BY corp_code, bsns_year, available_date
+),
+cancel AS (
+    SELECT n.corp_code, n.bsns_year, n.available_date, sum(-n.disposed_shr) AS cancelled
+    FROM t n
+    WHERE n.kind = 'common' AND n.leaf AND n.disposed_shr < 0
+      AND EXISTS (SELECT 1 FROM t p
+                  WHERE p.corp_code = n.corp_code AND p.bsns_year = n.bsns_year
+                    AND p.available_date = n.available_date AND p.kind = 'common' AND p.leaf
+                    AND p.disposed_shr = -n.disposed_shr)
+    GROUP BY n.corp_code, n.bsns_year, n.available_date
+),
 {_SHARES_REPORT},
 held AS (
     SELECT r.corp_code, r.bsns_year, r.available_date,
@@ -443,13 +472,21 @@ held AS (
 ),
 {_listing_cte("rep")},
 j AS (
-    SELECT rep.*, pt.trust_end AS prev_trust_end, coalesce(h.held, false) AS held, l.listed_shr,
-           CASE WHEN NOT {_shares_unit_bad('s', 'l.listed_shr')} THEN {_shares_treasury('s')} END
-                                                                             AS shares_treasury
+    SELECT rep.*, pt.trust_end AS prev_trust_end, pe.end_sum AS prev_end_sum,
+           coalesce(c.cancelled, 0) AS cancelled, coalesce(h.held, false) AS held, l.listed_shr,
+           CASE WHEN {_shares_unit_bad('s', 'l.listed_shr')} THEN NULL ELSE {_shares_treasury('s')} END
+                                                                             AS shares_treasury,
+           CASE WHEN ps.is_common_row THEN {_shares_treasury('ps')} END   AS prev_shares_treasury
     FROM rep
     ASOF LEFT JOIN prev_trust pt
            ON pt.corp_code = rep.corp_code AND pt.bsns_year = rep.prev_year
           AND rep.available_date >= pt.available_date
+    ASOF LEFT JOIN prev_end pe
+           ON pe.corp_code = rep.corp_code AND pe.bsns_year = rep.prev_year
+          AND rep.available_date >= pe.available_date
+    LEFT JOIN cancel c
+           ON c.corp_code = rep.corp_code AND c.bsns_year = rep.bsns_year
+          AND c.available_date = rep.available_date
     LEFT JOIN held h
            ON h.corp_code = rep.corp_code AND h.bsns_year = rep.bsns_year
           AND h.available_date = rep.available_date
@@ -457,18 +494,22 @@ j AS (
     LEFT JOIN sh s
            ON s.corp_code = rep.corp_code AND s.bsns_year = rep.bsns_year
           AND s.available_date = rep.available_date AND s.is_common_row
+    ASOF LEFT JOIN sh ps
+           ON ps.corp_code = rep.corp_code AND ps.bsns_year = rep.prev_year
+          AND rep.available_date >= ps.available_date
 ),
 moved AS (
     SELECT *,
            greatest(least(moved_in,
                           CASE WHEN trust_disp IS NOT NULL THEN trust_disp
                                WHEN n_trust_written > 0 THEN trust_flow
+                               WHEN begin_sum = prev_end_sum THEN 0
                                ELSE coalesce(prev_trust_end, 0) END), 0) AS moved_net
     FROM j
 ),
 v AS (
     SELECT *, acq - moved_net AS acquired,
-           disp - CASE WHEN trust_disp IS NOT NULL THEN moved_net ELSE 0 END AS disposed
+           disp - 2 * cancelled - CASE WHEN trust_disp IS NOT NULL THEN moved_net ELSE 0 END AS disposed
     FROM moved
 ),
 out AS (
@@ -476,8 +517,17 @@ out AS (
            CASE WHEN n_rcept_year > 1 THEN 'multi_rcept'
                 WHEN n_unknown > 0 THEN 'unknown_kind'
                 WHEN n_leaf = 0 AND held THEN 'no_rows_held'
+                WHEN acquired < 0 OR disposed < 0 THEN 'negative_flow'
                 WHEN (shares_treasury > 0 AND end_sum >= {_UNIT_MISMATCH_RATIO} * shares_treasury)
                   OR (listed_shr > 0 AND greatest(acquired, disposed) > listed_shr) THEN 'unit_mismatch'
+                WHEN shares_treasury > 0 AND end_sum = 2 * shares_treasury
+                 AND (acq <> 0 OR disp <> 0 OR ret <> 0) THEN 'double_counted'
+                WHEN n_leaf > 0 AND acq = 0 AND disp = 0 AND ret = 0
+                 AND begin_sum <> end_sum THEN 'flow_missing'
+                WHEN begin_sum = 0 AND acq > 0 AND acq = end_sum
+                 AND (prev_end_sum = end_sum
+                      OR (shares_treasury = end_sum AND prev_shares_treasury = end_sum))
+                     THEN 'holding_as_acquired'
            END AS treasury_blank_reason
     FROM v
 )
@@ -495,6 +545,8 @@ WHERE available_date <= as_of
 #           없거나 0 이면 빈 값.
 #   음수는 빈 값이다 — 주당순손실 같은 다른 숫자가 든 보고서가 있어 크기로 읽지 않는다.
 #   규칙 11 그날 보통주 시가총액보다 크면 단위 오류라 빈 값.
+#   N-98 총액이 0 인데 같은 보고서에 배당성향이나 배당수익률이 0 이 아니게 적혀 있으면 빈 값
+#           (`ratio_without_total`). 배당 표를 통째로 비운 회사는 원장만으로 가릴 수 없어 0 이다.
 _DIVIDEND_ANNUAL = f"""
 WITH rep AS (
     SELECT corp_code, bsns_year, available_date,
@@ -502,7 +554,8 @@ WITH rep AS (
            max(payout_pct) FILTER (WHERE stock_knd = '-') AS payout_pct,
            max(cash_total_krw) FILTER (WHERE stock_knd = '-') AS cash_total_krw,
            count(*) FILTER (WHERE stock_knd = '-') AS n_corp_row,
-           count(*) FILTER (WHERE dps_krw > 0) AS n_dps
+           count(*) FILTER (WHERE dps_krw > 0) AS n_dps,
+           count(*) FILTER (WHERE coalesce(yield_pct, 0) <> 0) AS n_yield
     FROM {{dividend_event}}
     WHERE reprt_code = '11011' AND available_date IS NOT NULL
     GROUP BY corp_code, bsns_year, available_date
@@ -514,6 +567,8 @@ j AS (
            CASE WHEN n_corp_row = 0 THEN 'no_corp_row'
                 WHEN cash_total_krw < 0 THEN 'negative'
                 WHEN coalesce(cash_total_krw, 0) = 0 AND n_dps > 0 THEN 'dps_without_total'
+                WHEN coalesce(cash_total_krw, 0) = 0
+                 AND (coalesce(payout_pct, 0) <> 0 OR n_yield > 0) THEN 'ratio_without_total'
                 WHEN l.mktcap_krw > 0 AND cash_total_krw > l.mktcap_krw THEN 'unit_mismatch'
            END AS total_blank_reason
     FROM rep LEFT JOIN listing l USING (corp_code, available_date)

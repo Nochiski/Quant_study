@@ -382,6 +382,9 @@ RULES_VERSION = "e1.40.0"                # BuildRecord.rules_version 에 실린�
 #          (rcept_no, corp_code)마다 가장 이른 판본 하나로 접는다(N-75). 회사명이 바뀐 뒤 다시 받은 결정공시는 내용이 같고
 #          `corp_name_current` · `observed_date` 만 다른 행으로 쌓인다 — 옛 식은 격리 행이 판본 수만큼 불고 `n_src_rows` 가
 #          판본까지 셌다. 산출: 통과 사건의 값은 그대로이고 `n_src_rows` 와 격리 행 수만 준다(하류 `adj_factor` 는 통과 사건만 읽는다).
+# e1.39.0: `short_daily` 키움 공매도 결측 사유에 증거 `later_row`(N-95) — 매일 받기는 수집 로그(샤드)를 남기지 않아
+#          2026-08-21 부터 공매도가 없던 날이 `not_collected` 였다. 뒤 날짜 줄을 실은 응답이 그날을 덮었으면 `src_omitted`.
+#          산출: `fill_kind_short_kiwoom` 만 바뀐다(값 열 · 행 수 불변). 뒤 날짜 줄이 들어오면 지난 날짜 셀이 바뀔 수 있다.
 # e1.40.0: 폐지 종목의 공매도 · 대차 빈칸을 KIS 로 채우는 뷰 `v_short_merged`(N-105). 표 `short_daily` 는 그대로고
 #          세 필드의 이름 · 근거 문구가 바뀌어 `dataset_profile` 만 다시 지어진다.
 
@@ -409,6 +412,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.36.0": frozenset({"fin_std"}),
     # 사건 표 재수집 판본 접기 — `n_src_rows` 와 격리 행 수만 준다(N-75)
     "e1.37.0": frozenset({"corp_event"}),
+    # 키움 공매도 결측 사유 — 뒤 날짜 줄이 증거인 셀이 not_collected → src_omitted(N-95)
+    "e1.39.0": frozenset({"short_daily"}),
     # 공매도 · 대차 세 필드의 이름 · 근거 문구 — 값은 뷰 `v_short_merged` 가 바꾼다(N-105)
     "e1.40.0": frozenset({"dataset_profile"}),
 }
@@ -440,7 +445,8 @@ def record_basis(record: manifest.BuildRecord) -> str:
 BASIS_VOCAB: tuple[str, ...] = ("measured", "derived", "convention", "default", "unknown")
 # DESIGN §3 — 격자 테이블의 fill_kind STRUCT(kind, evidence)
 FILL_KINDS: tuple[str, ...] = ("measured", "src_omitted", "empty_response", "not_collected")
-FILL_EVIDENCE: tuple[str, ...] = ("shard_done", "unit_ok", "shard_empty", "unit_empty", "none")
+FILL_EVIDENCE: tuple[str, ...] = ("shard_done", "later_row", "unit_ok", "shard_empty", "unit_empty",
+                                  "none")
 # DESIGN §2 — 물리 파티션 축
 PARTITION_CLASSES: tuple[str, ...] = ("date_axis", "receipt_axis", "whole")
 

@@ -1060,12 +1060,12 @@ def _blank_since(result, day: date, key: str, fields: tuple[str, ...], since: da
 def test_자사주_처분_소각은_크기로_읽고_신탁이_옮긴_수량은_취득과_처분에서_뺀다(
     adapter: EquityDuckdbAdapter,
 ) -> None:
-    """규칙 4 · 5 — 005930 의 2022 사업보고서는 처분 −10 · 소각 −20 을 음수로 적었다. 신탁이 판 70
-    가운데 회사로 옮긴 40 은 새 매수도 처분도 아니다. 취득 155 · 처분 50 · 소각 20 이고, 같은 법인의
+    """규칙 4 · 5 — 005930 의 2022 사업보고서는 처분 −12 · 소각 −20 을 음수로 적었다. 신탁이 판 70
+    가운데 회사로 옮긴 40 은 새 매수도 처분도 아니다. 취득 155 · 처분 52 · 소각 20 이고, 같은 법인의
     우선주 티커도 법인 값을 받는다."""
     result = _raw(adapter, start=START, end=START, fields=_TREASURY, universe="krx.all")
-    assert _values(result, START, "005930:1", _TREASURY) == (155.0, 50.0, 20.0)
-    assert _values(result, START, "005935:1", _TREASURY) == (155.0, 50.0, 20.0)
+    assert _values(result, START, "005930:1", _TREASURY) == (155.0, 52.0, 20.0)
+    assert _values(result, START, "005935:1", _TREASURY) == (155.0, 52.0, 20.0)
     assert _cell(result, START, "005930:1", _TREASURY[0]).available_date == date(2023, 3, 7)
 
 

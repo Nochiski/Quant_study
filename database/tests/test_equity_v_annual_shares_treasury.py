@@ -5,7 +5,7 @@
   자사주  규칙 4 처분 · 소각은 크기로 · 규칙 5 신탁이 옮긴 주식 · 규칙 6 읽을 줄이 있으면 '-' 는 0 ·
           규칙 7 읽을 줄이 없으면 주식 총수 표의 자기주식수로 0 / 빈 값 · 규칙 12 단위 오류
   주식 수 규칙 8 자기주식수 '-' 이고 유통 = 발행이면 0 · 규칙 10 단위 오류
-  배당    규칙 9 총액 '-' 는 주당 배당이 없을 때만 0 · 규칙 11 시가총액보다 큰 총액
+  배당    규칙 9 총액 '-' 는 주당 배당이 없을 때만 0 · 음수 총액 · 규칙 11 시가총액보다 큰 총액
 """
 from __future__ import annotations
 
@@ -299,6 +299,24 @@ def test_배당_총액이_비었으면_주당_배당이_없을_때만_0_이다()
     assert _total(con, "C") == [("2022", None, "dps_without_total")]
     assert _total(con, "D") == [("2022", 9_000.0, None)]
     assert _total(con, "E") == [("2022", None, "no_corp_row")]
+
+
+def test_주당_배당을_법인_줄에만_적고_총액을_비우면_빈_값이다() -> None:
+    """규칙 9 — 종류 '-' 줄의 주당 배당도 「주당 배당이 있다」로 센다."""
+    con = _connect(dividend=[
+        ("A", "2022", _DAY, "보통주", None, None), ("A", "2022", _DAY, "-", 300, None),
+    ])
+    assert _total(con, "A") == [("2022", None, "dps_without_total")]
+
+
+def test_배당_총액을_음수로_적은_보고서는_빈_값이다() -> None:
+    """주당순손실 같은 다른 숫자가 총액 칸에 든 보고서가 있어 크기로 읽지 않는다."""
+    con = _connect(dividend=[
+        ("A", "2022", _DAY, "보통주", None, None), ("A", "2022", _DAY, "-", None, -3_414),
+        ("B", "2022", _DAY, "보통주", 213, None), ("B", "2022", _DAY, "-", None, -3_440),
+    ])
+    assert _total(con, "A") == [("2022", None, "negative")]
+    assert _total(con, "B") == [("2022", None, "negative")]
 
 
 def test_배당_총액이_그날_시가총액보다_크면_빈_값이다() -> None:

@@ -1401,7 +1401,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.RATIO,
         description=(
             "최근 사업보고서의 현금배당성향(퍼센트)입니다. 회사가 적은 값 그대로이고 "
-            "연결 · 별도 중 어느 이익 기준인지는 회사마다 다를 수 있습니다. " + _REPORT_LATEST
+            "연결 · 별도 중 어느 이익 기준인지는 회사마다 다를 수 있습니다. 적자인 해에 배당하면 "
+            "음수라, 상한으로만 거르면 적자 회사가 들어옵니다. " + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,
         evidence=(
@@ -1418,7 +1419,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.AMOUNT,
         description=(
             "최근 사업보고서의 현금배당금 총액(원)입니다. 배당이 없던 해는 0 이고, "
-            "주당 배당만 적고 총액을 비운 보고서와 그날 시가총액보다 큰 총액은 빈 값입니다. "
+            "주당 배당만 적고 총액을 비운 보고서, 음수로 적은 총액, 그날 시가총액보다 큰 총액은 빈 "
+            "값입니다. "
             + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,

@@ -483,7 +483,9 @@ WHERE available_date <= as_of
 """
 # 배당 표는 (법인, 사업연도, 보고서, 종류)마다 한 줄이고 법인 값(배당성향 · 현금배당금 총액)은 종류 '-'
 # 줄에만 있다. 배당성향은 회사가 적은 값 그대로다. 총액은(N-94)
-#   규칙 9  비었고 같은 보고서의 주당 현금배당도 모두 없으면 0, 주당 배당은 있는데 총액이 없거나 0 이면 빈 값.
+#   규칙 9  비었고 같은 보고서의 주당 현금배당도 모두 없으면 0, 주당 배당(종류 '-' 줄 포함)은 있는데 총액이
+#           없거나 0 이면 빈 값.
+#   음수는 빈 값이다 — 주당순손실 같은 다른 숫자가 든 보고서가 있어 크기로 읽지 않는다.
 #   규칙 11 그날 보통주 시가총액보다 크면 단위 오류라 빈 값.
 _DIVIDEND_ANNUAL = f"""
 WITH rep AS (
@@ -492,7 +494,7 @@ WITH rep AS (
            max(payout_pct) FILTER (WHERE stock_knd = '-') AS payout_pct,
            max(cash_total_krw) FILTER (WHERE stock_knd = '-') AS cash_total_krw,
            count(*) FILTER (WHERE stock_knd = '-') AS n_corp_row,
-           count(*) FILTER (WHERE stock_knd <> '-' AND dps_krw > 0) AS n_dps
+           count(*) FILTER (WHERE dps_krw > 0) AS n_dps
     FROM {{dividend_event}}
     WHERE reprt_code = '11011' AND available_date IS NOT NULL
     GROUP BY corp_code, bsns_year, available_date
@@ -502,6 +504,7 @@ WITH rep AS (
 j AS (
     SELECT rep.*,
            CASE WHEN n_corp_row = 0 THEN 'no_corp_row'
+                WHEN cash_total_krw < 0 THEN 'negative'
                 WHEN coalesce(cash_total_krw, 0) = 0 AND n_dps > 0 THEN 'dps_without_total'
                 WHEN l.mktcap_krw > 0 AND cash_total_krw > l.mktcap_krw THEN 'unit_mismatch'
            END AS total_blank_reason

@@ -767,7 +767,7 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 
 __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
-           "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
+           "FIN_LAG_SESSIONS", "FISCAL_YEAR_MAX_DAYS", "FISCAL_YEAR_MIN_DAYS", "MACRO_DEPENDS",
            "MACRO_INPUTS", "PRICE_LAG_SESSIONS", "QUARTER_GAP_MAX_DAYS",
            "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES", "TTM_SPAN_MAX_DAYS",
            "TTM_SPAN_MIN_DAYS", "install_temp_macros", "parquet_source", "render_body",

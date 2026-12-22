@@ -2251,6 +2251,8 @@ _IS_LINE: dict[str, tuple[str, str]] = {
     "revenue": ("ifrs-full_Revenue", "매출액"),
     "op_profit": ("ifrs-full_OperatingIncomeLoss", "영업이익"),
     "net_income": ("ifrs-full_ProfitLoss", "당기순이익"),
+    "owners": ("ifrs-full_ProfitLossAttributableToOwnersOfParent", "지배기업의 소유주에게 귀속되는 당기순이익"),
+    "eps": ("ifrs-full_BasicEarningsLossPerShare", "기본주당이익"),
     "interest": ("ifrs-full_RevenueFromInterest", "이자수익"),      # 금융업 매출 대체(banking_gross)
     "fee": ("ifrs-full_FeeAndCommissionIncome", "수수료수익"),
 }
@@ -2395,3 +2397,129 @@ def test_부정_매출_4분기_음수와_라벨이_NULL_모양과_어긋나면_E
     g = _eg3_on(tmp_path, r, replace)
     assert g.status is GateStatus.FAIL
     assert g.metrics[metric] == 1
+
+
+# ── 원본 태그 · 부호 오류 (N-85) ─────────────────────────────────────────────
+_TagLine = tuple[str, str, str, float, bool]      # (sj, account_id, 계정명, 값, 표준계정 여부)
+_NONSTD = "-표준계정코드 미사용-"
+
+
+def _tag_build(make_stage_tree, tmp_path: Path, lines: list[_TagLine]
+               ) -> tuple[build.BuildResult, dict[str, object]]:
+    """12월 결산 법인의 2023 사업보고서 하나를 `lines` 로 짓는다. (빌드 결과, 산출 행)."""
+    rcept = "20240329000085"
+    fin = [_fin_row("00000085", "2023", "11011", rcept, sj=sj, account_id=aid, account_nm=nm,
+                    amount=amount, ord_=i + 1, account_std=std)
+           for i, (sj, aid, nm, amount, std) in enumerate(lines)]
+    r = _hand_build(make_stage_tree, tmp_path, [("00000085", "12")],
+                    [(rcept, "00000085", "2023", "11011", date(2024, 3, 29), date(2023, 12, 31),
+                      "11011")], fin, (rcept, "period_end_basis", "document"))
+    assert r.ok and r.out_dir is not None, [(g.name, g.status.value, g.detail) for g in r.gates]
+    return r, _rows(r.out_dir)[0]
+
+
+def test_영업수익_줄에_붙은_영업이익_태그는_영업이익으로_받지_않는다(make_stage_tree,
+                                                                 tmp_path: Path) -> None:
+    """법인 00545716 의 2023 3분기 원천 줄 — 매출 줄에 영업이익 태그가 붙었고 바른 영업이익 줄은 태그가 없다."""
+    _r, row = _tag_build(make_stage_tree, tmp_path, [
+        ("IS", "dart_OperatingIncomeLoss", "영업수익", 687332823888.0, True),
+        ("IS", _NONSTD, "영업이익", 81429921598.0, False)])
+    assert _num(row["op_profit"]) == Decimal(81429921598)
+    assert _num(row["revenue"]) == Decimal(687332823888)
+
+
+def test_영업이익_줄에_붙은_매출_태그는_매출로_받지_않는다(make_stage_tree, tmp_path: Path) -> None:
+    """법인 00137997 의 2025 반기 원천 모양 — 매출은 금융업 대체(이자수익 + 수수료수익)가 고른다."""
+    _r, row = _tag_build(make_stage_tree, tmp_path, [
+        ("CIS", "ifrs-full_Revenue", "영업이익", 27029000000.0, True),
+        ("CIS", "ifrs-full_RevenueFromInterest", "이자수익", 89347000000.0, True),
+        ("CIS", "ifrs-full_FeeAndCommissionIncome", "수수료수익", 10000000000.0, True)])
+    assert _num(row["revenue"]) == Decimal(99347000000)
+    assert row["revenue_basis"] == "banking_gross"
+    assert _num(row["op_profit"]) == Decimal(27029000000)
+
+
+def _owners_lines(net_income: float, owners: float, eps: float) -> list[_TagLine]:
+    return [("CIS", "ifrs-full_ProfitLoss", "당기순이익(손실)", net_income, True),
+            ("CIS", "ifrs-full_ProfitLossAttributableToOwnersOfParent",
+             "지배기업의 소유주에게 귀속되는 당기순이익(손실)", owners, True),
+            ("CIS", "ifrs-full_BasicEarningsLossPerShare", "기본주당이익(손실)", eps, True)]
+
+
+def test_지배순이익이_순이익_EPS_와_부호가_반대면_비운다(make_stage_tree, tmp_path: Path) -> None:
+    """법인 00257149 의 2024 원천 줄."""
+    _r, row = _tag_build(make_stage_tree, tmp_path,
+                         _owners_lines(-13259816035.0, 12250245782.0, -140.0))
+    assert row["net_income_owners"] is None
+    assert _num(row["net_income"]) == Decimal(-13259816035)
+    assert _num(row["eps_basic"]) == Decimal(-140)
+
+
+def test_지배순이익과_EPS_부호가_같으면_순이익과_달라도_둔다(make_stage_tree, tmp_path: Path) -> None:
+    """비지배지분의 손실이 커서 순이익만 음수인 정상 사례."""
+    _r, row = _tag_build(make_stage_tree, tmp_path, _owners_lines(-1e8, 2e8, 5.0))
+    assert _num(row["net_income_owners"]) == Decimal(200000000)
+
+
+@pytest.mark.parametrize("q3_owners, annual_owners, expect", [
+    # 3개월 칸만 뒤집혔고 누계 -34 는 맞다 → 4분기 -26 − (−34) = 8 은 그대로
+    ((3.0, -34.0), -26.0, Decimal(8)),
+    # 누계가 뒤집혔다 → 연간 −26 − 34 = −60 은 틀린 값
+    ((-3.0, 34.0), -26.0, None),
+    # 연간이 뒤집혔다
+    ((-3.0, -34.0), 26.0, None),
+], ids=["3개월만_반대", "누계_반대", "연간_반대"])
+def test_지배순이익_4분기는_연간이나_누계의_부호가_반대일_때만_비운다(
+        make_stage_tree, tmp_path: Path, q3_owners: tuple[float, float], annual_owners: float,
+        expect: Decimal | None) -> None:
+    def quarter(net: tuple[float, float | None], owners: tuple[float, float | None],
+                ) -> list[tuple[str, float | None, float | None]]:
+        return [("net_income", *net), ("owners", *owners), ("eps", *net)]
+
+    _r, rows = _fy_build(make_stage_tree, tmp_path, {
+        "11013": quarter((-15.0, -15.0), (-15.0, -15.0)),
+        "11012": quarter((-16.0, -31.0), (-16.0, -31.0)),
+        "11014": quarter((-3.0, -34.0), q3_owners),
+        "11011": quarter((-26.0, None), (annual_owners, None))})
+    annual = rows[_FY_ANNUAL]
+    assert annual["net_income_owners_q4_derived"] == expect
+    assert _num(annual["net_income_q4_derived"]) == Decimal(8)
+
+
+def test_EG3_가_지배순이익_부호_충돌과_영업이익_매출_같음과_이자비용_음수를_센다(make_stage_tree,
+                                                                       tmp_path: Path) -> None:
+    r, _row = _tag_build(make_stage_tree, tmp_path, [
+        *_owners_lines(-13259816035.0, 12250245782.0, -140.0),
+        ("CIS", "ifrs-full_Revenue", "매출액", -1772549000.0, True),
+        ("CIS", "dart_OperatingIncomeLoss", "영업이익(손실)", -1772549000.0, True),
+        ("CIS", "ifrs-full_InterestExpense", "이자비용", -500.0, True)])
+    m = _gate(r, "EG3_fin_std").metrics
+    assert m["n_net_income_owners_sign_blanked"] == 1
+    assert m["n_net_income_owners_q4_ytd_sign_blanked"] == 0
+    assert m["n_op_profit_eq_revenue"] == 1
+    assert m["n_interest_expense_negative"] == 1
+    assert (m["n_annual_not_12_months"], m["n_annual_period_start_missing"]) == (0, 0)
+
+
+def test_EG3_가_누계_부호로_비운_지배순이익_4분기를_따로_센다(make_stage_tree, tmp_path: Path) -> None:
+    """3분기 3개월 값은 정상이고 9개월 누계만 뒤집힌 해 — 비운 칸은 사업보고서의 4분기 파생 하나다."""
+    r, rows = _fy_build(make_stage_tree, tmp_path, {
+        rc: [("net_income", *net), ("owners", *owners), ("eps", *net)]
+        for rc, net, owners in (("11013", (-15.0, -15.0), (-15.0, -15.0)),
+                                ("11012", (-16.0, -31.0), (-16.0, -31.0)),
+                                ("11014", (-3.0, -34.0), (-3.0, 34.0)),
+                                ("11011", (-26.0, None), (-26.0, None)))})
+    assert _num(rows["20251114003101"]["net_income_owners"]) == Decimal(-3)
+    assert _num(rows[_FY_ANNUAL]["net_income_owners"]) == Decimal(-26)
+    m = _gate(r, "EG3_fin_std").metrics
+    assert m["n_net_income_owners_sign_blanked"] == 0
+    assert m["n_net_income_owners_q4_ytd_sign_blanked"] == 1
+
+
+def test_EG3_가_짧은_회계연도_사업보고서와_시작일_없는_사업보고서를_센다(make_stage_tree,
+                                                                  tmp_path: Path) -> None:
+    r, _row = _tag_build(make_stage_tree, tmp_path, _owners_lines(1e8, 1e8, 5.0))
+    short = _eg3_on(tmp_path, r, "DATE '2023-03-01' AS period_start").metrics
+    assert (short["n_annual_not_12_months"], short["n_annual_period_start_missing"]) == (1, 0)
+    missing = _eg3_on(tmp_path, r, "CAST(NULL AS DATE) AS period_start").metrics
+    assert (missing["n_annual_not_12_months"], missing["n_annual_period_start_missing"]) == (0, 1)

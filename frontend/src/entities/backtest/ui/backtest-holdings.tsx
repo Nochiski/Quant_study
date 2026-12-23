@@ -140,6 +140,7 @@ const SessionHoldingsView = ({
   // 다른 실행의 직전 답(placeholder)은 보이지 않는다.
   const current = report.data?.run_id === runId ? report.data : undefined;
   const holdings = current?.holdings ?? null;
+  const hasSettlement = holdings?.closed.some((item) => item.settled_amount !== null) ?? false;
 
   return (
     <div className="holdings__sessions">
@@ -239,6 +240,9 @@ const SessionHoldingsView = ({
                         <th scope="col">{t("backtest.holdings.column.security")}</th>
                         <th scope="col">{t("backtest.holdings.column.change")}</th>
                         <th scope="col" className="is-number">{t("backtest.holdings.column.previousQuantity")}</th>
+                        {hasSettlement ? (
+                          <th scope="col" className="is-number">{t("backtest.holdings.column.settledAmount")}</th>
+                        ) : null}
                         <th scope="col" className="is-number">{t("backtest.holdings.column.realizedPnl")}</th>
                       </tr>
                     </thead>
@@ -252,6 +256,11 @@ const SessionHoldingsView = ({
                             </span>
                           </td>
                           <td className="is-number">{holdingShares(item.previous_quantity)}</td>
+                          {hasSettlement ? (
+                            <td className="is-number">
+                              {item.settled_amount === null ? "—" : holdingMoney(item.settled_amount)}
+                            </td>
+                          ) : null}
                           <td className="is-number">
                             {item.realized_pnl === null ? "—" : (
                               <SignedValue value={item.realized_pnl} magnitude={holdingMoney(Math.abs(item.realized_pnl))} />

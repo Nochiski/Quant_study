@@ -73,7 +73,7 @@ const sessionReport = (session: string): SessionHoldingsReport =>
           ],
           closed:
             session === "2024-02-01"
-              ? [{ security: unknown, change: "sold", previous_quantity: "5", realized_pnl: -1200 }]
+              ? [{ security: unknown, change: "sold", previous_quantity: "5", realized_pnl: -1200, settled_amount: null }]
               : [],
           totals: {
             buy_count: 2,
@@ -140,6 +140,22 @@ const renderHoldings = () =>
   );
 
 describe("BacktestHoldings", () => {
+  it("names a delisting settlement and shows its amount, keeping zero apart from no settlement", async () => {
+    const settled = sessionReport("2024-02-01");
+    settled.holdings!.closed = [
+      { security: samsung, change: "delisted", previous_quantity: "10", realized_pnl: -90_000, settled_amount: 0 },
+      { security: unknown, change: "sold", previous_quantity: "5", realized_pnl: -1_200, settled_amount: null },
+    ];
+    server.use(http.get(`${BASE}/sessions/:session`, () => HttpResponse.json(settled)));
+    renderHoldings();
+
+    const closed = await screen.findByRole("region", { name: "모두 정리한 종목 표" });
+    expect(within(closed).getByRole("columnheader", { name: "정산 금액" })).toBeInTheDocument();
+    const [, delisted, sold] = within(closed).getAllByRole("row");
+    expect(delisted).toHaveTextContent("상장폐지 정산10주₩0");
+    expect(sold).toHaveTextContent("전량 매도5주—");
+  });
+
   it("opens on the latest trading day and reads only the day the user picks", async () => {
     const user = userEvent.setup();
     renderHoldings();
@@ -149,6 +165,7 @@ describe("BacktestHoldings", () => {
     // 이름을 모르는 종목은 id 를 이름 자리에 둔다.
     expect(within(closed).getByText("999999:1")).toBeInTheDocument();
     expect(within(closed).getByText("전량 매도")).toBeInTheDocument();
+    expect(within(closed).queryByRole("columnheader", { name: "정산 금액" })).toBeNull();
     expect(requested).toEqual(["session:2024-02-01"]);
     // 이날 체결 칸은 서버가 낸 당일 손익·실현 손익을 부호와 함께 그대로 보인다.
     const totals = screen.getByRole("complementary", { name: "이날 체결" });

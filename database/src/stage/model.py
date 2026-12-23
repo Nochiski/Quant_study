@@ -277,6 +277,7 @@ class TableRule:
     file_source: FileSource | None = None
     coverage_from: str | None = None    # §3 temporality ⓑ — 누적 스냅샷 관측 시작일 (ka10099 09-01)
     versioned: bool = True              # False = 판본 없는 로그(콜·유닛) → G6 skip(unversioned)
+    rows_never_drop: bool = False       # True = 행이 직전 판본보다 적거나 0 이면 G5 가 새 판본을 버린다(N-100)
     # 아침 확정판 재사용(`reuse.py`, 묶음 7-3) — 원장 지문·규칙 판본·코드 rev 가 저녁 판과 같으면
     # 다시 짓지 않고 저녁 판 파일을 하드링크한 새 m_ 판으로 커밋한다. stg_fin_wise·_q 만
     morning_reuse: bool = False

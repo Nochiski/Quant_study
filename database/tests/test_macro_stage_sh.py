@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -22,6 +24,7 @@ from stage import rules_macro
 DB_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = DB_ROOT / "scripts" / "macro_stage.sh"
 SIX = {t.name for t in rules_macro.TABLES}
+LEDGER_TABLES = {t.sources[0].table for t in rules_macro.TABLES}
 
 
 class Run(NamedTuple):
@@ -50,21 +53,31 @@ def root(tmp_path: Path) -> Path:
     return r
 
 
-def _ledger(root: Path, *, unit: str = "연%") -> None:
+def _ledger(root: Path, *, unit: str = "연%", days: tuple[str, ...] = ("20261118", fake.BAS_DD)) -> None:
+    """수집기 저장 함수로 채운 원장. 날마다 6표에 행이 는다."""
     con = store.connect(root / "data/raw/macro.db")
     ctx = store.start_run(con, backfill=False, args="test", clock=fake.clock())
     at = "2026-11-20T00:10:00Z"
-    opt = [{**r, "PROD_NM": "코스닥150 위클리(목) 옵션"} if i >= 4 else r for i, r in enumerate(fake.opt_rows())]
     with con:
-        for table, rows in ((krx_drv.FUT, fake.fut_rows()), (krx_drv.OPT, opt), (krx_drv.IDX, fake.idx_rows())):
-            store.store_snapshot(con, table, fake.BAS_DD, rows, ctx=ctx, fetched_at=at, backfill=False)
+        for day in days:
+            opt = [{**r, "PROD_NM": "코스닥150 위클리(목) 옵션"} if i >= 4 else r for i, r in enumerate(fake.opt_rows(day))]
+            for table, rows in ((krx_drv.FUT, fake.fut_rows(day)), (krx_drv.OPT, opt), (krx_drv.IDX, fake.idx_rows(day))):
+                store.store_snapshot(con, table, day, rows, ctx=ctx, fetched_at=at, backfill=False)
+            store.log(con, ctx, source="krx_drv", series="drv/fut_bydd_trd", req_from=day, req_to=day,
+                      n_calls=1, n_rows=6, n_new=6, status="ok", backfill=False)
         store.store_versions(con, ecos.TABLE, "817Y002/D/010200000",
-                             [{**fake.ecos_row("817Y002", ("010200000",), "20261119", "3.1"), "UNIT_NAME": unit}],
+                             [{**fake.ecos_row("817Y002", ("010200000",), d, "3.1"), "UNIT_NAME": unit} for d in days],
                              ctx=ctx, req_from="20261101", req_to="20261120", fetched_at=at, backfill=False)
-        store.store_versions(con, kis_ovs.TABLE, "N/FAKE", [fake.kis_row("20261119", "10.5")],
+        store.store_versions(con, kis_ovs.TABLE, "N/FAKE", [fake.kis_row(d, "10.5") for d in days],
                              ctx=ctx, req_from="20261101", req_to="20261120", fetched_at=at, backfill=False)
-        store.log(con, ctx, source="krx_drv", series="drv/fut_bydd_trd", req_from="20261119", req_to="20261119",
-                  n_calls=1, n_rows=6, n_new=6, status="ok", backfill=False)
+    con.close()
+
+
+def _sql(root: Path, *statements: str) -> None:
+    con = sqlite3.connect(root / "data/raw/macro.db")
+    for s in statements:
+        con.execute(s)
+    con.commit()
     con.close()
 
 
@@ -82,6 +95,14 @@ def _run(root: Path, kst: str = "17 30 00", flock_rc: int = 0) -> Run:
 def _current(root: Path) -> dict[str, str]:
     return {p.parent.name: json.loads(p.read_text(encoding="utf-8"))["current_build"]
             for p in (root / "data/macro_db/stage").glob("*/MANIFEST.json")}
+
+
+def _n_rows(root: Path) -> dict[str, int]:
+    out = {}
+    for p in (root / "data/macro_db/stage").glob("*/MANIFEST.json"):
+        m = json.loads(p.read_text(encoding="utf-8"))
+        out[p.parent.name] = next(b["n_rows"] for b in m["builds"] if b["build_id"] == m["current_build"])
+    return out
 
 
 def test_builds_the_six_tables_away_from_the_research_roots_and_keeps_one_snapshot(root: Path) -> None:
@@ -118,14 +139,68 @@ def test_one_failing_table_keeps_its_old_build_and_the_others_move_on(root: Path
 
 def test_a_row_set_aside_by_the_rules_is_reported_even_though_the_build_stands(root: Path) -> None:
     _ledger(root)
-    con = sqlite3.connect(root / "data/raw/macro.db")
-    con.execute("UPDATE kis_ovs_daily_chartprice SET stck_bsop_date = '20261399'")
-    con.commit()
-    con.close()
+    _sql(root, "UPDATE kis_ovs_daily_chartprice SET stck_bsop_date = '20261399' WHERE stck_bsop_date = '20261118'")
     r = _run(root)
     assert r.rc == 0, r.out
     assert [n.split("|")[:2] for n in r.notify] == [["warn", "macro stage 버린 행 있음"]]
     assert "stg_macro_kis_ovs" in r.notify[0] and "stg_macro_ecos" not in r.notify[0]
+
+
+# ── 줄어든 원장 — 덧붙이기만 하는 원장의 행이 준 것은 원장이 잘못된 것이다 ──────────────
+def _recreated(root: Path) -> None:
+    (root / "data/raw/macro.db").unlink()
+    _ledger(root, days=(fake.BAS_DD,))
+
+
+def _older_backup(root: Path) -> None:
+    (root / "data/raw/macro.db").unlink()
+    _ledger(root, days=("20261118",))
+
+
+def _emptied(root: Path) -> None:
+    _sql(root, *(f"DELETE FROM {t}" for t in LEDGER_TABLES))
+
+
+def _unreadable_dates(root: Path) -> None:
+    _sql(root, "UPDATE kis_ovs_daily_chartprice SET stck_bsop_date = substr(stck_bsop_date, 7, 2) || '.11.2026'")
+
+
+@pytest.mark.parametrize(("damage", "hit"), [
+    (_recreated, SIX), (_older_backup, SIX), (_emptied, SIX), (_unreadable_dates, {"stg_macro_kis_ovs"})])
+def test_a_shrunken_ledger_never_replaces_the_last_whole_build(
+        root: Path, damage: Callable[[Path], None], hit: set[str]) -> None:
+    """판본은 3개만 남는다 — 줄어든 판본이 서면 세 번 만에 온전한 판본이 모두 밀려난다."""
+    _ledger(root)
+    assert _run(root).rc == 0
+    whole, n_whole = _current(root), _n_rows(root)
+    damage(root)
+    for _ in range(3):
+        r = _run(root)
+        assert r.rc == 1, r.out
+        assert [n.split("|")[:2] for n in r.notify] == [["warn", "macro stage 일부 못 지음"]]
+        now, n_now = _current(root), _n_rows(root)
+        assert {t for t in SIX if now[t] == whole[t]} == hit
+        assert {t: n_now[t] for t in hit} == {t: n_whole[t] for t in hit}
+        for t in hit:
+            assert re.search(rf"{t}\(rc=1 · 행 {n_whole[t]} → \d+\)", r.notify[0]), r.notify[0]
+
+
+def test_the_first_build_only_refuses_an_empty_table(root: Path) -> None:
+    _ledger(root)
+    _sql(root, "DELETE FROM kis_ovs_daily_chartprice")
+    r = _run(root)
+    assert r.rc == 1
+    assert "stg_macro_kis_ovs(rc=1 · 행 없음 → 0)" in r.notify[0]
+    assert set(_current(root)) == SIX - {"stg_macro_kis_ovs"}
+
+
+def test_moving_the_old_build_away_accepts_a_ledger_that_was_cut_on_purpose(root: Path) -> None:
+    _ledger(root)
+    assert _run(root).rc == 0
+    _recreated(root)
+    shutil.move(root / "data/macro_db/stage", root / "data/macro_db/stage_old")
+    r = _run(root)
+    assert (r.rc, r.notify) == (0, []), r.out
 
 
 @pytest.mark.parametrize(("kst", "flock_rc"), [
@@ -146,6 +221,32 @@ def test_a_step_still_running_at_the_deadline_is_cut(root: Path) -> None:
     r = _run(root, "17 49 59")
     assert r.rc == 1
     assert "rc=124" in r.notify[0]
+
+
+def test_a_table_cut_at_the_deadline_leaves_no_temporary_files(root: Path) -> None:
+    """옵션 표가 돌다 끊기면 넘친 임시 파일이 남는다 — 다음 저녁까지 두지 않는다."""
+    _ledger(root)
+    _exe(root / ".venv/bin/python", f"""case "$*" in *stg_macro_opt_daily*)
+  mkdir -p data/macro_db/stage/_tmp/spill && echo x > data/macro_db/stage/_tmp/spill/block; exec sleep 60 ;; esac
+exec "{sys.executable}" "$@"
+""")
+    _exe(root / "bin/date", 'if [ -d data/macro_db/stage/stg_macro_fut_daily ]; then echo "17 49 58"; '
+                            'else echo "17 30 00"; fi\n')
+    r = _run(root)
+    assert r.rc == 1
+    assert "stg_macro_opt_daily(rc=124" in r.notify[0]
+    assert set(_current(root)) == SIX - {"stg_macro_opt_daily"}
+    assert not (root / "data/macro_db/stage/_tmp").exists()
+
+
+def test_temporary_files_left_by_a_killed_run_are_cleared(root: Path) -> None:
+    _ledger(root)
+    left = root / "data/macro_db/stage/_tmp/old"
+    left.mkdir(parents=True)
+    _exe(root / ".venv/bin/python", f'[ ! -e data/macro_db/stage/_tmp/old ] || touch saw_old\nexec "{sys.executable}" "$@"\n')
+    assert _run(root).rc == 0
+    assert not (root / "saw_old").exists()                  # 짓기 전에 치웠다
+    assert not (root / "data/macro_db/stage/_tmp").exists()
 
 
 @pytest.mark.parametrize("content", [None, b"", b"not a database"])

@@ -6,6 +6,9 @@
 #   아침 · 장 마감 · 저녁 체인을 막지 않는다: 17:00~17:50 KST 에만 돌고, 17:50 이 되면 도는 단계를 끊는다. 빌드 락은
 #   비대기로 잡는다(쥐고 있으면 이번 실행 건너뜀 — build_chain.sh 는 이 락이 잡혀 있으면 그날 빌드를 건너뛴다).
 #   한 표가 실패하면 그 표만 앞 판본이 남고 나머지는 짓는다.
+#   원장은 덧붙이기만 하므로 행이 앞 판본보다 적거나 0 이면 그 표의 새 판본을 버린다(게이트 G5, warn 에 앞 → 뒤 행 수). 원장을 일부러
+#   줄였으면 data/macro_db/stage/<표> 폴더를 다른 곳으로 옮겨 두고 다시 돌린다 — 앞 판본이 없으니 처음 짓는 날로 읽는다.
+#   크론에 붙일 때는 수집이 끝난 뒤 이어 부른다 — 수집 중에 스냅샷을 뜨면 값은 있고 수집 기록이 없는 날이 생긴다.
 #   rc: 0 = 6표 모두 지음 · 1 = 못 지은 표가 있음(원장 없음 · 게이트 · 시간) · 3 = 건너뜀. 0 이 아니거나 버린 행이 있으면
 #   warn 한 건이다 — crit 을 쓰지 않는다(점수 경로 밖이라 텔레그램으로 보내지 않는다, N-73).
 #   QL_BUILD_LOCK_FILE 은 테스트 전용(락 파일 경로 덮어쓰기)이다.
@@ -67,7 +70,9 @@ for t in $TABLES; do
     --stage-root "$ROOT/stage" --snapshot-root "$ROOT/snapshots" 2>&1)
   RC=$?
   echo "$OUT"
-  if [ "$RC" -ne 0 ]; then FAILED="$FAILED $t(rc=$RC)"
+  rm -rf "$ROOT/stage/_tmp"        # 끊긴 빌드가 디스크로 넘긴 임시 파일(옵션 표는 수 GB)
+  ROWS=$(sed -n 's/^  G5 fail  *\(행 [^ ]* → [0-9]*\) .*/ · \1/p' <<< "$OUT")
+  if [ "$RC" -ne 0 ]; then FAILED="$FAILED $t(rc=$RC$ROWS)"
   elif ! grep -q '^ok .* reject=0 ' <<< "$OUT"; then REJECTED="$REJECTED $t"
   fi
 done

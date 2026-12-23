@@ -6,6 +6,9 @@
 `versioned=False`: 받은 시각이 자연키에 들어 판이 이미 키로 갈린다. 켜 두면 똑같은 행이 두 번 온 응답이 중복 접기로
 조용히 줄어든다 — 끄면 키 유일성(G3)이 막는다.
 
+`rows_never_drop`: 원장은 덧붙이기만 한다. 행이 줄었으면 원장이 새로 만들어졌거나 옛 백업으로 되돌아간 것이라 새 판본을
+버린다 — 판본을 3개만 남기므로 그대로 두면 세 번 만에 온전한 판본이 모두 밀려난다.
+
 세션(DEFECT-M1): 2025-06-10 부터 주간 · 야간 행이 같은 종목코드로 온다. 선물은 `MKT_NM`, 옵션은 종목명 끝
 '(정규)/(야간)' 으로 가른다. 코스닥150 위클리 옵션은 가릴 칸이 없어 `unknown` 이다 — 짐작하지 않고, 다른 상품에서
 `unknown` 이 나오면 표를 폐기한다.
@@ -70,6 +73,7 @@ def _table(name: str, src_table: str, columns: tuple[ColumnRule, ...], natural_k
         extras=extras,
         invariants=(Invariant("dash", dash), *invariants),
         versioned=False,
+        rows_never_drop=True,
     )
 
 

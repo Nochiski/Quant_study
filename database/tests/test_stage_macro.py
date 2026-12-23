@@ -123,6 +123,35 @@ def test_futures_keep_real_zeros_and_blank_out_values_the_exchange_did_not_give(
         (None, None, None, None, "ledger_blank")]
 
 
+def _ohlc(r: build.BuildResult, where: str = "TRUE") -> list[tuple[object, ...]]:
+    return _rows(r, "SELECT CAST(open AS DOUBLE), CAST(high AS DOUBLE), CAST(low AS DOUBLE), CAST(close AS DOUBLE) "
+                    f"FROM t WHERE {where}")
+
+
+def test_prices_land_in_their_own_columns(ledger: Ledger, tmp_path: Path) -> None:
+    ledger.krx(krx_drv.FUT, fake.fut_rows(DAY))
+    ledger.krx(krx_drv.IDX, fake.idx_rows(DAY))
+    ledger.series(kis_ovs.TABLE, "N/FAKE", [fake.kis_row(DAY, "10.5")])
+    priced = {**_opt_rows()[1], "TDD_OPNPRC": "2.10", "TDD_HGPRC": "2.40", "TDD_LWPRC": "1.90", "TDD_CLSPRC": "2.00",
+              "RGHT_TP_NM": "PUT", "NXTDD_BAS_PRC": "1.75"}
+    ledger.krx(krx_drv.OPT, [priced])
+    assert _ohlc(ledger.build(FUT, tmp_path), "contract_code='T205C000'") == [(201.0, 203.0, 198.0, 200.0)]
+    assert _ohlc(ledger.build(IDX, tmp_path), "index_class='옵션지수'") == [(51.0, 53.0, 48.0, 50.0)]
+    assert _ohlc(ledger.build(KIS, tmp_path)) == [(11.5, 13.5, 8.5, 10.5)]
+    opt = ledger.build(OPT, tmp_path)
+    assert _ohlc(opt) == [(2.1, 2.4, 1.9, 2.0)]
+    assert _rows(opt, "SELECT option_type, CAST(next_base_price AS DOUBLE), CAST(implied_vol AS DOUBLE) FROM t") == [
+        ("PUT", 1.75, 47.06)]
+
+
+def test_a_close_of_zero_is_a_value(ledger: Ledger, tmp_path: Path) -> None:
+    """스프레드 종목의 종가 0 은 두 만기 값이 같다는 뜻이다 — 빈 값으로 바꾸면 그 행이 사라진 것처럼 읽힌다."""
+    ledger.krx(krx_drv.FUT, [{**fake.fut_rows(DAY)[4], "TDD_CLSPRC": "0.00"}])
+    ledger.krx(krx_drv.IDX, [{**fake.idx_rows(DAY)[0], "CLSPRC_IDX": "0.00"}])
+    for table in (FUT, IDX):
+        assert _rows(ledger.build(table, tmp_path), "SELECT CAST(close AS DOUBLE) FROM t") == [(0.0,)]
+
+
 def test_futures_stop_on_a_market_name_that_is_neither_day_nor_night(ledger: Ledger, tmp_path: Path) -> None:
     rows = fake.fut_rows(DAY)
     ledger.krx(krx_drv.FUT, [*rows[:5], {**rows[5], "MKT_NM": "새벽"}])
@@ -150,9 +179,10 @@ def test_options_take_the_session_from_the_name_and_never_guess(ledger: Ledger, 
         ("day", 47.06, None), ("night", None, "ledger_zero")]
 
 
-def test_options_stop_when_a_name_loses_its_session_mark(ledger: Ledger, tmp_path: Path) -> None:
+@pytest.mark.parametrize("product", ["가짜지수 옵션", "가짜지수 위클리(목) 옵션"])     # 위클리라고 다 봐주지 않는다
+def test_options_stop_when_a_name_loses_its_session_mark(ledger: Ledger, tmp_path: Path, product: str) -> None:
     rows = _opt_rows()
-    ledger.krx(krx_drv.OPT, [{**rows[0], "ISU_NM": "가짜지수 C 202612   650.0"}, *rows[1:]])
+    ledger.krx(krx_drv.OPT, [{**rows[0], "PROD_NM": product, "ISU_NM": "가짜지수 C 202612   650.0"}, *rows[1:]])
     assert "session_unknown_violations" in _failed(ledger.build(OPT, tmp_path))["G3"]
 
 
@@ -186,7 +216,7 @@ def test_index_rows_without_intraday_prices_keep_the_close(ledger: Ledger, tmp_p
     r = ledger.build(IDX, tmp_path)
     assert r.ok, _failed(r)
     assert _rows(r, "SELECT index_class, CAST(close AS DOUBLE), CAST(open AS DOUBLE), is_backfill FROM t ORDER BY 1") == [
-        ("선물지수", 1500.0, None, False), ("옵션지수", 50.0, 50.0, False)]
+        ("선물지수", 1500.0, None, False), ("옵션지수", 50.0, 51.0, False)]
 
 
 # ── 숫자 칸의 낯선 표기 ─────────────────────────────────────────────────────────
@@ -208,7 +238,7 @@ def test_thousands_commas_are_read_as_the_same_number(ledger: Ledger, tmp_path: 
 
 
 # ── 한국은행 ──────────────────────────────────────────────────────────────────
-def _ecos(series: str, time: str, value: str | None, unit: str) -> Row:
+def _ecos(series: str, time: str, value: str | None, unit: str | None) -> Row:
     stat, _cycle, *codes = series.split("/")
     return {**fake.ecos_row(stat, tuple(codes), time, value), "UNIT_NAME": unit}
 
@@ -228,10 +258,12 @@ def test_ecos_periods_end_on_the_last_day_of_the_day_month_or_quarter(ledger: Le
 
 @pytest.mark.parametrize(("series", "unit"), [
     (KTB3, "%p"),                                  # 선언과 다르다
+    (KTB3, None),                                  # 단위 칸이 비었다
     ("999Y999/D/1", "연%"),                         # 선언이 없다 — 아는 단위여도 통과시키지 않는다
+    ("999Y999/D/1", None),
 ])
 def test_ecos_stops_on_a_unit_that_is_not_the_declared_one(ledger: Ledger, tmp_path: Path, series: str,
-                                                           unit: str) -> None:
+                                                           unit: str | None) -> None:
     ledger.series(ecos.TABLE, series, [_ecos(series, "20261119", "3.1", unit)])
     assert "unit_violations" in _failed(ledger.build(ECOS, tmp_path))["G3"]
 

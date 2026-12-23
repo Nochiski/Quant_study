@@ -25,10 +25,19 @@ def clock(start: dt.datetime | None = None) -> Callable[[], dt.datetime]:
 
 # ── KRX 파생 ─────────────────────────────────────────────────────────────────
 
+def _ohl(close: str, opn: str, high: str, low: str) -> dict[str, object]:
+    """시 · 고 · 저가 칸 — 넷이 서로 달라야 칸을 바꿔 읽은 것이 드러난다. 종가가 빈칸이면 셋도 빈칸이다."""
+    if not close:
+        return {opn: "", high: "", low: ""}
+    digits = len(close.partition(".")[2])
+    return {opn: f"{float(close) + 1:.{digits}f}", high: f"{float(close) + 3:.{digits}f}",
+            low: f"{float(close) - 2:.{digits}f}"}
+
+
 def _fut(bas_dd: str, isu_cd: str, mkt: str, name: str, close: str) -> dict[str, object]:
     return {"BAS_DD": bas_dd, "PROD_NM": "가짜지수 선물", "MKT_NM": mkt, "ISU_CD": isu_cd, "ISU_NM": name,
-            "TDD_CLSPRC": close, "CMPPREVDD_PRC": "0.10", "TDD_OPNPRC": close, "TDD_HGPRC": close,
-            "TDD_LWPRC": close, "SPOT_PRC": "100.00", "SETL_PRC": close if mkt == "정규" else "",
+            "TDD_CLSPRC": close, "CMPPREVDD_PRC": "0.10", **_ohl(close, "TDD_OPNPRC", "TDD_HGPRC", "TDD_LWPRC"),
+            "SPOT_PRC": "100.00", "SETL_PRC": close if mkt == "정규" else "",
             "ACC_TRDVOL": "10", "ACC_TRDVAL": "1000", "ACC_OPNINT_QTY": "5"}
 
 
@@ -70,7 +79,7 @@ def opt_rows(bas_dd: str = BAS_DD) -> list[dict[str, object]]:
 
 def idx_rows(bas_dd: str = BAS_DD) -> list[dict[str, object]]:
     return [{"BAS_DD": bas_dd, "IDX_CLSS": cls, "IDX_NM": name, "CLSPRC_IDX": close, "CMPPREVDD_IDX": "-1.00",
-             "FLUC_RT": "-1.00", "OPNPRC_IDX": close, "HGPRC_IDX": close, "LWPRC_IDX": close}
+             "FLUC_RT": "-1.00", **_ohl(close, "OPNPRC_IDX", "HGPRC_IDX", "LWPRC_IDX")}
             for cls, name, close in (("옵션지수", "가짜 변동성지수", "50.00"), ("선물지수", "가짜선물지수", "1500.00"))]
 
 
@@ -162,8 +171,8 @@ class EcosServer:
 # ── KIS 해외 ─────────────────────────────────────────────────────────────────
 
 def kis_row(date: str, close: str) -> dict[str, object]:
-    return {"stck_bsop_date": date, "ovrs_nmix_prpr": close, "ovrs_nmix_oprc": close, "ovrs_nmix_hgpr": close,
-            "ovrs_nmix_lwpr": close, "acml_vol": "0", "mod_yn": "N"}
+    return {"stck_bsop_date": date, "ovrs_nmix_prpr": close,
+            **_ohl(close, "ovrs_nmix_oprc", "ovrs_nmix_hgpr", "ovrs_nmix_lwpr"), "acml_vol": "0", "mod_yn": "N"}
 
 
 def weekdays(d1: str, d2: str) -> list[str]:

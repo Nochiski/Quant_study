@@ -1,6 +1,6 @@
 """kis_extra.collect — 과거를 다시 받을 수 없는 KIS 자료의 매일 받기(N-90).
 
-호출은 실제 `kis_daily.call_body`(판정 · 재시도)가 하고 그 아래 `api.kis` 만 대역이다 — 네트워크를 쓰지 않고 토큰을 받지
+호출은 실제 `kis_daily.call`(판정 · 재시도)가 하고 그 아래 `api.kis` 만 대역이다 — 네트워크를 쓰지 않고 토큰을 받지
 않는다. 종목 마스터 파일은 `requests.get` 만 대역이다(키를 쓰지 않는 공개 파일). 응답 값은 모두 지어낸 것이다.
 """
 from __future__ import annotations
@@ -174,6 +174,13 @@ def test_an_exception_in_one_unit_keeps_the_others_and_leaves_no_half_unit(world
     assert len(world.server.seen) == N_UNITS
     assert world.sql(f"SELECT status FROM ingest_log WHERE series='{FUT}'") == [("exception",)]
     assert {r[0] for r in world.sql("SELECT DISTINCT series FROM kis_deriv_investor")} == set(DERIV) - {FUT}
+
+
+@pytest.mark.parametrize("empty", [[], [{}], {}])
+def test_an_empty_output_is_no_data(world: World, empty: object) -> None:
+    world.server.rows[FUT] = empty
+    assert world.run("17:30") == 5
+    assert world.sql(f"SELECT status FROM ingest_log WHERE series='{FUT}'") == [("no_data",)]
 
 
 def test_an_output_that_is_not_rows_is_a_failure_not_an_empty_day(world: World) -> None:

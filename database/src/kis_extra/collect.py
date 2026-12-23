@@ -16,7 +16,7 @@
                돌리고, 시각이 벗어났거나 전부 0 인 것을 실패로 세지 않는다.
   `--rebuild-master`  남아 있는 원본 파일로 마스터 표를 다시 만든다. 외부 호출은 없다.
 
-호출 · 재시도 · 유량 물러섬은 `kis_daily.call_body`(신용잔고와 같은 규칙)이다. KIS 고객 이용약관 제5조 ③ 때문에 이 값은
+호출 · 재시도 · 유량 물러섬은 `kis_daily.call`(신용잔고와 같은 규칙)이다. KIS 고객 이용약관 제5조 ③ 때문에 이 값은
 발송물 · 공유물에 싣지 않는다. 마지막 줄이 실행 요약이다(래퍼가 알림 본문으로 쓴다).
 종료코드: 0 전부 받음 · 휴장일 · 5 못 받은 조회가 있다 · 1 원장 파일이나 달력을 쓸 수 없음 · 예상 밖 예외 · 2 인자 오류.
 """
@@ -34,6 +34,7 @@ from pathlib import Path
 
 import requests
 from daily import calendar as trading_calendar
+from daily import kis_daily
 from daily.runlog import TS_FORMAT
 from macro import store as ledger
 from macro.tally import Tally
@@ -94,21 +95,17 @@ def _shape_note(rows: Sequence[Mapping[str, object]]) -> str:
 
 
 def _fetch_deriv(con: sqlite3.Connection, ctx: ledger.RunContext, unit: Unit, trade_date: str) -> Outcome:
-    # 지연 import — kis_daily · backfill_kis 가 부르는 api 는 import 시점에 비밀 파일(QL_ENV)을 요구한다
-    from backfill_kis import normalize
-    from daily import kis_daily
-
-    res = kis_daily.call_body(_URL, _TR, unit.params, f"deriv {unit.series}")
+    res = kis_daily.call(_URL, _TR, unit.params, "output", f"deriv {unit.series}")
+    if res.verdict == "empty" or (res.verdict == "ok" and not any(res.rows)):
+        _, _, odd = res.code.partition("/")              # 출력이 행이 아니면 응답 코드 뒤에 그 모양이 붙는다
+        if odd and not res.rows:
+            return Outcome("shape", f"output {odd}", res.n_calls)
+        return Outcome("no_data", "", res.n_calls)
     if res.verdict != "ok":
         return Outcome(res.verdict, res.code, res.n_calls)
     at = ctx.clock()
     kst = at.astimezone(ledger.KST)
-    rows, odd = normalize(res.body, "output")
-    rows = [r for r in rows if r]
-    if odd and odd != "out_is_object":       # 행 하나를 배열이 아니라 객체로 줘도 같은 값이다
-        return Outcome("shape", f"output {odd}", res.n_calls)
-    if not rows:
-        return Outcome("no_data", "", res.n_calls)
+    rows = res.rows
     if note := _shape_note(rows):
         status = "shape"
     elif not any(ch in "123456789" for v in rows[0].values() for ch in str(v)):

@@ -110,17 +110,6 @@ class CallOutcome:
 
 
 @dataclass(frozen=True)
-class BodyOutcome:
-    """단일 콜의 응답 본문. verdict 는 `CallOutcome` 과 같은 어휘이되 'empty' 가 없다 — 행을 고르기 전이다."""
-
-    verdict: str                   # ok · token · quota · retry · error
-    code: str
-    body: Mapping[str, object]     # ok 가 아니면 비어 있다
-    n_calls: int
-    transient_wait_s: float = 0.0
-
-
-@dataclass(frozen=True)
 class StoreOutcome:
     n_new: int
     n_dup_skipped: int
@@ -149,25 +138,7 @@ def window(today: dt.date, days: int = WINDOW_DAYS) -> tuple[str, str]:
 
 def call(url: str, tr: str, params: Mapping[str, str], out_key: str, label: str,
          transient_left_s: float = TRANSIENT_BUDGET_S) -> CallOutcome:
-    """KIS 콜 1회(`call_body`)의 출력 하나(`out_key`)를 행으로 돌려준다."""
-    from backfill_kis import normalize  # 지연 import 이유는 `call_body` 주석 참고
-
-    res = call_body(url, tr, params, label, transient_left_s)
-    if res.verdict != "ok":
-        return CallOutcome(res.verdict, res.code, (), res.n_calls, res.transient_wait_s)
-    rows, odd = normalize(res.body, out_key)
-    code = res.code
-    if odd:
-        print(f"    ? 응답 형태 이상({odd}) — {label} rows={len(rows)}")
-        code = f"{code}/{odd}"
-    return CallOutcome("ok" if rows else "empty", code, tuple(rows), res.n_calls, res.transient_wait_s)
-
-
-def call_body(url: str, tr: str, params: Mapping[str, str], label: str,
-              transient_left_s: float = TRANSIENT_BUDGET_S) -> BodyOutcome:
-    """KIS 콜 1회의 응답 본문 전체 — 출력이 둘 이상인 조회가 직접 쓴다.
-
-    재시도·토큰 재발급·유량 백오프는 `backfill_kis` 규칙을 그대로 쓴다.
+    """KIS 콜 1회. 재시도·토큰 재발급·유량 백오프는 `backfill_kis` 규칙을 그대로 쓴다.
 
     일시 오류(`TRANSIENT_CODES`)는 `TRANSIENT_WAITS` 간격으로 다시 부른다(N-71). 대기 합이 `transient_left_s`
     (실행에 남은 대기 시간)를 넘으면 더 부르지 않고 실패로 돌려준다. 쓴 대기 시간은 결과의 `transient_wait_s`.
@@ -180,7 +151,7 @@ def call_body(url: str, tr: str, params: Mapping[str, str], label: str,
     # 지연 import — api·backfill_kis 는 import 시점에 kael .env 를 요구한다(api.py:14-21).
     # 자격증명이 없어도 --help·계획 출력은 살아 있어야 하므로 콜 직전에만 끌어온다.
     import api
-    from backfill_kis import QUOTA_RETRY, RETRY_BASE, RETRY_MAX, classify
+    from backfill_kis import QUOTA_RETRY, RETRY_BASE, RETRY_MAX, classify, normalize
     from shared_kis import kis_token
 
     n_calls = 0
@@ -206,11 +177,15 @@ def call_body(url: str, tr: str, params: Mapping[str, str], label: str,
         else:                                          # 응답이 dict 이 아니면 분류 자체가 불가능하다
             verdict, code = "error", f"resp_{type(body).__name__}"
 
-        if verdict == "ok" and isinstance(body, dict):
-            return BodyOutcome("ok", code, body, n_calls, transient_wait_s)
+        if verdict == "ok":
+            rows, odd = normalize(body, out_key)
+            if odd:
+                print(f"    ? 응답 형태 이상({odd}) — {label} rows={len(rows)}")
+                code = f"{code}/{odd}"
+            return CallOutcome("ok" if rows else "empty", code, tuple(rows), n_calls, transient_wait_s)
         if verdict == "token":
             if token_retried:
-                return BodyOutcome("token", code, {}, n_calls, transient_wait_s)
+                return CallOutcome("token", code, (), n_calls, transient_wait_s)
             token_retried = True
             print(f"    · 토큰 만료({code}) — 재발급 후 1회 재시도 ({label})")
             api._kis_tok = None
@@ -239,11 +214,11 @@ def call_body(url: str, tr: str, params: Mapping[str, str], label: str,
             continue
         if token_err:                                  # 재시도를 다 써도 토큰을 못 받았다 — 조용히 넘기지 않고 멈춘다
             print(f"    ✖ 토큰 못 받음({token_err}) — {label} 콜 {n_calls}회")
-            return BodyOutcome("token", token_err, {}, n_calls, transient_wait_s)
+            return CallOutcome("token", token_err, (), n_calls, transient_wait_s)
         if verdict == "error":
             print(f"    ✖ 콜 오류 {code} — {label} 콜 {n_calls}회 msg1={msg!r}")
-        return BodyOutcome(verdict, code, {}, n_calls, transient_wait_s)
-    return BodyOutcome("error", "retry_exhausted", {}, n_calls, transient_wait_s)
+        return CallOutcome(verdict, code, (), n_calls, transient_wait_s)
+    return CallOutcome("error", "retry_exhausted", (), n_calls, transient_wait_s)
 
 
 def fetch_credit(ticker: str, d1: str, d2: str,

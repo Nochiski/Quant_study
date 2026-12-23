@@ -1,4 +1,4 @@
-"""scripts/backup_raw.sh — 매크로 원장(`macro.db`)이 없거나 쓰는 중이거나 깨져도 기존 원장 백업이 끝까지 가는가(N-78 G6).
+"""scripts/backup_raw.sh — 점수 경로 밖 원장(`macro.db` · `kis_extra.db`)이 없거나 쓰는 중이거나 깨져도 기존 원장 백업이 끝까지 가는가(N-78 G6 · N-90).
 
 HOME 을 임시 폴더로 바꿔 진짜 스크립트와 진짜 `sqlite3 .backup` 을 돌린다. `scripts/notify.sh` 는 "등급|제목" 을 적는 대역이고,
 `df`(여유 공간은 실행 기계에 따라 다르다)와 맥에 없을 수 있는 `timeout` 은 PATH 대역이다.
@@ -111,6 +111,22 @@ def test_a_live_run_after_macro_was_lost_does_not_let_the_backup_drop_the_last_g
     assert (r.rc, r.copied, r.sets) == (2, LEDGERS, {OLD, NEW})
     assert r.notify == [f"crit|backup_raw 실패: macro({reason})"]
     assert live_rc == 1                                            # 래퍼가 warn 으로 알린다
+
+
+@pytest.mark.parametrize(("emptied", "reason"), [(False, "원본없음"), (True, "0바이트")])
+def test_kis_extra_is_optional_until_it_once_existed(home: Path, emptied: bool, reason: str) -> None:
+    raw = home / "quant-ledger" / "data" / "raw" / "kis_extra.db"
+    _make_db(raw)
+    first = _run(home)
+    assert (first.rc, first.copied, first.sets) == (0, LEDGERS | {"kis_extra"}, {NEW}), first.notify
+
+    raw.unlink()
+    if emptied:
+        raw.touch()
+    (home / "backups" / "quant-ledger" / NEW).rename(home / "backups" / "quant-ledger" / OLD)
+    r = _run(home)
+    assert (r.rc, r.copied, r.sets) == (2, LEDGERS, {OLD, NEW})
+    assert r.notify[-1] == f"crit|backup_raw 실패: kis_extra({reason})"
 
 
 def test_a_broken_macro_file_does_not_stop_the_other_ledgers(home: Path) -> None:

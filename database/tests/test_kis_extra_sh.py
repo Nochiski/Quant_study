@@ -1,6 +1,6 @@
 """scripts/kis_extra.sh — 종료코드 → 알림 등급 · 자기 락 · 인자 전달(N-90).
 
-HOME 을 임시 폴더로 바꿔 진짜 스크립트를 돌린다. `.venv/bin/python` · `scripts/notify.sh` · `flock`(맥에 없다)은 대역이다.
+HOME 을 임시 폴더로 바꿔 진짜 스크립트를 돌린다. `.venv/bin/python` · `scripts/notify.sh` · `flock` · `timeout`(맥에 없다)은 대역이다.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ def _run(home: Path, rc: int, *, lock_free: bool = True) -> tuple[int, str, list
     root = home / "quant-ledger"
     stubs = {".venv/bin/python": f'echo "인자 $*"\necho "마지막 줄"\nexit {rc}\n',
              "scripts/notify.sh": 'echo "$1|$2|$3" >> notify.txt\n',
+             "bin/timeout": 'echo "제한 $*"\nwhile [ "$1" != 4m ]; do shift; done\nshift\nexec "$@"\n',
              "bin/flock": f"exit {0 if lock_free else 1}\n"}
     for rel, body in stubs.items():
         p = root / rel
@@ -33,10 +34,12 @@ def _run(home: Path, rc: int, *, lock_free: bool = True) -> tuple[int, str, list
     return p.returncode, p.stdout, note.read_text(encoding="utf-8").splitlines() if note.exists() else []
 
 
-@pytest.mark.parametrize(("rc", "title"), [(0, None), (5, "kis_extra 일부 못 받음"), (1, "kis_extra 실패 rc=1")])
+@pytest.mark.parametrize(("rc", "title"), [(0, None), (5, "kis_extra 일부 못 받음"), (1, "kis_extra 실패 rc=1"),
+                                           (124, "kis_extra 시간 제한에 걸려 멈춤")])
 def test_failures_are_warned_with_the_last_line_and_never_crit(tmp_path: Path, rc: int, title: str | None) -> None:
     got, out, notes = _run(tmp_path, rc)
     assert got == rc
+    assert "제한 -k" in out                                # 매크로 시작 전에 반드시 끝난다
     assert "인자 -m kis_extra.collect --observe" in out
     assert [n.split("|")[:2] for n in notes] == ([["warn", title]] if title else [])
     assert all("마지막 줄" in n for n in notes)

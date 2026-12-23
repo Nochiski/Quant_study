@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # 과거를 다시 받을 수 없는 KIS 자료 매일 받기 래퍼(N-90) — 대상 · 시각 규칙 · 저장은 `python -m kis_extra.collect` 한 곳이다.
-#   사용: scripts/kis_extra.sh [--init | --observe]
+#   사용: scripts/kis_extra.sh [--init | --master | --observe | --rebuild-master]
 #   같은 명령을 한 번 더 돌리면 그날 못 받은 것만 다시 부른다. 크론은 아직 없다(계획 docs/plans/2026-12-22-kis-extra-daily.md).
 #   자기 락만 비대기로 잡는다(쥐고 있으면 rc 3). 원장 락(scripts/raw_lock.sh)은 쓰지 않는다 — kis_extra.db 는 원장 체인이
 #   쓰지 않는 파일이다.
+#   4분을 넘기면 끊는다(rc 124) — 17:30 실행이 매크로 매일 받기(17:35)와, 17:55 실행이 야간장(18:00) · 저녁 체인(18:05)과
+#   겹치지 않게 한다. 받은 것은 조회마다 저장돼 있고 다음 실행이 못 받은 것만 부른다.
 #   rc → 알림: 0 · 3 은 남기지 않는다. 그 밖은 전부 warn — 점수 경로 밖 수집이라 텔레그램(crit, N-73)으로 보내지 않는다.
 #   QL_KIS_EXTRA_LOCK 은 테스트 전용(락 파일 경로 덮어쓰기)이다.
 set -uo pipefail
@@ -18,13 +20,14 @@ if ! flock -n 9; then
   exit 3
 fi
 OUT=$(mktemp)
-.venv/bin/python -m kis_extra.collect "$@" 2>&1 | tee "$OUT"
+timeout -k 10 4m .venv/bin/python -m kis_extra.collect "$@" 2>&1 | tee "$OUT"
 RC=${PIPESTATUS[0]}
 LAST=$(tail -1 "$OUT")
 rm -f "$OUT"
 case "$RC" in
   0) ;;
   5) scripts/notify.sh warn "kis_extra 일부 못 받음" "$LAST | 기록 data/raw/kis_extra.db ingest_log" ;;
+  124 | 137) scripts/notify.sh warn "kis_extra 시간 제한에 걸려 멈춤" "4분 안에 끝나지 않았다 | $LAST" ;;
   *) scripts/notify.sh warn "kis_extra 실패 rc=$RC" "$LAST" ;;
 esac
 exit "$RC"

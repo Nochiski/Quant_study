@@ -72,8 +72,8 @@ class IndexRec:
 
 @dataclass
 class Breadth:
-    """그날 보통주 상승 · 하락 · 보합 종목 수(시장별)와 52주 신고가 · 신저가 종목 수 — 그날 비교할
-    가격 행이 없으면 모두 None(빈칸)."""
+    """그날 보통주 상승 · 하락 · 보합 종목 수(시장별)와 52주 신고가 · 신저가 종목 수(그날
+    거래된 종목만, N-107) — 그날 비교할 가격 행이 없으면 모두 None(빈칸)."""
 
     day: date
     kospi: tuple[int | None, int | None, int | None]
@@ -140,6 +140,7 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date) -> MarketData
             f"AND date >= {lit(d250)} AND date <= {lit(day)} ORDER BY date").fetchall():
         series[day_of(dd)][text(nm)] = num(c)
     # ── 시장 폭(보통주, 수정종가) — 오늘 오른 · 내린 종목, 52주(250거래일) 최고 · 최저와 같은 종목 ──
+    # 거래가 멈춘 종목은 종가가 그대로라 최고이면서 최저가 된다 — 52주는 그날 거래량이 있는 종목만 센다(N-107)
     common_markets(con, src, day)
     # 블록 기준일 = 지수 기준일과 종목 가격(fi 판 고정) 최신일 중 이른 날 — 지수는 current 판이라 D+1
     # 아침 체인 뒤에 만들면 하루 앞선다. 그 뒤 날짜 행은 내지 않는다(N-49 ④ 블록마다 원천 날짜)
@@ -151,11 +152,11 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date) -> MarketData
     last20 = len(bdays) - BREADTH_DAYS
     got = {day_of(r[0]): r for r in con.execute(f"""
         WITH ap AS (
-            SELECT a.ticker, mk.market, dd.i, dd.date, a.adj_close AS c
+            SELECT a.ticker, mk.market, dd.i, dd.date, a.adj_close AS c, a.volume_shr AS v
             FROM v_adj_price({lit(bday)}, NULL) a JOIN mk USING (ticker) JOIN dd USING (date)
             WHERE a.date >= {lit(cal.back(ADJ_DAYS))} AND a.adj_close IS NOT NULL),
         w AS (
-            SELECT ticker, market, i, date, c, lag(c) OVER p AS pc, lag(i) OVER p AS pi,
+            SELECT ticker, market, i, date, c, v, lag(c) OVER p AS pc, lag(i) OVER p AS pi,
                    max(c) OVER h AS hi, min(c) OVER h AS lo, count(c) OVER h AS n
             FROM ap
             WINDOW p AS (PARTITION BY ticker ORDER BY i),
@@ -168,8 +169,8 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date) -> MarketData
                count(*) FILTER (WHERE market = 'KOSDAQ' AND c > pc),
                count(*) FILTER (WHERE market = 'KOSDAQ' AND c < pc),
                count(*) FILTER (WHERE market = 'KOSDAQ' AND c = pc),
-               count(*) FILTER (WHERE n >= {HIGH_LOW_MIN} AND c >= hi),
-               count(*) FILTER (WHERE n >= {HIGH_LOW_MIN} AND c <= lo)
+               count(*) FILTER (WHERE n >= {HIGH_LOW_MIN} AND c >= hi AND v > 0),
+               count(*) FILTER (WHERE n >= {HIGH_LOW_MIN} AND c <= lo AND v > 0)
         FROM w WHERE i >= {last20} AND pi = i - 1 GROUP BY date""").fetchall()}
     # 비교할 행이 하나도 없는 날은 빈칸 줄(0 이 아니다)
     breadth = [Breadth(x, (r[1], r[2], r[3]), (r[4], r[5], r[6]), r[7], r[8]) if r is not None
@@ -337,7 +338,8 @@ def write(wb: Workbook, m: MarketData, refs: XRefs, d: date,
     close(m3_end, 12)
     ws[f"I{t0 + 1}"].comment = x_note(
         f"52주 신고가 · 신저가: 수정종가가 최근 {HIGH_LOW_DAYS}거래일 최고 · 최저와 같은 종목 수"
-        f"(이력 {HIGH_LOW_MIN}거래일 이상만)")
+        f"(이력 {HIGH_LOW_MIN}거래일 이상, 그날 거래된 종목만). 보합에는 그날 거래가 없던 종목도 "
+        "들어 있음")
     # 업종 지수(제조 · 규모 지수 뺌)
     sect = {"KOSPI": [k for k in ixd if k[0] == "KOSPI" and not k[1].startswith("코스피")
                       and k[1] != "제조"],
@@ -359,8 +361,8 @@ def write(wb: Workbook, m: MarketData, refs: XRefs, d: date,
             ("Market", "시장 투자자별 순매수",
              "키움 투자자별 매매를 보통주 전체로 더함(억원). 외국인 = 외국인 + 기타외국인"),
             ("Market", "시장 폭 · 그래프",
-             "보통주 상승 · 하락 · 보합 종목 수, 52주 신고가 · 신저가(수정종가) · 거래대금. 그래프 원자료는 "
-             "숨긴 AD~AH 열")]
+             "보통주 상승 · 하락 · 보합 종목 수, 52주 신고가 · 신저가(수정종가, 그날 거래된 "
+             "종목만) · 거래대금. 보합에는 그날 거래가 없던 종목도 들어 있음. 그래프 원자료는 숨긴 AD~AH 열")]
 
 
 __all__ = ["NAME", "Breadth", "IndexRec", "MarketData", "adj_price_macro", "load", "write"]

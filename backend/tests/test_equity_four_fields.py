@@ -134,6 +134,9 @@ def test_http_catalog_and_explanation_expose_the_four_field_contracts(
         response = client.get("/api/v1/equity/catalog", params={"page_size": 100})
         assert response.status_code == 200
         fields = {field["field_id"]: field for field in response.json()["fields"]}
+        # 필드 고르기 화면이 묶음 칸으로 목록을 나눈다(N-102)
+        assert {fields[field_id]["group"] for field_id in FIELDS[:3]} == {"수급"}
+        assert fields["short.short_sale_volume"]["group"] == "공매도"
         for field_id, unit in zip(FIELDS, ("pct", "pct", "KRW", "shares"), strict=True):
             assert fields[field_id]["unit"] == unit
             assert fields[field_id]["recommended_lag_sessions"] == 1

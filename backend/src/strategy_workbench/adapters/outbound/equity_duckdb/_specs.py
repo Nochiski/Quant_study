@@ -129,8 +129,7 @@ class SourceSpec:
 
     `date_expr` 는 격자 날짜 열이 `date` 가 아닌 표의 날짜 식이다(WISE 매트릭스·연간은 지식 세션
     `available_date`, #608). 어댑터가 관계식을 감싸 그 값을 `date` 로 붙이므로 격자 질의와 커버율이
-    같은 열 이름을 읽는다. 이런 표는 원장 격자 표와 달리 수집을 늦게 시작해, 커버 시작은 캘린더
-    시작이 아니라 첫 공개일을 잰다(`_adapter._starts_on`). GRID·비매크로 원천만 쓴다.
+    같은 열 이름을 읽는다. GRID·비매크로 원천만 쓴다.
 
     `carry_sessions` 는 날짜 식 격자에서 어떤 세션에 그 세션 판(수집분)이 **통째로** 없을 때
     이만큼 세션 안의 가장 최근 판을 그 세션 판으로 쓰는 한도다(WISE — 수집 시각이 바뀐 날,
@@ -204,6 +203,8 @@ class FieldSpec:
     # 행은 원천의 `available_expr` 로 고르고, 이 날이 컷오프보다 늦으면 그 셀은 그때까지 결측이다.
     # 재무 TTM 은 창 안 분기가 정정 재제출로 행보다 늦게 접수되면 그날 완성된다(#238).
     available_expr: str | None = None
+    # 필드 고르기 화면의 묶음(N-102). id 앞머리의 묶음(`field_group`)과 다른 필드만 적는다.
+    group: str | None = None
 
 
 # 재무 TTM 의 공개일 열(v_fin_latest, #238) — 창 안 네 분기값 공개일의 max. 흐름 필드가 행 대신
@@ -795,6 +796,8 @@ def _wise_ratio_field(name: str, label: str, unit: str, meaning: str) -> FieldSp
             f"fin_ratio_wise.value (accode='{_WISE_RATIO_ACCOUNTS[name]}', 추정이 아닌 12월기 중 "
             "가장 늦은 기, cF4002)"
         ),
+        # 컨센서스가 아니라 확정 실적 기준 비율이다
+        group="재무",
     )
 
 

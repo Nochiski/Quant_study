@@ -127,6 +127,7 @@ from strategy_workbench.domain.equity.facade.research_data import (
     UniversePoint,
     describe_universe,
     field_contract_snapshot_id,
+    field_group,
 )
 from strategy_workbench.domain.factor.facade.expression import (
     FieldMetadata,
@@ -988,6 +989,7 @@ class EquityDuckdbAdapter:
                     description=spec.description,
                     disclosure_basis=spec.disclosure_basis,
                     evidence=spec.evidence,
+                    group=spec.group or field_group(spec.field_id),
                     coverage=FieldCoverageCapability(
                         starts_on=starts_on,
                         ends_on=self.backfill_end,
@@ -1019,8 +1021,8 @@ class EquityDuckdbAdapter:
     def _coverage(self) -> dict[str, tuple[float, date]]:
         """필드별 (커버율 %, 시작 세션). 한 번 재고 캐시한다.
 
-        `GRID` 는 값이 있는 원천 행 / `universe_daily` 격자 행이고 시작은 캘린더 시작이다(날짜
-        식으로 읽는 WISE 지식 세션 격자는 첫 공개일, #608).
+        `GRID` 는 값이 있는 원천 행 / `universe_daily` 격자 행이고 시작은 그 필드에 값이 처음
+        있는 격자 날짜다(N-102).
         `LATEST` 는 **종목 축 커버율** — 값이 하나라도 있는 축 키 / 유니버스의 축 키 — 이고
         시작은 첫 `available_date`(캘린더 안으로 자른다). 두 뜻이 달라 프로필 evidence 에 적는다.
         """
@@ -1063,45 +1065,61 @@ class EquityDuckdbAdapter:
                     if source.mode is SourceMode.GRID
                     else (n_ticker if source.axis is SourceAxis.TICKER else n_corp)
                 )
-                group = f" GROUP BY {source.key_column}" if source.reduce is Reduce.SUM else ""
-                for field_id in fields:
-                    expr = self._fields[field_id].expr
-                    if source.mode is SourceMode.GRID:
-                        # 원천 생략이 0 인 원천은 그 칸도 값 0 으로 나간다(`_cell_kind`, #371)
-                        omitted = (
-                            f" + count(*) FILTER (WHERE {expr} IS NULL "
-                            f"AND {source.kind_expr} = 'src_omitted')"
-                            if source.omitted_is_zero
-                            else ""
-                        )
-                        sql = f"SELECT count({expr}){omitted} FROM {relation} {where}"
-                    else:
-                        sql = (
-                            f"SELECT count(DISTINCT k) FROM (SELECT {source.key_column} AS k, "
-                            f"{expr} AS v FROM {relation} {where}{group}) WHERE v IS NOT NULL"
-                        )
-                    n = _as_int((con.execute(sql).fetchone() or (0,))[0], f"{field_id} coverage")
+                sql = self._coverage_sql(source, fields, relation, where)
+                row = con.execute(sql).fetchone()
+                if row is None:
+                    raise EquityDuckdbSetupError(f"{name} coverage returned no row")
+                for index, field_id in enumerate(fields):
+                    n = _as_int(row[2 * index], f"{field_id} coverage")
                     pct = min(100.0, 100.0 * n / max(denominator, 1))
-                    out[field_id] = (pct, self._starts_on(con, source, relation, where))
+                    out[field_id] = (pct, self._starts_on(row[2 * index + 1], field_id))
         finally:
             con.close()
         self._coverage_cache = out
         return out
 
-    def _starts_on(
-        self, con: duckdb.DuckDBPyConnection, source: SourceSpec, relation: str, where: str
-    ) -> date:
-        """`LATEST` 원천의 첫 공개일(캘린더 안으로 자른다). `GRID` 는 캘린더 시작이다.
+    def _coverage_sql(
+        self, source: SourceSpec, fields: Sequence[str], relation: str, where: str
+    ) -> str:
+        """원천 하나의 필드마다 (값 수, 첫 날)을 한 행에 내는 질의(N-102).
 
-        날짜 식으로 읽는 격자(WISE 지식 세션 격자, #608)는 수집을 늦게 시작해 첫 공개일을 잰다.
+        `GRID` 의 첫 날은 그 필드에 값이 처음 있는 격자 날짜다. 원천 생략이 0 인 원천은 그 칸도
+        값 0 으로 나가므로(`_cell_kind`, #371) 값으로 센다. `LATEST` 의 첫 날은 원천의 첫
+        공개일이라 필드마다 같다.
         """
-        if source.mode is SourceMode.GRID and source.date_expr is None:
-            return self._sessions[0]
-        row = con.execute(f"SELECT min({source.available_expr}) FROM {relation} {where}").fetchone()
-        first = row[0] if row is not None else None
+        if source.mode is SourceMode.GRID:
+            columns = []
+            for field_id in fields:
+                expr = self._fields[field_id].expr
+                present = (
+                    f"{expr} IS NOT NULL OR {source.kind_expr} = 'src_omitted'"
+                    if source.omitted_is_zero
+                    else f"{expr} IS NOT NULL"
+                )
+                columns += [
+                    f"count(*) FILTER (WHERE {present})",
+                    f"min(date) FILTER (WHERE {present})",
+                ]
+            return f"SELECT {', '.join(columns)} FROM {relation} {where}"
+        grouped = source.reduce is Reduce.SUM
+        available = f"min({source.available_expr})" if grouped else source.available_expr
+        values = ", ".join(
+            f"{self._fields[field_id].expr} AS v{index}" for index, field_id in enumerate(fields)
+        )
+        group = f" GROUP BY {source.key_column}" if grouped else ""
+        columns = []
+        for index in range(len(fields)):
+            columns += [f"count(DISTINCT k) FILTER (WHERE v{index} IS NOT NULL)", "min(a)"]
+        return (
+            f"SELECT {', '.join(columns)} FROM (SELECT {source.key_column} AS k, "
+            f"{available} AS a, {values} FROM {relation} {where}{group})"
+        )
+
+    def _starts_on(self, first: object, field_id: str) -> date:
+        """필드의 첫 날을 캘린더 안으로 자른다. 값이 하나도 없으면 캘린더 시작이다."""
         if first is None:
             return self._sessions[0]
-        opened = max(_as_date(first, source.available_expr), self._sessions[0])
+        opened = max(_as_date(first, f"{field_id} first date"), self._sessions[0])
         return min(opened, self.backfill_end)
 
     def load_universe(self, query: UniverseHistoryQuery) -> UniverseHistoryResult:

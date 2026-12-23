@@ -2509,7 +2509,7 @@ describe("FactorGraph read-only projection (P4-07)", () => {
         snapshot: { snapshot_id: recovered ? "snap" : snapshotId, schema_version: "1", source: "test", built_at: "2026-10-13T00:00:00Z", point_in_time: true, dataset_revisions: [] },
         page: 1, page_size: 100, page_count: 1, total: 1,
         facets: { dataset_ids: ["prices"], frequencies: ["daily"], units: ["KRW"] },
-        fields: [{ field_id: "price.close", label: "판본별 종가", description: "test", dataset_id: "prices", unit: "KRW", frequency: "daily", value_type: "price", available_date_basis: "session", disclosure_basis: "session", evidence: "fixture", recommended_lag_sessions: 0, coverage: { starts_on: "2020-01-01", ends_on: "2026-10-12", estimated_coverage_pct: 100, point_in_time: true, supported_cell_kinds: [], venues: ["KRX"] } }],
+        fields: [{ field_id: "price.close", label: "판본별 종가", description: "test", dataset_id: "prices", unit: "KRW", frequency: "daily", value_type: "price", available_date_basis: "session", disclosure_basis: "session", evidence: "fixture", group: "가격", recommended_lag_sessions: 0, coverage: { starts_on: "2020-01-01", ends_on: "2026-10-12", estimated_coverage_pct: 100, point_in_time: true, supported_cell_kinds: [], venues: ["KRX"] } }],
       } satisfies ResearchCatalog);
       }),
       ...graphHandlers(), revisionDocumentHandler(GRAPH_SOURCE),

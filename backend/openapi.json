@@ -5140,6 +5140,10 @@
           "frequency": {
             "$ref": "#/components/schemas/FieldFrequency"
           },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -5168,6 +5172,7 @@
           "description",
           "disclosure_basis",
           "evidence",
+          "group",
           "coverage"
         ],
         "title": "DatasetFieldProfile",

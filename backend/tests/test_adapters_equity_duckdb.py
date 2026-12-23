@@ -1601,7 +1601,8 @@ def test_factor_catalog_does_not_offer_a_factor_whose_field_the_ledger_lacks(
         "short.short_balance_ratio",
         "event.earnings_surprise",
     }
-    assert len(catalog(FactorAvailability.IMPLEMENTED)) == 5
+    # 기존 5개 + 픽스처 원장에 매크로 표가 있어 열리는 매크로 민감도 4개(N-111).
+    assert len(catalog(FactorAvailability.IMPLEMENTED)) == 9
 
 
 # ── BacktestDataPort ──────────────────────────────────────────────────────────

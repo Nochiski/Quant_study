@@ -29,6 +29,7 @@ from strategy_workbench.domain.equity.facade.research_data import (
 )
 from strategy_workbench.domain.factor.facade.registry import (
     FactorAvailability,
+    FactorCategory,
     build_default_factor_registry,
 )
 from strategy_workbench.domain.factor.facade.validation import validate_factor_graph
@@ -378,10 +379,14 @@ def test_mock_resolves_every_field_of_implemented_default_graphs() -> None:
 
     #234 는 신용잔고 변화에 `price.shares_outstanding` 을 더했다. mock 이 그 필드를 모르면 graph 가
     필드 메타데이터 없이 검증에 떨어진다.
+
+    매크로 필드는 실데이터 어댑터만 내므로(N-111) 매크로 민감도 팩터는 mock 에서 unavailable 이다.
     """
     adapter = MockEquityDataAdapter.demo()
     for definition in build_default_factor_registry().all():
         if definition.availability is not FactorAvailability.IMPLEMENTED:
+            continue
+        if definition.category is FactorCategory.MACRO:
             continue
         assert definition.default_graph is not None
         metadata = adapter.resolve_factor_fields(definition.required_field_ids)

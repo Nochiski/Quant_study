@@ -133,6 +133,11 @@ ALL_FIELDS = (
     "wise.consensus_op_3m_ago", "wise.consensus_ni", "wise.consensus_ni_1w_ago",
     "wise.consensus_ni_1m_ago", "wise.consensus_ni_3m_ago",
     "wise.fy0_op_estimate", "wise.fy0_ni_estimate", "wise.per", "wise.pbr", "wise.dividend_yield",
+    # 고가 · 저가(원주가)와 정기보고서 표(S15 · S16) 사업보고서 필드 — 열기 1(US-CS-19)
+    "price.high", "price.low",
+    "event.largest_holder_stake", "event.treasury_acquired", "event.treasury_disposed",
+    "event.treasury_retired", "financial.shares_issued", "financial.shares_treasury",
+    "financial.shares_distributed", "event.dividend_total", "event.dividend_payout",
 )
 SPLIT = date(2018, 5, 4)
 HALT_LAST = date(2018, 5, 3)

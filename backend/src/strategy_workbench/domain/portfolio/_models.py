@@ -26,6 +26,8 @@ class ExclusionReason(StrEnum):
     MISSING_RISK = "missing_risk"
     TURNOVER_BUFFER = "turnover_buffer"
     MINIMUM_TRADE = "minimum_trade"
+    # 금지가 없었으면 숏이었을 종목과 이미 숏이던 종목에만 붙는다. 롱으로 뽑힌 종목에는 붙지 않는다.
+    SHORT_SALE_BANNED = "short_sale_banned"
 
 
 class PortfolioWarningCode(StrEnum):
@@ -36,6 +38,8 @@ class PortfolioWarningCode(StrEnum):
 
     # 섹터를 모르는 종목(`sector_id is None`)을 섹터 상한·섹터 중립 계산에서 뺐다(이슈 #203).
     SECTOR_UNKNOWN_EXCLUDED = "portfolio.sector_unknown_excluded"
+    # 공매도 금지 기간에 체결하는 리밸런싱의 숏을 비우거나 금융주 숏을 뺐다(N-92).
+    SHORT_SALE_BANNED = "portfolio.short_sale_banned"
 
 
 @dataclass(frozen=True)

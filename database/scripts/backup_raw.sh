@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 원장 온라인 백업 — `data/raw` 의 8개 SQLite(아래 DBS)를 `sqlite3 .backup` 으로 `~/backups/quant-ledger/<YYYYMMDD>/` 에 뜬다.
+# 원장 온라인 백업 — `data/raw` 의 9개 SQLite(아래 DBS)를 `sqlite3 .backup` 으로 `~/backups/quant-ledger/<YYYYMMDD>/` 에 뜬다.
 #   크론 토요일 03:30 KST(`30 18 * * 5` UTC — 금요일 장마감분, v3 자기 DB 백업 03:00 뒤). 플랜 v1 §9 Task 6.2 / v2 §2-2 "백업" 행 · 페이즈 B B.3 ④.
 #   · 원장 18 GB(09-11 실측) 라 rsync·하드링크·cp 금지 — 반드시 `.backup`(온라인). 쓰는 중에도 일관된 사본이 나온다.
 #     단, 외부 쓰기가 계속되면 `.backup` 은 처음부터 재시작해 끝나지 않는다(검수 R4-04) — DB 마다 `timeout` 을 건다.
@@ -18,9 +18,11 @@ export QL_ENV="$HOME/quant-ledger/.env"   # 비밀 파일 고정(RG-C7-4) — �
 BACKUP_ROOT="${QL_BACKUP_ROOT:-$HOME/backups/quant-ledger}"
 MIN_FREE_GB=60
 KEEP_SETS=1     # 성공 뒤 남길 세트 수(사용자 결정 09-14: 최신 1세트)
-BACKUP_TIMEOUT="${QL_BACKUP_TIMEOUT:-25m}"   # DB 하나당. 큰 원장 6개 최악 150분 = 03:30→06:00 창(daily_run·postclose 는 MB 단위)
-DBS="krx kiwoom kis dart wisereport wiseindex daily_run postclose"   # wiseindex = WICS 주간 스냅샷(09-20)
+BACKUP_TIMEOUT="${QL_BACKUP_TIMEOUT:-25m}"   # DB 하나당. 큰 원장 6개 최악 150분 = 03:30→06:00 창(daily_run·postclose 는 MB 단위, 맨 뒤 macro 는 06:00 체인이 쓰지 않는다)
+DBS="krx kiwoom kis dart wisereport wiseindex daily_run postclose macro"   # wiseindex = WICS 주간 스냅샷(09-20)
 # postclose = 15:41 장 마감 수집 원장(컷오버 PR-1) — 그날 16:00 창이 지나면 다시 받을 수 없다
+# macro = 매크로 원장(N-78) — 점수 경로 밖이라 맨 뒤에 뜬다. 아직 한 번도 없던 곳에서는 건너뛰고, 이전 세트에 있는데 원본이
+#         사라졌으면 다른 원장처럼 실패다(그 세트가 마지막 사본이라 지우면 안 된다)
 DATE_ARG=""; DRY=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,9 +57,18 @@ if [ -z "$FAILED" ]; then
   for name in $DBS; do
     SRC="data/raw/$name.db"
     DST="$DEST/$name.db"
+    if [ "$name" = macro ] && [ ! -f "$SRC" ] && ! ls "$BACKUP_ROOT"/*/macro.db >/dev/null 2>&1; then
+      echo "  $name: 아직 없음 ($SRC) — 건너뜀"
+      continue
+    fi
     if [ ! -f "$SRC" ]; then
       echo "  $name: 원본 없음 ($SRC)"
       FAILED="$FAILED $name(원본없음)"
+      continue
+    fi
+    if [ "$name" = macro ] && [ ! -s "$SRC" ]; then   # 빈 파일도 integrity_check 는 ok 다
+      echo "  $name: 0바이트 ($SRC)"
+      FAILED="$FAILED $name(0바이트)"
       continue
     fi
     if [ -n "$DRY" ]; then

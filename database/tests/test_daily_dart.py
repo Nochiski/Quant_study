@@ -11,6 +11,7 @@ import importlib
 import json
 import sqlite3
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -92,7 +93,10 @@ def test_endpoint_names_match_backfill_dart_stages(tmp_path, monkeypatch) -> Non
     assert dd.HOLDER_ENDPOINTS == corp_stage3
     assert dd.DS005_ENDPOINTS == tuple(bf.STAGES[4]) + tuple(bf.STAGES[5])
     assert len(dd.DS005_ENDPOINTS) == 15
-    assert {bf.SPEC[n]["axis"] for n in dd.DS005_ENDPOINTS} == {"corp_range"}
+    assert dd.BOND_TRUST_ENDPOINTS == tuple(bf.STAGES[6])
+    assert dd.MAJOR_ENDPOINTS == dd.DS005_ENDPOINTS + dd.BOND_TRUST_ENDPOINTS
+    assert len(set(dd.MAJOR_ENDPOINTS)) == 19
+    assert {bf.SPEC[n]["axis"] for n in dd.MAJOR_ENDPOINTS} == {"corp_range"}
     # 재무 재확인은 이 표 이름으로 저장된 재무 행을 읽는다(`fin_rcept_max`). 이름이 바뀌면
     # 받은 재무가 매 런 '행 없음' 으로 보여 전부 다시 불린다
     assert bf.SPEC["fin"]["tbl"] == "dart_fin_raw"
@@ -179,10 +183,10 @@ def test_plan_builds_units_per_kind(tmp_path) -> None:
     assert {(u.bsns_year, u.reprt_code) for u in p.units if u.bsns_year} == {
         ("2025", "11011"), ("2026", "11012"), ("2026", "11013"), ("2026", "11014"),
         ("2024", "11011"), ("2025", "11014"), ("2023", "11011")}
-    # 주요사항 corp 은 DS005 15종 전부(B04 — stage 5 포함)
+    # 주요사항 corp 은 DS005 19종 전부(B04 — stage 5 포함, N-91 — stage 6 포함)
     for corp in p.major_corps:
         got = {u.endpoint for u in p.units if u.corp_code == corp and not u.bsns_year}
-        assert set(dd.DS005_ENDPOINTS) <= got
+        assert set(dd.MAJOR_ENDPOINTS) <= got
     # 지분공시 corp 은 elestock·majorstock 2종
     assert set(dd.HOLDER_ENDPOINTS) <= {u.endpoint for u in p.units
                                         for c in p.holder_corps if u.corp_code == c}
@@ -202,11 +206,11 @@ def test_plan_deduplicates_repeated_disclosures(tmp_path) -> None:
     home = _make_home(tmp_path, rows=rows)
     con = _con(home)
     p = dd.plan(con, D)
-    # 정정본은 원 유형과 같은 유닛 → 7 + DS005 15 + 지분 2 = 24
-    assert len(p.units) == 7 + 15 + 2
+    # 정정본은 원 유형과 같은 유닛 → 7 + DS005 19 + 지분 2 = 28
+    assert len(p.units) == 7 + 19 + 2
     assert p.periodic_units == ((C1, "2026", "11012"),)
     assert p.major_corps == (C1,) and p.holder_corps == (C1,)
-    assert dd.calls_est(p.units) == 24 + 1               # fin 은 CFS→OFS 폴백으로 최대 2콜
+    assert dd.calls_est(p.units) == 28 + 1               # fin 은 CFS→OFS 폴백으로 최대 2콜
     con.close()
 
 
@@ -431,7 +435,7 @@ def test_gates_pass_on_units_received_after_first_seen_without_calls_this_run(tm
     """
     home = _make_home(tmp_path, rows=_busy_day_rows(500))
     con = _con(home)
-    _log(con, [*_periodic(C2), *_per_corp(dd.DS005_ENDPOINTS, C3)])
+    _log(con, [*_periodic(C2), *_per_corp(dd.MAJOR_ENDPOINTS, C3)])
     _doc_ok(con, "20260908000001")
     con.commit()
     gates = _gates(con, dd.plan(con, D))
@@ -584,7 +588,7 @@ def test_periodic_gate_fails_when_the_fin_call_failed(tmp_path) -> None:
     con = _con(home)
     _log(con, _periodic(C2)[1:])                                  # 부속 6종은 받았다
     _log(con, _periodic(C2)[:1], status="error")                  # fin 은 실패
-    _log(con, _per_corp(dd.DS005_ENDPOINTS, C3))
+    _log(con, _per_corp(dd.MAJOR_ENDPOINTS, C3))
     _calls(con, _FIN_EP, C2, _LOGGED, year="2026", reprt="11012", status="800")
     _calls(con, "fricDecsn.json", C3, _LOGGED)
     _doc_ok(con, "20260908000001")
@@ -606,7 +610,7 @@ def test_major_gate_needs_all_fifteen_ds005_endpoints(tmp_path) -> None:
     _doc_ok(con, "20260908000001")
     con.commit()
     g = _gates(con, dd.plan(con, D))
-    assert _failed(g) == {"major_followed"}
+    assert _failed(g) == {"major_followed", *dd.BOND_TRUST_ENDPOINTS}
     assert g["major_followed"].metrics == {"n_units": 15, "n_received": 1}
     con.close()
 
@@ -630,7 +634,7 @@ def test_periodic_gate_checks_all_seven_endpoints_not_only_fin(tmp_path) -> None
     assert dd.PERIODIC_ENDPOINTS[-1] == "audit"
     _log(con, _periodic(C2)[:-1])
     _log(con, _periodic(C2)[-1:], status="error")
-    _log(con, _per_corp(dd.DS005_ENDPOINTS, C3))
+    _log(con, _per_corp(dd.MAJOR_ENDPOINTS, C3))
     _calls(con, _FIN_EP, C2, _LOGGED, year="2026", reprt="11012")
     _calls(con, "fricDecsn.json", C3, _LOGGED)
     _doc_ok(con, "20260908000001")
@@ -786,7 +790,7 @@ def test_budget_counts_our_keys_and_kael_separately(tmp_path) -> None:
 
 def _fake_exec(monkeypatch) -> list[list[str]]:
     seen: list[list[str]] = []
-    monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd: (seen.append(list(cmd)), 0)[1])
+    monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd, timeout_s=None: (seen.append(list(cmd)), 0)[1])
     return seen
 
 
@@ -838,13 +842,14 @@ def test_run_sweeps_unlocks_and_calls_backfill_per_group(tmp_path, monkeypatch) 
     assert sweep and sweep[0][2:] == ["--from", "2026Q3", "--lookback-days", str(dd.SWEEP_LOOKBACK_DAYS),
                                       "--quota-window", "midnight"]
     backfills = [c for c in seen if c[1].endswith("backfill_dart.py")]
-    assert len(backfills) == 2                                   # 정기보고서 1 + DS005 1
+    assert len(backfills) == 3                                   # 정기보고서 1 + DS005 15종 1 + 새 4종 1
     periodic = next(c for c in backfills if "--years" in c)
     assert periodic[periodic.index("--only") + 1] == ",".join(dd.PERIODIC_ENDPOINTS)
     assert periodic[periodic.index("--years") + 1] == "2026"
     assert periodic[periodic.index("--reprt") + 1] == "11012"     # 11011 고정이 아니다(B02)
-    ds005 = next(c for c in backfills if "--years" not in c)      # corp_range 축엔 연도가 없다
-    assert set(ds005[ds005.index("--only") + 1].split(",")) == set(dd.DS005_ENDPOINTS)
+    ds005 = [c for c in backfills if "--years" not in c]          # corp_range 축엔 연도가 없다
+    assert [c[c.index("--only") + 1] for c in ds005] == [",".join(dd.DS005_ENDPOINTS),
+                                                         ",".join(dd.BOND_TRUST_ENDPOINTS)]
     docs = [c for c in seen if c[1].endswith("backfill_docs.py")]
     assert docs and docs[0][2:] == ["--max-calls", str(dd.DEFAULT_MAX_DOCS)]
 
@@ -853,7 +858,7 @@ def test_run_sweeps_unlocks_and_calls_backfill_per_group(tmp_path, monkeypatch) 
     con.close()
     runs = sqlite3.connect(f"{home}/data/raw/daily_run.db").execute(
         "SELECT source, date, status FROM run").fetchall()
-    assert runs == [("dart", D, r.status.value)]
+    assert runs == [("dart", D, r.status.value), ("dart_bond_trust", D, "gate_failed")]  # 가짜는 받은 기록을 안 남긴다
 
 
 def test_run_fails_the_gate_when_backfill_only_logged_a_quota_call(tmp_path, monkeypatch) -> None:
@@ -867,7 +872,7 @@ def test_run_fails_the_gate_when_backfill_only_logged_a_quota_call(tmp_path, mon
     con.commit()
     con.close()
 
-    def _exec(cmd, *, cwd):
+    def _exec(cmd, *, cwd, timeout_s=None):
         if cmd[1].endswith("backfill_dart.py"):
             c = _con(home)
             # 옛 판정(이번 런 시작 '뒤' 콜)이 확실히 세도록 미래 시각으로 남긴다
@@ -915,7 +920,7 @@ def _fake_backfill(monkeypatch, home, *, fin_rcept_no=None, status="ok"):
     """
     seen: list[tuple[list[str], list[str]]] = []
 
-    def _exec(cmd, *, cwd):
+    def _exec(cmd, *, cwd, timeout_s=None):
         if cmd[1].endswith("sweep_disclosure.py"):      # 스윕이 대조를 통과하고 끝난 것처럼 기록을 남긴다
             c = _con(home)
             _sweep(c, "open", ts=dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S"))
@@ -954,7 +959,7 @@ def test_second_run_of_a_received_day_unlocks_and_calls_nothing(tmp_path, monkey
             ("20260908000002", D, C2, "005930", "주요사항보고서(유상증자결정)")]
     home = _make_home(tmp_path, rows=rows)
     con = _con(home)
-    _log(con, [*_periodic(C1), *_per_corp(dd.DS005_ENDPOINTS, C2)])
+    _log(con, [*_periodic(C1), *_per_corp(dd.MAJOR_ENDPOINTS, C2)])
     _fin_rows(con, (C1, "2026", "11012", "20260908000001"))     # 저녁 재무 응답 = 계기 공시 판
     _doc_ok(con, "20260908000001")
     con.commit()
@@ -1227,7 +1232,7 @@ def test_run_takes_since_ts_before_launching_the_sweep(tmp_path, monkeypatch) ->
     """스윕이 **그 런 도중에** 적재한 행이 잡히려면 since_ts 를 서브프로세스 기동 전에 잡아야 한다."""
     home = _make_home(tmp_path, rows=[("20260908000001", D, C1, "005930", "기타시장안내")])
 
-    def _spy(cmd, *, cwd):
+    def _spy(cmd, *, cwd, timeout_s=None):
         if cmd[1].endswith("sweep_disclosure.py"):
             con = _con(home)
             con.execute(
@@ -1289,7 +1294,7 @@ def test_dry_run_truncates_corps_to_limit(tmp_path, monkeypatch) -> None:
     home = _make_home(tmp_path, rows=rows)
     written: list[list[str]] = []
 
-    def _spy(cmd, *, cwd):
+    def _spy(cmd, *, cwd, timeout_s=None):
         if cmd[1].endswith("backfill_dart.py"):
             with open(cmd[cmd.index("--corps") + 1], encoding="utf-8") as f:
                 written.append([ln.strip() for ln in f if ln.strip()])
@@ -1297,12 +1302,12 @@ def test_dry_run_truncates_corps_to_limit(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(dd, "_exec", _spy)
     dd.run(D, home=home, dry_run=True, limit=2, skip_sweep=True)
-    assert written == [[C1, C2]]                       # 3 corp 중 2개만
+    assert written == [[C1, C2], [C1, C2]]             # 3 corp 중 2개만 — 기존 15종 · 사채·신탁 4종
 
 
 def test_run_reports_tool_failure(tmp_path, monkeypatch) -> None:
     home = _make_home(tmp_path, rows=[("20260908000001", D, C1, "005930", "기타")])
-    monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd: 1)
+    monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd, timeout_s=None: 1)
     r = dd.run(D, home=home, skip_sweep=True)
     assert r.status is dd.RunStatus.TOOL_FAILED and r.exit_code == 2 and r.rc_docs == 1
 
@@ -1325,3 +1330,217 @@ def test_parse_date_accepts_both_forms_and_rejects_junk() -> None:
     assert dd._parse_date("2026-09-08") == "20260908" == dd._parse_date("20260908")
     with pytest.raises(ValueError, match="--date must be"):
         dd._parse_date("2026-9-8")
+
+
+# ── 신주인수권부사채 · 교환사채 · 자사주 신탁 체결 · 해지 (N-91) ──────────────────────────
+@pytest.mark.parametrize("title", ["신주인수권부사채권발행결정", "교환사채권발행결정",
+                                   "자기주식취득신탁계약체결결정", "[기재정정]자기주식취득신탁계약해지결정"])
+def test_bond_and_trust_titles_plan_all_nineteen_endpoints(tmp_path, title) -> None:
+    """네 종류의 공시도 제목에 '주요사항보고서' 가 있어 따로 분류하지 않아도 그 회사 19종을 되살린다."""
+    prefix, _, name = title.rpartition("]")
+    nm = f"{prefix + ']' if prefix else ''}주요사항보고서({name})"
+    home = _make_home(tmp_path, rows=[("20260908000001", D, C1, "005930", nm)])
+    con = _con(home)
+    p = dd.plan(con, D)
+    assert {u.endpoint for u in p.units} == set(dd.DS005_ENDPOINTS) | {
+        "bdwtIsDecsn", "exbdIsDecsn", "tsstkAqTrctrCnsDecsn", "tsstkAqTrctrCcDecsn"}
+    assert len(p.units) == 19
+    con.close()
+
+
+def test_bond_trust_endpoints_run_last_in_their_own_process() -> None:
+    """백필은 한 실행 안에서 키를 접는다(한도 · 남용 판정). 새 4종이 기존 종류와 같은 실행이면 새 종류의
+    오류가 아직 부르지 않은 기존 종류까지 막는다 — 회사 목록이 같아도 따로, 맨 뒤에 부른다."""
+    units = [dd.Unit(ep, C1, "", "") for ep in (*dd.MAJOR_ENDPOINTS, *dd.HOLDER_ENDPOINTS)]
+    units += [dd.Unit(ep, C3, "", "") for ep in dd.HOLDER_ENDPOINTS]
+    eps = [set(g[2]) for g in dd.group_units(units)]
+    assert eps[-1] == set(dd.BOND_TRUST_ENDPOINTS)
+    assert all(not e & set(dd.BOND_TRUST_ENDPOINTS) for e in eps[:-1])
+
+
+def _bond_trust_home(tmp_path):
+    return _make_home(tmp_path, rows=[("20260908000001", D, C1, "005930",
+                                       "주요사항보고서(교환사채권발행결정)")])
+
+
+def _run_rows(home) -> list[tuple[str, str, str]]:
+    return sqlite3.connect(f"{home}/data/raw/daily_run.db").execute(
+        "SELECT source, status, COALESCE(detail, '') FROM run ORDER BY run_id").fetchall()
+
+
+def _backfill_with(monkeypatch, home, *, failing: set[str], rc: int = 0):
+    """`failing` 종류만 error 로 남기는 가짜 백필. 그 종류를 부른 실행은 `rc` 로 끝난다."""
+    seen: list[list[str]] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        if not cmd[1].endswith("backfill_dart.py"):
+            return 0
+        eps = cmd[cmd.index("--only") + 1].split(",")
+        seen.append(eps)
+        now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S")
+        c = _con(home)
+        for ep in eps:
+            _log(c, _per_corp((ep,), C1), status="error" if ep in failing else "ok", ts=now)
+        c.commit()
+        c.close()
+        return rc if failing & set(eps) else 0
+
+    monkeypatch.setattr(dd, "_exec", _exec)
+    return seen
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_bond_trust_failure_is_a_warning_and_does_not_fail_the_day(tmp_path, monkeypatch, rc) -> None:
+    """새 4종 실패가 rc 2 가 되면 그날 저녁 판이 전 거래일 공시로 나간다(`postclose_chain.sh` ⓔ3). 아직 아무
+    표도 이 4종을 읽지 않으므로 하루 판정은 통과시키고, 어느 종류인지 주의 런으로 남긴다."""
+    home = _bond_trust_home(tmp_path)
+    _backfill_with(monkeypatch, home, failing={"exbdIsDecsn"}, rc=rc)
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert r.status is dd.RunStatus.OK and r.exit_code == 0, r.detail
+    assert "exbdIsDecsn" in r.detail
+    assert "⚠ exbdIsDecsn" in dd.report(r)
+    (main, warned) = _run_rows(home)
+    assert main[:2] == ("dart", "ok")
+    assert warned[:2] == ("dart_bond_trust", "gate_failed") and "exbdIsDecsn" in warned[2]
+    assert warned[1] in runlog.WARN_STATUSES[warned[0]]          # 일일 리포트가 crit 이 아니라 warn 으로 센다
+
+
+def test_bond_trust_nonzero_exit_is_recorded_even_when_every_unit_arrived(tmp_path, monkeypatch) -> None:
+    home = _bond_trust_home(tmp_path)
+    seen = _fake_backfill(monkeypatch, home)
+    good = dd._exec
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        rc = good(cmd, cwd=cwd)
+        return 1 if "exbdIsDecsn" in " ".join(cmd) else rc
+
+    monkeypatch.setattr(dd, "_exec", _exec)
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert len(seen) == 2 and r.status is dd.RunStatus.OK
+    assert [x[0] for x in _run_rows(home)] == ["dart", "dart_bond_trust"]
+    assert "rc=[1]" in _run_rows(home)[1][2]
+
+
+def test_every_failed_bond_trust_kind_is_named_even_with_many_corps(tmp_path) -> None:
+    """실패 표본은 5건에서 잘린다 — 회사가 많아도 못 받은 종류의 이름은 빠지지 않아야 한다."""
+    corps = [f"{i:08d}" for i in range(1, 11)]
+    home = _make_home(tmp_path, rows=[(f"20260908{i:06d}", D, c, "005930", "주요사항보고서(교환사채권발행결정)")
+                                      for i, c in enumerate(corps)])
+    con = _con(home)
+    notice = dd._notice(dd.check(con, dd.plan(con, D)), [])
+    assert all(f"{ep}: units=10 received=0" in notice for ep in dd.BOND_TRUST_ENDPOINTS)
+    con.close()
+
+
+def test_existing_ds005_failure_still_fails_the_day(tmp_path, monkeypatch) -> None:
+    home = _bond_trust_home(tmp_path)
+    _backfill_with(monkeypatch, home, failing={"cvbdIsDecsn"})
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert r.status is dd.RunStatus.GATE_FAILED and r.exit_code == 2
+    assert "major_followed" in r.detail and [x[0] for x in _run_rows(home)] == ["dart"]
+
+
+def test_missing_bond_trust_unit_is_called_again_by_the_next_run(tmp_path, monkeypatch) -> None:
+    """저녁에 못 받은 새 종류는 다음 런(06:00)이 그 종류만 다시 부르고, 다 받으면 `ok` 를 한 줄 남긴다 — 마지막 줄이
+    `ok` 가 아닌 날만 손으로 다시 받는다."""
+    home = _bond_trust_home(tmp_path)
+    _backfill_with(monkeypatch, home, failing={"tsstkAqTrctrCcDecsn"})
+    dd.run(D, home=home, skip_sweep=True)
+    seen = _backfill_with(monkeypatch, home, failing=set())
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert seen == [["tsstkAqTrctrCcDecsn"]] and r.status is dd.RunStatus.OK
+    assert [x[:2] for x in _run_rows(home)] == [
+        ("dart", "ok"), ("dart_bond_trust", "gate_failed"), ("dart", "ok"), ("dart_bond_trust", "ok")]
+
+
+def test_bond_trust_warning_is_not_recorded_by_intraday_runs(tmp_path, monkeypatch) -> None:
+    """낮 수집의 실패는 18:05 런이 다시 부른다 — 주의 런은 저녁 · 아침 런만 남긴다."""
+    home = _bond_trust_home(tmp_path)
+    _backfill_with(monkeypatch, home, failing={"bdwtIsDecsn"})
+    r = dd.run(D, home=home, skip_sweep=True, intraday=True)
+    assert r.status is dd.RunStatus.OK and "bdwtIsDecsn" in r.detail
+    assert [x[0] for x in _run_rows(home)] == ["dart_intraday"]
+
+
+_HANGING_BACKFILL = """
+import datetime as dt, os, pathlib, sqlite3, sys, time
+home = pathlib.Path(__file__).parents[1]
+eps = sys.argv[sys.argv.index("--only") + 1].split(",")
+corps = open(sys.argv[sys.argv.index("--corps") + 1]).read().split()
+hang = "bdwtIsDecsn" in eps
+con = sqlite3.connect(home / "data/raw/dart.db", timeout=60)
+now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S")
+for corp in corps:
+    for ep in eps:
+        con.execute("INSERT INTO ingest_log (name, corp_code, status, n_rows, ts)"
+                    " VALUES (?,?,'ok',1,?)", (ep, corp, now))
+        con.commit()
+        if hang:                                  # 하나만 받고, 원장 쓰기 락을 쥔 채 응답을 기다린다
+            con.execute("BEGIN IMMEDIATE")
+            (home / "hanging").touch()
+            time.sleep(20)
+"""
+
+
+def test_hanging_bond_trust_backfill_is_cut_and_the_day_still_passes(tmp_path, monkeypatch) -> None:
+    """새 4종만 응답이 없어도 저녁 판은 기다리지 않는다 — 진짜 하위 프로세스를 짧은 상한으로 끊는다. 끊은 뒤에도 문서
+    수집 · 판정까지 이어지고, 받은 것은 남고, 원장 쓰기 락은 풀린다."""
+    home = _make_home(tmp_path, rows=[(f"2026090800000{i}", D, c, "005930", "주요사항보고서(교환사채권발행결정)")
+                                      for i, c in enumerate((C1, C2))])
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "backfill_dart.py").write_text(_HANGING_BACKFILL, encoding="utf-8")
+    (tmp_path / "src" / "backfill_docs.py").write_text(
+        "import pathlib; (pathlib.Path(__file__).parents[1] / 'docs_ran').touch()", encoding="utf-8")
+    monkeypatch.setattr(dd, "BOND_TRUST_TIMEOUT_S", 3, raising=False)
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert (tmp_path / "hanging").exists() and (tmp_path / "docs_ran").exists()
+    assert r.status is dd.RunStatus.OK and r.exit_code == 0, r.detail
+    (main, warned) = _run_rows(home)
+    assert main[:2] == ("dart", "ok") and warned[:2] == ("dart_bond_trust", "gate_failed")
+    assert all(ep in warned[2] for ep in dd.BOND_TRUST_ENDPOINTS)
+    assert "시간 상한 3초" in warned[2] and "bdwtIsDecsn: units=2 received=1" in warned[2]
+    con = sqlite3.connect(tmp_path / "data" / "raw" / "dart.db", timeout=0)
+    con.execute("BEGIN IMMEDIATE")
+    con.close()
+
+
+def test_bond_trust_time_limit_is_shared_by_all_its_runs(tmp_path, monkeypatch) -> None:
+    """앞 런이 중간에 끊기면 회사마다 남은 종류가 달라 실행이 여럿으로 갈린다 — 상한은 실행마다가 아니라 합계다.
+    기존 15종 · 문서 수집에는 상한이 없다."""
+    home = _make_home(tmp_path, rows=[(f"2026090800000{i}", D, c, "005930", "주요사항보고서(교환사채권발행결정)")
+                                      for i, c in enumerate((C1, C2))])
+    con = _con(home)
+    _log(con, _per_corp(("bdwtIsDecsn",), C1),
+         ts=dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S"))
+    con.commit()
+    con.close()
+    clock = [0.0]
+    limits: dict[bool, list[float | None]] = {True: [], False: []}
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        limits["exbdIsDecsn" in " ".join(cmd) or "bdwtIsDecsn" in " ".join(cmd)].append(timeout_s)
+        clock[0] += 100
+        return 0
+
+    monkeypatch.setattr(dd, "_exec", _exec)
+    monkeypatch.setattr(dd, "time", SimpleNamespace(monotonic=lambda: clock[0]), raising=False)
+    dd.run(D, home=home, skip_sweep=True)
+    assert limits == {True: [180, 80], False: [None, None]}
+
+
+def test_failing_to_record_the_bond_trust_warning_keeps_the_day_verdict(tmp_path, monkeypatch, capsys) -> None:
+    """하루 판정을 이미 적은 뒤다 — 주의 줄을 못 적었다고 종료 코드가 바뀌면 저녁 판이 전 거래일 공시로 나간다."""
+    home = _bond_trust_home(tmp_path)
+    _backfill_with(monkeypatch, home, failing={"exbdIsDecsn"})
+    real = runlog.start
+
+    def _start(db, *, date, source):
+        if source == runlog.DART_BOND_TRUST:
+            raise sqlite3.OperationalError("database is locked")
+        return real(db, date=date, source=source)
+
+    monkeypatch.setattr(runlog, "start", _start)
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert r.exit_code == 0 and [x[:2] for x in _run_rows(home)] == [("dart", "ok")]
+    out = capsys.readouterr().out
+    assert "dart_bond_trust" in out and "database is locked" in out

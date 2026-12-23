@@ -97,3 +97,31 @@ def test_other_statuses_are_not_retried(monkeypatch: pytest.MonkeyPatch, reply: 
     assert n_sent == 1
     assert status == reply["status"]
     assert verdict == bf.VERDICT.get(reply["status"], "unknown")
+
+
+@pytest.mark.parametrize(("name", "table"), [
+    ("bdwtIsDecsn", "dart_bdwt_is_decsn"), ("exbdIsDecsn", "dart_exbd_is_decsn"),
+    ("tsstkAqTrctrCnsDecsn", "dart_tsstk_aq_trctr_cns_decsn"),
+    ("tsstkAqTrctrCcDecsn", "dart_tsstk_aq_trctr_cc_decsn")])
+def test_bond_and_trust_decisions_use_full_range_and_store_once(
+        monkeypatch: pytest.MonkeyPatch, name: str, table: str) -> None:
+    """N-91 — 새 4종도 한 콜에 그 회사 전 이력을 묻고, 같은 응답을 다시 받아도 행이 늘지 않는다."""
+    sent: list[tuple[str, dict[str, object]]] = []
+
+    def fake_dart(ep: str, key: str | None = None, **params: object) -> object:
+        sent.append((ep, params))
+        return {"status": "000", "list": [{"rcept_no": "20260829000123", "corp_code": "00126380"},
+                                          {"rcept_no": "20260830000456", "corp_code": "00126380"}]}
+
+    monkeypatch.setattr(bf.api, "dart", fake_dart)
+    monkeypatch.setattr(bf.time, "sleep", lambda _s: None)
+    con = sqlite3.connect(":memory:")
+    con.execute(_CALL_LOG)
+    for _ in range(2):
+        rows, verdict, _status = bf.call(con, name, "00126380", "k2", "dummy-key")
+        assert verdict == "ok"
+        bf.store(con, name, rows, {"corp_code": "00126380"})
+    assert sent[0] == (f"{name}.json", {"corp_code": "00126380", "bgn_de": bf.RANGE_BGN,
+                                        "end_de": bf.RANGE_END})
+    assert con.execute(f"SELECT rcept_no FROM {table} ORDER BY 1").fetchall() == [
+        ("20260829000123",), ("20260830000456",)]

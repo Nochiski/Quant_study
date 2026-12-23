@@ -25,6 +25,9 @@ SILENT_LOSS = "silent_loss"
 # 저녁 DART 판(D13 · N-62, `daily.evening_dart`) 런 source — 장 마감 체인 evening 이 fi 앞에 남긴다. 판이 실패했거나 그날 DART
 # 갈래가 실패해 전 거래일 공시 판으로 간 날은 fallback(warn — 판은 그대로 나간다, 갈래 1). 판의 필수 단계(POSTCLOSE_STEPS) 밖이다
 POSTCLOSE_DART = "postclose_dart"
+# 신주인수권부사채 · 교환사채 · 자사주 신탁 4종(N-91, `daily.dart_daily`)을 다 받지 못한 런이 남기는 source. 하루 판정
+# (`dart`)은 이 4종으로 실패하지 않으므로 어느 종류를 못 받았는지는 이 줄의 detail 에만 남는다. 못 받았던 D 를 뒤 런이 다 받으면 ok 를 남긴다
+DART_BOND_TRUST = "dart_bond_trust"
 WARN_STATUSES: dict[str, frozenset[str]] = {
     # 16:00 컷오프 · 16:00 뒤 시작(콜 0) · 세션 예외일 건너뜀 — 남은 종목은 QL-D 가 21:05 저녁 값
     "kiwoom_postclose": frozenset({"cutoff", "late", "session_exception"}),
@@ -40,6 +43,8 @@ WARN_STATUSES: dict[str, frozenset[str]] = {
     # 낮 분할 수집(`daily.dart_daily --intraday`) — 받지 못한 유닛 · 도구 실패는 18:05 저녁 런이 다시 부른다.
     # 한도 초과 · v3 키 사용은 그대로 실패(crit)다
     "dart_intraday": frozenset({"gate_failed", "tool_failed"}),
+    # 사채 · 자사주 신탁 4종(N-91) — 읽는 표가 아직 없다. 다음 런이 받지 못한 유닛을 다시 부른다
+    DART_BOND_TRUST: frozenset({"gate_failed"}),
     # 신용잔고 일일 수집 — 일부 종목만 못 받고 완료 기준(판정일 행 비율)은 통과. 빠진 종목은 다음 날 40일 창 재수집이
     # 채운다(N-71 · N-73). 완료 기준을 못 넘긴 gate_failed 는 그대로 실패(crit)다
     "kis_credit": frozenset({"partial"}),

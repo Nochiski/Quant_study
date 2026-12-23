@@ -250,6 +250,7 @@ def _ledger_profiles() -> dict[str, Any]:
 # 않는다. 특히 빈 단위가 항상 score인 것도, report가 항상 분기 보고인 것도 아니다.
 _LEDGER_UNITS = {
     "pct": "pct",
+    "%": "pct",
     "배": "배",
     "KRW": "KRW",
     "억원": "억원",
@@ -263,6 +264,10 @@ _CONTEXT_FREQUENCIES = {
     ("fin_std", "report"): "quarterly",
     ("dividend_event", "report"): "annual",
     ("fin_ratio_wise", "report"): "annual",
+    # 정기보고서 표는 원장 뷰가 사업보고서(11011)만 읽는다 — 분기보고서 행이 있어도 연 1회 값이다.
+    ("ownership_snapshot", "report"): "annual",
+    ("treasury_stock", "report"): "annual",
+    ("shares_outstanding", "report"): "annual",
 }
 
 

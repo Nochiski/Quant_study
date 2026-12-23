@@ -3511,7 +3511,8 @@ export type ExclusionReason =
   | "outside_selection"
   | "missing_risk"
   | "turnover_buffer"
-  | "minimum_trade";
+  | "minimum_trade"
+  | "short_sale_banned";
 
 /**
  * ExecutionCore
@@ -6440,7 +6441,8 @@ export type PortfolioWarning = {
  *
  * 값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.
  */
-export type PortfolioWarningCode = "portfolio.sector_unknown_excluded";
+export type PortfolioWarningCode =
+  "portfolio.sector_unknown_excluded" | "portfolio.short_sale_banned";
 
 /**
  * ProbeFailure

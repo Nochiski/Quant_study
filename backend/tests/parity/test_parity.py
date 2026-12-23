@@ -293,6 +293,13 @@ def test_l2_compiler_outputs_match() -> None:
     ]
     # 최소 거래 조건(측 호환·상한 안·문턱)이 실제로 판정을 가른다.
     assert reasons.count(ExclusionReason.MINIMUM_TRADE) >= 5
+    # 표본 날짜가 공매도 금지 기간으로 옮겨 가면 숏 계산을 비교하지 못한다(N-92).
+    assert any(
+        target.weight < 0
+        for _, tape in compiled
+        for frame in tape.frames
+        for target in frame.targets
+    )
     quarterly = [
         tape
         for case, tape in compiled

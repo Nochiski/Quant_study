@@ -68,7 +68,7 @@ equity      parquet 29표 + equity.duckdb   data/equity/                ← EQUI
 | `DART_CENSUS.md` | DART OpenAPI 전수조사 종합, 수집 범위 확정 (08-24) |
 | `DART_DESIGN.md` | DART 수집기 확정 설계 (08-24) |
 | `WICS_PROBE.md` | WICS API 프로브 원문 |
-| `plans/2026-11-20-macro-stage1.md` | 매크로 1단계 수집 계획(N-78) — ECOS · KRX 파생 · KIS 해외 → 별도 원장 `macro.db`. 코드까지 구현, 배포 · 백필 · 크론은 관문 대기 |
+| `plans/2026-11-20-macro-stage1.md` | 매크로 1단계 수집 계획(N-78) — ECOS · KRX 파생 · KIS 해외 → 별도 원장 `macro.db`. 배포 12-11 · 백필 진행 중 · 크론은 관문 대기 |
 
 ### stage · 문서층
 
@@ -148,7 +148,7 @@ uv run --project backend pytest database/tests -q
 
 | KST | crontab (UTC) | 스크립트 | 상태 |
 |---|---|---|---|
-| 토 03:30 | `30 18 * * 5` | `backup_raw.sh` — 원장 6 DB 온라인 백업, 금요일 장마감분. 성공 시 최신 1세트만 보관(결정 9, 09-14) | 가동 |
+| 토 03:30 | `30 18 * * 5` | `backup_raw.sh` — 원장 9 DB 온라인 백업, 금요일 장마감분. 성공 시 최신 1세트만 보관(결정 9, 09-14) | 가동 |
 | 06:00 | `0 21 * * *` | `daily_ledger.sh` — v3 휴장 사본 동기화(`data/calendar/v3/`, 병행 대조용 — 아래 내보내기 스위치가 켜져 있으면 건너뜀) → 휴장 달력 직접 갱신 `python -m daily.calendar_refresh`(KIS chk-holiday 하루 1콜, 판정 연도 파일 `data/calendar/kis_holidays_<YYYY>.json`·원장 `kis.db.kis_holiday`·보고서 `logs/calendar/<날짜>.json`, K1-9 — 플랜 `docs/plans/2026-10-10-holiday-calendar-direct.md`. 달력을 못 읽으면 D 산출에서 중단) → [설정 `config/calendar_export.env` 의 `CALENDAR_EXPORT_V3=1` 일 때만] v3·uni 휴장 파일 내보내기 `python -m daily.calendar_export --target <v3 data/.kis_holidays.json>`(T-48 · QL-Q2 — 판정 달력의 올해 판을 v3 형식으로 쓴다. 달력 갱신 rc 와 무관하게 부르고, 실패(rc 2, 대상 무변경)는 crit 한 줄 '휴장 파일 내보내기 실패'·체인 rc 불변, dry-run 은 계획 한 줄만. 켜져 있으면 06:00·18:05 의 v3 사본 동기화를 건너뛴다(자기 사본 대조). 스위치 판정은 `scripts/postclose_conf.sh` `calendar_export_v3_on` 한 곳이고 정확히 `1` 만 켜짐. 저장소 값은 꺼짐 — 컷오버 날 V3-D 와 같은 배포로 켜고, 되돌리기는 v3 휴장 크론 복구 전에 0 으로(`docs/CUTOVER_ROLLBACK.md` 4-1)) → 키움 마스터 → [월~토] WISE 스냅샷 배경 시작(`src/backfill_wise.py --mode full`, 약 7분 · 로그 `logs/wise_<KST 날짜>.log` — N-53: 기준일은 언제 받아도 전 거래일이라 아침에 받아 08:10 확정 체인 stage 판에 싣고, 그날 15:41 장 마감 판이 읽는다. 뒤 단계와 병렬이고 체인 끝 전에 기다린다. 'D 이미 수집' 건너뜀과 상관없이 돈다. rc≠0 은 crit(FAILED) · 일부 콜 실패는 warn · dry-run 은 받지 않음) → (월요일 KST, 또는 마지막 성공이 7일을 넘었거나 기록이 없으면) DART 번호표 갱신 `dart_universe.py`(A-01 — 'D 이미 수집' 건너뜀 검사보다 앞. 성공은 런 로그 `source=dart_universe`, 실패는 warn 한 줄이고 체인 rc 는 그대로 — 배포 묶음 5-2) → 대차(ka20068) → KIS 신용 → 저녁 키움 보강 판정 `kw_daily --cover --tr ka10060,ka10014`(T-13 · H1-5 — 전날 21:05 저녁 직행의 D 커버리지를 원장에서 재고, 저녁 직행 게이트와 같은 술어(ka10060 요청 종목 대비 ≥ 0.98 · ka10014 자기 최근 20세션 평균 대비 ≥ 0.80)에 미달인 TR 만 `--fetch --commit` 으로 한 번 다시 받은 뒤 다시 잰다. 그래도 미달이면 소스 단계 실패 → crit · rc 2. 판정은 런 로그 `source=kiwoom_cover`) → DART 재스윕 → 회사 정보 공백 → [설정 `config/supplement.env` 의 `SUPPLEMENT_ENABLED=1` 이고 오늘이 휴장 연속의 첫 휴일일 때만] DART 와 나란한 갈래로 주말 보강 WISE 스냅샷 1회(N-45 — 위 정규 WISE 갈래를 기다린 뒤라 보통 대상 0, 보강판이 보는 런 로그 표식을 남긴다 · 별도 로그 `logs/supplement_wise_<오늘>.log`, 요약 전에 끝나기를 기다린다. 런 로그 `source=supplement_wise`, 실패는 warn 한 줄·체인 rc 불변. 아래 '주말 보강판') | 가동 · 주말 보강 WISE 는 **예정**(E5 배포 뒤 스위치를 켤 때) |
 | 07:10 | (08:10 체인 안) | 키움 외국인 보유 ka10008 — `daily_build.sh` 의 `--not-before 07:10` 하한 (결정 7) | 가동 |
 | 08:10 | `10 23 * * *` | `daily_build.sh` — KRX → ka10008 → 머지 → `ledger_health` → `build_morning.sh`(**확정 빌드 포함**, 실측 종료 09:23~09:51) → `model_daily.sh`(확정판 rc 0·1 일 때만 fi → 모델 → 일간 엑셀 발송, 발송 장부로 D 당 1건 — N-25 Q0 임시, 실패는 notify.log crit 만·체인 rc 불변. 원천 전환 뒤(PR-9 — `config/postclose_chain.env` 의 `POSTCLOSE_ENABLED=1` 그리고 `POSTCLOSE_SEND=1`, 판정 `scripts/postclose_conf.sh`)엔 짓기만 하고, 장 마감 발송 장부 `data/model_db/deliver/sent_model_daily.jsonl` 에 그 D 의 basis=evening 줄이 없을 때만 대체 발송 + warn. 줄이 없는데 런 로그의 그 D 장 마감 엑셀(`postclose_excel`) 런 중 보냈을 수 있는 런(rc 3 — 발송 뒤 장부 기록 실패일 수 있다, B-58 · rc 0 발송 on · rc 를 모름)이 하나라도 있거나 장부·런 로그를 못 읽으면 보내지 않고 crit · rc 5. 상세 `docs/MODEL_DELIVER.md` §2) → `daily_report.py`. 06:00 체인이 아직 원장 락을 쥐고 있으면 끝날 때까지 기다렸다가 이어서 돈다(P9, 시간 한도 없음 — 대기 시작은 notify.log 에 info). 06:00 체인이 일찍 끝나도 08:10 전엔 시작하지 않는다 — KRX 확정 데이터(전날 애프터마켓까지 반영) 공개·T-1 정정(07시 전후)을 기다리는 시각이다. 모델 단계 뒤 장 마감 판 아침 잇기(`postclose_chain.sh morning` — v3 아침 KRX 재반영·두 판 대조, 컷오버 PR-8 ⑧. 확정판 rc 0·1 일 때, 모델 단계 성패와 무관). 그 뒤 체인 맨 끝에 조용한 손실 검사(`python -m daily.silent_loss check`, 컷오버 K1-4a — 모델 폐포 표를 직전 거래일 아침 확정판과 대조, 기록형이라 체인 rc 불변, 아래 '조용한 손실 검사'). [설정 `config/supplement.env` 의 `SUPPLEMENT_ENABLED=1` · 오늘이 휴장 연속 첫 휴일 · 그 직전 거래일 = D · 오늘 06:00 보강 WISE ok 일 때만] 그 뒤 체인 맨 끝에 주말 보강판 `weekend_supplement.sh`(N-45 — 확정판을 건너뛴 날도. 실패 알림은 그 스크립트 몫이고 체인 rc 불변, 아래 '주말 보강판') | 가동 (09-17 00:45 `--no-build` 제거 — 결정 11 뒤 사용자 "전체 체인을 켜보자") · 아침 잇기는 PR-8 배포 때 · 아침판 짓기만은 **예정**(원천 전환 10-19, PR-9 설정) |
@@ -313,7 +313,7 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 
 한국 금리 · 환율 · 경기 지표(ECOS 31항목), 국내 선물옵션(KRX 파생 3종), 해외 지수 · 금리 · 원자재 · 환율(KIS 25코드)을 별도 원장
 `data/raw/macro.db` 에 쌓는다. 계획 · 표 설명 · 관문은 `docs/plans/2026-11-20-macro-stage1.md`, 규칙의 정본은 `src/macro/` 모듈 머리 주석이다.
-**크론에 없다** — 서버 반영(키 · 배포 · 백필 · 크론 · 백업 대상)은 계획의 관문 G1~G6 마다 따로 승인받는다.
+**크론에 없다** — 서버 반영(키 · 배포 · 백필 · 크론 · 백업 대상)은 계획의 관문 G1~G6 마다 따로 승인받는다. 등록할 줄과 순서는 계획 §11.
 
 - 실행: `scripts/macro_collect.sh [--source ecos,krx,kis] [--only 무늬] [--from YYYYMMDD] [--to YYYYMMDD] [--backfill] [--refetch] [--plan] [--db 경로] [--krx-db 경로]`.
   인자는 `python -m macro.collect` 로 그대로 넘어간다. `--plan` 은 부르지 않고 대상 · 콜 수만 찍는다(파일도 만들지 않는다).
@@ -381,7 +381,7 @@ WISE blob 8표(`stg_consensus_monthly`·`_annual`·`_quarterly`·`_matrix`·`stg
 
 ### DART 완료 판정 실패 · 놓친 확정판 (배포 묶음 3, 10-07)
 
-DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지분 2종)이 '받았는지'(수집 기록이 ok·자료 없음이고, 계기 공시를 처음 본 뒤) 보고, 공시 목록을 다 받았는지(filings — 건수가 아니라 목록 스윕이 DART 총건수와 대조를 통과했는지, `daily.dart_list` · N-67)·문서·미해석 공시도 본다. 08:10 원장 건전성 `dart.disclosure.rows` 도 같은 판정이다. 판정은 그 창이 마지막으로 대조를 통과한 시각으로 한다 — 스윕이 도중에 멈춰도 앞선 통과는 남는다(N-68). 같은 D 의 두 번째 이후 런(06:00·주말 재실행·아래 수동 실행)은 못 받은 유닛과 재무 재확인(저장 재무 행이 계기 공시보다 옛것이거나 재무 자료 없음)만 다시 부른다(`plans/2026-10-07-batch3-dart-deadline.md`).
+DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지분 2종)이 '받았는지'(수집 기록이 ok·자료 없음이고, 계기 공시를 처음 본 뒤) 보고(신주인수권부사채·교환사채·자사주 신탁 4종은 같은 공시로 함께 받되 못 받아도 판정은 통과하고 런 `dart_bond_trust` 로 남아 일일 리포트가 warn 으로 센다. 한 런에서 합쳐 3분을 넘기면 끊는다. 뒤 런이 다 받으면 `ok` 가 남아 warn 에서 빠지므로, 06:00 뒤에도 마지막 줄이 `gate_failed` 인 D 만 손으로 받는다 — N-91), 공시 목록을 다 받았는지(filings — 건수가 아니라 목록 스윕이 DART 총건수와 대조를 통과했는지, `daily.dart_list` · N-67)·문서·미해석 공시도 본다. 08:10 원장 건전성 `dart.disclosure.rows` 도 같은 판정이다. 판정은 그 창이 마지막으로 대조를 통과한 시각으로 한다 — 스윕이 도중에 멈춰도 앞선 통과는 남는다(N-68). 같은 D 의 두 번째 이후 런(06:00·주말 재실행·아래 수동 실행)은 못 받은 유닛과 재무 재확인(저장 재무 행이 계기 공시보다 옛것이거나 재무 자료 없음)만 다시 부른다(`plans/2026-10-07-batch3-dart-deadline.md`).
 
 손으로 돌리는 작업은 **18:05 저녁 체인 전에 끝나야 한다** — 원장 락을 쥔 채 18:05 를 넘기면 `daily_evening.sh` 가 그 끝을 기다리느라 그날 저녁 슬롯 전체(키움 소멸성 수급·DART 첫 런)가 늦어지고, 자정을 넘기면 crit 후 그 회차를 멈춘다(위 '원장 락' — 배포 묶음 5-3 전에는 아예 건너뛰었다). 그래서 체인끼리의 연결(P9, 한도 없음)과 달리 수동 실행은 `flock -w <초>` 로 대기 상한을 두고, 끝낼 수 없으면 그날 저녁 체인이 끝난 뒤(≈22:45 이후)부터 자정 사이에 한다. 저녁 슬롯이 건너뛰어졌으면(대기 실패 · 체인 crit) 자정 전에 `bash scripts/daily_evening.sh` 를 다시 돌린다.
 
@@ -413,12 +413,13 @@ DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지�
 
 ### 원장 백업 — `scripts/backup_raw.sh`
 
-- 위치: `~/backups/quant-ledger/<YYYYMMDD>/{krx,kiwoom,kis,dart,wisereport,daily_run,postclose}.db` (`QL_BACKUP_ROOT` 로 변경). 한 세트 19 GB(09-19 실측. `data/raw` 전체는 46 GB 지만 `documents/` 27 GB 는 백업 대상이 아니다).
+- 위치: `~/backups/quant-ledger/<YYYYMMDD>/{krx,kiwoom,kis,dart,wisereport,wiseindex,daily_run,postclose,macro}.db` (`QL_BACKUP_ROOT` 로 변경). 한 세트 19 GB(09-19 실측. `data/raw` 전체는 46 GB 지만 `documents/` 27 GB 는 백업 대상이 아니다).
 - 방식: `sqlite3 .backup` **온라인 백업만**(DB 당 `timeout 25m`, 외부 쓰기가 계속되면 재시작만 반복하므로). 원장이 18 GB 라 `cp`·`rsync`·하드링크는 금지고, 원장 락도 잡지
   않는다(18 GB 를 뜨는 동안 수집 체인이 막힌다). 03:30 은 어느 체인과도 겹치지 않는다.
 - 판정: DB 별로 격리해 하나가 실패해도 나머지를 끝까지 뜨고, 실패 목록을 모아 crit 한 번. 사본마다
   `PRAGMA integrity_check` 가 `ok` 여야 하며 실패한 사본은 지운다. 성공한 사본은 `journal_mode=DELETE` 로
   바꿔 WAL 잔재(`-wal`·`-shm`)를 남기지 않는다.
+- `macro.db`(N-84)는 맨 뒤에 뜬다. 한 번도 없던 곳에서는 건너뛰고(실패 아님), 이전 세트에 있는데 원본이 사라졌거나 0바이트면 실패다.
 - 보관: **주 1회(토요일 03:30), 최신 1세트만**(사용자 결정 9, 09-14 — `backup_raw.sh:19 KEEP_SETS=1`). 이번 백업이 성공하면 이전 세트를 지운다(다음 주가 덮어쓰는 셈). 실패한 주는 이전 세트를 남긴다. 순간 최대 2세트 ≈38 GB. 09-19 실측 소요 8.1분, 보관 1세트 19 GB.
 - 중단 조건: 백업 대상 파일시스템 여유 < 60 GB 면 뜨기 전에 crit 후 중단.
 

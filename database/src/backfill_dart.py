@@ -135,7 +135,9 @@ STAGES  = {1: ["company"],
            # KRX 일별 마스터(PARVAL·LIST_SHRS)가 잡는 변화의 "원인·조건"을 대는 층이다.
            # 감자는 전후 주식수·기준일이 직접 오므로 가격 역산 없이 계수가 확정된다.
            5: ["fricDecsn", "pifricDecsn", "crDecsn", "cmpMgDecsn",
-               "cmpDvDecsn", "cmpDvmgDecsn", "stkExtrDecsn", "tsstkDpDecsn"]}
+               "cmpDvDecsn", "cmpDvmgDecsn", "stkExtrDecsn", "tsstkDpDecsn"],
+           # 6차: 신주인수권부사채 · 교환사채 · 자사주 신탁 체결 · 해지(N-91 — 동결 예외)
+           6: ["bdwtIsDecsn", "exbdIsDecsn", "tsstkAqTrctrCnsDecsn", "tsstkAqTrctrCcDecsn"]}
 
 # 엔드포인트 스펙. key = 자연키 컬럼(응답 필드명), axis = 수집 축
 SPEC = {
@@ -198,6 +200,16 @@ SPEC = {
                       key=["rcept_no"]),   # 주식교환·이전 결정
  "tsstkDpDecsn": dict(ep="tsstkDpDecsn.json",              tbl="dart_tsstk_dp_decsn", axis="corp_range",
                       key=["rcept_no"]),   # 자기주식 처분 결정 (E05 취득의 짝)
+
+ # ── DS005 6차: 사채 2종 · 자사주 신탁 2종 (N-91) ──────
+ "bdwtIsDecsn":  dict(ep="bdwtIsDecsn.json",               tbl="dart_bdwt_is_decsn",  axis="corp_range",
+                      key=["rcept_no"]),   # 신주인수권부사채 발행 결정
+ "exbdIsDecsn":  dict(ep="exbdIsDecsn.json",               tbl="dart_exbd_is_decsn",  axis="corp_range",
+                      key=["rcept_no"]),   # 교환사채 발행 결정
+ "tsstkAqTrctrCnsDecsn": dict(ep="tsstkAqTrctrCnsDecsn.json", tbl="dart_tsstk_aq_trctr_cns_decsn",
+                              axis="corp_range", key=["rcept_no"]),   # 자기주식취득 신탁계약 체결 결정
+ "tsstkAqTrctrCcDecsn":  dict(ep="tsstkAqTrctrCcDecsn.json",  tbl="dart_tsstk_aq_trctr_cc_decsn",
+                              axis="corp_range", key=["rcept_no"]),   # 자기주식취득 신탁계약 해지 결정
 }
 
 # ── 예산 (롤링 24h) ────────────────────────────────────────────
@@ -539,7 +551,8 @@ def main():
     ap.add_argument("--years", default="", help="미지정 시 2015~올해")
     ap.add_argument("--stage", type=int, default=0,
                     help="1=기업개황 2=재무제표 3=정기보고서 나머지 8종 "
-                         "4=DS005 주요사항보고서 7종 5=DS005 조정계수 8종 (0=전부)")
+                         "4=DS005 주요사항보고서 7종 5=DS005 조정계수 8종 "
+                         "6=DS005 사채·자사주 신탁 4종 (0=전부)")
     ap.add_argument("--only",  default="", help="엔드포인트 이름 쉼표구분(stage 보다 우선)")
     ap.add_argument("--quota-window", default="rolling", choices=("rolling", "midnight"),
                     help="한도 창. rolling=24시간(보수적) · midnight=KST 자정 리셋 가정")

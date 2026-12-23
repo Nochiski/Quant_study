@@ -905,6 +905,8 @@ const ko = {
 
   "backtest.warning.portfolio.sector_unknown_excluded":
     "섹터를 모르는 종목은 섹터 제약에서 뺐습니다",
+  "backtest.warning.portfolio.short_sale_banned":
+    "공매도 금지 기간의 숏을 제한했습니다",
   "backtest.warning.benchmark.no_bar_at_start":
     "벤치마크 첫 가격보다 앞선 구간이 있어 전체 구간 벤치마크 비교를 쓸 수 없습니다",
   "backtest.warning.benchmark.suspended_sessions_carried":
@@ -1184,6 +1186,7 @@ const ko = {
   "debugger.exclusion.missing_risk": "위험 값 없음(역가중 불가)",
   "debugger.exclusion.turnover_buffer": "회전 완충으로 보유 유지",
   "debugger.exclusion.minimum_trade": "최소 거래 비중 미만이라 이전 비중 유지",
+  "debugger.exclusion.short_sale_banned": "공매도 금지",
   // 추적 응답의 backend 어휘(owner backend enum). `features/debug-strategy` 의 `trace-copy.ts` 가
   // `tCode` 로 값마다 문구를 요구한다(#350). `masked` 는 원장이 가린 칸 때문에 결측이 된 칸이다.
   "debugger.status.ok": "계산됨",
@@ -4473,6 +4476,8 @@ export const messages = {
 
     "backtest.warning.portfolio.sector_unknown_excluded":
       "Securities without a sector were left out of sector constraints",
+    "backtest.warning.portfolio.short_sale_banned":
+      "Shorts were restricted during short-selling bans",
     "backtest.warning.benchmark.no_bar_at_start":
       "Sessions before the benchmark's first price make the full-period benchmark comparison unavailable",
     "backtest.warning.benchmark.suspended_sessions_carried":
@@ -4753,6 +4758,7 @@ export const messages = {
     "debugger.exclusion.missing_risk": "no risk value (inverse weighting impossible)",
     "debugger.exclusion.turnover_buffer": "kept by the turnover buffer",
     "debugger.exclusion.minimum_trade": "below the minimum trade, previous weight kept",
+    "debugger.exclusion.short_sale_banned": "short selling banned",
     "debugger.status.ok": "computed",
     "debugger.status.missing_input": "missing input",
     "debugger.status.warm_up": "not enough history",

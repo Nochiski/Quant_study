@@ -174,14 +174,52 @@ def test_refetching_the_same_values_adds_nothing_and_a_revised_value_adds_one_ve
 
 # ── 실패: 조용히 넘기지 않는다 ──────────────────────────────────────────────────
 
-def test_an_item_without_data_fails_and_the_rest_continue(con: sqlite3.Connection, server: EcosServer, now,
-                                                          capsys: pytest.CaptureFixture[str]) -> None:
+def test_an_item_without_data_is_called_once_more_at_the_end_and_then_fails(
+        con: sqlite3.Connection, server: EcosServer, now, capsys: pytest.CaptureFixture[str]) -> None:
     del server.values[UNEMP]                                      # 코드가 바뀌었거나 통계표가 사라졌다
     tally = _run(con, now, THREE)
-    assert (tally.ok, tally.failed, tally.stopped, tally.clean) == (2, 1, "", False)
+    assert (tally.ok, tally.failed, tally.stopped, tally.n_calls) == (2, 1, "", 4)
     assert [(r[0], r[3], r[7]) for r in _log(con)] == [(RATE_3Y, "ok", ""), (UNEMP, "no_data", "INFO-200"),
-                                                       (GDP, "ok", "")]
+                                                       (GDP, "ok", ""), (UNEMP, "no_data", "INFO-200")]
     assert "실업률" in capsys.readouterr().out
+
+
+def _empty_first(server: EcosServer, monkeypatch: pytest.MonkeyPatch, *series: str) -> None:
+    """`series` 의 첫 응답만 INFO-200 으로 준다 — 12-14 · 12-17 실측: 자료가 있는 항목이 빈 응답을 한 번 줬다."""
+    left = set(series)
+
+    def get(url: str) -> tuple[int, object]:
+        status, body = server(url)
+        asked = str(server.seen[-1]["series"])
+        if asked in left:
+            left.remove(asked)
+            return 200, {"RESULT": {"CODE": "INFO-200", "MESSAGE": "해당하는 데이터가 없습니다."}}
+        return status, body
+    monkeypatch.setattr(ecos, "_http_get", get)
+
+
+def test_an_empty_answer_that_fills_on_the_second_call_is_not_a_failure(
+        con: sqlite3.Connection, server: EcosServer, now, monkeypatch: pytest.MonkeyPatch) -> None:
+    _empty_first(server, monkeypatch, *THREE)                     # 연속 3건이어도 다시 부르기는 막히지 않는다
+    tally = _run(con, now, THREE)
+    assert (tally.ok, tally.failed, tally.skipped, tally.n_calls, tally.clean) == (3, 0, 0, 6, True)
+    assert [t for t, _, _ in _stored(con, RATE_3Y)] == ["20261118", "20261119", "20261120"]
+
+
+def test_the_second_call_stays_inside_the_day_budget(con: sqlite3.Connection, server: EcosServer, now,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    _empty_first(server, monkeypatch, RATE_3Y)
+    monkeypatch.setattr(ecos, "DAY_BUDGET", 5)                    # 3콜 뒤 남은 2콜은 재시도 몫(3콜)보다 적다
+    tally = _run(con, now, THREE)
+    assert len(server.seen) == 3
+    assert (tally.ok, tally.failed, tally.skipped) == (2, 1, 0)
+    assert "하루 예산 5콜" in tally.stopped
+
+
+def test_a_daily_item_that_stopped_before_the_live_window_is_a_failure(con: sqlite3.Connection, server: EcosServer,
+                                                                       now) -> None:
+    server.values[RATE_3Y] = {"20261103": "2.90", "20261104": "2.90"}         # 실시간 창은 11-05~11-20
+    assert _run(con, now, [RATE_3Y]).failed == 1
 
 
 @pytest.mark.parametrize(("code", "verdict"), [("INFO-100", "key"), ("ERROR-602", "quota")])

@@ -374,6 +374,17 @@ def build_demo_fixture() -> MockEquityFixture:
             value_type=FieldValueType.RATIO,
             coverage=full_coverage,
         ),
+        # 정기보고서 표에서 연 필드(원장 S15) — 사업보고서 접수일 다음 세션부터, 연 1회 값이다.
+        _factor_field_profile(
+            field_id="event.largest_holder_stake",
+            dataset_id="ownership_snapshot",
+            label="최대주주·특수관계인 지분율 합(최근 사업보고서, %)",
+            unit="pct",
+            value_type=FieldValueType.RATIO,
+            coverage=full_coverage,
+            recommended_lag_sessions=1,
+            frequency=FieldFrequency.ANNUAL,
+        ),
     )
     memberships = (
         Membership(securities[0], sessions[0], sessions[-1]),
@@ -558,6 +569,18 @@ def build_demo_fixture() -> MockEquityFixture:
             ),
         )
     )
+    # 최근 사업보고서(2022 사업연도, 2023-03-07 접수)의 최대주주 지분율 합 — 퍼센트 원값이다.
+    observations.extend(
+        Observation(
+            security.security_id,
+            "event.largest_holder_stake",
+            date(2022, 12, 31),
+            date(2023, 3, 7),
+            stake,
+            CellKind.OBSERVED,
+        )
+        for security, stake in zip(securities, (20.07, 21.13, 17.83), strict=True)
+    )
     # 새 원장 필드의 손 관측도 같은 PIT 포트를 거친다. 비중은 퍼센트 원값이다.
     for security in securities:
         for session in sessions:
@@ -593,6 +616,7 @@ def build_demo_fixture() -> MockEquityFixture:
                 DatasetRevision("short_daily", "mock-r1", sessions[-1]),
                 DatasetRevision("credit_daily", "mock-r1", sessions[-1]),
                 DatasetRevision("event_pit", "mock-r1", sessions[-1]),
+                DatasetRevision("ownership_snapshot", "mock-r1", sessions[-1]),
                 DatasetRevision("classification_pit", "mock-r1", sessions[-1]),
             ),
         ),
@@ -612,6 +636,7 @@ def _factor_field_profile(
     value_type: FieldValueType,
     coverage: FieldCoverageCapability,
     recommended_lag_sessions: int = 0,
+    frequency: FieldFrequency = FieldFrequency.DAILY,
 ) -> DatasetFieldProfile:
     return DatasetFieldProfile(
         field_id=field_id,
@@ -619,7 +644,7 @@ def _factor_field_profile(
         label=label,
         unit=unit,
         value_type=value_type,
-        frequency=FieldFrequency.DAILY,
+        frequency=frequency,
         available_date_basis="point-in-time session fixture",
         recommended_lag_sessions=recommended_lag_sessions,
         description="Deterministic mock subset for the replaceable Equity DB adapter.",

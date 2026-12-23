@@ -13,7 +13,8 @@
   · B02 정기보고서 부속 6종이 `11011`(사업) 만 수집됐다 → 당일 공시의 기간 라벨에서 읽은
     **그 (bsns_year, reprt_code)** 로 부른다.
   · B03 stage 2 가 올해 사업연도를 안 쐈다 → 연도를 크론이 아니라 공시가 정한다.
-  · B04 stage 5(DS005 조정계수 8종)가 빠져 있었다 → 주요사항보고서 corp 은 DS005 15종 전부.
+  · B04 stage 5(DS005 조정계수 8종)가 빠져 있었다 → 주요사항보고서 corp 은 DS005 전부
+    (15종 + N-91 의 사채 · 자사주 신탁 4종 = 19종).
 
 핵심 구조는 **스윕 → 상세의 연결**이다(`COLLECT_PLAN.md:221`, findings B §8-2):
 "당일 `list.json` 공시에 해당 유형이 있는 corp 만 그날 재호출 — 이벤트 없으면 0콜".
@@ -54,8 +55,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 # 스크립트로 직접 실행될 때(`python src/daily/dart_daily.py`) `daily` 패키지를 찾게 한다 —
@@ -82,10 +84,19 @@ DS005_ENDPOINTS: tuple[str, ...] = (
     "tsstkAqDecsn", "piicDecsn", "cvbdIsDecsn", "ctrcvsBgrq", "dfOcr", "dsRsOcr", "bnkMngtPcbg",
     "fricDecsn", "pifricDecsn", "crDecsn", "cmpMgDecsn", "cmpDvDecsn", "cmpDvmgDecsn",
     "stkExtrDecsn", "tsstkDpDecsn")
+# stage 6(4) = 신주인수권부사채 · 교환사채 · 자사주 신탁 체결 · 해지(N-91). 같은 공시가 되살리지만 받지 못해도 하루
+# 판정을 실패시키지 않는다 — rc 2 면 그날 저녁 판이 전 거래일 공시로 나가는데(`scripts/postclose_chain.sh` ⓔ3) 이 4종을
+# 읽는 표는 아직 없다. 실패는 런 로그 `runlog.DART_BOND_TRUST` 로 남아 일일 리포트가 warn 으로 센다.
+BOND_TRUST_ENDPOINTS: tuple[str, ...] = ("bdwtIsDecsn", "exbdIsDecsn", "tsstkAqTrctrCnsDecsn",
+                                         "tsstkAqTrctrCcDecsn")
+MAJOR_ENDPOINTS: tuple[str, ...] = DS005_ENDPOINTS + BOND_TRUST_ENDPOINTS
+# 한 런에서 새 4종 실행을 모두 합친 상한 — 하루 최대 172콜도 정상이면 2분 안이고, 넘기면 저녁 판 · 엑셀이 그만큼 늦는다
+BOND_TRUST_TIMEOUT_S = 180
+_RC_TIMEOUT = 124                      # 시간 상한으로 끊은 실행의 종료 코드(coreutils `timeout` 과 같은 값)
 # `--only` 의 나열 순서 = 백필의 순회 순서다. 알파벳순 대신 선언순으로 둔다 —
 # `fin` 이 먼저 끝나야 나머지를 기다리지 않고 재무를 쓸 수 있다(`backfill_dart.py:120-127`).
 _EP_ORDER: dict[str, int] = {ep: i for i, ep in enumerate(
-    (*PERIODIC_ENDPOINTS, *HOLDER_ENDPOINTS, *DS005_ENDPOINTS))}
+    (*PERIODIC_ENDPOINTS, *HOLDER_ENDPOINTS, *MAJOR_ENDPOINTS))}
 
 # ── report_nm 어휘 (SoT = `src/equity/rules_s11.py:55-61`) ────────────────────────────
 PERIODIC_PREFIXES: tuple[str, ...] = ("사업보고서", "반기보고서", "분기보고서")
@@ -238,6 +249,7 @@ class Gate:
     ok: bool
     detail: str
     metrics: dict[str, int] = field(default_factory=dict)
+    required: bool = True            # False 면 실패해도 하루 판정(rc)을 바꾸지 않고 주의로만 남긴다
 
 
 class RunStatus(Enum):
@@ -461,7 +473,7 @@ def plan(con: sqlite3.Connection, date_yyyymmdd: str, *,
             made = [Unit(ep, corp, c.bsns_year, c.reprt_code) for ep in PERIODIC_ENDPOINTS]
         elif c.kind is Kind.MAJOR:
             major.add(corp)
-            made = [Unit(ep, corp, "", "") for ep in DS005_ENDPOINTS]
+            made = [Unit(ep, corp, "", "") for ep in MAJOR_ENDPOINTS]
         else:
             holder.add(corp)
             made = [Unit(ep, corp, "", "") for ep in HOLDER_ENDPOINTS]
@@ -669,8 +681,8 @@ def check(con: sqlite3.Connection, daily_plan: DailyPlan, *,
     """"하루가 끝났는가" 판정. 근거는 **원장 행과 상세 유닛 수신**(`received()`)이다.
 
     plan 의 전 유닛 — 정기 7종 · DS005 15종 · 지분 2종 — 이 받았는지 본다(N-24 3.4: DS005
-    '아무 1종' 통과는 폐지). 콜 기록(`dart_call_log`)은 근거로 쓰지 않는다 — 실패한 콜·한도(020)
-    콜도 기록은 남고, 같은 D 의 두 번째 런은 받은 유닛을 다시 부르지 않는다(T13). 어제 이미 ok
+    '아무 1종' 통과는 폐지). 사채·자사주 신탁 4종은 종류마다 따로 보고 하루 판정에서는 뺀다
+    (`required=False`). 콜 기록(`dart_call_log`)은 근거로 쓰지 않는다 — 실패한 콜·한도(020) 콜도 기록은 남고, 같은 D 의 두 번째 런은 받은 유닛을 다시 부르지 않는다(T13). 어제 이미 ok
     였던 유닛이 통과하는 것(DEFECT-B01 의 우려)은 `received()` 의 `ts ≥ 최초 관측` 이 막는다.
 
     `filings` 는 공시 목록을 다 받았는지다 — 건수가 아니라 목록 스윕이 DART 총건수와 대조를 통과했는지로
@@ -690,7 +702,10 @@ def check(con: sqlite3.Connection, daily_plan: DailyPlan, *,
                            unresolved=daily_plan.unresolved),
             _gate_received("major_followed", of(DS005_ENDPOINTS), rec),
             _gate_received("holder_followed", of(HOLDER_ENDPOINTS), rec),
-            _gate_docs(con, daily_plan))
+            _gate_docs(con, daily_plan),
+            # 종류마다 관문 하나 — 표본이 잘려도 못 받은 종류의 이름이 기록에 다 남는다
+            *(replace(_gate_received(ep, of((ep,)), rec), required=False)
+              for ep in BOND_TRUST_ENDPOINTS))
 
 
 def _gate_filings(con: sqlite3.Connection, daily_plan: DailyPlan, *, trading_day: bool,
@@ -752,13 +767,18 @@ def _gate_docs(con: sqlite3.Connection, daily_plan: DailyPlan) -> Gate:
 
 
 # ── 6. 하위 도구 실행 ────────────────────────────────────────────────────────────
-def _exec(cmd: Sequence[str], *, cwd: str) -> int:
+def _exec(cmd: Sequence[str], *, cwd: str, timeout_s: float | None = None) -> int:
     """하위 도구 1회 실행. 표준출력은 상속한다(크론 로그에 그대로 남는다).
 
+    `timeout_s` 를 넘기면 하위 프로세스를 끝내고(SIGKILL) `_RC_TIMEOUT` 을 돌려준다.
     테스트는 이 함수를 갈아끼워 실제 콜 없이 인자만 기록한다.
     """
     print("  $ " + " ".join(cmd), flush=True)
-    return subprocess.run(list(cmd), cwd=cwd, check=False).returncode
+    try:
+        return subprocess.run(list(cmd), cwd=cwd, check=False, timeout=timeout_s).returncode
+    except subprocess.TimeoutExpired:
+        print("  시간 상한을 넘겨 끊음", flush=True)
+        return _RC_TIMEOUT
 
 
 def to_date(date_yyyymmdd: str) -> dt.date:
@@ -791,6 +811,8 @@ def group_units(units: Iterable[Unit]) -> list[tuple[str, str, tuple[str, ...], 
     `backfill_dart.py` 는 corps × endpoints 를 교차로 돈다. 그래서 corp 집합이 **정확히 같은**
     엔드포인트끼리만 한 호출로 묶을 수 있다. 정기보고서 7종·DS005 15종·지분 2종은 각각
     같은 corp 집합에서 나오므로 실제로는 (연도, 보고서종류) 그룹당 1회로 접힌다.
+    사채·자사주 신탁 4종은 corp 집합이 같아도 따로, 맨 뒤에 부른다 — 백필은 한 실행 안에서 키를
+    접으므로(한도·남용 판정) 같은 실행이면 새 종류의 오류가 기존 종류까지 막는다.
 
     순서는 **corp_year 축(정기보고서) 먼저**다. 반기·사업보고서 마감일에는 정기보고서가
     ~18,200콜로 그날 예산의 대부분을 차지하는데(findings B §3-5), 값싼 DS005 를 앞에 두면
@@ -802,10 +824,10 @@ def group_units(units: Iterable[Unit]) -> list[tuple[str, str, tuple[str, ...], 
             .add(u.corp_code)
     out: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
     for (year, reprt), by_ep in sorted(by_axis.items(), key=lambda kv: (not kv[0][0], kv[0])):
-        merged: dict[tuple[str, ...], list[str]] = {}
+        merged: dict[tuple[bool, tuple[str, ...]], list[str]] = {}
         for ep in sorted(by_ep, key=_ep_rank):
-            merged.setdefault(tuple(sorted(by_ep[ep])), []).append(ep)
-        for corps_key, eps in sorted(merged.items()):
+            merged.setdefault((ep in BOND_TRUST_ENDPOINTS, tuple(sorted(by_ep[ep]))), []).append(ep)
+        for (_last, corps_key), eps in sorted(merged.items()):
             out.append((year, reprt, tuple(eps), corps_key))
     return out
 
@@ -914,6 +936,8 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
                                   source=RUN_SOURCE_INTRADAY if intraday else RUN_SOURCE)
         rc_sweep: int | None = None
         rc_backfill: list[int] = []
+        rc_bond_trust: list[int] = []        # 사채·자사주 신탁 4종의 실행 — 하루 판정 밖
+        bond_trust_deadline: float | None = None
         rc_docs: int | None = None
         n_unlocked = 0
         sweep_started_ts: str | None = None
@@ -946,8 +970,15 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
                     if not use:
                         continue
                     path = _write_corps(tmpdir, f"{i:03d}", use)
-                    rc_backfill.append(
-                        _exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home))
+                    cmd = _backfill_cmd(home, path, eps, year, reprt)
+                    if eps[0] not in BOND_TRUST_ENDPOINTS:
+                        rc_backfill.append(_exec(cmd, cwd=home))
+                        continue
+                    now = time.monotonic()       # 새 4종은 맨 뒤에 잇달아 돈다 — 첫 실행부터 합쳐서 잰다
+                    if bond_trust_deadline is None:
+                        bond_trust_deadline = now + BOND_TRUST_TIMEOUT_S
+                    rc_bond_trust.append(_exec(cmd, cwd=home,
+                                               timeout_s=max(0.0, bond_trust_deadline - now)))
 
             docs_cap = min(max_docs, limit) if dry_run else max_docs
             rc_docs = _exec([sys.executable, os.path.join(home, "src", "backfill_docs.py"),
@@ -961,6 +992,9 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             lagged = fin_still_lagging(con, daily_plan, recall.fin_lag, after_rowid=fin_rowid)
             bad_rc = [rc for rc in (rc_sweep, rc_docs, *rc_backfill) if rc not in (None, 0)]
             status, detail = _verdict(post, gates, bad_rc, dry_run=dry_run)
+            notice = _notice(gates, [rc for rc in rc_bond_trust if rc != 0])
+            if notice:                           # 판정엔 넣지 않는다(N-91)
+                detail = f"{detail}; 주의 {notice}"
             if lagged:                           # 판정엔 넣지 않고 런 로그에만 남긴다(N-24 3.10)
                 detail = f"{detail}; 재무 반영 지연 {len(lagged)}건"
             detail = f"{detail}; {_late_text(late_since, late_source)}"
@@ -981,9 +1015,35 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             runlog.finish(os.path.join(home, "data", "raw", "daily_run.db"), run_id,
                           status=result.status.value, n_calls=result.n_calls,
                           n_rows=result.plan.n_filings, detail=result.detail)
+            if not intraday:                     # 낮 런의 실패는 18:05 런이 다시 부른다
+                _record_bond_trust(run_db, date_yyyymmdd, notice)
         return result
     finally:
         con.close()
+
+
+def _record_bond_trust(run_db: str, date_yyyymmdd: str, notice: str) -> None:
+    """새 4종을 못 받았으면 주의 줄을, 못 받았던 D 를 다 받았으면 `ok` 줄을 남긴다(N-91). 하루 판정을 이미 적은
+    뒤라 기록 실패(sqlite)는 화면에만 적는다 — 종료 코드가 바뀌면 저녁 판이 전 거래일 공시로 나간다."""
+    source = runlog.DART_BOND_TRUST
+    try:
+        if notice or runlog.first_started_utc(run_db, source=source, date=date_yyyymmdd):
+            runlog.finish(run_db, runlog.start(run_db, date=date_yyyymmdd, source=source),
+                          status=(RunStatus.GATE_FAILED if notice else RunStatus.OK).value,
+                          detail=notice or "못 받았던 유닛을 모두 받음")
+    except sqlite3.Error as e:
+        print(f"  ⚠ 런 기록 실패 source={source} date={date_yyyymmdd}: {e} — 남기려던 내용: {notice or 'ok'}",
+              flush=True)
+
+
+def _notice(gates: Sequence[Gate], bad_rc: Sequence[int]) -> str:
+    """하루 판정 밖 관문(`required=False`)의 실패 요약. 없으면 빈 문자열."""
+    parts = [f"{g.name}: {g.detail}" for g in gates if not g.ok and not g.required]
+    if bad_rc:
+        parts.append(f"bond_trust backfill rc={list(bad_rc)}")
+    if _RC_TIMEOUT in bad_rc:
+        parts.append(f"시간 상한 {BOND_TRUST_TIMEOUT_S}초를 넘겨 끊음")
+    return "; ".join(parts)
 
 
 def _verdict(post: BudgetStatus, gates: Sequence[Gate], bad_rc: Sequence[int], *,
@@ -995,11 +1055,11 @@ def _verdict(post: BudgetStatus, gates: Sequence[Gate], bad_rc: Sequence[int], *
     if bad_rc:
         return RunStatus.TOOL_FAILED, f"sub-tool returned non-zero: rc={list(bad_rc)}"
     if dry_run:
-        failed = [g.name for g in gates if not g.ok]
+        failed = [g.name for g in gates if not g.ok and g.required]
         return RunStatus.DRY_RUN, f"dry-run — gates not enforced (would fail: {failed})"
-    failed = [g.name for g in gates if not g.ok]
+    failed = [g for g in gates if not g.ok and g.required]
     if failed:
-        return RunStatus.GATE_FAILED, "; ".join(f"{g.name}: {g.detail}" for g in gates if not g.ok)
+        return RunStatus.GATE_FAILED, "; ".join(f"{g.name}: {g.detail}" for g in failed)
     return RunStatus.OK, f"all gates passed; {post.describe()}"
 
 
@@ -1039,7 +1099,7 @@ def report(result: DartDailyResult) -> str:
         lines.append(f"  ⚠ 기간 라벨 미해석 {len(p.unresolved)}건: {p.unresolved[:3]}")
     if p.bad_corp_codes:
         lines.append(f"  ⚠ corp_code 형식 오류 {len(p.bad_corp_codes)}건: {p.bad_corp_codes[:3]}")
-    lines += [f"  {'○' if g.ok else '✖'} {g.name}: {g.detail}" for g in result.gates]
+    lines += [f"  {'○' if g.ok else '✖' if g.required else '⚠'} {g.name}: {g.detail}" for g in result.gates]
     if result.detail:
         lines.append(f"  → {result.detail}")
     return "\n".join(lines)

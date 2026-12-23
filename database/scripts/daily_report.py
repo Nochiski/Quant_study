@@ -37,7 +37,14 @@ import sys
 from dataclasses import dataclass
 from enum import Enum
 
-from daily.runlog import POSTCLOSE_DART, POSTCLOSE_FOLLOWUPS, POSTCLOSE_STEPS, WARN_STATUSES, Run
+from daily.runlog import (
+    DART_BOND_TRUST,
+    POSTCLOSE_DART,
+    POSTCLOSE_FOLLOWUPS,
+    POSTCLOSE_STEPS,
+    WARN_STATUSES,
+    Run,
+)
 
 KST = dt.timezone(dt.timedelta(hours=9))
 MAX_TEXT = 3900                 # notify.sh 가 텔레그램에 넘기는 상한과 같다
@@ -50,9 +57,10 @@ NOTIFY_WINDOW_H = 24
 # (dart: 18:05 저녁 실패 → 06:00 재시도가 설계된 경로, 배포 묶음 3 A-05). 키움 fetch 처럼 런마다
 # TR 이 다른 source 는 뒤 런 ok 가 앞 런의 결손을 메웠다는 뜻이 아니라 넣지 않는다.
 # kiwoom_postclose: 같은 날 재실행이 그날 대상 전체를 다시 보고(이미 받은 종목만 빼고) 남은 종목을 받는다.
+# dart_bond_trust(N-91): 못 받았던 D 를 뒤 런이 다 받으면 ok 를 남긴다 — 마지막 줄이 ok 가 아닌 날만 손으로 받는다.
 # 장 마감 체인 단계(PR-8 — stage 단독 빌드·fi·모델·엑셀·v3 반영·재반영·아침 재반영·대조): 다시 돌면 그 T 의 그 단계를
 # 통째로 다시 한다(scripts/postclose_chain.sh).
-LAST_RUN_SOURCES = frozenset({"dart", "kiwoom_postclose", *POSTCLOSE_STEPS, POSTCLOSE_DART,
+LAST_RUN_SOURCES = frozenset({"dart", DART_BOND_TRUST, "kiwoom_postclose", *POSTCLOSE_STEPS, POSTCLOSE_DART,
                               *POSTCLOSE_FOLLOWUPS})
 # 뒤 런이 ok 여도 회복으로 덮지 않는 상태 — v3 프로덕션 키 사용은 수집 실패가 아니라 사고다(P1)
 NEVER_RECOVERED = frozenset({"kael_key_used"})
@@ -311,7 +319,8 @@ def _runs_section(runs: list[Run] | None) -> tuple[str, list[str], list[str]]:
     if not runs:
         return "■ 런 기록 0건", [], []
     parts = [f"{r.source} {r.status}({_hhmm_kst(r.started)}→{_hhmm_kst(r.ended)})" for r in runs]
-    noted = [r for r in runs if r.status in WARN_STATUSES.get(r.source, frozenset())]
+    noted = [r for r in runs if r.status in WARN_STATUSES.get(r.source, frozenset())
+             and not (r.source == DART_BOND_TRUST and _recovery(runs, r.source))]
     bad = {r.source for r in runs if r.status not in ("ok", "running") and r not in noted}
     healed = {s: why for s in sorted(bad) if (why := _recovery(runs, s))}
     failed = sorted(bad - healed.keys())

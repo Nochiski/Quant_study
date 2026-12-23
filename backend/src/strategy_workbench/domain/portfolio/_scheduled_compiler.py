@@ -31,8 +31,10 @@ from ._compiler import (
     _noop_progress,
     _require_finite_tree,
     _sector_unknown_warnings,
+    _short_sale_warnings,
     compile_rebalance_schedule,
 )
+from ._krx_short_sale import ShortSaleRule
 from ._models import PortfolioObservation, PortfolioWarning, TargetFrame
 
 SCHEDULED_TAPE_VERSION = "scheduled-target-tape-v1"
@@ -253,6 +255,7 @@ def compile_scheduled_target_tape(
     frames: list[TargetFrame] = []
     sources: list[ScheduledFrameSource] = []
     warnings: list[PortfolioWarning] = []
+    short_sale_frames: list[tuple[TargetFrame, ShortSaleRule]] = []
     carried: dict[str, float] | None = None
     for index in _checkpointed(range(len(schedule.sessions) - 1), checkpoint):
         signal_as_of, execution_on = schedule.sessions[index : index + 2]
@@ -296,6 +299,7 @@ def compile_scheduled_target_tape(
             checkpoint=checkpoint,
         )
         frames.append(frame)
+        short_sale_frames.append((frame, compiled.short_sale_rule))
         execution_window = next(
             item.window_index
             for item in schedule.selections
@@ -343,7 +347,7 @@ def compile_scheduled_target_tape(
         frames=tuple(frames),
         frame_sources=tuple(sources),
         tape_hash=canonical_json_hash(payload),
-        warnings=tuple(warnings),
+        warnings=(*warnings, *_short_sale_warnings(short_sale_frames)),
     )
     progress(1.0)
     return result

@@ -32,6 +32,7 @@ from tests.integration.test_backtest_session_calendar import (
     _request as _calendar_request,
 )
 from tests.test_core_parity import ENGINE_SCENARIOS, _session_scenarios
+from tests.test_delisting_settlement import SCENARIOS as DELISTING_SCENARIOS
 from tests.test_executable_capacity import proportional_integer_scenario
 from tests.test_execution_cash_projection import actual_cash_scenario
 from tests.test_negative_cash_recovery import recovery_scenario
@@ -49,9 +50,11 @@ from tests.test_negative_cash_recovery import recovery_scenario
 # v7는 실행 어댑터가 빈 거래일을 보존하는 경로도 벤치마크 유무별 결과로 고정한다.
 # #628은 결과 번들에 엔진이 적용한 분할·병합 기록(`corporate_actions`)을 더한다. 체결·비용 규칙은
 # 그대로라 판본은 두고 digest 만 고친다(기록만 더한 변경과 같은 리드 결정).
+# v8은 상장이 끝난 보유를 다음 세션에 마지막 종가로 정산한다(N-108). 롱·숏·√ 충격·0원 정산 경로를
+# 더했다. 기존 시나리오의 trace 는 체결 기록에 생긴 `delisting` 칸만 다르다.
 _PINNED = (
-    "backtest-engine-v7",
-    "f4a66e0a29dc4511282e35a54e38b1b18a2e7c7440ac7a2995f1fe60f8309611",
+    "backtest-engine-v8",
+    "0935fede2b88971793b1fc15990b4358bd15999c6cee88950fa10fa0d902f877",
 )
 
 
@@ -76,6 +79,11 @@ def _rules_digest() -> str:
     digest.update(b"borrow_cost_negative_cash_recovery")
     digest.update(engine.event_store.trace_bytes())
     digest.update(engine.event_store.decision_tape_bytes())
+    for name in sorted(DELISTING_SCENARIOS):
+        engine, _result = DELISTING_SCENARIOS[name]("python")
+        digest.update(f"delisting:{name}".encode())
+        digest.update(engine.event_store.trace_bytes())
+        digest.update(engine.event_store.decision_tape_bytes())
     # 어댑터의 거래 달력이 DAY 주문 만료일과 다음 판단·체결일을 결정한다.
     for benchmark in (False, True):
         result = _execute_calendar_request(

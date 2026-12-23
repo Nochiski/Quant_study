@@ -60,6 +60,18 @@ class CorporateActionRecord:
 
 
 @dataclass(frozen=True)
+class DelistingRecord:
+    """창 안에서 상장이 끝난 종목과 상장 마지막 날. 엔진이 보유를 다음 거래일에 정산한다(N-108).
+
+    원천이 폐지로 확인한 것만 싣는다. 자료가 끊긴 구간(`coverage_gap`)과 창 끝까지 상장된 종목은
+    여기 없다.
+    """
+
+    security_id: str
+    last_session: date
+
+
+@dataclass(frozen=True)
 class BacktestDataset:
     data_snapshot_id: str
     bars: tuple[MarketBarRecord, ...]
@@ -73,6 +85,7 @@ class BacktestDataset:
     history_bars: tuple[MarketBarRecord, ...] = ()
     # 워밍업 세션의 자본변동. 엔진에 넘기지 않고 충격 σ 가 분할 날 수익률을 빼는 데만 쓴다.
     history_corporate_actions: tuple[CorporateActionRecord, ...] = ()
+    delistings: tuple[DelistingRecord, ...] = ()
     # 측정 구간의 거래 달력. bar가 없는 거래일도 포함한다. 실제 데이터 공급자는 반드시 답한다.
     # 기존 위치 인자 순서는 유지하되 달력 생략은 허용하지 않는다.
     sessions: tuple[date, ...] = field(kw_only=True)

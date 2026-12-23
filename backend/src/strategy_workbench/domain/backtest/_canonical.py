@@ -16,7 +16,8 @@ from ._models import BacktestRunSpec, ResolvedBacktestRunSpec, RunEnvironment
 # 40세션을 읽는다.
 # v6: 정수 후보의 실제 장부 여력 검증과 비례 바스켓 최종 정수 예산 재판정.
 # v7: 종목 bar와 독립적인 거래 달력으로 빈 세션의 DAY 취소·평가·판단을 보존한다.
-ENGINE_RULES_VERSION = "backtest-engine-v7"
+# v8: 상장폐지로 끝난 보유를 상장 마지막 날의 다음 거래일에 마지막 종가로 정산한다(N-108).
+ENGINE_RULES_VERSION = "backtest-engine-v8"
 
 
 def backtest_run_fingerprint(

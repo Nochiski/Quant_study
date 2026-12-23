@@ -32,7 +32,7 @@ def _tables(
         snapshots=(),
         positions=(),
         orders=(),
-        fills=fills,
+        fills=tuple((*fill, False) for fill in fills),
         costs=costs,
         roundings=(),
         fill_totals=FillTotals(traded_notional=0.0, total_fees=0.0, total_slippage_cost=0.0),

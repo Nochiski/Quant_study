@@ -104,7 +104,7 @@ impl From<LegacyBarWire> for ExecutionBar {
 /// 슬리피지 설정: `("none", 0, 0)` | `("fixed_bps", bps, 0)` | `("volume_share", volume_limit, price_impact)`
 /// | `("sqrt", max_fraction, 0)`. `sqrt`는 체결가 × min(bar 척도 × √수량, max_fraction)이다
 /// (Python `SqrtImpactSlippage`).
-fn slippage_per_share(
+pub(crate) fn slippage_per_share(
     model: &(String, f64, f64),
     base_price: f64,
     quantity: i64,

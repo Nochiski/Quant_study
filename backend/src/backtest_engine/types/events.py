@@ -106,6 +106,20 @@ class CorporateActionApplied:
 
 
 @dataclass(frozen=True)
+class DelistingEvent:
+    """상장이 끝난 종목의 보유를 현금으로 바꾸는 정산. 주문이 아니라 회계 사건이다.
+
+    ts는 정산 세션(상장 마지막 날의 다음 세션)이다. 엔진은 그 세션의 자본변동 뒤·주문 체결 앞에
+    남은 주문을 취소하고 마지막 종가로 정산한다. 보유가 없으면 아무 일도 하지 않는다. worthless면
+    회수할 값이 없다고 보고 0원에 비용 없이 없앤다. 어느 종목이 그런지는 호출자가 정한다.
+    """
+
+    ts: datetime
+    instrument: InstrumentId
+    worthless: bool = False
+
+
+@dataclass(frozen=True)
 class OrderEvent:
     """전략 판단을 실제로 제출 가능한 매매 지시로 변환한 결과.
 
@@ -200,6 +214,9 @@ class FillEvent:
     cap_volume: int
     # 최종 체결 수량·가격으로 계획할 때 확정한 거래세. 청구·기록·거래 분석이 이 값을 읽는다.
     sell_tax: float = 0.0
+    # 상장폐지 정산(`DelistingEvent`)이다. 주문 없이 생겨 `order_id`가 가리키는 ORDER 기록이 없고,
+    # 시장 거래가 아니라 `cap_volume`은 0이며, 회수할 값이 없으면 가격이 0이다.
+    delisting: bool = False
 
     def __post_init__(self) -> None:
         if not isfinite(self.sell_tax) or self.sell_tax < 0:
@@ -217,7 +234,7 @@ class FillEvent:
                 f"fill quantity must be > 0 — fill_id={self.fill_id} "
                 f"order_id={self.order_id} quantity={self.quantity}"
             )
-        if self.price <= 0:
+        if self.price < 0 or (self.price == 0 and not self.delisting):
             raise ValueError(
                 f"fill price must be > 0 — fill_id={self.fill_id} "
                 f"order_id={self.order_id} instrument={self.instrument.symbol} "

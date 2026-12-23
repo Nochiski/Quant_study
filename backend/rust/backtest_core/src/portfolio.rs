@@ -206,6 +206,27 @@ impl Portfolio {
         Ok(())
     }
 
+    /// 상장폐지 정산으로 보유 전량을 없앤다. 숏 상환은 강제라 현금이 음수가 되어도 막지 않는다.
+    pub(crate) fn settle_delisting(
+        &mut self,
+        key: &str,
+        side: &str,
+        price: f64,
+        fee: f64,
+    ) -> PyResult<()> {
+        let held = self.held_qty(key);
+        let buy = side == "buy";
+        if held == 0 || buy != (held < 0) {
+            return Err(PyValueError::new_err(format!(
+                "delisting settlement must close the whole position — key={key} side={side} held={held}"
+            )));
+        }
+        let notional = held.abs() as f64 * price;
+        self.cash = project_cash(self.cash, buy, notional, fee, 0.0);
+        self.remove_ledger(key);
+        Ok(())
+    }
+
     /// 비용(차입·이자) 차감.
     pub(crate) fn charge(&mut self, amount: f64) -> PyResult<()> {
         if amount <= 0.0 {

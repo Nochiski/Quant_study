@@ -17,6 +17,7 @@ from strategy_workbench.application.backtest_run.facade.ports import (
     BacktestDataset,
     BacktestExecutionRequest,
     CorporateActionRecord,
+    DelistingRecord,
     MarketBarRecord,
     UniverseMembershipRecord,
 )
@@ -59,6 +60,7 @@ class SyntheticAccountScenario:
     observations: tuple[PortfolioObservation, ...]
     memberships: tuple[UniverseMembershipRecord, ...]
     corporate_actions: tuple[CorporateActionRecord, ...] = ()
+    delistings: tuple[DelistingRecord, ...] = ()
     rebalance_every_n_sessions: int = 2
     initial_cash: float = 1_000.0
     fee_bps: float = 0.0
@@ -149,6 +151,7 @@ def run_account_scenario(scenario: SyntheticAccountScenario, core: ExecutionCore
         bars=scenario.bars,
         memberships=scenario.memberships,
         corporate_actions=scenario.corporate_actions,
+        delistings=scenario.delistings,
         benchmark_security_id=scenario.benchmark_security_id,
     )
     result = BacktestEngineExecutorAdapter().execute(

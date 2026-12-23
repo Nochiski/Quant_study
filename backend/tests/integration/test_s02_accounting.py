@@ -17,6 +17,7 @@ from strategy_workbench.application.backtest_run.facade.ports import (
     BacktestDataset,
     BacktestExecutionRequest,
     CorporateActionRecord,
+    DelistingRecord,
     MarketBarRecord,
     UniverseMembershipRecord,
 )
@@ -142,6 +143,7 @@ def _run(
         corporate_actions=()
         if listing_ended
         else (CorporateActionRecord(SESSIONS[3], A, "split", "2", "합성 2:1 분할"),),
+        delistings=(DelistingRecord(A, SESSIONS[2]),) if listing_ended else (),
         benchmark_security_id=A,
     )
     result = BacktestEngineExecutorAdapter().execute(
@@ -237,27 +239,36 @@ def test_signal_selection_split_and_rotation_match_independent_cash_book(
 
 
 @pytest.mark.parametrize("core", CORES)
-def test_ended_listing_exposes_stale_valuation_without_invented_recovery(
+def test_ended_listing_settles_next_session_and_funds_the_replacement(
     core: ExecutionCore,
 ) -> None:
-    """현재 한계: 상장 구간 종료는 회수금 정산이 아니며 마지막 가격이 계속 남는다."""
+    """N-108: 상장이 끝난 A 는 다음 거래일에 마지막 종가로 현금이 되고, 그 돈으로 B 를 산다."""
     tape, result = _run(core, listing_ended=True)
     assert [target.security_id for target in tape.frames[-1].targets] == [B]
     artifacts = result.artifacts
-    assert [(fill.security_id, fill.side, fill.quantity) for fill in artifacts.fills] == [
-        (A, "buy", "9")
+    assert [
+        (fill.session, fill.security_id, fill.side, fill.quantity, fill.price, fill.delisting)
+        for fill in artifacts.fills
+    ] == [
+        (SESSIONS[2], A, "buy", "9", 110.0, False),
+        (SESSIONS[3], A, "sell", "9", 110.0, True),
+        (SESSIONS[4], B, "buy", "9", 100.0, False),
     ]
+    # 0.1 + 990 − 9.9(수수료) − 19.8(거래세) = 960.4; 960.4 − 900 − 9 = 51.4.
     assert [snapshot.cash for snapshot in artifacts.snapshots] == pytest.approx(
-        [1000, 1000, 0.1, 0.1, 0.1]
+        [1000, 1000, 0.1, 960.4, 51.4]
     )
     assert [snapshot.equity for snapshot in artifacts.snapshots] == pytest.approx(
-        [1000, 1000, 990.1, 990.1, 990.1]
+        [1000, 1000, 990.1, 960.4, 1041.4]
     )
-    assert [
-        (position.session, position.quantity, position.market_price)
-        for position in artifacts.positions
-    ] == [(session, "9", 110.0) for session in SESSIONS[2:]]
-    assert artifacts.costs == ()
+    assert [(position.session, position.security_id) for position in artifacts.positions] == [
+        (SESSIONS[2], A),
+        (SESSIONS[4], B),
+    ]
+    assert [(cost.kind, cost.amount) for cost in artifacts.costs] == [
+        ("sell_tax", pytest.approx(19.8))
+    ]
+    # 벤치마크는 사고팔지 않으므로 마지막 값에 그대로 둔다.
     assert [point.benchmark_equity for point in result.series.equity] == pytest.approx(
         [1000, 1000, 1100, 1100, 1100]
     )

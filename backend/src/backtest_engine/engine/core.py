@@ -59,6 +59,8 @@ class PortfolioLedger(Protocol):
 
     def apply(self, fill: FillEvent) -> None: ...
 
+    def settle_delisting(self, fill: FillEvent) -> None: ...
+
     def charge(self, cost: CostAccrued) -> None: ...
 
     def apply_corporate_action(
@@ -187,6 +189,12 @@ class RustPortfolio:
                 ) from error
             raise
         self._instruments.setdefault(key, fill.instrument)
+        self._snapshot_cache = None
+
+    def settle_delisting(self, fill: FillEvent) -> None:
+        self._inner.settle_delisting(
+            instrument_key(fill.instrument), fill.side.value, fill.price, fill.fee
+        )
         self._snapshot_cache = None
 
     def charge(self, cost: CostAccrued) -> None:

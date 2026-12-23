@@ -296,6 +296,22 @@ impl PersistentFeed {
         self.row_of(session, key).map(|row| self.opens[row])
     }
 
+    /// `before` 세션보다 앞선 그 종목의 마지막 bar: `(종가, 거래량, √ 충격 척도)`.
+    pub(crate) fn last_close_before(
+        &self,
+        before: usize,
+        instrument_id: u32,
+    ) -> Option<(f64, i64, f64)> {
+        let row = (0..before)
+            .rev()
+            .find_map(|session| self.row_at(session, instrument_id))?;
+        let impact_scale = self
+            .impact_scales
+            .as_ref()
+            .map_or(0.0, |values| values[row]);
+        Some((self.closes[row], self.volumes[row], impact_scale))
+    }
+
     pub(crate) fn set_current(&mut self, index: usize) -> PyResult<()> {
         if index >= self.sessions.len() {
             return Err(PyIndexError::new_err(format!(

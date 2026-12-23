@@ -89,17 +89,19 @@ from backtest_engine.errors import (
 )
 from backtest_engine.ports.execution import SlippageModel
 from backtest_engine.ports.universe import UniverseResult
-from backtest_engine.types.actions import GroupPolicy
+from backtest_engine.types.actions import GroupPolicy, NoAction
 from backtest_engine.types.events import (
     PRICE_ADJUSTING_ACTION_TYPES,
     CorporateActionEvent,
+    DelistingEvent,
     FillEvent,
+    OrderEvent,
     OrderStatus,
     OrderUpdateEvent,
     StrategyEvent,
 )
 from backtest_engine.types.instruments import InstrumentId
-from backtest_engine.types.market import MarketSnapshot
+from backtest_engine.types.market import Bar, MarketSnapshot
 from backtest_engine.types.orders import OrderType, Side, TimeInForce
 from backtest_engine.types.portfolio import PortfolioSnapshot
 from backtest_engine.types.requirements import (
@@ -209,6 +211,7 @@ class _Run:
             else EventStore()
         )
         self.universe: UniverseResult | None = None
+        self.delistings: tuple[DelistingEvent, ...] = ()
 
     def wants(self, kind: EventKind) -> bool:
         return kind in self.requirements.events
@@ -266,6 +269,7 @@ class BacktestEngine:
         feed: DataFeed,
         *,
         corporate_actions: Iterable[CorporateActionEvent] | None = None,
+        delistings: Iterable[DelistingEvent] = (),
         universe: UniverseResult | None = None,
     ) -> BacktestResult:
         """
@@ -275,6 +279,8 @@ class BacktestEngine:
             corporate_actions: 기간 안의 자본변동 사건. 확인된 분할·병합(SPLIT/REVERSE_SPLIT)은
                 사건 세션 시작 시 보유 포지션에 적용되고, 모든 사건은 기록되며 선언한 전략에
                 전달된다. 사건 세션에 해당 종목 Bar가 없으면 CorporateActionWithoutBar.
+            delistings: 상장이 끝난 종목의 정산. 정산 세션의 자본변동 뒤·주문 체결 앞에 보유를
+                마지막 종가로 현금화한다. 정산 세션이 feed에 없으면 ValueError.
             universe: 세션별 상장 종목 구간. 주면 ctx.universe()가 그 세션 구성을 돌려준다.
         """
         if self._core == "rust_legacy":
@@ -300,7 +306,7 @@ class BacktestEngine:
             raise
         self._event_store = run.store
         try:
-            return self._execute(run, feed, corporate_actions, universe)
+            return self._execute(run, feed, corporate_actions, tuple(delistings), universe)
         except BaseException as error:
             self._raise_if_rust_panic(error, run.persistent_runtime)
             raise
@@ -324,6 +330,7 @@ class BacktestEngine:
         run: _Run,
         feed: DataFeed,
         corporate_actions: Iterable[CorporateActionEvent] | None,
+        delistings: tuple[DelistingEvent, ...],
         universe: UniverseResult | None,
     ) -> BacktestResult:
         run.universe = universe
@@ -341,8 +348,30 @@ class BacktestEngine:
                     f"(possibly an empty tuple) explicitly"
                 )
             corporate_actions = ()
+        session_index = {ts: index for index, ts in enumerate(feed.sessions)}
+        for delisting in delistings:
+            if delisting.ts not in session_index:
+                raise ValueError(
+                    f"delisting settlement session is not in the feed — "
+                    f"instrument={delisting.instrument.symbol} ts={delisting.ts} "
+                    f"feed_sessions={len(feed)}"
+                )
         if run.persistent_runtime is not None:
-            return self._execute_persistent(run, feed, tuple(corporate_actions))
+            return self._execute_persistent(
+                run,
+                feed,
+                tuple(corporate_actions),
+                [
+                    (
+                        session_index[item.ts],
+                        instrument_key(item.instrument),
+                        item.instrument.symbol,
+                        item.worthless,
+                    )
+                    for item in delistings
+                ],
+            )
+        run.delistings = delistings
 
         queue = self._queue(run)
         order_manager = self._orders(run)
@@ -360,7 +389,7 @@ class BacktestEngine:
             event = queue.pop()
             match event:
                 case MarketArrived(snapshot=snapshot):
-                    self._on_market(run, snapshot)
+                    self._on_market(run, snapshot, feed)
                 case FillOccurred(fill=fill, snapshot=snapshot):
                     self._ledger(run).apply(fill)
                     run.store.append(fill.ts, RecordKind.FILL, fill)
@@ -444,6 +473,7 @@ class BacktestEngine:
         run: _Run,
         feed: DataFeed,
         corporate_actions: tuple[CorporateActionEvent, ...],
+        delistings: list[tuple[int, str, str, bool]],
     ) -> BacktestResult:
         """Rust runtime이 세션 루프를 돌리고 Python은 전략 콜백에서만 개입한다.
 
@@ -489,6 +519,7 @@ class BacktestEngine:
             )
         store.bind_corporate_actions(corporate_actions)
         runtime.load_corporate_actions(rows)
+        runtime.load_delistings(delistings)
         if isinstance(run.strategy, DeclarativeTapeStrategy):
             # 결정 표를 Rust에 넘기면 drive()가 콜백 없이 완주한다 — 아래 루프는 프레임을
             # 받지 않는다.
@@ -670,7 +701,7 @@ class BacktestEngine:
         )
         return instruments
 
-    def _on_market(self, run: _Run, snapshot: MarketSnapshot) -> None:
+    def _on_market(self, run: _Run, snapshot: MarketSnapshot, feed: DataFeed) -> None:
         run.history_store.append(snapshot)
         run.store.append(snapshot.ts, RecordKind.MARKET, snapshot)
         order_manager = self._orders(run)
@@ -701,6 +732,11 @@ class BacktestEngine:
         # 주문이 분할 전 수량과 섞이면 안 된다.
         for action in self._pending_actions(run).get(snapshot.ts, ()):
             self._apply_corporate_action(run, action, snapshot, update)
+
+        # 상장이 끝난 보유도 주문 체결보다 먼저 정산한다 — 돌아온 현금을 이 세션 매수가 쓴다.
+        for delisting in run.delistings:
+            if delisting.ts == snapshot.ts:
+                self._settle_delisting(run, delisting, snapshot, feed, update)
 
         if run.core == "rust_legacy":
             self._on_market_rust(run, snapshot, update)
@@ -1129,6 +1165,93 @@ class BacktestEngine:
             self._queue(run).push(
                 snapshot.ts, EventPriority.NOTIFY, StrategyNotify(action, snapshot)
             )
+
+    def _settle_delisting(
+        self,
+        run: _Run,
+        delisting: DelistingEvent,
+        snapshot: MarketSnapshot,
+        feed: DataFeed,
+        update: _UpdateRecorder,
+    ) -> None:
+        """보유 전량을 마지막 종가로 현금화한다. 비용은 보통 체결과 같고 거래량 한도는 없다."""
+        instrument = delisting.instrument
+        portfolio = self._ledger(run)
+        order_manager = self._orders(run)
+        held = portfolio.held_qty(instrument)
+        if held == 0:
+            return
+        remaining_by_id = {
+            entry.order_id: entry.remaining for entry in order_manager.open_entries()
+        }
+        for stale in order_manager.cancel_for_instrument(instrument):
+            update(
+                stale.order_id,
+                OrderStatus.CANCELLED,
+                f"cancelled by delisting settlement — instrument={instrument.symbol} "
+                f"settled_at={snapshot.ts} remaining={remaining_by_id[stale.order_id]}",
+            )
+        side = Side.SELL if held > 0 else Side.BUY
+        quantity = abs(held)
+        order_id = f"delisting:{instrument.symbol}"
+        price = slip = 0.0
+        if not delisting.worthless:
+            last_bar = self._last_bar(feed, instrument, snapshot.ts)
+            slip = run.slippage_model.slippage_per_share(
+                # 모델 계약을 채우는 주문일 뿐 기록하지 않는다. 정산에는 전략 판단이 없다.
+                OrderEvent(
+                    order_id=order_id,
+                    decision_id="",
+                    ts=snapshot.ts,
+                    instrument=instrument,
+                    quantity=quantity,
+                    side=side,
+                    source_action=NoAction("delisting"),
+                ),
+                last_bar,
+                last_bar.close,
+                quantity,
+            )
+            price = last_bar.close - slip if side is Side.SELL else last_bar.close + slip
+        fill = FillEvent(
+            fill_id=order_manager.next_fill_id(),
+            order_id=order_id,
+            ts=snapshot.ts,
+            instrument=instrument,
+            quantity=quantity,
+            side=side,
+            price=price,
+            fee=float(quantity) * price * run.broker.fee_rate,
+            slippage_per_share=slip,
+            cap_volume=0,
+            sell_tax=sell_tax_amount(
+                side, quantity, price, run.config.sell_tax_rate(snapshot.ts.date())
+            ),
+            delisting=True,
+        )
+        portfolio.settle_delisting(fill)
+        run.store.append(fill.ts, RecordKind.FILL, fill)
+        tax = sell_tax(fill)
+        if tax is not None:
+            portfolio.charge(tax)
+            run.store.append(tax.ts, RecordKind.COST, tax)
+        if run.wants(EventKind.FILL):
+            self._queue(run).push(fill.ts, EventPriority.NOTIFY, StrategyNotify(fill, snapshot))
+
+    @staticmethod
+    def _last_bar(feed: DataFeed, instrument: InstrumentId, before: datetime) -> Bar:
+        found: Bar | None = None
+        for snapshot in feed.snapshots():
+            if snapshot.ts >= before:
+                break
+            if snapshot.has(instrument):
+                found = snapshot.bar(instrument)
+        if found is None:
+            raise ValueError(
+                f"delisting settlement needs a bar before the settlement session — "
+                f"instrument={instrument.symbol} settled_at={before}"
+            )
+        return found
 
     def _on_session_close(self, run: _Run, snapshot: MarketSnapshot) -> None:
         portfolio = self._ledger(run)

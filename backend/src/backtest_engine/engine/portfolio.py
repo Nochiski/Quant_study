@@ -113,6 +113,21 @@ class Portfolio:
         self._snapshot_cache = None
         self._marks.setdefault(fill.instrument, fill.price)
 
+    def settle_delisting(self, fill: FillEvent) -> None:
+        """상장폐지 정산으로 보유 전량을 없앤다. 숏 상환은 현금이 음수가 되어도 막지 않는다."""
+        held = self.held_qty(fill.instrument)
+        if (fill.quantity if fill.side is Side.SELL else -fill.quantity) != held:
+            raise ValueError(
+                f"delisting settlement must close the whole position — fill_id={fill.fill_id} "
+                f"instrument={fill.instrument.symbol} side={fill.side.value} "
+                f"quantity={fill.quantity} held={held}"
+            )
+        self._cash = project_cash(
+            self._cash, fill.side is Side.BUY, float(fill.quantity) * fill.price, fill.fee
+        )
+        del self._ledgers[fill.instrument]
+        self._snapshot_cache = None
+
     def charge(self, cost: CostAccrued) -> None:
         """비용 발생(차입·이자)을 현금에서 차감한다. 기록은 호출 측(EventStore) 책임."""
         if cost.amount <= 0:

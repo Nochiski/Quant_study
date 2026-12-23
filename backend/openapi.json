@@ -3893,13 +3893,25 @@
           },
           "security": {
             "$ref": "#/components/schemas/SecurityLabel"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
           }
         },
         "required": [
           "security",
           "change",
           "previous_quantity",
-          "realized_pnl"
+          "realized_pnl",
+          "settled_amount"
         ],
         "title": "ClosedHolding",
         "type": "object"
@@ -8255,6 +8267,7 @@
           "reduced",
           "held",
           "sold",
+          "delisted",
           "removed"
         ],
         "title": "HoldingChange",
@@ -11200,6 +11213,11 @@
               }
             ],
             "title": "Cap Volume"
+          },
+          "delisting": {
+            "default": false,
+            "title": "Delisting",
+            "type": "boolean"
           },
           "fee": {
             "title": "Fee",

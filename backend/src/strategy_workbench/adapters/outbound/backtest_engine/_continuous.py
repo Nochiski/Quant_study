@@ -25,7 +25,13 @@ from strategy_workbench.domain.backtest.facade.environment import impact_input_w
 from strategy_workbench.domain.backtest.facade.runs import ENGINE_RULES_VERSION
 from strategy_workbench.domain.backtest.facade.trade_analytics import analytics_input
 
-from ._adapter import _artifacts, _base_rate_warnings, _participation_warnings, _run_kernel
+from ._adapter import (
+    _artifacts,
+    _base_rate_warnings,
+    _holding_end_warnings,
+    _participation_warnings,
+    _run_kernel,
+)
 
 
 class ScheduledTapeStrategy(DeclarativeTapeStrategy):
@@ -96,7 +102,7 @@ class ContinuousBacktestExecutorAdapter:
                 f"continuous_account:{frame.signal_as_of}",
             )
         progress(0.0, "engine")
-        engine, costs = _run_kernel(
+        engine, costs, settlements = _run_kernel(
             dataset=request.dataset,
             environment=environment,
             run_id=request.manifest.evaluation_id,
@@ -134,6 +140,7 @@ class ContinuousBacktestExecutorAdapter:
                 *_participation_warnings(environment),
                 *impact_input_warnings(costs, artifacts.fills),
                 *_base_rate_warnings(analytics.base_rate_carried_sessions),
+                *_holding_end_warnings(request.dataset, settlements, artifacts),
             ),
             self._registry.definitions(),
             analytics.metrics,

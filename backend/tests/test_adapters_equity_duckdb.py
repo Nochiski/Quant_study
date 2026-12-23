@@ -16,7 +16,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from threading import Condition, Event
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -125,6 +125,9 @@ from tests.equity_fixture import (
     write_catalog,
     write_equity_table,
 )
+
+if TYPE_CHECKING:
+    from duckdb import DuckDBPyConnection
 
 pytest.importorskip("duckdb", reason="backend optional extra `equity` (uv sync --extra equity)")
 
@@ -467,6 +470,64 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     assert {f: p.description for f, p in profiles.items()} == {
         spec.field_id: spec.description for spec in FIELD_SPECS
     }
+
+
+def test_grid_field_starts_on_its_first_value_not_the_calendar_start(root: Path) -> None:
+    """격자 원천도 캘린더 첫날이 아니라 그 필드에 값이 처음 있는 날부터 보인다(N-102).
+
+    손 픽스처의 수급 · 공매도 행은 2024-01-08, 신용 잔고는 2024-01-03 부터 있다. 캘린더는
+    2023-12-26 에 시작한다. 가격은 첫 세션부터 있어 그대로다.
+    """
+    profiles = {p.field_id: p for p in EquityDuckdbAdapter(root).list_fields()}
+    starts = {field_id: p.coverage.starts_on for field_id, p in profiles.items()}
+    assert starts["price.close"] == WB_SESSIONS[0]
+    assert starts["price.adj_close"] == WB_SESSIONS[0]
+    assert starts["flow.foreign_net_buy"] == date(2024, 1, 8)
+    assert starts["flow.pension_net_buy"] == date(2024, 1, 8)
+    assert starts["short.short_sale_volume"] == date(2024, 1, 8)
+    assert starts["credit.margin_balance"] == date(2024, 1, 3)
+    assert starts["wise.consensus_op"] == date(2023, 12, 28)
+
+
+def test_every_field_falls_in_one_plain_named_group(adapter: EquityDuckdbAdapter) -> None:
+    """필드 고르기 화면의 묶음(N-102). id 앞머리로 가르고, WISE 재무비율만 재무로 옮긴다."""
+    groups = {p.field_id: p.group for p in adapter.list_fields()}
+    assert set(groups.values()) == {"가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건"}
+    assert groups["price.adj_close"] == "가격"
+    assert groups["financial.shares_issued"] == "재무"
+    assert groups["wise.consensus_op"] == "컨센서스"
+    assert groups["wise.per"] == groups["wise.dividend_yield"] == "재무"
+    assert groups["short.borrowed_quantity"] == "공매도"
+    assert groups["event.dividend_payout"] == "사건"
+
+
+def test_coverage_reads_each_source_with_one_query(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """채움 비율 · 시작일은 필드마다가 아니라 원천마다 한 번 묻는다(N-102).
+
+    매크로 계열처럼 한 원천에 필드가 수십 개 붙으면 필드마다 묻는 질의가 목록 응답을 늦춘다.
+    원천 질의 말고 유니버스 분모 질의 셋(격자 행 · 종목 · 법인)이 더 있다.
+    """
+    adapter = EquityDuckdbAdapter(root)
+    statements: list[str] = []
+    connect = adapter._connect  # pyright: ignore[reportPrivateUsage]  # reason: 원천 질의 수를 센다
+
+    class Counting:
+        def __init__(self, con: DuckDBPyConnection) -> None:
+            self._con = con
+
+        def execute(self, sql: str) -> DuckDBPyConnection:
+            statements.append(sql)
+            return self._con.execute(sql)
+
+        def close(self) -> None:
+            self._con.close()
+
+    monkeypatch.setattr(adapter, "_connect", lambda sources: Counting(connect(sources)))
+    served = {p.field_id for p in adapter.list_fields()}
+    sources = {spec.source for spec in FIELD_SPECS if spec.field_id in served}
+    assert len(statements) == len(sources) + 3
 
 
 def test_declarations_their_query_does_not_read_are_rejected() -> None:

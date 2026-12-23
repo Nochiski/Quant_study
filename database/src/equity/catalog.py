@@ -36,6 +36,7 @@ from .model import record_basis
 
 CATALOG_NAME = "equity.duckdb"
 META_NAME = "_catalog_meta.json"
+BROKEN = "broken: "                      # `macros_skipped` 까닭 앞머리 — 표는 있는데 뷰를 못 만들었다(`views.ISOLATED`)
 ASOF_DIR = "_asof"
 ASOF_KEEP = 3
 # duckdb 기본값은 코어 수(서버 4) 스레드 · RAM 80% 다. 표 빌드는 `equity_rebuild_all.sh:47` 이
@@ -123,20 +124,29 @@ def _creation_order(macros: dict[str, str]) -> list[str]:
     return done
 
 
-def build_catalog_file(path: Path, macros: dict[str, str]) -> None:
-    """매크로만 담은 duckdb 파일을 `path` 에 만든다(있으면 지우고)."""
+def build_catalog_file(path: Path, macros: dict[str, str]) -> dict[str, str]:
+    """매크로만 담은 duckdb 파일을 `path` 에 만든다(있으면 지우고). 만들지 못해 뺀 `views.ISOLATED` 매크로와 까닭을
+    돌려준다 — 그 밖의 매크로가 깨지면 예외가 그대로 오른다."""
     bad = sorted(n for n in macros if not _MACRO_NAME_RE.match(n))
     if bad:
         raise ValueError(f"invalid macro name(s): got={bad} "
                          f"expected=<identifier>[(<args>)] path={path}")
     if path.exists():
         path.unlink()
+    broken: dict[str, str] = {}
     con = connect(path)
     try:
         for name in _creation_order(macros):
-            con.execute(f"CREATE OR REPLACE MACRO {name} AS TABLE {macros[name]}")
+            try:
+                con.execute(f"CREATE OR REPLACE MACRO {name} AS TABLE {macros[name]}")
+            except duckdb.Error as e:
+                base = name.split("(", 1)[0]
+                if base not in views.ISOLATED:
+                    raise
+                broken[base] = BROKEN + str(e).splitlines()[0]
     finally:
         con.close()
+    return broken
 
 
 def _now() -> str:
@@ -174,8 +184,12 @@ def write_catalog(equity_root: Path, macros: dict[str, str]) -> Path:
     """매크로만 담은 `equity.duckdb` 를 임시 파일에 만들고 `os.replace` 로 교체한다(게이트 없음)."""
     equity_root.mkdir(parents=True, exist_ok=True)
     tmp = equity_root / f".{CATALOG_NAME}.{os.getpid()}.tmp"
-    build_catalog_file(tmp, macros)
-    return _commit(equity_root, tmp, macros, [], {}, {})
+    broken = build_catalog_file(tmp, macros)
+    return _commit(equity_root, tmp, _without(macros, broken), [], {}, broken)
+
+
+def _without(macros: dict[str, str], broken: dict[str, str]) -> dict[str, str]:
+    return {sig: body for sig, body in macros.items() if sig.split("(", 1)[0] not in broken}
 
 
 # ── 카탈로그 단계 게이트 ─────────────────────────────────────────────────────
@@ -498,7 +512,8 @@ def publish(equity_root: Path, baseline: Baseline, *, keep: int = ASOF_KEEP,
     work = equity_root / "_tmp" / f"catalog_{sid}"
     if work.exists():
         shutil.rmtree(work)
-    build_catalog_file(tmp, macros)
+    broken = build_catalog_file(tmp, macros)
+    macros, skipped = _without(macros, broken), {**skipped, **broken}
     try:
         eg11, written = eg11_determinism(tmp, macros, sample, work)
         eg5c = eg5c_asof_invariance(equity_root, written, sample, rebase_asof)
@@ -525,7 +540,7 @@ def publish(equity_root: Path, baseline: Baseline, *, keep: int = ASOF_KEEP,
     return CatalogResult(True, path, sid, builds, macros, skipped, results, asof, None)
 
 
-__all__ = ["ASOF_APPROVALS", "ASOF_DIR", "ASOF_KEEP", "ASOF_VIEWS", "CATALOG_NAME",
+__all__ = ["ASOF_APPROVALS", "ASOF_DIR", "ASOF_KEEP", "ASOF_VIEWS", "BROKEN", "CATALOG_NAME",
            "META_NAME", "CatalogResult", "build_catalog_file", "publish",
            "record_rebase_approval", "sample_sql", "snapshot_id", "table_bases", "table_builds",
            "write_catalog"]

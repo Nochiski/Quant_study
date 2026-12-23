@@ -5,7 +5,8 @@ S06 이 내는 4개: `v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_firm_mktcap`
 `v_fin_latest` + #249 1개: `v_credit_balance`(무상증자 척도 창을 가린 신용잔고) + #220·#369 2개:
 `v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가) + N-93 2개:
 `v_holder_annual` · `v_dividend_annual`(사업보고서 표의 그날 최근 보고서 한 줄) + N-94 2개:
-`v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감). 본문은 하나의
+`v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감) + N-101 1개:
+`v_macro_series`(매크로 계열을 모든 종목에 붙인 격자). 본문은 하나의
 템플릿이고 읽는 자리(`{price_daily}` 등)만 두 방식으로 채운다 —
   카탈로그: `render_macros(equity_root)` 가 커밋된 테이블의 MANIFEST 파티션 경로(**절대경로**,
             P1c)를 `read_parquet([...])` 로 넣어 `catalog.write_catalog` 에 준다.
@@ -62,7 +63,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import inputs
+from . import inputs, rules_s28
 
 # 행 표식 통과 (규칙 e1.15.0 · 결정 V2-2):
 #   가격 행을 싣는 두 뷰(`v_adj_price`·`v_adj_price_fwd`)가 `price_daily` 의 `basis` 와
@@ -106,6 +107,7 @@ SIGNATURES: dict[str, str] = {
     "v_dividend_annual": "v_dividend_annual(as_of)",                # N-93 사업보고서 배당 법인 줄
     "v_shares_annual": "v_shares_annual(as_of)",                    # N-94 사업보고서 주식 총수
     "v_treasury_annual": "v_treasury_annual(as_of)",                # N-94 사업보고서 자사주 증감
+    "v_macro_series": "v_macro_series(as_of)",                      # N-101 매크로 계열
 }
 MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_cum_adj": ("price_daily", "adj_factor", "trading_calendar"),
@@ -124,7 +126,11 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_dividend_annual": ("dividend_event", "corp_ticker", "price_daily"),
     "v_shares_annual": ("shares_outstanding", "corp_ticker", "price_daily"),
     "v_treasury_annual": ("treasury_stock", "shares_outstanding", "corp_ticker", "price_daily"),
+    "v_macro_series": ("macro_series", "trading_calendar", "universe_daily"),
 }
+# 만들지 못해도 카탈로그를 세우는 매크로(N-101) — 그 매크로만 빠지고 `macros_skipped` 에 까닭이 남는다. 연구 체인 밖에서 짓는
+# 표를 읽는 뷰만 여기 둔다. 나머지 뷰는 지금처럼 하나라도 깨지면 카탈로그를 교체하지 않는다.
+ISOLATED: tuple[str, ...] = ("v_macro_series",)
 # 매크로가 다른 매크로를 부르는 경우 — 같은 카탈로그(또는 같은 세션)에 함께 있어야 한다.
 MACRO_DEPENDS: dict[str, tuple[str, ...]] = {
     "v_adj_price": ("v_cum_adj",), "v_adj_volume": ("v_cum_adj",)}
@@ -579,6 +585,37 @@ SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
        total_blank_reason
 FROM j
 WHERE available_date <= as_of
+"""
+
+# 매크로 계열(N-101) — 그날까지 공개된 값을 (날짜 × 종목) 격자의 모든 종목에 똑같이 붙인다. 열은 `rules_s28.OPEN_SERIES` 뿐이라
+# 막은 계열은 여기서 읽을 수 없다. 공개된 것 가운데 **가장 늦은 기간**을 먼저 고르고 같은 기간 안에서 나중 판본을 고른다 —
+# 공개일 순서만 보면 석 달 전 값의 수정본이 이번 달 값 자리에 들어간다. 그 값의 공개일에서 `STALE_DAYS` 가 지나면 빈 값이다.
+# 그날 장에서 못 쓰는 하루(`Rule.lag_sessions`)는 여기서 더하지 않는다 — 다른 격자처럼 읽는 쪽이 세션 랙으로 더한다.
+_MACRO_SERIES = f"""
+WITH ev AS (
+    SELECT series_id, freq, date, available_date, value FROM {{macro_series}}
+    QUALIFY row_number() OVER (PARTITION BY series_id, available_date ORDER BY date DESC) = 1
+),
+cur AS (
+    SELECT * FROM ev QUALIFY date = max(date) OVER (PARTITION BY series_id ORDER BY available_date)
+),
+cell AS (
+    SELECT c.date, s.series_id FROM {{trading_calendar}} c
+    CROSS JOIN (VALUES {", ".join(f"('{s.series_id}')" for s in rules_s28.OPEN_SERIES)}) s(series_id)
+    WHERE c.date <= as_of
+),
+wide AS (
+    SELECT cell.date,
+           {", ".join(f"max(cur.value) FILTER (WHERE cur.series_id = '{s.series_id}') AS {s.series_id}"
+                      for s in rules_s28.OPEN_SERIES)}
+    FROM cell ASOF JOIN cur ON cur.series_id = cell.series_id AND cell.date >= cur.available_date
+    WHERE cell.date - cur.available_date
+          <= CASE cur.freq {" ".join(f"WHEN '{f}' THEN {d}" for f, d in rules_s28.STALE_DAYS.items())} END
+    GROUP BY cell.date
+)
+SELECT u.ticker, u.date, u.date AS available_date, wide.* EXCLUDE (date)
+FROM {{universe_daily}} u LEFT JOIN wide ON wide.date = u.date
+WHERE u.date <= as_of
 """
 
 TEMPLATES: dict[str, str] = {
@@ -1037,6 +1074,7 @@ WHERE a.date <= as_of
     "v_dividend_annual": _DIVIDEND_ANNUAL,
     "v_shares_annual": _SHARES_ANNUAL,
     "v_treasury_annual": _TREASURY_ANNUAL,
+    "v_macro_series": _MACRO_SERIES,
 }
 
 
@@ -1117,7 +1155,7 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 
 __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
-           "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
+           "FIN_LAG_SESSIONS", "ISOLATED", "MACRO_DEPENDS",
            "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
            "QUARTER_GAP_MAX_DAYS",
            "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES", "TTM_SPAN_MAX_DAYS",

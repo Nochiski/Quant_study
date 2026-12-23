@@ -1,0 +1,15 @@
+[
+ {"id": "FX-28-001", "key": {"series_id": "vkospi", "date": "2025-01-02", "available_date": "2025-01-03"}, "column": "available_date", "expect": "2025-01-03", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "K 기간 끝 +1 — 거래소 파생은 다음 날 08:00 공표"},
+ {"id": "FX-28-002", "key": {"series_id": "k200_basis_pct", "date": "2025-01-03", "available_date": "2025-01-04"}, "column": "available_date", "expect": "2025-01-04", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "K 금요일 자료는 토요일에 공개된 것으로 적고 월요일 장부터 쓴다"},
+ {"id": "FX-28-003", "key": {"series_id": "ktb3y", "date": "2026-11-06", "available_date": "2026-11-06"}, "column": "available_date", "expect": "2026-11-06", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "B 한국은행 일별은 그날 17시대(그날 장에는 못 쓴다 = 랙 1)"},
+ {"id": "FX-28-004", "key": {"series_id": "bok_base_rate", "date": "2026-11-06", "available_date": "2026-11-06"}, "column": "available_date", "expect": "2026-11-06", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "B 기준금리"},
+ {"id": "FX-28-005", "key": {"series_id": "spx", "date": "2026-11-06", "available_date": "2026-11-07"}, "column": "available_date", "expect": "2026-11-07", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "U 금요일 밤 미국 장은 한국 토요일 아침에 끝난다"},
+ {"id": "FX-28-006", "key": {"series_id": "us10y", "date": "2026-11-06", "available_date": "2026-11-07"}, "column": "available_date", "expect": "2026-11-07", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "U 미국 국채"},
+ {"id": "FX-28-007", "key": {"series_id": "nikkei", "date": "2026-11-06", "available_date": "2026-11-06"}, "column": "available_date", "expect": "2026-11-06", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "A 아시아는 그날 저녁"},
+ {"id": "FX-28-008", "key": {"series_id": "wti", "date": "2026-11-06", "available_date": "2026-11-07"}, "column": "available_date", "expect": "2026-11-07", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "C 원자재는 다음 날(랙 1 을 더한다)"},
+ {"id": "FX-28-009", "key": {"series_id": "cpi", "date": "2026-09-30", "available_date": "2026-10-10"}, "column": "available_date", "expect": "2026-10-10", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "M(10) 9월 소비자물가"},
+ {"id": "FX-28-010", "key": {"series_id": "kr_term_10y3y", "date": "2026-11-06", "available_date": "2026-11-06"}, "column": "available_date", "expect": "2026-11-06", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "금리 차는 두 계열이 다 나온 날"},
+ {"id": "FX-28-011", "key": {"series_id": "us_term_10y1y", "date": "2026-11-06", "available_date": "2026-11-07"}, "column": "available_date", "expect": "2026-11-07", "source": "hand — 계획 2절 공개 규칙표를 손으로 셈", "note": "금리 차(미국)"},
+ {"id": "FX-28-012", "key": {"series_id": "cpi", "date": "2026-09-30", "available_date": "2026-10-10"}, "column": "value_basis", "expect": "revised_history", "source": "hand — 과거를 한꺼번에 받은 월 통계는 나중에 고쳐진 값이다(계획 2절)", "note": ""},
+ {"id": "FX-28-013", "key": {"series_id": "ktb3y", "date": "2026-11-06", "available_date": "2026-11-06"}, "column": "unit", "expect": "%", "source": "hand — 선언 단위(원천의 '연%' 를 % 로 부른다)", "note": ""}
+]

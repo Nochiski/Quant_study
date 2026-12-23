@@ -1,7 +1,7 @@
 """stage 매크로 6표 — 별도 원장 `macro.db`(N-78)를 받은 그대로 옮긴다(N-100).
 
 원장은 수집기 실물 함수(`macro.store`)로 만든다 — 스키마를 손으로 베끼지 않는다. 값 · 상품 이름은 지어낸 것이다
-(`macro_fake` 머리말). 코스닥150 위클리 옵션 이름만 실제다 — 세션을 못 가리는 상품을 규칙이 이름으로 알아본다.
+(`macro_fake` 머리말). 코스닥150 위클리 · 미국달러 옵션 이름만 실제다 — 이름 끝에 세션 표시가 없는 상품을 규칙이 이름으로 알아본다.
 """
 from __future__ import annotations
 
@@ -183,6 +183,21 @@ def test_options_take_the_session_from_the_name_and_never_guess(ledger: Ledger, 
 def test_options_stop_when_a_name_loses_its_session_mark(ledger: Ledger, tmp_path: Path, product: str) -> None:
     rows = _opt_rows()
     ledger.krx(krx_drv.OPT, [{**rows[0], "PROD_NM": product, "ISU_NM": "가짜지수 C 202612   650.0"}, *rows[1:]])
+    assert "session_unknown_violations" in _failed(ledger.build(OPT, tmp_path))["G3"]
+
+
+def _dollar(row: Row, day: str) -> Row:
+    return {**row, "BAS_DD": day, "PROD_NM": "미국달러 옵션", "ISU_NM": "미국달러 C 202107 1,234.5"}
+
+
+def test_dollar_options_from_before_the_night_market_are_day_rows(ledger: Ledger, tmp_path: Path) -> None:
+    """2021-06 까지 있던 상품이라 야간 옵션이 없던 때다 — 표시가 없어도 짐작이 아니다. 못 가린다고 하면 과거 전체가 서지 않는다."""
+    ledger.krx(krx_drv.OPT, [_dollar(_opt_rows()[0], "20210618")], day="20210618")
+    assert _rows(ledger.build(OPT, tmp_path), "SELECT session FROM t") == [("day",)]
+
+
+def test_dollar_options_listed_again_with_a_night_market_are_not_guessed(ledger: Ledger, tmp_path: Path) -> None:
+    ledger.krx(krx_drv.OPT, [_dollar(_opt_rows()[0], "20250610")], day="20250610")
     assert "session_unknown_violations" in _failed(ledger.build(OPT, tmp_path))["G3"]
 
 

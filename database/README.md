@@ -336,6 +336,18 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
   이른 것이다. 뒤쪽이면 `--from` 을 자료가 시작하는 날로 준다.
 - KIS 값은 KIS 고객 이용약관 제5조 ③ 때문에 발송물 · 공유물에 싣지 않는다.
 
+### 매크로 stage 빌드 — `scripts/macro_stage.sh` (N-100 · 크론 등록 전)
+
+`macro.db` 를 stage 6표(`stg_macro_*`)로 옮긴다. 인자는 없고, 저녁 매크로 수집이 끝난 뒤 혼자 돈다. 표 규칙은 `src/stage/rules_macro.py`,
+표 설명은 `docs/STAGE_HANDOFF.md` §3. 연구 체인(`run_stage_all.sh`)은 이 표들을 짓지 않고 원장도 연구 스냅샷에 넣지 않는다 —
+`macro.db` 가 없거나 깨져도 아침 확정판에 영향이 없다.
+
+- 산출: `data/macro_db/stage/<표>/`(판본 3개 보관) · `data/macro_db/snapshots/`(한 세트만 남긴다).
+- 시간: 17:00~17:50 KST 밖이면 건너뛰고(rc 3), 17:50 이 되면 도는 단계를 끊는다. 빌드 락은 기다리지 않는다 — 쥐여 있으면 건너뛴다(rc 3).
+- 실패: 한 표가 실패하면 그 표만 앞 판본이 남고 나머지는 짓는다(rc 1). 건너뜀 · 실패 · 버린 행은 warn 한 건이다(crit 없음 — N-73).
+- warn '일부 못 지음'에 `stg_macro_ecos` 가 있으면 로그의 `unit_samples` 를 먼저 본다. 새 계열이거나 원천이 단위를 바꾼 것이다 — 응답의
+  단위를 확인하고 `rules_macro.ECOS_UNITS` 를 고친다.
+
 ### WISE 같은 날 재실행 — `src/backfill_wise.py` (A-03 · 10-07, 06:00 체인으로 N-53 · 10-16)
 
 06:00 원장 체인의 WISE 갈래가 끊겼거나(체인 crit `wise(rc=…)`), 호출 일부가 실패해 다음 날 08:10 `wise.*` 건전성이 FAIL 할 날이면 그날 안에 수집기만 다시 돌린다. 건전성은 그날 런을 모두 합쳐 본다. 실패한 호출을 같은 날 뒤 런이 ok 로 다시 받았으면 회복으로 친다(`backfill_wise.last_call_status`).

@@ -16,6 +16,7 @@ from stage import (
     rules_kis,
     rules_kiwoom,
     rules_krx,
+    rules_macro,
     rules_wise,
     snapshot,
     rules_wics,
@@ -158,7 +159,7 @@ def test_g7_default_threshold_fails_on_isolated_cells(tmp_path: Path) -> None:
 
 def test_registry_assembles_per_source_modules() -> None:
     mods = (rules_krx, rules_kiwoom, rules_kis, rules_dart, rules_dart_events, rules_wise,
-            rules_doc, rules_wics)
+            rules_doc, rules_wics, rules_macro)
     names = {t.name for mod in mods for t in mod.TABLES}
     assert set(rules.RULES) == names
     assert rules_krx.TABLES[0].name == "stg_price_daily"
@@ -170,4 +171,4 @@ def test_registry_assembles_per_source_modules() -> None:
     assert {t.name for t in rules_dart.TABLES} >= {"stg_rcept_dt_map", "stg_fin"}
     assert {t.name for t in rules_kis.TABLES} >= {"stg_flow_split_daily", "stg_credit_daily"}
     assert rules_wise.TABLES[0].name == "stg_consensus_monthly"
-    assert model.RULES_VERSION == "2.12.0"
+    assert model.RULES_VERSION == "2.13.0"

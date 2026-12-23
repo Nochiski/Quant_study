@@ -256,6 +256,35 @@ def field_group(field_id: str) -> str:
 
 
 @dataclass(frozen=True)
+class MacroSeries:
+    """화면에 여는 매크로 계열 하나(N-111). 정본은 원장 `rules_s28.OPEN_SERIES` 이고 이 값은 그
+    생성물(`_macro_series.py`)로만 만든다.
+
+    `available_date` 는 기간 끝에서 `offset_days` 달력일 뒤의 공개된 한국 날짜이고, 그날 장에서 못
+    쓰는 만큼 `lag_sessions` 세션을 더 물린다.
+    """
+
+    series_id: str
+    name: str
+    unit: str | None  # None = 원천 응답 단위 그대로
+    freq: str  # D · M · Q
+    offset_days: int
+    lag_sessions: int
+    source: str
+    jump: str | None
+
+    @property
+    def field_id(self) -> str:
+        return f"macro.{self.series_id}"
+
+    @property
+    def pairing_sessions(self) -> int:
+        """이 일별 계열의 값이 신호일 몇 세션 전 시장의 값인가 — 종목 수익률을 이만큼 물려야 같은
+        날끼리 짝이 된다(짝 맞추기). 공개일까지의 달력일은 다음 거래일 하나로 센다."""
+        return self.offset_days + self.lag_sessions
+
+
+@dataclass(frozen=True)
 class UniverseHistoryQuery:
     venue: str
     start: date

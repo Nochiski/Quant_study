@@ -78,6 +78,7 @@ from strategy_workbench.bootstrap.facade.http import build_http_app
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
 from strategy_workbench.domain.backtest.facade.runs import WarningSeverity
 from strategy_workbench.domain.equity.facade.research_data import (
+    OPEN_MACRO_SERIES,
     SNAPSHOT_CONTRACT_SEPARATOR,
     CellKind,
     DataLoadStatus,
@@ -135,6 +136,8 @@ START, END = date(2024, 1, 8), date(2024, 1, 12)
 PRICE_FIELDS = ("price.close", "price.adj_close", "price.market_cap")
 # 손 픽스처가 원천을 다 갖췄을 때 어댑터가 내는 field_id.
 # 원장 선언과 지원·미지원의 전체 대조는 필드 계약 테스트가 소유한다.
+# 매크로 계열(N-111) — 랙의 정본이 `dataset_profile` 이 아니라 원장 계열 선언이다
+MACRO_FIELDS = tuple(series.field_id for series in OPEN_MACRO_SERIES)
 ALL_FIELDS = (
     "price.close",
     "price.open",
@@ -444,7 +447,7 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     adapter: EquityDuckdbAdapter,
 ) -> None:
     profiles = {p.field_id: p for p in adapter.list_fields()}
-    assert set(profiles) == set(ALL_FIELDS)
+    assert set(profiles) == {*ALL_FIELDS, *MACRO_FIELDS}
     # 랙의 정본은 `dataset_profile` 이다 — 어댑터 상수가 아니라 대장 값이 나와야 한다.
     assert {f: profiles[f].recommended_lag_sessions for f in ALL_FIELDS} == {
         f: (0 if f in WB_PROFILE_LAG_ZERO else 3 if f in WB_PROFILE_LAG_THREE else 1)
@@ -490,9 +493,20 @@ def test_grid_field_starts_on_its_first_value_not_the_calendar_start(root: Path)
 
 
 def test_every_field_falls_in_one_plain_named_group(adapter: EquityDuckdbAdapter) -> None:
-    """필드 고르기 화면의 묶음(N-102). id 앞머리로 가르고, WISE 재무비율만 재무로 옮긴다."""
+    """필드 고르기 화면의 묶음(N-102). id 앞머리로 가르고, WISE 재무비율만 재무로 옮긴다. 매크로
+    계열은 앞머리 하나라 계열 선언으로 여섯 묶음에 나눈다(N-111)."""
     groups = {p.field_id: p.group for p in adapter.list_fields()}
-    assert set(groups.values()) == {"가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건"}
+    assert set(groups.values()) == {
+        "가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건",
+        *(
+            f"매크로 · {name}"
+            for name in ("금리", "환율", "해외 지수", "원자재", "파생", "물가와 경기")
+        ),
+    }
+    assert groups["macro.vkospi"] == "매크로 · 파생"
+    assert groups["macro.usdkrw_close"] == "매크로 · 환율"
+    assert groups["macro.kr_term_10y3y"] == "매크로 · 금리"
+    assert groups["macro.cpi"] == "매크로 · 물가와 경기"
     assert groups["price.adj_close"] == "가격"
     assert groups["financial.shares_issued"] == "재무"
     assert groups["wise.consensus_op"] == "컨센서스"
@@ -528,6 +542,65 @@ def test_coverage_reads_each_source_with_one_query(
     served = {p.field_id for p in adapter.list_fields()}
     sources = {spec.source for spec in FIELD_SPECS if spec.field_id in served}
     assert len(statements) == len(sources) + 3
+
+
+def test_macro_fields_read_the_ledger_view_with_the_series_lag(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """매크로 계열(N-111)은 원장 뷰의 열을 읽고, 랙은 원장 계열 선언의 세션 랙이다.
+
+    손 픽스처: 거래소 파생 vkospi 는 다음 날 공개(랙 0), 한국은행 ktb3y 는 그날 공개(랙 1), 월 통계
+    cpi 는 기간 끝 + 10일 공개(랙 1). 대장(`dataset_profile`)에 오르지 않는 원천이라 폴백 표시가
+    없다.
+    """
+    profiles = {p.field_id: p for p in adapter.list_fields()}
+    macro = {field_id for field_id in profiles if field_id.startswith("macro.")}
+    assert len(macro) == 60
+    vkospi, ktb3y, cpi = (profiles[f"macro.{name}"] for name in ("vkospi", "ktb3y", "cpi"))
+    assert (vkospi.recommended_lag_sessions, ktb3y.recommended_lag_sessions) == (0, 1)
+    assert cpi.recommended_lag_sessions == 1
+    assert not any("fallback" in profiles[f].available_date_basis for f in macro)
+    assert "나중에 고쳐진 지금 값" in cpi.label and "나중에 고쳐진 지금 값" in cpi.description
+    assert "1세션 물려야" in vkospi.description
+    # 시작일은 값이 처음 보이는 격자 날이다 — vkospi 의 첫 값(1/2)은 다음 날 공개된다
+    assert vkospi.coverage.starts_on == date(2024, 1, 3)
+    assert ktb3y.coverage.starts_on == WB_SESSIONS[4]
+    assert profiles["macro.spx"].coverage.estimated_coverage_pct == 0.0  # 표에 행이 없는 계열
+
+    panel = adapter.load_panel(
+        ResearchPanelQuery(
+            start=date(2024, 1, 8),
+            end=date(2024, 1, 8),
+            security_ids=("005930:1",),
+            field_ids=("macro.vkospi", "macro.ktb3y", "macro.cpi"),
+        )
+    )
+    assert panel.ok
+    cells = {cell.field_id: cell.value for cell in panel.cells}
+    # 1/8: vkospi 는 1/8 에 공개된 1/5 값, ktb3y 는 1세션 전(1/5) 공개 값,
+    # cpi 는 12-10 공개된 11월 값
+    assert cells == {
+        "macro.vkospi": pytest.approx(15.5),
+        "macro.ktb3y": pytest.approx(3.23),
+        "macro.cpi": pytest.approx(112.0),
+    }
+
+
+def test_root_without_macro_table_lists_every_other_field_unchanged(
+    tmp_path: Path, root: Path
+) -> None:
+    """실제 원장 사본에는 아직 매크로 표가 없다(N-111). 그 판에서도 목록이 서고 매크로 필드만
+    빠진다.
+
+    매크로를 뺀 필드의 프로필(랙 · 시작일 · 채움 비율)은 매크로 표가 있는 판과 같다.
+    """
+    bare = EquityDuckdbAdapter(build_workbench_root(tmp_path / "equity", macro=False))
+    full = {p.field_id: p for p in EquityDuckdbAdapter(root).list_fields()}
+    listed = {p.field_id: p for p in bare.list_fields()}
+
+    assert set(listed) == {f for f in full if not f.startswith("macro.")}
+    assert all(listed[f] == full[f] for f in listed)
+    assert set(bare.unavailable_factor_fields()) >= {f for f in full if f.startswith("macro.")}
 
 
 def test_declarations_their_query_does_not_read_are_rejected() -> None:
@@ -1724,7 +1797,11 @@ def test_lag_falls_back_to_source_constants_and_says_so_when_the_profile_is_abse
     (TECH_DEBT §4). 그래서 값이 갈리는 것보다 갈렸다는 표시가 중요하다.
     """
     root = build_workbench_root(tmp_path / "equity", profile=False)
-    profiles = {p.field_id: p for p in EquityDuckdbAdapter(root).list_fields()}
+    profiles = {
+        p.field_id: p
+        for p in EquityDuckdbAdapter(root).list_fields()
+        if p.field_id not in MACRO_FIELDS
+    }
     # 폴백 값도 원장 선언과 같다 — 표가 없다고 원장보다 짧게 읽지 않는다(이슈 #246). 원장과의
     # 대조는 `tests/contract/test_equity_fallback_lag.py` 가 한다.
     fixture_lags = {field_id: lag for field_id, lag, _ in WB_PROFILE_ROWS}
@@ -2208,8 +2285,8 @@ def test_container_boots_with_the_duckdb_adapter(root: Path, tmp_path: Path) -> 
     catalog = container.equity_workspace.catalog()
     assert catalog.snapshot.schema_version == "equity-v1.2"
     # 카탈로그는 페이지 단위라 한 쪽에 다 담기지 않는다 — 총 개수와 첫 쪽의 소속만 본다
-    assert catalog.total == len(ALL_FIELDS)
-    assert {p.field_id for p in catalog.fields} <= set(ALL_FIELDS)
+    assert catalog.total == len(ALL_FIELDS) + len(MACRO_FIELDS)
+    assert {p.field_id for p in catalog.fields} <= {*ALL_FIELDS, *MACRO_FIELDS}
     assert "fin_std" in catalog.facets.dataset_ids
 
 

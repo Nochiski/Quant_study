@@ -272,7 +272,14 @@ _CONTEXT_FREQUENCIES = {
 }
 
 
-@pytest.mark.parametrize("field_id", sorted(FIELD_BY_ID))
+# 원장 `dataset_profile` 이 정본인 필드. 매크로 계열(N-111)은 원장 계열 선언이 정본이라
+# `tests/contract/test_macro_series_parity.py` 가 대조한다.
+_PROFILED_FIELD_IDS = sorted(
+    field_id for field_id, spec in FIELD_BY_ID.items() if SOURCE_BY_NAME[spec.source].profiled
+)
+
+
+@pytest.mark.parametrize("field_id", _PROFILED_FIELD_IDS)
 def test_지원_필드의_단위가_원장_척도와_같다(field_id: str) -> None:
     _, ledger = _ledger_fields()[field_id]
     expected = _LEDGER_UNITS.get(ledger.unit, _CONTEXT_UNITS.get((field_id, ledger.unit)))
@@ -283,7 +290,7 @@ def test_지원_필드의_단위가_원장_척도와_같다(field_id: str) -> No
     )
 
 
-@pytest.mark.parametrize("field_id", sorted(FIELD_BY_ID))
+@pytest.mark.parametrize("field_id", _PROFILED_FIELD_IDS)
 def test_지원_필드의_빈도가_원장_원천의_주기와_같다(field_id: str) -> None:
     table, ledger = _ledger_fields()[field_id]
     expected = _LEDGER_FREQUENCIES.get(
@@ -445,7 +452,7 @@ def test_corp_event_를_거르는_유형은_원장이_싣는_사건_유형이다
     )
 
 
-@pytest.mark.parametrize("field_id", sorted(FIELD_BY_ID))
+@pytest.mark.parametrize("field_id", _PROFILED_FIELD_IDS)
 def test_duckdb_선언표의_값_타입이_원장_선언과_같다(field_id: str) -> None:
     """`FIELD_SPECS` 는 원장 스키마를 옮긴 표다. 값 타입이 원장 `dataset_profile` 과 같아야 한다."""
     ledger = _ledger_profiles().get(field_id)

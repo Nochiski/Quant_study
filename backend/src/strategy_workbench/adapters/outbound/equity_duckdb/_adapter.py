@@ -798,7 +798,11 @@ class EquityDuckdbAdapter:
         폴백 상수는 원장 선언과 같게 맞췄지만, 원장 선언이 바뀌면 이 루트에서만 조용히 어긋난다.
         근거 문자열의 `fallback` 표시만으로는 아무도 보지 않으므로 운영 로그에 남긴다.
         """
-        fallback = sorted(field_id for field_id in self._fields if not self._profile.get(field_id))
+        fallback = sorted(
+            field_id
+            for field_id, spec in self._fields.items()
+            if SOURCE_BY_NAME[spec.source].profiled and not self._profile.get(field_id)
+        )
         if not fallback:
             return
         rest = len(fallback) - 10
@@ -815,13 +819,16 @@ class EquityDuckdbAdapter:
         """field_id 의 (랙, 근거). 대장에 있으면 대장, 없으면 필드·원천 상수 폴백.
 
         폴백 상수는 원장 선언과 같은 값이다(이슈 #246). 한 원천 안에서 랙이 갈리는 필드는
-        `FieldSpec.lag_sessions` 가 원천 값을 덮는다.
+        `FieldSpec.lag_sessions` 가 원천 값을 덮는다. 대장에 오르지 않는 원천(`profiled` 거짓,
+        매크로 계열)은 필드 선언이 원장 계열 선언의 생성물이라 폴백이 아니라 정본이다.
         """
+        spec = self._fields[field_id]
+        source = SOURCE_BY_NAME[spec.source]
+        if not source.profiled and spec.lag_sessions is not None:
+            return spec.lag_sessions, spec.lag_basis or source.lag_basis
         entry = self._profile.get(field_id)
         if entry is not None:
             return entry
-        spec = self._fields[field_id]
-        source = SOURCE_BY_NAME[spec.source]
         if spec.lag_sessions is not None:
             basis = spec.lag_basis or source.lag_basis
             return spec.lag_sessions, f"{basis} (fallback: no {PROFILE_TABLE} row)"

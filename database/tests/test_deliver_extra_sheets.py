@@ -14,7 +14,7 @@ import logging
 import re
 import shutil
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -97,11 +97,12 @@ S, F, DT, B = pa.string(), pa.float64(), pa.date32(), pa.bool_()
 
 def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
                  flow_partial: bool = False, holder_last: date | None = None,
-                 saturday_fetch: bool = False, index_last: date | None = None) -> None:
+                 saturday_fetch: bool = False, index_last: date | None = None,
+                 volumes: Mapping[tuple[str, date], float | None] | None = None) -> None:
     """합성 equity. flow_last = 키움 수급 마지막 날(지수보다 늦게 끝나게), flow_partial = 마지막 날
     수급이 한 종목뿐(일부 수집), holder_last = 지분 보고 마지막 날, saturday_fetch = 토요일 의견 수집,
     index_last = KRX 지수만 `last` 보다 늦게 끝나게(D+1 아침 체인 뒤 생성 — 지수는 current 판,
-    나머지는 fi 판에 고정된 하루 늦은 판)."""
+    나머지는 fi 판에 고정된 하루 늦은 판), volumes = (종목, 날짜)별 거래량(없으면 1,000주)."""
     days = [x for x in DAYS if x <= last]
     idx_rows, price, uni, flow, short, credit = [], [], [], [], [], []
     for i, dd in enumerate(x for x in DAYS if x <= max(last, index_last or last)):
@@ -114,7 +115,7 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
         for t, mkt in MARKET.items():
             c = close_of(t, i)
             price.append({"ticker": t, "date": dd, "open": c, "high": c, "low": c, "close": c,
-                          "volume_shr": 1000.0, "price_kind": "krx", "basis": "krx",
+                          "volume_shr": (volumes or {}).get((t, dd), 1000.0), "price_kind": "krx", "basis": "krx",
                           "corp_action_pending": False, "value_krw": 1e9, "mktcap_krw": 1e12})
             uni.append({"date": dd, "ticker": t, "sec_type": "common", "market": mkt})
             keep = ((flow_last is None or dd <= flow_last)
@@ -435,10 +436,25 @@ def test_market_index_breadth_and_investors(src: Sources, con) -> None:
     b = m.breadth[-1]
     assert b.day == D and len(m.breadth) == 20
     # 코스피: tick0 · tick25(수정종가) 오름, tick1 내림 / 코스닥: tick15 · 900001 오름, tick2 보합.
-    # 52주 신고가 = 오른 넷 + 보합(최고 = 최저), 신저가 = 내림 + 보합
+    # 52주 신고가 = 오른 넷 + 거래는 됐는데 가격만 그대로인 보합(최고 = 최저), 신저가 = 내림 + 보합
     assert (b.kospi, b.kosdaq, b.hi, b.lo) == ((2, 1, 0), (2, 0, 1), 5, 2)
     f = m.mkt_flow[("KOSPI", "1W")]
     assert (f["frgnr_invsr_krw"] or 0) + (f["natfor_krw"] or 0) == pytest.approx(3 * 5 * 11e8)
+
+
+def test_market_high_low_counts_only_stocks_traded_that_day(tmp_path: Path, con) -> None:
+    """거래가 멈춘 종목은 수정종가가 그대로라 최고이면서 최저다 — 거래량이 0 이거나 비어 있는 날은 52주
+    신고가 · 신저가에 세지 않는다. 멈춘 날의 가격도 이력 200거래일에는 들어가 다시 거래된 날은 센다."""
+    halt = DAYS[-150:-2]
+    eq = tmp_path / "equity"
+    build_equity(eq, volumes={**{(tick(2), x): 0.0 for x in halt}, (tick(2), D): 0.0,
+                              (tick(0), D): None})
+    m = sheet_market.load(con, Sources(eq, None, {}), D)
+    got = {b.day: (b.hi, b.lo) for b in m.breadth}
+    assert got[DAYS[-3]] == (4, 1)          # 보합 종목이 멈춘 날
+    assert got[DAYS[-2]] == (5, 2)          # 하루 다시 거래됨(가격은 그대로)
+    assert got[D] == (3, 1)                 # 다시 멈춤 + 오른 종목 하나는 거래량이 비어 있음
+    assert {(b.kospi, b.kosdaq) for b in m.breadth} == {((2, 1, 0), (2, 0, 1))}   # 등락 수는 그대로
 
 
 def test_market_sheet_layout(src: Sources, con) -> None:
@@ -494,8 +510,8 @@ def sheet_digest(ws) -> tuple[int, str]:
 # DAYS[-2]))으로 Market · Short 시트를 만들어 `sheet_digest` 로 잰 값. 정상 운영 날짜 정렬에서는 칸이 하나도
 # 바뀌지 않아야 한다. 의도한 표시 변경(문구 · 서식 · 열)을 넣으면 그 커밋에서 다시 잰다 — 이 테스트의 본문
 # 그대로 시트를 만들고 `print(sheet_digest(wb["Market"]), sheet_digest(wb["Short"]))` 값을 옮기고, 바뀐
-# 칸이 의도한 것뿐인지 옛 · 새 시트 칸 비교로 먼저 확인한다
-ALIGNED_MARKET = (1772, "9e0213b75f218f675233351c6e58455d3e2410fba82de61abb9664c95cbcf039")
+# 칸이 의도한 것뿐인지 옛 · 새 시트 칸 비교로 먼저 확인한다. Market 은 N-107(52주 메모 한 칸)에서 다시 쟀다
+ALIGNED_MARKET = (1772, "5ee9f5f2356f92ee9d0bbe12e5e17c089c7c7337e3a178fe938cb25929436bf9")
 ALIGNED_SHORT = (1841, "281a885c9dcb2a92fb00ebbd7ea5d99461a79db0b801e9ac4847621a7b041a7f")
 
 

@@ -319,6 +319,17 @@ const SessionHoldingsView = ({
                   })}
                 </dd>
               </div>
+              {holdings.totals.settled_count > 0 ? (
+                <div>
+                  <dt>{t("backtest.holdings.change.delisted")}</dt>
+                  <dd>
+                    {tFill("backtest.holdings.totals.count", {
+                      count: holdings.totals.settled_count,
+                      amount: holdingMoney(holdings.totals.settled_notional),
+                    })}
+                  </dd>
+                </div>
+              ) : null}
               <div>
                 <dt>{t("backtest.holdings.totals.fees")}</dt>
                 <dd>{holdingMoney(holdings.totals.fees)}</dd>

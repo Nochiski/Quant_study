@@ -8132,6 +8132,10 @@ export type SectorParentBody = {
  */
 export type SecurityFillRow = {
   /**
+   * Delisting
+   */
+  delisting: boolean;
+  /**
    * Fee
    */
   fee: number;
@@ -8458,6 +8462,14 @@ export type SessionTradeTotals = {
    * Sell Notional
    */
   sell_notional: number;
+  /**
+   * Settled Count
+   */
+  settled_count: number;
+  /**
+   * Settled Notional
+   */
+  settled_notional: number;
   /**
    * Taxes
    */

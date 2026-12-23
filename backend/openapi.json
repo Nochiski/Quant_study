@@ -13342,6 +13342,10 @@
       },
       "SecurityFillRow": {
         "properties": {
+          "delisting": {
+            "title": "Delisting",
+            "type": "boolean"
+          },
           "fee": {
             "title": "Fee",
             "type": "number"
@@ -13385,7 +13389,8 @@
           "price",
           "notional",
           "fee",
-          "sell_tax"
+          "sell_tax",
+          "delisting"
         ],
         "title": "SecurityFillRow",
         "type": "object"
@@ -13904,6 +13909,14 @@
             "title": "Sell Notional",
             "type": "number"
           },
+          "settled_count": {
+            "title": "Settled Count",
+            "type": "integer"
+          },
+          "settled_notional": {
+            "title": "Settled Notional",
+            "type": "number"
+          },
           "taxes": {
             "title": "Taxes",
             "type": "number"
@@ -13914,6 +13927,8 @@
           "buy_notional",
           "sell_count",
           "sell_notional",
+          "settled_count",
+          "settled_notional",
           "fees",
           "taxes",
           "realized_pnl"

@@ -79,6 +79,10 @@ class SessionTradeTotals:
     buy_notional: float
     sell_count: int
     sell_notional: float
+    # 상장폐지 정산(N-108). 시장에 낸 주문이 아니라 매수·매도에 넣지 않는다. 금액은 롱 정산과 숏
+    # 상환의 크기를 더한 값이다. 비용은 `fees`·`taxes` 에 함께 들어 있다.
+    settled_count: int
+    settled_notional: float
     fees: float
     # 그 세션 매도 거래세 비용 기록의 합. 지표 `total_taxes` 와 같은 원천이다.
     taxes: float
@@ -173,6 +177,7 @@ class SecurityFillRow:
     notional: float
     fee: float
     sell_tax: float | None
+    delisting: bool  # 상장폐지 정산. `side` 는 롱이면 sell, 숏 상환이면 buy 다.
 
 
 @dataclass(frozen=True)
@@ -415,8 +420,9 @@ def _session_holdings(ledger: _Ledger, session: date) -> SessionHoldings:
         if security_id not in current
     )
     all_fills = [fill for items in fills.values() for fill in items]
-    buys = [fill for fill in all_fills if fill.side == "buy"]
-    sells = [fill for fill in all_fills if fill.side != "buy"]
+    settled = [fill for fill in all_fills if fill.delisting]
+    buys = [fill for fill in all_fills if fill.side == "buy" and not fill.delisting]
+    sells = [fill for fill in all_fills if fill.side != "buy" and not fill.delisting]
     previous_equity = ledger.previous_equity(session)
     return SessionHoldings(
         session=session,
@@ -432,6 +438,8 @@ def _session_holdings(ledger: _Ledger, session: date) -> SessionHoldings:
             buy_notional=sum(float(fill.quantity) * fill.price for fill in buys),
             sell_count=len(sells),
             sell_notional=sum(float(fill.quantity) * fill.price for fill in sells),
+            settled_count=len(settled),
+            settled_notional=sum(float(fill.quantity) * fill.price for fill in settled),
             fees=sum(fill.fee for fill in all_fills),
             taxes=ledger.taxes.get(session, 0.0),
             realized_pnl=ledger.session_realized_pnl(session),
@@ -553,6 +561,7 @@ def project_security_trades(
                     notional=float(fill.quantity) * fill.price,
                     fee=fill.fee,
                     sell_tax=fill.sell_tax,
+                    delisting=fill.delisting,
                 )
                 for fill in ledger.fills.get(session, {}).get(security_id, [])
             ),

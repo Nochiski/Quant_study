@@ -3078,6 +3078,10 @@ export type DatasetFieldProfile = {
   field_id: string;
   frequency: FieldFrequency;
   /**
+   * Group
+   */
+  group: string;
+  /**
    * Label
    */
   label: string;

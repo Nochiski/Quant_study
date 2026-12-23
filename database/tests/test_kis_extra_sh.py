@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from kis_extra.collect import RC_LOST
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "kis_extra.sh"
 
@@ -36,13 +37,18 @@ def _run(home: Path, rc: int, *, lock_free: bool = True) -> tuple[int, str, list
 
 @pytest.mark.parametrize(("rc", "title"), [(0, None), (5, "kis_extra 일부 못 받음"), (1, "kis_extra 실패 rc=1"),
                                            (124, "kis_extra 시간 제한에 걸려 멈춤")])
-def test_failures_are_warned_with_the_last_line_and_never_crit(tmp_path: Path, rc: int, title: str | None) -> None:
+def test_the_evening_failures_are_warned_with_the_last_line(tmp_path: Path, rc: int, title: str | None) -> None:
     got, out, notes = _run(tmp_path, rc)
     assert got == rc
     assert "제한 -k" in out                                # 매크로 시작 전에 반드시 끝난다
     assert "인자 -m kis_extra.collect --observe" in out
     assert [n.split("|")[:2] for n in notes] == ([["warn", title]] if title else [])
     assert all("마지막 줄" in n for n in notes)
+
+
+def test_a_lost_previous_day_is_the_only_crit(tmp_path: Path) -> None:
+    got, _, notes = _run(tmp_path, RC_LOST)
+    assert (got, notes) == (RC_LOST, ["crit|kis_extra 직전 거래일 자료 빠짐|마지막 줄"])
 
 
 def test_a_run_already_in_progress_is_not_doubled(tmp_path: Path) -> None:

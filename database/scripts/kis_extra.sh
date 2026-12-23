@@ -6,7 +6,8 @@
 #   쓰지 않는 파일이다.
 #   4분을 넘기면 끊는다(rc 124) — 17:30 실행이 매크로 매일 받기(17:35)와, 17:55 실행이 야간장(18:00) · 저녁 체인(18:05)과
 #   겹치지 않게 한다. 받은 것은 조회마다 저장돼 있고 다음 실행이 못 받은 것만 부른다.
-#   rc → 알림: 0 · 3 은 남기지 않는다. 그 밖은 전부 warn — 점수 경로 밖 수집이라 텔레그램(crit, N-73)으로 보내지 않는다.
+#   rc → 알림: 0 · 3 은 남기지 않는다. 6(아침 실행이 본 직전 거래일이 비었다)만 crit 으로 텔레그램에 간다(N-73) — 다시 받을 수
+#   없는 자료라 며칠이 조용히 빠지면 안 된다(N-90). 그 밖은 warn 이다.
 #   QL_KIS_EXTRA_LOCK 은 테스트 전용(락 파일 경로 덮어쓰기)이다.
 set -uo pipefail
 cd "$HOME/quant-ledger" || exit 1
@@ -27,6 +28,7 @@ rm -f "$OUT"
 case "$RC" in
   0) ;;
   5) scripts/notify.sh warn "kis_extra 일부 못 받음" "$LAST | 기록 data/raw/kis_extra.db ingest_log" ;;
+  6) scripts/notify.sh crit "kis_extra 직전 거래일 자료 빠짐" "$LAST" ;;
   124 | 137) scripts/notify.sh warn "kis_extra 시간 제한에 걸려 멈춤" "4분 안에 끝나지 않았다 | $LAST" ;;
   *) scripts/notify.sh warn "kis_extra 실패 rc=$RC" "$LAST" ;;
 esac

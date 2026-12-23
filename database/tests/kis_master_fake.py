@@ -22,11 +22,16 @@ def line(market: str, code: str, **cells: str) -> bytes:
     return code.ljust(9).encode() + b"KR0000000000" + "가짜회사".encode("cp949").ljust(40) + bytes(tail)
 
 
-def lines(market: str, n: int = 1000, members: int | None = None, **cells: str) -> list[bytes]:
-    """앞의 `members` 종목(기본: 코스피 200 · 코스닥 150)만 대표 지수에 든 `n` 종목."""
-    members = {"kospi": 200, "kosdaq": 150}[market] if members is None else members
-    flag = {"kospi": {"k200": "3"}, "kosdaq": {"kq150": "Y"}}[market]
-    return [line(market, f"{i:06d}", **(cells | (flag if i < members else {}))) for i in range(n)]
+# 앞에서부터 몇 종목이 그 칸에 해당하는가(기본값) — 지수 정원과 같은 수다
+MEMBERS = {"kospi": {"k200": 200, "k100": 100, "k50": 50, "krx300": 206, "krx100": 93, "credit": 400, "lend": 170},
+           "kosdaq": {"kq150": 150, "krx300": 94, "krx100": 7, "credit": 300, "lend": 100}}
+
+
+def lines(market: str, n: int = 1000, **members: int) -> list[bytes]:
+    """`n` 종목. 칸마다 앞의 몇 종목이 해당하는지는 `members` 로 바꾼다."""
+    counts = MEMBERS[market] | members
+    return [line(market, f"{i:06d}", **{c: "3" if c == "k200" else "Y" for c, k in counts.items() if i < k})
+            for i in range(n)]
 
 
 def pack(market: str, rows: Iterable[bytes]) -> bytes:

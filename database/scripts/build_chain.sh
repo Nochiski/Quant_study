@@ -72,6 +72,7 @@ LOG="logs/$BASIS/build_${D}.log"
 RUN=$(mktemp)
 FAILED=""
 FAILED_SOFT=""     # 기록형 단계(문서 프리패스·소비자 계약) — warn 만 내고 판정·rc 는 건드리지 않는다
+MACRO_WHY=""
 SNAP=""; STARTED_ISO=""; STAGE_S=0; EQUITY_S=0; H_STAGE="fail"; H_EQUITY="fail"
 step() {
   local name="$1"; shift
@@ -142,6 +143,11 @@ macro_step() {
   echo "$out"
   alert=$(sed -n 's/^  EG_macro_alert pass  *\(warn: .*\)  {.*/\1/p' <<< "$out")
   [ -z "$alert" ] || scripts/notify.sh warn "매크로 값 확인" "D=$D 새 판본은 섰다 — ${alert#warn: }"
+  # 실패한 까닭 — 처음 걸린 게이트의 설명, 게이트까지 못 갔으면 마지막 줄. 끝의 warn 본문에 싣는다
+  if [ "$rc" -ne 0 ]; then
+    MACRO_WHY=$(sed -n 's/^  \(EG[^ ]*\)  *fail  *\(.*\)  {.*/\1 \2/p' <<< "$out" | head -1)
+    MACRO_WHY="매크로 앞 판본 유지: ${MACRO_WHY:-$(tail -1 <<< "$out")} | "
+  fi
   return "$rc"
 }
 catalog_step() { $PY -m equity catalog; }
@@ -368,7 +374,7 @@ scripts/notify.sh info "$LABEL 준비 $(TZ=Asia/Seoul date +%H:%M)" \
   "$LABEL D=$D 준비 완료 (stage $((STAGE_S / 60))분 · equity $((EQUITY_S / 60))분) | $SUMMARY"
 if [ -n "$FAILED_SOFT" ]; then
   scripts/notify.sh warn "$LABEL 기록형 단계 실패:$FAILED_SOFT" \
-    "판정에는 넣지 않는다(문서 프리패스·매크로 계열·소비자 계약) — $SUMMARY | 로그 $LOG"
+    "판정에는 넣지 않는다(문서 프리패스·매크로 계열·소비자 계약) — $MACRO_WHY$SUMMARY | 로그 $LOG"
 fi
 if [ -n "$FAILED" ]; then
   scripts/notify.sh warn "$LABEL 빌드 부분 실패: $FAILED" "판은 준비됐으나 후처리가 실패했다 — $SUMMARY | 로그 $LOG"

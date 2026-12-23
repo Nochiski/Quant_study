@@ -57,7 +57,7 @@ def _root(home: Path) -> Path:
         "scripts/run_stage_all.sh": ("#!/usr/bin/env bash\nmkdir -p logs/stage_all && "
                                      "echo stage > logs/stage_all/summary.tsv\n"),
         "scripts/equity_rebuild_all.sh": '#!/usr/bin/env bash\nexit "${RC_EQUITY:-0}"\n',
-        "scripts/notify.sh": '#!/usr/bin/env bash\necho "$1|$2" >> notify.txt\n',
+        "scripts/notify.sh": '#!/usr/bin/env bash\necho "$1|$2" >> notify.txt; echo "$3" >> notify_body.txt\n',
     }
     for rel, body in stubs.items():
         p = root / rel
@@ -261,6 +261,19 @@ def test_a_failed_macro_build_only_warns(tmp_path: Path) -> None:
     calls, notes = _macro_run(tmp_path, RC_MACRO="1")
     assert "catalog" in calls
     assert notes[1:] == ["warn|확정판 기록형 단계 실패: 매크로 계열(rc=1)"]
+
+
+@pytest.mark.parametrize(("out", "why"), [
+    (("gate_failed table=macro_series\n  EG1   pass  격자 등식 성립  {'lhs': 1}\n"
+     "  EG3_macro_series fail  n_previous_rows_lost=9 사라진 날짜=['2026-11-04']  {'n': 9}\n  EG4   skip  upstream_failed  {}"),
+     "매크로 앞 판본 유지: EG3_macro_series n_previous_rows_lost=9 사라진 날짜=['2026-11-04'] | "),
+    ("Traceback …\nFileNotFoundError: stg_macro_ecos", "매크로 앞 판본 유지: FileNotFoundError: stg_macro_ecos | "),
+])
+def test_the_warning_says_why_the_macro_build_failed(tmp_path: Path, out: str, why: str) -> None:
+    root = _root(tmp_path)
+    (root / "data" / "macro_db" / "stage").mkdir(parents=True)
+    _macro_run(tmp_path, RC_MACRO="1", MACRO_OUT=out)
+    assert why in (root / "notify_body.txt").read_text(encoding="utf-8").splitlines()[-1]
 
 
 def test_a_slow_macro_build_is_cut_at_two_minutes(tmp_path: Path) -> None:

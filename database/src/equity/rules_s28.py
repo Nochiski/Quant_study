@@ -264,8 +264,10 @@ _PERIOD = """CASE freq WHEN 'D' THEN strftime(date, '%Y%m%d') WHEN 'M' THEN strf
              ELSE year(date) || 'Q' || quarter(date) END"""
 
 
-def _n_rows_lost(ctx: EquityGateContext) -> int | None:
-    """앞 판본에 있던 (계열, 날짜, 공개일)이 이번에 없는 수. 이 표의 규칙이 바뀌었으면 견주지 않는다(None)."""
+def _lost_days(ctx: EquityGateContext) -> dict[str, int] | None:
+    """앞 판본에 있던 (계열, 날짜, 공개일)이 이번에 없는 날짜 → 행 수. 이 표의 규칙이 바뀌었으면 견주지 않는다(None).
+
+    stage 의 G5 는 행 수만 본다 — 옛 백업으로 되돌아간 원장에 새 행이 더 쌓이면 가운데가 비어도 지나간다. 여기서 잡는다."""
     prev = ctx.previous
     if prev is None:
         return None
@@ -274,8 +276,9 @@ def _n_rows_lost(ctx: EquityGateContext) -> int | None:
         return None
     equity_root = next(iter(ctx.pinned.values())).root.parents[2]        # <equity_root>/_pinned/<표>/v=<판본>
     old = equity_root / ctx.rule.name / f"v={prev.build_id}" / "*.parquet"
-    return _n(ctx, f"""SELECT count(*) FROM read_parquet('{old}', hive_partitioning=false) o
-                       ANTI JOIN {_q(ctx.out_view)} USING (series_id, date, available_date)""")
+    return {str(r[0]): int(str(r[1])) for r in _rows(ctx, f"""
+        SELECT date, count(*) FROM read_parquet('{old}', hive_partitioning=false) o
+        ANTI JOIN {_q(ctx.out_view)} USING (series_id, date, available_date) GROUP BY 1 ORDER BY 1""")}
 
 
 def eg3_macro_series(ctx: EquityGateContext) -> GateResult:
@@ -320,15 +323,18 @@ def eg3_macro_series(ctx: EquityGateContext) -> GateResult:
                    (SELECT count(*) FROM stg_macro_opt_daily
                     WHERE session = 'unknown' AND product NOT LIKE '코스닥150 위클리%')"""),
     }
-    lost = _n_rows_lost(ctx)
-    checks["n_previous_rows_lost"] = lost or 0
+    lost = _lost_days(ctx)
+    lost_days = list(lost or {})
+    checks["n_previous_rows_lost"] = sum((lost or {}).values())
     metrics: dict[str, object] = {**checks, "previous_compared": lost is not None, "missing_series": missing,
-                                  "out_of_range": bad_range, "two_units": mixed_unit}
+                                  "out_of_range": bad_range, "two_units": mixed_unit, "lost_days": lost_days}
     bad = {k: n for k, n in checks.items() if n}
     if not bad:
         return GateResult("EG3_macro_series", GateStatus.PASS, "공개일 · 계열 · 값 불변식 성립", metrics)
     why = "; ".join(f"{k}={n}" for k, n in sorted(bad.items()))
-    detail = [x for x in (f"missing={missing[:5]}" if missing else "", f"range={bad_range}" if bad_range else "") if x]
+    detail = [x for x in (f"missing={missing[:5]}" if missing else "", f"range={bad_range}" if bad_range else "",
+                          f"사라진 날짜={lost_days[:5]}" + (f" 외 {len(lost_days) - 5}일" if len(lost_days) > 5 else "")
+                          if lost_days else "") if x]
     return GateResult("EG3_macro_series", GateStatus.FAIL, " ".join([why, *detail]), metrics)
 
 

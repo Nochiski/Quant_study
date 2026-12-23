@@ -593,6 +593,27 @@ def test_an_ordinary_ledger_raises_no_alert(do_build: Build) -> None:
     assert _gate(do_build(days=LONG), "EG_macro_alert").detail == "알릴 것 없음"
 
 
+def test_a_ledger_restored_from_an_old_backup_is_refused_even_when_it_grew(do_build: Build, tmp_path: Path) -> None:
+    """가운데 이틀이 비었지만 뒤에 나흘이 더 쌓여 stage 6표의 행은 모두 늘었다 — 행 수만 보는 stage G5 는 지나간다."""
+    def without(where: str) -> Edit:
+        def edit(led: Ledger) -> None:
+            for table in ("stg_macro_fut_daily", "stg_macro_opt_daily", "stg_macro_drv_index_daily", "stg_macro_kis_ovs"):
+                led.con.execute(f"DELETE FROM {table} WHERE {where}")
+            led.con.execute(f"DELETE FROM stg_macro_ecos WHERE length(period) = 8 AND {where.replace('date', 'period_end')}")
+            sizes.append(led.con.execute("SELECT count(*) FROM stg_macro_kis_ovs").fetchone())
+        return edit
+    sizes: list[object] = []
+    assert do_build(without("date > DATE '2026-11-09'")).ok
+    r = do_build(without("date IN (DATE '2026-11-04', DATE '2026-11-05')"), build_id="b_2")
+    assert sizes[1] > sizes[0]
+    g = _gate(r, "EG3_macro_series")
+    assert not r.ok and g.status is GateStatus.FAIL
+    assert "사라진 날짜=['2026-11-04', '2026-11-05']" in g.detail
+    assert [k for k, v in g.metrics.items() if k.startswith("n_") and v] == ["n_previous_rows_lost"]
+    manifest = json.loads((tmp_path / "equity" / "macro_series" / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert manifest["current_build"] == "b_1"
+
+
 @pytest.mark.parametrize(("sql", "alert"), [
     ("UPDATE stg_macro_kis_ovs SET close = 3.5 WHERE series = 'N/SPX' AND date = DATE '2026-11-12'", "jumps=['spx 2026-11-12']"),
     ("UPDATE stg_macro_ecos SET value = 4.1 WHERE series = '817Y002/D/010230000' AND period = '20261113'",

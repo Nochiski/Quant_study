@@ -257,11 +257,11 @@ G2 를 수집기(`--db <관측용 경로> --only …`)로 하려면 코드가 �
 1. 배포(`scripts/deploy.sh`, 10:30~15:10) — 보낸 파일의 해시를 대조한다.
 2. 손으로 한 번: `cd ~/quant-ledger && /bin/bash scripts/macro_collect.sh`. rc 와 마지막 요약 줄, `ingest_log` 의 실패 단위를 본다.
    `scripts/backup_raw.sh --dry-run` 에 `macro` 가 있는지도 본다.
-3. 크론 두 줄(UTC — KST 월~토 10:20, 월~금 17:20):
+3. 크론 두 줄(UTC — KST 월~토 10:20, 월~금 17:35 — 아시아 시장이 17:30 에 닫힌 뒤 받아야 그날 값이 마감 값이다):
 
    ```cron
    20 1 * * 1-6 cd ~/quant-ledger && /bin/bash scripts/macro_collect.sh >> logs/cron_macro.log 2>&1
-   20 8 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/macro_collect.sh >> logs/cron_macro.log 2>&1
+   35 8 * * 1-5 cd ~/quant-ledger && /bin/bash scripts/macro_collect.sh >> logs/cron_macro.log 2>&1
    ```
 
    근거는 M1 관측이다: S&P500 · 미국 10년 · DAX 는 07:03, 원/달러 · WTI 는 08:03 에 처음 보였고(WTI 는 10:03 에 한 번 고쳐졌다)

@@ -290,6 +290,31 @@ def test_a_slow_macro_build_is_cut_at_two_minutes(tmp_path: Path) -> None:
     assert notes[1:] == ["warn|확정판 기록형 단계 실패: 매크로 계열(rc=124)"]
 
 
+@pytest.mark.parametrize("text", ['{"table": "macro_series", "curr', "[]", '{"current_build": "m_1"}'])
+def test_an_unreadable_macro_manifest_is_set_aside(tmp_path: Path, text: str) -> None:
+    """이 파일을 못 읽으면 카탈로그와 인계 파일이 함께 멈춘다 — 표를 옆으로 옮기고 아침을 세운다."""
+    root = _root(tmp_path)
+    (root / "src").symlink_to(SCRIPT.parents[1] / "src")
+    table = root / "data" / "equity" / "macro_series"
+    table.mkdir(parents=True)
+    (table / "MANIFEST.json").write_text(text, encoding="utf-8")
+    _, notes = _macro_run(tmp_path)
+    assert not table.exists()
+    moved = list((table.parent / "_failed").glob("macro_series_*/MANIFEST.json"))
+    assert [p.read_text(encoding="utf-8") for p in moved] == [text]
+    assert notes == ["warn|매크로 표를 옆으로 옮겼다", notes[1]] and notes[1].startswith("info|")
+
+
+def test_a_readable_macro_manifest_stays(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "src").symlink_to(SCRIPT.parents[1] / "src")
+    table = root / "data" / "equity" / "macro_series"
+    table.mkdir(parents=True)
+    (table / "MANIFEST.json").write_text('{"table": "macro_series", "current_build": "m_1", "builds": []}', encoding="utf-8")
+    _, notes = _macro_run(tmp_path)
+    assert table.exists() and len(notes) == 1
+
+
 def test_odd_macro_values_are_reported_while_the_build_stands(tmp_path: Path) -> None:
     (_root(tmp_path) / "data" / "macro_db" / "stage").mkdir(parents=True)
     out = "ok table=macro_series\n  EG_macro_alert pass  warn: stuck_series=['spx']  {'warn': True}"

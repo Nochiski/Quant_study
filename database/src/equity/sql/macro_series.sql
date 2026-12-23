@@ -47,19 +47,25 @@ raw AS (
 ver AS (
     SELECT r.*, d.kind, d.source, d.log_series, d.freq, coalesce(d.unit, r.unit_name) AS unit,
            _utc(r.fetched_at_utc) AS seen_at,
-           _kst_day(r.fetched_at_utc) AS got_day,
-           r.date + d.offset_days AS rule_day,
            CAST(r.date AS TIMESTAMP) + to_minutes(d.close_min) AS close_at,
+           -- 장중에 받아 뒤에 확인된 값은 시장이 닫힌 날부터 마감 값이다(닫히는 시각이 없는 계열은 NULL 이라 받은 날)
+           greatest(_kst_day(r.fetched_at_utc), _day(close_at)) AS got_day,
+           r.date + d.offset_days AS rule_day,
            lead(_utc(r.fetched_at_utc))
                OVER (PARTITION BY r.series_id, r.period ORDER BY r.fetched_at_utc) AS next_at
     FROM raw r JOIN _macro_series d USING (series_id)
     WHERE r.value IS NOT NULL
 ),
-whole AS (          -- 받은 뒤(해외는 시장이 닫힌 뒤) 다음 판본 전에 ok 기록이 있는 판본
-    SELECT v.* FROM ver v
-    SEMI JOIN (SELECT * FROM log WHERE status = 'ok' AND n_rows > 0) l
+checked AS (        -- 받은 뒤 다음 판본 전에 ok 기록이 있는 판본과 그 마지막 기록의 시각
+    SELECT v.series_id, v.period, v.seen_at, max(l.seen_at) AS ok_at
+    FROM ver v JOIN (SELECT * FROM log WHERE status = 'ok' AND n_rows > 0) l
       ON l.source = v.source AND l.log_series = v.log_series AND v.period BETWEEN l.req_from AND l.req_to
-         AND l.seen_at >= v.seen_at AND (v.close_at IS NULL OR l.seen_at >= v.close_at) AND (v.next_at IS NULL OR l.seen_at < v.next_at)
+         AND l.seen_at >= v.seen_at AND (v.next_at IS NULL OR l.seen_at < v.next_at)
+    GROUP BY ALL
+),
+whole AS (          -- 쓸 수 있는 판본 — 해외는 그 기록이 시장이 닫힌 뒤여야 한다
+    SELECT v.* FROM ver v JOIN checked c USING (series_id, period, seen_at)
+    WHERE v.close_at IS NULL OR c.ok_at >= v.close_at
 ),
 changed AS (        -- 다른 칸 · 다른 종목만 바뀐 판본은 새 값이 아니다
     SELECT * FROM whole
@@ -106,10 +112,13 @@ spread AS (
 SELECT *, CAST(NULL AS VARCHAR) AS reject_reason FROM direct
 UNION ALL
 SELECT *, NULL FROM spread
-UNION ALL           -- 쓸 수 있는 판본이 하나도 없는 날짜. 다음 수집에서 확인되면 저절로 들어온다
+UNION ALL           -- 쓸 수 있는 판본이 하나도 없는 날짜. 'intraday' 는 닫히기 전에 받은 값뿐이라 마감 뒤 수집을 기다리는 행이다
 SELECT v.series_id, v.date, NULL, NULL, NULL, v.source, v.freq, NULL, max(v.fetched_at_utc), NULL, NULL,
        CASE WHEN EXISTS (SELECT 1 FROM whole w WHERE w.series_id = v.series_id AND w.date = v.date)
-            THEN 'not_published' ELSE 'not_whole' END
+            THEN 'not_published'
+            WHEN max(v.seen_at) < any_value(v.close_at)
+                 AND EXISTS (SELECT 1 FROM checked c WHERE c.series_id = v.series_id AND c.period = any_value(v.period))
+            THEN 'intraday' ELSE 'not_whole' END
 FROM ver v ANTI JOIN direct x ON x.series_id = v.series_id AND x.date = v.date
 WHERE v.kind IN ('index', 'series')
 GROUP BY v.series_id, v.date, v.source, v.freq

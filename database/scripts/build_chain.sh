@@ -130,6 +130,29 @@ health_step() {
      --out "logs/health/stage_${D}_${BASIS}.json" --skip "${skip:-}" --started-at "$STARTED_ISO"
 }
 equity_step() { scripts/equity_rebuild_all.sh "${BASIS}_${D}" --basis "$BASIS"; }   # 로그 logs/equity/rebuild_<basis>_<D>/
+# `macro_series` 의 MANIFEST 를 못 읽으면 카탈로그와 인계 파일이 함께 멈춘다 — 표를 `_failed/` 로 옮겨 두고 이 표 없이 간다.
+# 지우지 않는다. 읽어 보는 일 자체가 안 되면(파이썬 · import 실패) 건드리지 않는다 — 'unreadable' 이 찍힐 때만 옮긴다.
+macro_set_aside() {
+  local table=data/equity/macro_series away why
+  [ -e "$table/MANIFEST.json" ] || return 0
+  why=$($PY - "$table/MANIFEST.json" <<'PY'
+import sys
+from pathlib import Path
+
+from stage import manifest
+
+try:
+    manifest.load(Path(sys.argv[1]))
+except Exception as e:  # noqa: BLE001  # reason: 까닭이 무엇이든 못 읽으면 카탈로그가 멈춘다
+    print("unreadable", type(e).__name__)
+PY
+  )
+  [[ "$why" == unreadable* ]] || return 0
+  away="data/equity/_failed/macro_series_$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p data/equity/_failed && mv "$table" "$away" || return 0
+  MACRO_WHY="매크로 표를 $away 로 옮겼다 | "
+  scripts/notify.sh warn "매크로 표를 옆으로 옮겼다" "D=$D MANIFEST.json 을 못 읽는다(${why#unreadable }) — $away. 다음 실행이 새로 짓는다"
+}
 # 매크로 계열(N-101) — 연구 stage 와 따로 저녁에 지어 둔 매크로 stage(scripts/macro_stage.sh)로 `macro_series` 1표를 짓는다.
 # 실패해도 앞 판본을 쓰면 되는 표라 `equity_order.txt`(한 표 실패 = 전부 되돌림)에 넣지 않는다. 카탈로그 앞이어야 한다 —
 # 뒤에 지으면 화면이 카탈로그를 낡은 것으로 본다. stage 도 표도 없는 서버에서는 아무것도 하지 않는다.
@@ -148,6 +171,7 @@ macro_step() {
     MACRO_WHY=$(sed -n 's/^  \(EG[^ ]*\)  *fail  *\(.*\)  {.*/\1 \2/p' <<< "$out" | head -1)
     MACRO_WHY="매크로 앞 판본 유지: ${MACRO_WHY:-$(tail -1 <<< "$out")} | "
   fi
+  macro_set_aside
   return "$rc"
 }
 catalog_step() { $PY -m equity catalog; }

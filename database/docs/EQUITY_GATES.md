@@ -591,6 +591,7 @@ FROM j;
 - **잡는 위험** §0-3 「조정 오류」 · (간접) 「생존편향」
 - **첫 빌드** 실행. 격리 비율 임계는 stage 초기값(`gates.py:DEFAULT_THRESHOLDS['G7']`)을 첫 빌드 기본으로 쓰고, 2회차부터 `bl('<table>','threshold_EG7')` 로 이관
 - **실패 시** 격리. 위반 행은 `_reject/<reason>/`, 셀 위반은 NULL + `miss_kind='out_of_range'`. **비율 초과일 때만 테이블 폐기**
+- **비율에서 빼는 행** `EquityTable.waiting_reasons` 에 적은 사유 — 다음 수집에서 저절로 풀리는 행이다. `_reject/` 에는 남고 metric `n_waiting` 으로 센다. 지금은 `macro_series` 의 `intraday` 하나다(N-101)
 
 | ID | 대상 | 격리 사유(`reject_reason`) | 술어 |
 |---|---|---|---|
@@ -913,7 +914,7 @@ WHERE g.${VALUE_COL} = 0
 | 26a | `coverage_daily`(S24, 09-11) | 7 | ● | ●(EG3_coverage_daily: 격자·커버 재계산·PIT 불변식) | — | — | ●(FX-24) | — | skip(no_multi_version) | ● | — | ●(기록형 `n_wise_status_mismatch`) | — |
 | 26b | `sector_snapshot`(S25, 09-20) | 1 | ● | ●(EG3_sector_snapshot: L2 유일·L1↔L2 정합·L1 어휘·L2 접두·폭·부호) | — | — | ●(FX-25) | — | skip(no_multi_version) | ● | — | — | — · 매크로 `v_sector(as_of)`(스냅샷일 ≤ as_of 최신 행 + `days_since_snapshot`)는 `ASOF_VIEWS` 밖 |
 | 26c | `consensus_matrix`·`consensus_annual`·`fin_ratio_wise`(S26, 10-22) | 1 | ● | ●(EG3_consensus_matrix: lookback 어휘·대응·fy_rank·폭 / EG3_consensus_annual: period_kind 어휘·period 폭·폭 / EG3_fin_ratio_wise: 폭, 결산기 못 읽은 칸은 기록형) | — | — | ●(FX-26-001…003) | — | skip(no_multi_version) | ● | — | — | — |
-| 26d | `macro_series`(S28, 12-23) | 1 | ● | ●(EG3_macro_series: 미래를 보는 행 0 · 선언 계열 전부 있음 · 값의 범위 · 단위 하나 · 세션 · 앞 판본 행 보존) | — | — | ●(`fixtures/macro_series.json`) | — | skip(no_multi_version) | ● | — | ●(EG_macro_alert 기록형: 원천끼리 견주기 · 멈춘 계열 · 빠진 날 · 급변) | — · 뷰 `v_macro_series` 는 `ASOF_VIEWS` 밖 |
+| 26d | `macro_series`(S28, 12-23) | 1 | ● | ●(EG3_macro_series: 미래를 보는 행 0 · 공개일 ≥ 시장 마감의 한국 날짜 · 선언 계열 전부 있음 · 값의 범위 · 단위 하나 · 세션 · 앞 판본 행 보존) | — | — | ●(`fixtures/macro_series.json`) | — | skip(no_multi_version) | ● | — | ●(EG_macro_alert 기록형: 원천끼리 견주기 · 멈춘 계열 · 빈 값이 된 여는 계열 · 빠진 날 · 급변) | — · 뷰 `v_macro_series` 는 `ASOF_VIEWS` 밖 |
 | 26 | `opinion_broker_daily` | 5 | ● | ●(§3-㉑) | ●(P01–P04) | ●(P01,P07) | ●(FX-5-008) | ●(a) | skip(no_multi_version) | ● | — | ●(P06) | — |
 | 27 | `dataset_profile` | 6 | ● | skip(declaration_table) | skip(dimension_table) → `EG2_dataset_profile`(P04,P06,P07,P08 + 어휘·범위) | ●(P01) | ●(FX-6-001…009,016…018) | ●(a) | skip(no_multi_version) | ● | — | ●(P06 기록형, 시총 분위) | ●⑥⑧ |
 | 28 | `factor_readiness` | 6 | ● | skip(declaration_table) | skip(dimension_table) | ●(P01) | ●(FX-6-010,011,013,015,019) | ●(a) | skip(no_multi_version) | ● | — | — | — · 판정은 **EG10**(§6) |

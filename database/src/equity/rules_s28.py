@@ -18,7 +18,8 @@ R = 규칙의 날(기간 끝 + `offset_days`), S = 그 값을 처음 받은 한�
 
 **쓸 수 있는 판본** — 받은 뒤(해외는 그 시장이 닫힌 뒤) 다음 판본이 오기 전에 `ok` 수집 기록이 하나라도 있는 판본만 쓴다. 장중에
 받은 값, 행이 준 판본(`shrunk`), 수집 기록이 없는 판본이 여기서 빠진다. 장중에 받았어도 닫힌 뒤 다시 받아 값이 그대로면 원장에
-새 판본이 안 생기므로, 그 확인 기록으로 살린다.
+새 판본이 안 생기므로, 그 확인 기록으로 살린다. 그 값의 S 는 받은 날이 아니라 시장이 닫힌 한국 날짜다(미국 · 유럽은 다음 날).
+마감 뒤 기록을 아직 못 받은 행(`intraday`)은 다음 수집에서 풀리는 날마다 있는 행이라 EG7 격리 비율에 넣지 않고 따로 센다.
 
 테이블 특화 술어(`extra_gates`):
   EG3_macro_series — 폐기형: 계획 6절 '멈추는 검사'.
@@ -217,7 +218,7 @@ USD_FUT_GAP_PCT, USDKRW_GAP_PCT, BASIS_MAX_PCT = 1.0, 3.0, 3.0
 STUCK_ROWS = 10
 
 VALUE_BASIS: tuple[str, ...] = ("final", "first_seen", "revised_history")
-REJECT_REASONS: tuple[str, ...] = ("not_whole", "not_published")
+REJECT_REASONS: tuple[str, ...] = ("not_whole", "not_published", "intraday")
 
 
 def _lit(v: object) -> str:
@@ -228,7 +229,8 @@ def _lit(v: object) -> str:
 
 def declare(con: duckdb.DuckDBPyConnection, _rule: EquityTable) -> None:
     """`SERIES` 를 `_macro_series` 임시 표로, 환산 식을 임시 매크로로 올린다 — SQL 과 게이트가 같은 것을 본다."""
-    for macro in ("_utc(s) AS strptime(s, '%Y-%m-%dT%H:%M:%SZ')", "_kst_day(s) AS CAST(_utc(s) + INTERVAL 9 HOUR AS DATE)",
+    for macro in ("_utc(s) AS strptime(s, '%Y-%m-%dT%H:%M:%SZ')", "_day(t) AS CAST(t + INTERVAL 9 HOUR AS DATE)",
+                  "_kst_day(s) AS _day(_utc(s))",
                   "_pct(x) AS x * 100", "_diff(a, b) AS round(a - b, 6)"):
         con.execute(f"CREATE OR REPLACE TEMP MACRO {macro}")
     rows = []
@@ -301,6 +303,8 @@ def eg3_macro_series(ctx: EquityGateContext) -> GateResult:
              AND (o.later OR NOT o.is_backfill OR NOT l.is_backfill)""")
     n_early = _n(ctx, f"""SELECT count(*) FROM {v} o JOIN _macro_series d USING (series_id)
                           WHERE o.available_date < least(_kst_day(o.fetched_at_utc), o.date + d.offset_days)""")
+    n_before_close = _n(ctx, f"""SELECT count(*) FROM {v} o JOIN _macro_series d USING (series_id)
+                                 WHERE o.available_date < _day(CAST(o.date AS TIMESTAMP) + to_minutes(d.close_min))""")
     n_after = _n(ctx, f"""SELECT count(*) FROM {v} WHERE available_date >
                           (SELECT max(_kst_day(fetched_at_utc)) FROM stg_macro_ingest)""")
     missing = [str(r[0]) for r in _rows(ctx, f"""SELECT series_id FROM _macro_series
@@ -314,6 +318,7 @@ def eg3_macro_series(ctx: EquityGateContext) -> GateResult:
     checks: dict[str, int] = {
         "n_answered_without_value_after_available": n_ahead,
         "n_available_before_seen_and_rule": n_early,
+        "n_available_before_close": n_before_close,
         "n_available_after_last_collect": n_after,
         "n_declared_series_missing": len(missing),
         "n_out_of_range": sum(bad_range.values()),
@@ -424,6 +429,8 @@ def eg_macro_alert(ctx: EquityGateContext) -> GateResult:
         if n >= CORR_DAYS and (r is None or not ok(r)):
             warns.append(name)
 
+    stale = "CASE freq " + " ".join(f"WHEN '{f}' THEN {d}" for f, d in STALE_DAYS.items()) + " END"
+    opened = ", ".join(_lit(s.series_id) for s in OPEN_SERIES)
     lists = {
         "stuck_series": f"""
             SELECT series_id FROM (SELECT n.series_id, n.value FROM _m_now n JOIN _macro_series d USING (series_id)
@@ -455,8 +462,15 @@ def eg_macro_alert(ctx: EquityGateContext) -> GateResult:
                   FROM s JOIN {_q(ctx.out_view)} o ON o.available_date <= s.date WHERE s.k <= 2
                   GROUP BY s.k, s.date, o.source, o.series_id, o.freq),
             c AS (SELECT source, count(*) FILTER (WHERE k = 1) AS now, count(*) FILTER (WHERE k = 2) AS before FROM a
-                  WHERE age <= CASE freq {' '.join(f"WHEN '{f}' THEN {d}" for f, d in STALE_DAYS.items())} END GROUP BY 1)
+                  WHERE age <= {stale} GROUP BY 1)
             SELECT source || ' ' || before || '→' || now FROM c WHERE now < before ORDER BY 1""",
+        # 여는 계열인데 마지막 거래일에 뷰가 빈 값인 것 — 살아날 때까지 날마다 알린다. 아직 보인 적 없는 계열은 세지 않는다
+        "blank_series": f"""
+            WITH e AS (SELECT o.series_id, o.freq, o.date, o.available_date, s.day FROM {_q(ctx.out_view)} o
+                       JOIN (SELECT max(date) AS day FROM _m_recent) s ON o.available_date <= s.day
+                       WHERE o.series_id IN ({opened}))
+            SELECT series_id FROM (FROM e QUALIFY date = max(date) OVER (PARTITION BY series_id))
+            GROUP BY series_id, freq, day HAVING day - max(available_date) > {stale} ORDER BY 1""",
     }
     for name, sql in lists.items():
         found = [str(r[0]) for r in _rows(ctx, sql)]
@@ -510,6 +524,7 @@ MACRO_SERIES = register(EquityTable(
     available_basis=("measured", "convention", "derived"),
     content_date_column="date",
     reject_reasons=REJECT_REASONS,
+    waiting_reasons=("intraday",),
     extra_gates=(eg3_macro_series, eg_macro_alert),
     # `dataset_profile`(S19)에 올리지 않는다 — 이 표가 없는 equity 루트에서 S19 가 죽고, 필드의 랙 · 단위는 `SERIES` 가 정본이다
     field_profiles=(),

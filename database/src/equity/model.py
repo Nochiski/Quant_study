@@ -569,6 +569,8 @@ class EquityTable:
     """격자 표의 셀 축 — grain 에서 NULL 이 설계인 원천 열을 뺀 것(셀마다 행 하나). 판 대조(`daily.silent_loss`)가
     이 축으로 조인해 수집 전 셀(원천 NULL)의 채움을 행 삭제 + 추가가 아니라 값 칸의 NULL→값으로 본다. 비면 grain."""
     reject_reasons: tuple[str, ...] = ()        # `_reject/` 로 나갈 사유 어휘 (EG3 폐쇄)
+    waiting_reasons: tuple[str, ...] = ()
+    """`reject_reasons` 가운데 다음 수집에서 저절로 풀리는 사유 — 결함이 아니라 EG7 비율에서 빼고 `n_waiting` 으로 센다."""
     consts: tuple[str, ...] = ()                # baseline 에서 `_const` 로 주입할 metric 키
     extra_gates: tuple[ExtraGate, ...] = ()     # 테이블 특화 술어 (EG6·EG8·EG9·EG10~)
     declaration_table: bool = False
@@ -612,6 +614,10 @@ class EquityTable:
         if self.content_date_column is not None and self.content_date_column not in self.columns:
             raise ValueError(f"content_date_column not declared: table={self.name} "
                              f"got={self.content_date_column!r} columns={sorted(self.columns)}")
+        unknown_waiting = [r for r in self.waiting_reasons if r not in self.reject_reasons]
+        if unknown_waiting:
+            raise ValueError(f"waiting_reasons outside reject_reasons: table={self.name} "
+                             f"got={unknown_waiting} allowed={list(self.reject_reasons)}")
         if self.name in self.inputs:
             raise ValueError(f"table cannot read itself as an input: table={self.name} "
                              f"inputs={list(self.inputs)}")

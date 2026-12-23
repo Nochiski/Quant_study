@@ -238,17 +238,33 @@ def test_a_value_not_yet_public_is_held_back(led: Ledger) -> None:
 def test_a_price_taken_before_the_close_is_dropped(led: Ledger, series_id: str, during: str, after: str) -> None:
     led.got(series_id, "20261105", 100.0, during)
     assert led.rows(series_id) == []
+    assert led.rejects(series_id) == ["intraday"]
+    led.row(series_id, "20261105", 102.0, after)               # 닫힌 뒤 받았는데 그 실행이 실패했다 — 기다리는 행이 아니다
+    led.log(series_id, "20261105", after, status="error")
     assert led.rejects(series_id) == ["not_whole"]
-    led.got(series_id, "20261105", 101.0, after)
-    assert [v for _, v in led.rows(series_id)] == [101.0]
-    assert led.rejects(series_id) == []
+    on_time = Ledger()
+    on_time.got(series_id, "20261105", 100.0, during)
+    on_time.got(series_id, "20261105", 101.0, after)
+    assert [v for _, v in on_time.rows(series_id)] == [101.0]
+    assert on_time.rejects(series_id) == []
 
 
-def test_an_intraday_price_confirmed_after_the_close_counts(led: Ledger) -> None:
-    """마감 뒤 다시 받아도 값이 같으면 원장에 새 판본이 안 쌓인다 — 그 확인 기록이 없으면 그날 값이 영영 빠진다."""
-    led.got("nikkei", "20261105", 100.0, "2026-11-05 17:20")
-    led.log("nikkei", "20261105", "2026-11-06 17:20")
-    assert led.rows("nikkei") == [(D(2026, 11, 5), 100.0)]
+@pytest.mark.parametrize(("series_id", "expect"), [
+    ("nikkei", D(2026, 11, 5)), ("spx", D(2026, 11, 6)), ("dax", D(2026, 11, 6)), ("us10y", D(2026, 11, 6)),
+    ("wti", D(2026, 11, 6))])
+def test_an_intraday_price_confirmed_after_the_close_counts(led: Ledger, series_id: str, expect: dt.date) -> None:
+    """마감 뒤 다시 받아도 값이 같으면 원장에 새 판본이 안 쌓인다 — 그 확인 기록이 없으면 그날 값이 영영 빠진다.
+    공개일은 받은 날이 아니라 그 시장이 닫힌 한국 날짜다 — 미국 · 유럽은 다음 날 아침에 닫힌다."""
+    led.got(series_id, "20261105", 100.0, "2026-11-05 17:20")
+    led.log(series_id, "20261105", "2026-11-06 17:20")
+    assert led.rows(series_id) == [(expect, 100.0)]
+
+
+def test_a_spread_of_intraday_legs_waits_for_the_close(led: Ledger) -> None:
+    for leg, value in (("us10y", 4.5), ("us1y", 4.0)):
+        led.got(leg, "20261105", value, "2026-11-05 17:35")
+        led.log(leg, "20261105", "2026-11-06 10:20")
+    assert led.rows("us_term_10y1y") == [(D(2026, 11, 6), 0.5)]
 
 
 def test_a_final_price_seen_the_next_day_keeps_its_market_date(led: Ledger) -> None:
@@ -277,6 +293,19 @@ def test_a_value_without_a_successful_collection_record_is_not_whole(led: Ledger
         led.log("vkospi", "20261105", "2026-11-06 17:20", status=status)
     assert led.rows("vkospi") == []
     assert led.rejects("vkospi") == ["not_whole"]
+    led.row("spx", "20261105", 100.0, "2026-11-05 17:35")       # 장중이어도 수집 기록이 없으면 기다리는 행이 아니다
+    assert led.rejects("spx") == ["not_whole"]
+
+
+@pytest.mark.parametrize(("series_id", "period", "n_rows"), [
+    ("spx", "20261106", 1),                      # 다른 날짜만 담은 기록
+    ("nasdaq", "20261105", 1),                   # 같은 원천의 다른 계열
+    ("spx", "20261105", 0),                      # ok 인데 받은 행이 없다
+])
+def test_only_a_record_that_covers_the_value_confirms_it(led: Ledger, series_id: str, period: str, n_rows: int) -> None:
+    led.row("spx", "20261105", 100.0, "2026-11-06 10:20")
+    led.log(series_id, period, "2026-11-06 10:20", n_rows=n_rows)
+    assert (led.rows("spx"), led.rejects("spx")) == ([], ["not_whole"])
 
 
 def test_an_empty_value_is_neither_a_value_nor_a_reject(led: Ledger) -> None:
@@ -497,7 +526,8 @@ def do_build(tmp_path: Path, base: dict[int, Path], make_stage_tree, monkeypatch
     root = tmp_path / "equity"
 
     def run(edit: Edit | None = None, *, build_id: str = "b_1", days: list[dt.date] = DAYS,
-            rule: model.EquityTable = rules_s28.MACRO_SERIES) -> build.BuildResult:
+            rule: model.EquityTable = rules_s28.MACRO_SERIES,
+            limits: dict[str, float] | None = None) -> build.BuildResult:
         led = Ledger()
         for table in _DDL:
             led.con.execute(f"INSERT INTO {table} FROM '{base[len(days)] / table}.parquet'")
@@ -518,7 +548,7 @@ def do_build(tmp_path: Path, base: dict[int, Path], make_stage_tree, monkeypatch
         key = {"series_id": "vkospi", "date": "2026-11-06", "available_date": "2026-11-07"}
         fx.write_text(json.dumps([{"id": "t", "key": key, "column": "available_date", "expect": "2026-11-07", "source": "손"}]),
                       encoding="utf-8")
-        return build.build_table(rule, tmp_path / "stage", root, Baseline({"macro_series": {"threshold_EG7": 1.0}}),
+        return build.build_table(rule, tmp_path / "stage", root, Baseline({"macro_series": limits or {}}),
                                  build_id=build_id, fixtures_path=fx)
     return run
 
@@ -583,6 +613,46 @@ def test_the_gate_catches_a_rule_that_looks_ahead(do_build: Build, tmp_path: Pat
     assert g.status is GateStatus.FAIL and g.metrics["n_answered_without_value_after_available"] == 1
 
 
+def test_the_gate_catches_a_price_dated_before_its_market_closed(do_build: Build, tmp_path: Path) -> None:
+    def intraday(led: Ledger) -> None:
+        led.con.execute("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date = DATE '2026-11-04'")
+        led.got("spx", "20261104", 3.02, "2026-11-04 17:35")
+    good = rules_s28.MACRO_SERIES
+    text, floor = good.sql_path.read_text(encoding="utf-8"), ", _day(close_at)"
+    assert text.count(floor) == 1
+    broken = tmp_path / "broken.sql"
+    broken.write_text(text.replace(floor, ""), encoding="utf-8")
+    assert do_build(intraday).ok
+    r = do_build(intraday, build_id="b_2", rule=dataclasses.replace(good, sql_path=broken))
+    g = _gate(r, "EG3_macro_series")
+    assert g.status is GateStatus.FAIL and g.metrics["n_available_before_close"] == 1
+
+
+def _today(led: Ledger) -> None:
+    """마지막 수집이 해외 계열의 그날 행을 장중 값으로 받았다."""
+    for s in SERIES:
+        if s.source == "kis_ovs" and s.kind == "series":
+            led.row(s.series_id, "20261116", 3.0, LAST)
+
+
+def test_todays_intraday_rows_are_counted_apart_from_rejects(do_build: Build) -> None:
+    """이력이 짧으면 날마다 있는 장중 행만으로 격리 한도를 넘는다."""
+    r = do_build(_today)
+    g = _gate(r, "EG7")
+    assert r.ok, g.detail
+    assert (g.metrics["reject_by_reason"], g.metrics["n_waiting"], g.metrics["reject_ratio"]) == ({"intraday": 25}, 25, 0.0)
+
+
+def test_other_rejects_still_stop_the_build(do_build: Build) -> None:
+    def edit(led: Ledger) -> None:
+        _today(led)
+        led.row("vkospi", "20261117", 3.0, LAST)                 # 수집 기록이 담지 않는 날짜
+    r = do_build(edit)
+    g = _gate(r, "EG7")
+    assert not r.ok and g.status is GateStatus.FAIL
+    assert g.metrics["reject_by_reason"] == {"intraday": 25, "not_whole": 1}
+
+
 def test_a_past_row_never_disappears(do_build: Build, monkeypatch: pytest.MonkeyPatch) -> None:
     gone = _sql("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date = DATE '2026-11-04'")
     assert do_build().ok
@@ -633,7 +703,11 @@ def test_a_ledger_restored_from_an_old_backup_is_refused_even_when_it_grew(do_bu
     (("INSERT INTO stg_macro_drv_index_daily SELECT DATE '2026-11-08', * EXCLUDE (date) FROM stg_macro_drv_index_daily "
       "WHERE date = DATE '2026-11-06'"), "krx_on_holiday=['2026-11-08']"),
     # 마지막 공개일 10-28 에서 11-13 까지 16일 — 그날 처음 빈 값이 된다
-    ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-10-27'", "fewer_series=['kis_ovs 26→25']"),
+    ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-10-27'", "fewer_series=['kis_ovs 26→25'] · blank_series=['spx']"),
+    # 오래 멈춘 계열은 날마다 알린다. 막은 계열과, 아직 한 번도 보인 적 없는 계열은 세지 않는다
+    ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-09-10'", "blank_series=['spx']"),
+    ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/EDNH' AND date > DATE '2026-09-10'", None),
+    ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date < DATE '2026-11-13'", None),
     ("UPDATE stg_macro_opt_daily SET implied_vol = 6 - implied_vol", "vkospi_atm_iv_corr"),
     ("UPDATE stg_macro_fut_daily SET settle = 206 - settle WHERE contract_code = 'B'", "ktb3y_futures_change_corr"),
     # 옛날의 급변일로 날마다 알리지 않는다
@@ -643,6 +717,15 @@ def test_an_odd_value_raises_one_alert_and_the_build_stands(do_build: Build, sql
     r = do_build(_sql(sql), days=LONG)
     assert r.ok
     assert _gate(r, "EG_macro_alert").detail == (f"warn: {alert}" if alert else "알릴 것 없음")
+
+
+def test_a_late_revision_of_an_old_day_does_not_hide_a_blank_series(do_build: Build) -> None:
+    def edit(led: Ledger) -> None:
+        led.con.execute("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND "
+                        "(date > DATE '2026-09-10' OR date = DATE '2026-09-01')")
+        led.got("spx", "20260901", 3.02, "2026-09-02 10:20")
+        led.got("spx", "20260901", 3.03, "2026-11-10 10:20")
+    assert _gate(do_build(edit, days=LONG), "EG_macro_alert").detail == "warn: blank_series=['spx']"
 
 
 def test_a_series_starting_later_than_declared_is_reported(do_build: Build, monkeypatch: pytest.MonkeyPatch) -> None:

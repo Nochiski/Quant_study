@@ -347,13 +347,14 @@ def test_yesterdays_value_again_is_not_todays_value_and_is_asked_again(world: Wo
     assert _flags(world) == [(1,), (0,), (1,)]
 
 
-def test_stale_is_judged_against_the_last_day_value_not_a_later_rejected_copy(world: World) -> None:
+def test_a_value_seen_only_outside_the_window_on_an_earlier_day_is_stale_too(world: World) -> None:
+    """하루를 놓치고 늦은 관측만 남았는데 다음 날 KIS 갱신이 멈춰 그 값이 다시 온다."""
     world.run("17:30")
     world.server.rows[FUT] = [deriv_row("77")]
-    assert world.run("20:30", "--observe") == 0                       # 야간장이 섞인 값 — 그날 값이 아니다
-    assert world.run("17:30", day=dt.date(2026, 12, 29)) == 0
-    world.server.rows[FUT] = [deriv_row("77")]
+    assert world.run("20:30", "--observe", day=dt.date(2026, 12, 29)) == 0
     assert world.run("17:30", day=dt.date(2026, 12, 30)) == 5
+    assert world.log(FUT)[-1] == ("stale", "20261229 값과 같다")
+    assert _flags(world) == [(1,), (0,), (0,)]
 
 
 # ── 그날 값으로 볼 수 있는 시각 ───────────────────────────────────────────────
@@ -473,6 +474,31 @@ def test_days_before_the_ledger_was_made_are_not_checked(world: World, capsys: p
 def test_a_lost_ledger_is_an_alarm_in_the_morning_run(fresh: World) -> None:
     assert fresh.run("08:30", "--master") == collect.RC_LOST
     assert not fresh.db.exists()
+
+
+def test_a_broken_ledger_is_an_alarm_in_the_morning_run(world: World, capsys: pytest.CaptureFixture[str]) -> None:
+    world.db.write_bytes(b"not a database" * 100)
+    rc, last = _morning(world, capsys)
+    assert rc == collect.RC_LOST and "원장을 쓸 수 없다" in last
+    with pytest.raises(sqlite3.DatabaseError):                        # 저녁 실행은 전처럼 rc 1 → warn
+        world.run("17:30")
+
+
+def test_an_unreadable_calendar_is_an_alarm_only_in_the_morning_run(
+        world: World, capsys: pytest.CaptureFixture[str]) -> None:
+    for f in (world.home / "data" / "calendar").iterdir():
+        f.write_text("{", encoding="utf-8")
+    rc, last = _morning(world, capsys)
+    assert rc == collect.RC_LOST and "달력을 쓸 수 없어" in last
+    assert world.run("17:30") == 1
+
+
+def test_the_last_complete_day_is_named_when_several_days_are_lost(
+        world: World, capsys: pytest.CaptureFixture[str]) -> None:
+    assert "2026-12-28 빠짐(온전한 날 없음)" in _morning(world, capsys)[1]
+    world.run("17:30")                                                # 28일만 온전하고 29 · 30일이 빠졌다
+    _, last = _morning(world, capsys, dt.date(2027, 1, 4))
+    assert "2026-12-30 빠짐(마지막으로 온전한 날 2026-12-28)" in last
 
 
 # ── 종목 마스터 파일 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────

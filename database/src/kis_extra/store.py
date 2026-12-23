@@ -10,7 +10,7 @@
              다르면 새 판본을 더하고 옛 판본은 둔다. 직전 판본이 그날 값으로 볼 수 없는 것이면 내용이 같아도 새로 넣는다.
   정본       같은 날 그날 값(`is_day_value=1`)이 여럿이면 받은 시각이 가장 늦은 것이 정본이다.
   is_day_value  1 = 그날 값으로 볼 수 있는 시각에 받았다. 0 = 저장만 한다(시각이 벗어났거나, 모양이 다르거나,
-             전부 0 이거나, 직전 거래일의 그날 값과 같다).
+             전부 0 이거나, 앞 거래일에 받은 값과 같다).
 
 실행 기록(`run_log`) · 수집 기록(`ingest_log`)은 매크로 원장과 같은 표 · 함수(`macro.store`)를 쓴다.
 """
@@ -101,15 +101,14 @@ def store_response(con: sqlite3.Connection, body: object, *, trade_date: str, se
                  json.dumps(body, ensure_ascii=False)))
 
 
-def last_day_value(con: sqlite3.Connection, table: str, *, series: str, before: str,
-                   columns: Sequence[str]) -> tuple[str, tuple[str | None, ...]] | None:
-    """`before` 앞의 가장 최근 그날 값(거래일, `columns` 의 값). 없으면 None."""
-    if not {c.lower() for c in columns} <= {c.lower() for c in _stored_columns(con, table)}:
+def seen_before(con: sqlite3.Connection, table: str, *, series: str, before: str,
+                values: Mapping[str, str]) -> str | None:
+    """`before` 앞의 거래일에 받은 판본(그날 값이 아닌 것도) 가운데 `values` 와 완전히 같은 가장 최근 거래일. 없으면 None."""
+    if not {c.lower() for c in values} <= {c.lower() for c in _stored_columns(con, table)}:
         return None
-    row = con.execute(f"SELECT trade_date, {', '.join(columns)} FROM {table} WHERE series=? AND trade_date<? "
-                      "AND is_day_value=1 ORDER BY trade_date DESC, fetched_at_utc DESC LIMIT 1",
-                      (series, before)).fetchone()
-    return None if row is None else (str(row[0]), tuple(row[1:]))
+    row = con.execute(f"SELECT MAX(trade_date) FROM {table} WHERE series=? AND trade_date<? AND "
+                      + " AND ".join(f"{c}=?" for c in values), (series, before, *values.values())).fetchone()
+    return None if row[0] is None else str(row[0])
 
 
 def has_day_value(con: sqlite3.Connection, table: str, *, trade_date: str, series: str) -> bool:

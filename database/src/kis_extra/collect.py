@@ -9,21 +9,21 @@
   그날 값    `DAY_FROM` 부터 `NIGHT_SESSION` 전까지 받은 것만 그날 값(`is_day_value=1`)이다 — 18:00 에 야간장이 열린다. 그
              밖의 시각에 받은 것도 저장은 하지만 실패(`outside_window`)로 남긴다. `DAY_FROM` 이 17:00 인 것은 정규장이 한
              시간 늦게 끝나는 날(수능일)에도 파생 정규장이 끝난 뒤여야 해서다. 모양이 다르거나 72칸(`DERIV_COLUMNS`)에 숫자가
-             아닌 값이 있거나(`shape`), 72칸이 전부 0 이거나(`all_zero`), 직전 그날 값과 72칸이 같은 응답(`stale`)도 저장은
+             아닌 값이 있거나(`shape`), 72칸이 전부 0 이거나(`all_zero`), 앞 거래일에 받은 값과 72칸이 같은 응답(`stale`)도 저장은
              하되 그날 값이 아니고, 다음 실행이 다시 부른다.
   순서       그날 덜 불러 본 조회부터 부른다 — 앞 조회가 응답 없이 시간을 다 써도 다음 실행은 뒤 조회에서 시작한다. 부르기 전에
              `started` 를 적어 두므로 중간에 끊긴 조회도 불러 본 것으로 센다.
   `--init`     원장 파일을 처음 한 번 만든다. 이미 있으면 실패다. 외부 호출은 없다.
   `--master`   마스터 파일만 받는다(장 열리기 전 실행). 이어서 직전 거래일을 확인한다: 그날 값이 없는 조회나 받지 못한 마스터
                파일이 있으면 `RC_LOST` 다. 이 자료는 놓치면 다시 받을 수 없어서 실행이 아예 없던 날도 여기서 드러나야 한다.
-               원장을 만든 날(`--init`)보다 앞은 보지 않는다. 원장 파일이 사라졌어도 `RC_LOST` 다.
+               원장을 만든 날(`--init`)보다 앞은 보지 않는다. 원장이나 달력을 쓸 수 없을 때도 `RC_LOST` 다.
   `--observe`  선물 · 옵션을 이미 받았어도 다시 부른다(마스터 파일도 받는다). 값이 바뀌는 시각을 재는 용도라 아무 시각에나
                돌리고, 시각이 벗어났거나 전부 0 이거나 직전 값과 같은 것을 실패로 세지 않는다.
   `--rebuild-master`  남아 있는 원본 파일로 마스터 표를 다시 만든다. 외부 호출은 없다.
 
 호출 · 재시도 · 유량 물러섬은 `kis_daily.call_body`(신용잔고와 같은 규칙)이다. KIS 고객 이용약관 제5조 ③ 때문에 이 값은
 발송물 · 공유물에 싣지 않는다. 마지막 줄이 실행 요약이다(래퍼가 알림 본문으로 쓴다).
-종료코드: 0 전부 받음 · 휴장일 · 6(`RC_LOST`) 직전 거래일 자료가 빠졌다 · 5 못 받은 조회가 있다 · 1 원장 파일이나 달력을 쓸 수 없음 · 예상 밖 예외 · 2 인자 오류.
+종료코드: 0 전부 받음 · 휴장일 · 6(`RC_LOST`) `--master` 실행만 — 직전 거래일 자료가 빠졌거나 원장 · 달력을 쓸 수 없다 · 5 못 받은 조회가 있다 · 1 원장 파일이나 달력을 쓸 수 없음 · 예상 밖 예외 · 2 인자 오류.
 """
 from __future__ import annotations
 
@@ -119,12 +119,11 @@ def _judge(con: sqlite3.Connection, unit: Unit, trade_date: str, kst: dt.datetim
     """(상태, 비고). `ok` 만 그날 값이다."""
     if note := _shape_note(rows, odd):
         return "shape", note
-    values = tuple(str(rows[0][c]) for c in DERIV_COLUMNS)
-    if not any(ch in "123456789" for v in values for ch in v):
+    values = {c: str(rows[0][c]) for c in DERIV_COLUMNS}
+    if not any(ch in "123456789" for v in values.values() for ch in v):
         return "all_zero", ""
-    last = store.last_day_value(con, _TABLE, series=unit.series, before=trade_date, columns=DERIV_COLUMNS)
-    if last and last[1] == values:
-        return "stale", f"{last[0]} 값과 같다"
+    if same := store.seen_before(con, _TABLE, series=unit.series, before=trade_date, values=values):
+        return "stale", f"{same} 값과 같다"
     if not DAY_FROM <= kst.time() < NIGHT_SESSION:       # 자정을 넘기면 DAY_FROM 앞이라 저절로 벗어난다
         return "outside_window", f"{kst:%H:%M}"
     return "ok", ""
@@ -238,11 +237,16 @@ def _reason(con: sqlite3.Connection, source: str, series: str, day: str) -> str:
     return " → ".join(dict.fromkeys(seen)) or "실행 기록 없음"
 
 
-def lost_on(con: sqlite3.Connection, trade_date: dt.date) -> list[str]:
-    """그날 빠진 것과 이유. 같은 이유끼리 묶는다. 원장을 만든 날보다 앞이면 보지 않는다."""
+def _made_on(con: sqlite3.Connection) -> dt.date:
+    """원장을 만든 날(KST). 기록이 없으면 `date.min`."""
     made = con.execute("SELECT started_utc FROM run_log WHERE args='--init' ORDER BY run_id LIMIT 1").fetchone()
-    if made and trade_date < dt.datetime.strptime(made[0], TS_FORMAT).replace(tzinfo=dt.UTC).astimezone(ledger.KST).date():
-        return []
+    if not made:
+        return dt.date.min
+    return dt.datetime.strptime(made[0], TS_FORMAT).replace(tzinfo=dt.UTC).astimezone(ledger.KST).date()
+
+
+def lost_on(con: sqlite3.Connection, trade_date: dt.date) -> list[str]:
+    """그날 빠진 것과 이유. 같은 이유끼리 묶는다."""
     day = trade_date.strftime("%Y%m%d")
     lost = [("deriv", u.series) for u in UNITS if not store.has_day_value(con, _TABLE, trade_date=day, series=u.series)]
     lost += [("master", m.name) for m in master.MARKETS if not master.received(con, m, day)]
@@ -250,6 +254,24 @@ def lost_on(con: sqlite3.Connection, trade_date: dt.date) -> list[str]:
     for source, series in lost:
         groups.setdefault((source, _reason(con, source, series, day)), []).append(series)
     return [f"{source} {' · '.join(names)}({why})" for (source, why), names in groups.items()]
+
+
+def lost_summary(con: sqlite3.Connection, calendar: trading_calendar.Calendar, previous: dt.date) -> str:
+    """직전 거래일에 빠진 것이 있으면 알림 한 줄. 없거나 원장을 만든 날보다 앞이면 빈 글자다."""
+    made = _made_on(con)
+    lost = lost_on(con, previous) if previous >= made else []
+    if not lost:
+        return ""
+    whole = "온전한 날 없음"
+    day = previous
+    try:
+        while (day := calendar.prev_trading_day(day)) >= made:
+            if not lost_on(con, day):
+                whole = f"마지막으로 온전한 날 {day}"
+                break
+    except KeyError:                     # 달력이 덮지 않는 해까지 거슬러 갔다
+        pass
+    return f"직전 거래일 {previous} 빠짐({whole}): " + ", ".join(lost)
 
 
 def main(argv: Sequence[str] | None = None, clock: Callable[[], dt.datetime] | None = None) -> int:
@@ -272,6 +294,17 @@ def main(argv: Sequence[str] | None = None, clock: Callable[[], dt.datetime] | N
         print(f"[kis_extra] 원장을 만들었다: data/raw/{db.name}")
         return 0
 
+    try:
+        return _collect(a, " ".join(argv if argv is not None else sys.argv[1:]), clock, base, db)
+    except sqlite3.DatabaseError as e:
+        if not a.master:
+            raise
+        traceback.print_exc()
+        print(f"[kis_extra] 원장을 쓸 수 없다: data/raw/{db.name} {type(e).__name__}: {e}")
+        return RC_LOST
+
+
+def _collect(a: argparse.Namespace, args: str, clock: Callable[[], dt.datetime], base: Path, db: Path) -> int:
     trade_date = clock().astimezone(ledger.KST).date()
     try:
         con = store.open_ledger(db)
@@ -291,17 +324,16 @@ def main(argv: Sequence[str] | None = None, clock: Callable[[], dt.datetime] | N
             previous = calendar.prev_trading_day(trade_date) if a.master and trading else None
         except (trading_calendar.CalendarUnavailable, KeyError) as e:
             print(f"[kis_extra] 달력을 쓸 수 없어 멈춘다: date={trade_date} {e}")
-            return 1
+            return RC_LOST if a.master else 1
         if not trading:
             print(f"[kis_extra] {trade_date} 휴장일 — 부르지 않는다")
             return 0
-        ctx = ledger.start_run(con, backfill=False, args=" ".join(argv if argv is not None else sys.argv[1:]),
-                               clock=clock)
+        ctx = ledger.start_run(con, backfill=False, args=args, clock=clock)
         got = run(con, ctx, trade_date, observe=a.observe, master_only=a.master)
-        lost = lost_on(con, previous) if previous else []
+        lost = lost_summary(con, calendar, previous) if previous else ""
         summary = f"[kis_extra] run={ctx.run_id} {trade_date} {got.tally.line()}"
         if lost:
-            summary += f" | 직전 거래일 {previous} 빠짐: " + ", ".join(lost)
+            summary += f" | {lost}"
         if got.failed:
             summary += " | 못 받음: " + ", ".join(got.failed)
         if got.notes:

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatasetFieldProfile } from "../../../shared/api";
 import { FieldPicker } from "../ui/field-picker";
 
@@ -127,5 +127,22 @@ describe("필드 고르기", () => {
     expect(
       screen.getByRole("searchbox", { name: "재료 검색" }),
     ).toBeInTheDocument();
+  });
+
+  it("파이프라인 문장(<p>) 안에 넣어도 잘못된 HTML 이 되지 않는다", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(
+      <p>
+        조건 <Harness /> 이상
+      </p>,
+    );
+    await user.type(
+      screen.getByRole("searchbox", { name: "데이터 필드 1 검색" }),
+      "없는 말",
+    );
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 });

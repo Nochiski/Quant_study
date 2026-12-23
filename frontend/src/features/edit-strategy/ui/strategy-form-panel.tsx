@@ -878,7 +878,11 @@ const FormFieldRow = ({
           {labelBody}
         </span>
       ) : (
-        <label htmlFor={id} title={showIdentifiers ? field.templatePointer : undefined}>
+        <label
+          id={labelId}
+          htmlFor={id}
+          title={showIdentifiers ? field.templatePointer : undefined}
+        >
           {labelBody}
         </label>
       )}

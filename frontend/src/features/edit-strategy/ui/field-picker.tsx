@@ -25,7 +25,8 @@ type FieldPickerProps = {
  * 필드 고르기(N-102): 위에 검색 칸(이름 · 설명 · id · 묶음 이름), 아래에 묶음별 목록.
  *
  * 목록은 기본 `<select>` 와 `<optgroup>` 이라 키보드 고르기와 화면 읽기 이름이 전과 같다. 지금 고른
- * 필드는 검색어에 맞지 않아도 목록에 남긴다 — 빠지면 select 가 엉뚱한 항목을 보인다.
+ * 필드는 검색어에 맞지 않아도 목록에 남긴다 — 빠지면 select 가 엉뚱한 항목을 보인다. 바깥 요소는
+ * `<span>` 이다 — 파이프라인 카드는 문장(`<p>`) 안에 이 부품을 둔다.
  */
 export const FieldPicker = ({
   fields,
@@ -55,7 +56,7 @@ export const FieldPicker = ({
   }
   const matched = shown.some((field) => field.field_id !== value);
   return (
-    <div className="field-picker">
+    <span className="field-picker">
       <input
         type="search"
         className="ui-input"
@@ -91,10 +92,10 @@ export const FieldPicker = ({
         ))}
       </select>
       {needle !== "" && !matched ? (
-        <p className="field-picker__empty" role="status">
+        <span className="field-picker__empty" role="status">
           {t("fieldPicker.empty")}
-        </p>
+        </span>
       ) : null}
-    </div>
+    </span>
   );
 };

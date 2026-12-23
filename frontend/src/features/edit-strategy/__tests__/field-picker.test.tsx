@@ -66,7 +66,7 @@ describe("필드 고르기", () => {
     ]);
   });
 
-  it("검색 칸은 이름 · 설명 · id 로 목록을 좁히고, 맞는 것이 없으면 알린다", async () => {
+  it("검색 칸은 이름 · 설명 · id · 묶음 이름으로 목록을 좁히고, 맞는 것이 없으면 알린다", async () => {
     const user = userEvent.setup();
     render(<Harness />);
     const search = screen.getByRole("searchbox", {
@@ -79,6 +79,10 @@ describe("필드 고르기", () => {
     await user.type(search, "PRICE.VOL");
     expect(groupsOf(select)).toEqual([["가격", ["거래량"]]]);
     expect(screen.queryByRole("status")).toBeNull();
+    await user.clear(search);
+    // 묶음 이름으로도 찾는다: 이름에 그 말이 없는 필드도 그 묶음이면 남는다
+    await user.type(search, "수급");
+    expect(groupsOf(select)).toEqual([["수급", ["외국인 순매수"]]]);
     await user.clear(search);
     await user.type(search, "없는말");
     expect(groupsOf(select)).toEqual([]);

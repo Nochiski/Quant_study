@@ -22,7 +22,7 @@ type FieldPickerProps = {
 };
 
 /**
- * 필드 고르기(N-102): 위에 검색 칸(이름 · 설명 · id), 아래에 묶음별 목록.
+ * 필드 고르기(N-102): 위에 검색 칸(이름 · 설명 · id · 묶음 이름), 아래에 묶음별 목록.
  *
  * 목록은 기본 `<select>` 와 `<optgroup>` 이라 키보드 고르기와 화면 읽기 이름이 전과 같다. 지금 고른
  * 필드는 검색어에 맞지 않아도 목록에 남긴다 — 빠지면 select 가 엉뚱한 항목을 보인다.
@@ -45,7 +45,7 @@ export const FieldPicker = ({
     (field) =>
       field.field_id === value ||
       needle === "" ||
-      [field.field_id, field.label, field.description].some((text) =>
+      [field.field_id, field.label, field.description, field.group].some((text) =>
         text.toLocaleLowerCase().includes(needle),
       ),
   );

@@ -54,7 +54,7 @@ ver AS (
            lead(_utc(r.fetched_at_utc))
                OVER (PARTITION BY r.series_id, r.period ORDER BY r.fetched_at_utc) AS next_at
     FROM raw r JOIN _macro_series d USING (series_id)
-    WHERE r.value IS NOT NULL
+    QUALIFY r.value IS NOT NULL         -- 빈 값도 앞 값을 닫는 다음 판본이라 next_at 을 센 뒤에 뺀다
 ),
 checked AS (        -- 받은 뒤 다음 판본 전에 ok 기록이 있는 판본과 그 마지막 기록의 시각
     SELECT v.series_id, v.period, v.seen_at, max(l.seen_at) AS ok_at
@@ -116,7 +116,7 @@ UNION ALL           -- 쓸 수 있는 판본이 하나도 없는 날짜. 'intrad
 SELECT v.series_id, v.date, NULL, NULL, NULL, v.source, v.freq, NULL, max(v.fetched_at_utc), NULL, NULL,
        CASE WHEN EXISTS (SELECT 1 FROM whole w WHERE w.series_id = v.series_id AND w.date = v.date)
             THEN 'not_published'
-            WHEN max(v.seen_at) < any_value(v.close_at)
+            WHEN greatest(max(v.seen_at), max(v.next_at)) < any_value(v.close_at)
                  AND EXISTS (SELECT 1 FROM checked c WHERE c.series_id = v.series_id AND c.period = any_value(v.period))
             THEN 'intraday' ELSE 'not_whole' END
 FROM ver v ANTI JOIN direct x ON x.series_id = v.series_id AND x.date = v.date

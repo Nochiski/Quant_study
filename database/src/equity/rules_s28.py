@@ -19,6 +19,7 @@ R = 규칙의 날(기간 끝 + `offset_days`), S = 그 값을 처음 받은 한�
 **쓸 수 있는 판본** — 받은 뒤(해외는 그 시장이 닫힌 뒤) 다음 판본이 오기 전에 `ok` 수집 기록이 하나라도 있는 판본만 쓴다. 장중에
 받은 값, 행이 준 판본(`shrunk`), 수집 기록이 없는 판본이 여기서 빠진다. 장중에 받았어도 닫힌 뒤 다시 받아 값이 그대로면 원장에
 새 판본이 안 생기므로, 그 확인 기록으로 살린다. 그 값의 S 는 받은 날이 아니라 시장이 닫힌 한국 날짜다(미국 · 유럽은 다음 날).
+마감 뒤 답이 그 날짜를 빈 값으로 돌려줬으면 장중 값을 버린다.
 마감 뒤 기록을 아직 못 받은 행(`intraday`)은 다음 수집에서 풀리는 날마다 있는 행이라 EG7 격리 비율에 넣지 않고 따로 센다.
 
 테이블 특화 술어(`extra_gates`):
@@ -52,6 +53,7 @@ class Rule:
 
 K = Rule(1, 0)                           # 거래소 파생 — 다음 날 08:00
 B = Rule(0, 1)                           # 한국은행 일별 — 그날 17시대
+L = Rule(3, 1)                           # 한국은행 기준금리 — 원천이 사흘 뒤에 싣는다(11-20 금 · 12-23 수에 받은 마지막 날이 사흘 전)
 F = Rule(1, 1)                           # KOFR — 다음 날 오전
 A = Rule(0, 1, "08:30")                  # 아시아 — 그날 저녁
 U = Rule(1, 0, "22:00")                  # 미국 · 유럽 지수, 미국 국채 — 다음 날 아침
@@ -151,7 +153,7 @@ SERIES: tuple[Series, ...] = (
     _bok_rate("call1d", "콜 1일", "010101000", "1995-01"),
     _bok_rate("koribor3m", "KORIBOR 3개월", "010150000", "2005-08"),
     _bok_rate("kofr", "KOFR", "010901000", "2021-11", F),
-    _bok_rate("bok_base_rate", "한국은행 기준금리", "0101000", None, stat="722Y001", sticky=True),
+    _bok_rate("bok_base_rate", "한국은행 기준금리", "0101000", "1999-05", L, stat="722Y001", sticky=True),
     Series("usdkrw_basic", "원/달러 매매기준율", "원", B, "ecos", "731Y001/D/0000001", start="1964-05", limits=_POSITIVE,
            jump="fx"),
     Series("usdkrw_close", "원/달러 종가(15:30)", "원", B, "ecos", "731Y003/D/0000003", start="1990-03",
@@ -178,7 +180,7 @@ SERIES: tuple[Series, ...] = (
     _ovs("vix", "VIX", "pt", "N/VIX", U, "volatility", "2025-07"),
     _ovs("dax", "독일 DAX", "pt", "N/GR#DAX", U, "equity"),
     _ovs("us10y", "미국 국채 10년", "%", "I/Y0202", U, "rate"),
-    _ovs("us30y", "미국 국채 30년", "%", "I/Y0201", U, "rate", None),
+    _ovs("us30y", "미국 국채 30년", "%", "I/Y0201", U, "rate"),
     _ovs("us1y", "미국 국채 1년", "%", "I/Y0203", U, "rate", None),
     _ovs("shanghai", "상해종합", "pt", "N/SHANG", A, "equity"),
     _ovs("hangseng", "항셍", "pt", "N/HK#HS", A, "equity"),
@@ -212,7 +214,7 @@ RECENT_SESSIONS = 10
 CORR_DAYS = 60
 JUMP_LIMITS: dict[str, float] = {"volatility": 100.0, "equity": 15.0, "fx": 5.0, "commodity": 30.0,   # %
                                  "rate": 1.0}                                                         # %p
-IV_GAP_MAX, IV_CORR_MIN = 15.0, 0.9
+IV_GAP_MAX, IV_CORR_MIN = 15.0, 0.7                 # 조용한 장에서는 정상이어도 0.73 까지 내려간다(2017~2026)
 KTB3_CORR_MAX = -0.8
 USD_FUT_GAP_PCT, USDKRW_GAP_PCT, BASIS_MAX_PCT = 1.0, 3.0, 3.0
 STUCK_ROWS = 10

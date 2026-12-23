@@ -260,6 +260,16 @@ def test_an_intraday_price_confirmed_after_the_close_counts(led: Ledger, series_
     assert led.rows(series_id) == [(expect, 100.0)]
 
 
+def test_an_intraday_price_blanked_after_the_close_is_not_a_close(led: Ledger) -> None:
+    """마감 뒤 답이 그 날짜를 빈 값으로 돌려줬다 — 장중 값을 마감 값으로 굳히지도, 아직 기다리는 행으로 숨기지도 않는다."""
+    led.got("spx", "20261105", 100.0, "2026-11-05 17:35")
+    led.got("spx", "20261105", None, "2026-11-05 18:35")       # 아직 장중이다
+    assert (led.rows("spx"), led.rejects("spx")) == ([], ["intraday"])
+    led.got("nasdaq", "20261105", 100.0, "2026-11-05 17:35")
+    led.got("nasdaq", "20261105", None, "2026-11-06 10:20")
+    assert (led.rows("nasdaq"), led.rejects("nasdaq")) == ([], ["not_whole"])
+
+
 def test_a_spread_of_intraday_legs_waits_for_the_close(led: Ledger) -> None:
     for leg, value in (("us10y", 4.5), ("us1y", 4.0)):
         led.got(leg, "20261105", value, "2026-11-05 17:35")
@@ -293,6 +303,7 @@ def test_a_value_without_a_successful_collection_record_is_not_whole(led: Ledger
         led.log("vkospi", "20261105", "2026-11-06 17:20", status=status)
     assert led.rows("vkospi") == []
     assert led.rejects("vkospi") == ["not_whole"]
+    led.got("spx", "20261104", 99.0, "2026-11-05 17:35")        # 같은 실행의 기록이 다른 날짜만 담았다
     led.row("spx", "20261105", 100.0, "2026-11-05 17:35")       # 장중이어도 수집 기록이 없으면 기다리는 행이 아니다
     assert led.rejects("spx") == ["not_whole"]
 
@@ -405,6 +416,8 @@ def first_signal_day(led: Ledger, cal: list[dt.date], series_id: str) -> dt.date
 @pytest.mark.parametrize(("series_id", "period", "expect"), [
     ("vkospi", "20261105", D(2026, 11, 6)),                # K 다음 거래일
     ("ktb3y", "20261105", D(2026, 11, 6)),                 # B 다음 거래일
+    ("bok_base_rate", "20261105", D(2026, 11, 10)),        # L 11-08(일)에 보인다 — 다음 거래일의 다음 거래일
+    ("bok_base_rate", "20261103", D(2026, 11, 9)),         # L 11-06(금)의 다음 거래일
     ("kofr", "20261105", D(2026, 11, 9)),                  # F 다다음 거래일
     ("nikkei", "20261105", D(2026, 11, 6)),                # A 다음 거래일
     ("spx", "20261105", D(2026, 11, 6)),                   # U 다음 거래일
@@ -418,6 +431,14 @@ def first_signal_day(led: Ledger, cal: list[dt.date], series_id: str) -> dt.date
 def test_first_signal_day_matches_the_rule_table(led: Ledger, series_id: str, period: str, expect: dt.date) -> None:
     led.got(series_id, period, 3.5, "2026-12-23 21:00", backfill=True)
     assert first_signal_day(led, sessions("2026-10-26", "2026-12-23"), series_id) == expect
+
+
+def test_a_base_rate_change_reaches_history_no_earlier_than_live(led: Ledger) -> None:
+    """목요일에 바뀐 금리 — 날마다 받아도 원천이 사흘 뒤에야 싣는다. 과거를 한꺼번에 받은 행(위 표의 11-10)과 같은 날 보인다."""
+    for day in ("2026-11-05", "2026-11-06"):
+        led.log("bok_base_rate", "20261105", f"{day} 17:35")
+    led.got("bok_base_rate", "20261105", 3.5, "2026-11-09 17:35")
+    assert first_signal_day(led, sessions("2026-10-26", "2026-12-23"), "bok_base_rate") == D(2026, 11, 10)
 
 
 @pytest.mark.parametrize(("closed", "period", "expect"), [
@@ -704,6 +725,8 @@ def test_a_ledger_restored_from_an_old_backup_is_refused_even_when_it_grew(do_bu
       "WHERE date = DATE '2026-11-06'"), "krx_on_holiday=['2026-11-08']"),
     # 마지막 공개일 10-28 에서 11-13 까지 16일 — 그날 처음 빈 값이 된다
     ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-10-27'", "fewer_series=['kis_ovs 26→25'] · blank_series=['spx']"),
+    # 하루 앞, 15일째까지는 값이 보인다
+    ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-10-28'", None),
     # 오래 멈춘 계열은 날마다 알린다. 막은 계열과, 아직 한 번도 보인 적 없는 계열은 세지 않는다
     ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-09-10'", "blank_series=['spx']"),
     ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/EDNH' AND date > DATE '2026-09-10'", None),

@@ -85,7 +85,9 @@ export const FieldPicker = ({
           <optgroup key={group} label={group}>
             {members.map((field) => (
               <option key={field.field_id} value={field.field_id}>
-                {optionLabel(field)}
+                {field.coverage.estimated_coverage_pct === 0
+                  ? `${optionLabel(field)} (${t("fieldPicker.noData")})`
+                  : optionLabel(field)}
               </option>
             ))}
           </optgroup>

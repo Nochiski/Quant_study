@@ -31,8 +31,8 @@ const blank =
   'schema_version: "1.2"\ntitle: 레시피\nfactors:\n  - factor_id: alpha\n    label: 팩터\n    graph:\n      nodes: []\n      output_node_id: ""\n';
 const catalogs = {
   equityFields: [
-    { field_id: "price.adj_close", label: "수정 종가" },
-    { field_id: "price.volume", label: "거래량" },
+    { field_id: "price.adj_close", label: "수정 종가", coverage: { estimated_coverage_pct: 100 } },
+    { field_id: "price.volume", label: "거래량", coverage: { estimated_coverage_pct: 100 } },
   ] as DatasetFieldProfile[],
 };
 afterEach(cleanup);

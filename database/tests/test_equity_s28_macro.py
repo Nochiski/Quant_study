@@ -416,8 +416,8 @@ def first_signal_day(led: Ledger, cal: list[dt.date], series_id: str) -> dt.date
 @pytest.mark.parametrize(("series_id", "period", "expect"), [
     ("vkospi", "20261105", D(2026, 11, 6)),                # K 다음 거래일
     ("ktb3y", "20261105", D(2026, 11, 6)),                 # B 다음 거래일
-    ("bok_base_rate", "20261105", D(2026, 11, 10)),        # L 11-08(일)에 보인다 — 다음 거래일의 다음 거래일
-    ("bok_base_rate", "20261103", D(2026, 11, 9)),         # L 11-06(금)의 다음 거래일
+    ("bok_base_rate", "20261105", D(2026, 11, 12)),        # L 11-11(수)의 다음 거래일
+    ("bok_base_rate", "20261102", D(2026, 11, 10)),        # L 11-08(일) — 다음 거래일의 다음 거래일
     ("kofr", "20261105", D(2026, 11, 9)),                  # F 다다음 거래일
     ("nikkei", "20261105", D(2026, 11, 6)),                # A 다음 거래일
     ("spx", "20261105", D(2026, 11, 6)),                   # U 다음 거래일
@@ -433,12 +433,17 @@ def test_first_signal_day_matches_the_rule_table(led: Ledger, series_id: str, pe
     assert first_signal_day(led, sessions("2026-10-26", "2026-12-23"), series_id) == expect
 
 
-def test_a_base_rate_change_reaches_history_no_earlier_than_live(led: Ledger) -> None:
-    """목요일에 바뀐 금리 — 날마다 받아도 원천이 사흘 뒤에야 싣는다. 과거를 한꺼번에 받은 행(위 표의 11-10)과 같은 날 보인다."""
-    for day in ("2026-11-05", "2026-11-06"):
-        led.log("bok_base_rate", "20261105", f"{day} 17:35")
-    led.got("bok_base_rate", "20261105", 3.5, "2026-11-09 17:35")
-    assert first_signal_day(led, sessions("2026-10-26", "2026-12-23"), "bok_base_rate") == D(2026, 11, 10)
+@pytest.mark.parametrize("arrived", ["2026-11-09", "2026-11-10"])       # 원천이 달력으로 사흘 늦을 때 · 영업일로 사흘 늦을 때
+def test_a_base_rate_change_reaches_history_no_earlier_than_live(led: Ledger, arrived: str) -> None:
+    """목요일에 바뀐 금리 — 과거를 한꺼번에 받은 행이 날마다 받을 때보다 먼저 보이면 백테스트만 먼저 안다."""
+    cal = sessions("2026-10-26", "2026-12-23")
+    for day in ("2026-11-05", "2026-11-06", "2026-11-09"):
+        if day < arrived:
+            led.log("bok_base_rate", "20261105", f"{day} 17:35")
+    led.got("bok_base_rate", "20261105", 3.5, f"{arrived} 17:35")
+    history = Ledger()
+    history.got("bok_base_rate", "20261105", 3.5, "2026-12-23 21:00", backfill=True)
+    assert first_signal_day(history, cal, "bok_base_rate") >= first_signal_day(led, cal, "bok_base_rate")
 
 
 @pytest.mark.parametrize(("closed", "period", "expect"), [
@@ -740,6 +745,17 @@ def test_an_odd_value_raises_one_alert_and_the_build_stands(do_build: Build, sql
     r = do_build(_sql(sql), days=LONG)
     assert r.ok
     assert _gate(r, "EG_macro_alert").detail == (f"warn: {alert}" if alert else "알릴 것 없음")
+
+
+@pytest.mark.parametrize(("noise", "corr", "alert"), [
+    (0.0193, 0.71, "알릴 것 없음"), (0.0203, 0.69, "warn: vkospi_atm_iv_corr")])
+def test_the_volatility_alert_starts_below_a_correlation_of_0_7(do_build: Build, noise: float, corr: float,
+                                                              alert: str) -> None:
+    r = do_build(_sql(f"UPDATE stg_macro_opt_daily SET implied_vol = implied_vol + "
+                      f"CASE WHEN dayofyear(date) % 2 = 0 THEN {noise} ELSE -{noise} END"), days=LONG)
+    g = _gate(r, "EG_macro_alert")
+    assert g.metrics["vkospi_atm_iv_corr"]["corr"] == pytest.approx(corr, abs=0.005)
+    assert g.detail == alert
 
 
 def test_a_late_revision_of_an_old_day_does_not_hide_a_blank_series(do_build: Build) -> None:

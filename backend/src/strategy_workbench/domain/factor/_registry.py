@@ -4,6 +4,8 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
+from strategy_workbench.domain.equity.facade.research_data import OPEN_MACRO_SERIES
+
 from ._nodes import (
     BinaryNode,
     BinaryOperator,
@@ -14,7 +16,7 @@ from ._nodes import (
     TimeSeriesNode,
     TimeSeriesOperator,
 )
-from ._validation import required_field_ids
+from ._validation import required_field_ids, validate_factor_graph
 
 
 class FactorCategory(StrEnum):
@@ -25,6 +27,7 @@ class FactorCategory(StrEnum):
     SHORT = "short"
     CREDIT = "credit"
     EVENT = "event"
+    MACRO = "macro"
 
 
 class FactorPreference(StrEnum):
@@ -125,8 +128,59 @@ _ADJUSTED_CLOSE = "price.adj_close"
 _RAW_CLOSE = "price.close"
 
 
+# 매크로 민감도(팩터 35 · 36, N-111)의 창 — 종목 일별 수익률을 매크로 일별 변화에 회귀한 기울기.
+_MACRO_BETA_WINDOW = 60
+# 매크로 민감도 팩터 → (계열, 변화의 꼴). 금리 · 변동성지수는 차이(포인트), 환율 · 유가는
+# 변화율이다.
+_MACRO_BETAS: dict[str, tuple[str, TimeSeriesOperator]] = {
+    "macro.vkospi_beta_60d": ("vkospi", TimeSeriesOperator.DELTA),
+    "macro.rate_beta_60d": ("ktb3y", TimeSeriesOperator.DELTA),
+    "macro.fx_beta_60d": ("usdkrw_close", TimeSeriesOperator.MOMENTUM),
+    "macro.oil_beta_60d": ("wti", TimeSeriesOperator.MOMENTUM),
+}
+
+
+def _macro_beta_graph(series_id: str, change: TimeSeriesOperator) -> FactorGraph:
+    """종목 일별 수익률의 매크로 일별 변화에 대한 기울기(창 60세션).
+
+    기울기 = (곱의 평균 − 평균의 곱) ÷ 표준편차². 표준편차가 모집단 방식(n 으로 나눔)이라 일반
+    회귀의 기울기와 정확히 같다. **짝 맞추기**: 매크로 값은 신호일에 그 계열의 공개 지연(기간 끝에서
+    공개일까지 + 세션 랙)만큼 전 시장의 값이라, 종목 수익률을 같은 세션 수만큼 물려야 같은 날끼리
+    짝이 된다. 그 세션 수는 원장 계열 선언의 생성물에서 읽는다 — 손으로 적지 않는다.
+    """
+    series = next(item for item in OPEN_MACRO_SERIES if item.series_id == series_id)
+    window = _MACRO_BETA_WINDOW
+    return FactorGraph(
+        nodes=(
+            FieldNode("close", _ADJUSTED_CLOSE, "field"),
+            TimeSeriesNode(
+                "ret", TimeSeriesOperator.MOMENTUM, "close", 2, "time_series",
+                series.pairing_sessions,
+            ),
+            FieldNode("macro", series.field_id, "field"),
+            TimeSeriesNode("chg", change, "macro", 2, "time_series"),
+            BinaryNode("prod", BinaryOperator.MULTIPLY, "ret", "chg", "binary"),
+            TimeSeriesNode("mean_prod", TimeSeriesOperator.MEAN, "prod", window, "time_series"),
+            TimeSeriesNode("mean_ret", TimeSeriesOperator.MEAN, "ret", window, "time_series"),
+            TimeSeriesNode("mean_chg", TimeSeriesOperator.MEAN, "chg", window, "time_series"),
+            BinaryNode("means", BinaryOperator.MULTIPLY, "mean_ret", "mean_chg", "binary"),
+            BinaryNode("cov", BinaryOperator.SUBTRACT, "mean_prod", "means", "binary"),
+            TimeSeriesNode(
+                "std_chg", TimeSeriesOperator.STANDARD_DEVIATION, "chg", window, "time_series"
+            ),
+            BinaryNode("var_chg", BinaryOperator.MULTIPLY, "std_chg", "std_chg", "binary"),
+            BinaryNode("beta", BinaryOperator.DIVIDE, "cov", "var_chg", "binary"),
+        ),
+        output_node_id="beta",
+    )
+
+
 def _implemented_graphs() -> dict[str, FactorGraph]:
     return {
+        **{
+            factor_id: _macro_beta_graph(series_id, change)
+            for factor_id, (series_id, change) in _MACRO_BETAS.items()
+        },
         "price.momentum_12_1": FactorGraph(
             nodes=(
                 FieldNode("close", _ADJUSTED_CLOSE, "field"),
@@ -646,6 +700,28 @@ _SEEDS = (
         "score",
         ("event.disclosure_sentiment",),
         1,
+    ),
+    # 매크로 민감도(N-111, 계획의 팩터 35 · 36). 시장 수익률을 함께 넣지 않는 단일 계열 기울기다.
+    # 선호는 "그 계열이 오를 때 덜 빠지거나 같이 오르는 종목"을 높게 본다. 이력은 짝 맞추기 세션이
+    # 계열 선언에서 오므로 그래프 검증 값을 그대로 쓴다.
+    *(
+        _CatalogSeed(
+            factor_id,
+            label,
+            FactorCategory.MACRO,
+            FactorPreference.HIGH,
+            "ratio",
+            (_ADJUSTED_CLOSE, f"macro.{_MACRO_BETAS[factor_id][0]}"),
+            validate_factor_graph(
+                _macro_beta_graph(*_MACRO_BETAS[factor_id])
+            ).minimum_history_sessions,
+        )
+        for factor_id, label in (
+            ("macro.vkospi_beta_60d", "변동성 민감도(코스피200 변동성지수)"),
+            ("macro.rate_beta_60d", "금리 민감도(국고채 3년)"),
+            ("macro.fx_beta_60d", "환율 민감도(원/달러 종가)"),
+            ("macro.oil_beta_60d", "유가 민감도(WTI 근월)"),
+        )
     ),
 )
 

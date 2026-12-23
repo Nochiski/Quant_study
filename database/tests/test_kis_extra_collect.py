@@ -471,8 +471,9 @@ def test_days_before_the_ledger_was_made_are_not_checked(world: World, capsys: p
     assert _morning(world, capsys, DAY)[0] == 0                       # 원장은 28일에 만들었다. 24일은 보지 않는다
 
 
-def test_a_lost_ledger_is_an_alarm_in_the_morning_run(fresh: World) -> None:
-    assert fresh.run("08:30", "--master") == collect.RC_LOST
+def test_a_lost_ledger_is_an_alarm_in_the_morning_run(fresh: World, capsys: pytest.CaptureFixture[str]) -> None:
+    rc, last = _morning(fresh, capsys)
+    assert rc == collect.RC_LOST and str(fresh.home) not in last      # 텔레그램으로 나가는 줄이다
     assert not fresh.db.exists()
 
 
@@ -480,6 +481,7 @@ def test_a_broken_ledger_is_an_alarm_in_the_morning_run(world: World, capsys: py
     world.db.write_bytes(b"not a database" * 100)
     rc, last = _morning(world, capsys)
     assert rc == collect.RC_LOST and "원장을 쓸 수 없다" in last
+    assert str(world.home) not in last
     with pytest.raises(sqlite3.DatabaseError):                        # 저녁 실행은 전처럼 rc 1 → warn
         world.run("17:30")
 
@@ -490,6 +492,7 @@ def test_an_unreadable_calendar_is_an_alarm_only_in_the_morning_run(
         f.write_text("{", encoding="utf-8")
     rc, last = _morning(world, capsys)
     assert rc == collect.RC_LOST and "달력을 쓸 수 없어" in last
+    assert str(world.home) not in last
     assert world.run("17:30") == 1
 
 

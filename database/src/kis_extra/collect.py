@@ -323,7 +323,8 @@ def _collect(a: argparse.Namespace, args: str, clock: Callable[[], dt.datetime],
             trading = calendar.is_trading_day(trade_date)
             previous = calendar.prev_trading_day(trade_date) if a.master and trading else None
         except (trading_calendar.CalendarUnavailable, KeyError) as e:
-            print(f"[kis_extra] 달력을 쓸 수 없어 멈춘다: date={trade_date} {e}")
+            traceback.print_exc()            # 경로가 든 자세한 이유는 로그에만 — 마지막 줄은 텔레그램으로 나간다
+            print(f"[kis_extra] 달력을 쓸 수 없어 멈춘다: date={trade_date} {type(e).__name__}")
             return RC_LOST if a.master else 1
         if not trading:
             print(f"[kis_extra] {trade_date} 휴장일 — 부르지 않는다")

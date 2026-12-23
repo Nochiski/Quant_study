@@ -114,9 +114,9 @@ def _bok_stat(series_id: str, name: str, unit: str | None, key: str, days: int, 
 
 
 def _ovs(series_id: str, name: str, unit: str, key: str, rule: Rule, jump: str, start: str | None = "2010-01", *,
-         access: Access = Access.OPEN, sticky: bool = False) -> Series:
+         access: Access = Access.OPEN, sticky: bool = False, limits: tuple[float, float] | None = None) -> Series:
     return Series(series_id, name, unit, rule, "kis_ovs", key, start=start, access=access,
-                  limits=_RATE if unit == "%" else _POSITIVE, jump=jump, sticky=sticky)
+                  limits=limits or (_RATE if unit == "%" else _POSITIVE), jump=jump, sticky=sticky)
 
 
 def _spread(series_id: str, name: str, a: str, b: str, rule: Rule, source: str) -> Series:
@@ -184,7 +184,8 @@ SERIES: tuple[Series, ...] = (
     _ovs("nikkei", "니케이225", "pt", "N/JP#NI225", A, "equity"),
     _ovs("taiex", "대만가권", "pt", "N/TW#WT", A, "equity"),
     _ovs("jp10y", "일본 국채 10년", "%", "I/Y0207", A, "rate"),
-    _ovs("wti", "WTI 근월", "달러", "N/WTIF", C, "commodity"),
+    # 2020-04-20 근월물이 배럴당 −37.63달러로 마감했다 — 양수로 묶으면 전체 과거가 서지 않는다
+    _ovs("wti", "WTI 근월", "달러", "N/WTIF", C, "commodity", limits=(-100.0, float("inf"))),
     _ovs("brent", "브렌트 근월", "달러", "N/BRENTF", C, "commodity"),
     _ovs("dubai", "두바이유", "달러", "N/DUBAIF", C, "commodity"),
     _ovs("gold", "COMEX 금", "달러", "N/NYGOLD", C, "commodity"),

@@ -555,6 +555,11 @@ def test_a_broken_ledger_is_refused(do_build: Build, edit: Edit, check: str) -> 
     assert [k for k, v in g.metrics.items() if k.startswith("n_") and v] == [check]
 
 
+def test_crude_oil_may_close_below_zero(do_build: Build) -> None:
+    r = do_build(_sql("UPDATE stg_macro_kis_ovs SET close = -12 WHERE series = 'N/WTIF' AND date = DATE '2026-11-04'"))
+    assert r.ok, _gate(r, "EG3_macro_series").detail
+
+
 def test_the_one_product_without_a_session_label_is_allowed(do_build: Build) -> None:
     r = do_build(lambda led: led.add(
         "stg_macro_opt_daily", DAYS[0], "코스닥150 위클리", "코스닥150 위클리M 옵션", "CALL", "unknown", 1, 1, 3.0, utc(LAST), True))

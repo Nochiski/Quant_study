@@ -73,7 +73,9 @@ test(
       name: "데이터 필드",
       exact: true,
     });
-    await node.getByRole("searchbox", { name: /검색$/ }).fill("전방 조정");
+    await node
+      .getByRole("searchbox", { name: "데이터 필드 검색", exact: true })
+      .fill("전방 조정");
     expect(await groupLabels(field)).toEqual(["가격"]);
     await field.focus();
     await page.keyboard.press("ArrowDown");

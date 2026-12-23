@@ -873,6 +873,15 @@ _MACRO_REVISED = (
 )
 
 
+# 계열 하나에만 붙는 주의. 값 숫자는 적지 않는다(공개 저장소).
+_MACRO_NOTES: dict[str, str] = {
+    "wti": "2020-04-20 값이 음수라 변화율로 쓰면 그 앞뒤가 뜻이 없습니다.",
+}
+_MACRO_OVERSEAS = (
+    "해외 계열이라 한국과 그 나라 중 한쪽만 쉰 날 앞뒤로는 짝이 하루 어긋날 수 있습니다."
+)
+
+
 def _macro_group(series: MacroSeries) -> str:
     """필드 고르기 화면의 매크로 묶음 — 금리 · 환율 · 해외 지수 · 원자재 · 파생 · 물가와 경기."""
     if series.freq != "D":
@@ -890,6 +899,12 @@ def _macro_group(series: MacroSeries) -> str:
 
 def _macro_field(series: MacroSeries) -> FieldSpec:
     """원장 계열 선언 하나를 필드로 옮긴다. 이름 · 단위 · 랙은 생성물에서만 읽는다(N-111)."""
+    if series.freq not in ("D", "M"):
+        # 원천은 일별 · 월별 둘뿐이다. 분기 계열을 "월 통계"로 보이지 않게 여기서 멈춘다.
+        raise ValueError(
+            f"매크로 계열 {series.series_id} 의 freq={series.freq!r} 는 필드로 열 원천이 없다 "
+            "(일별 D · 월별 M 만) — 원천과 묶음 라벨을 먼저 정한다"
+        )
     unit_text = series.unit or "한국은행 응답 단위"
     daily = series.freq == "D"
     if daily:
@@ -899,6 +914,8 @@ def _macro_field(series: MacroSeries) -> FieldSpec:
             f"신호일에 보이는 값은 {days}거래일 전 시장의 값이라, 종목 수익률과 견줄 때는 수익률을 "
             f"{days}세션 물려야 같은 날끼리 짝이 됩니다."
         )
+        if series.source == "kis_ovs":
+            tail += " " + _MACRO_OVERSEAS
     else:
         label = f"{series.name}(월 통계, 나중에 고쳐진 지금 값)"
         tail = _MACRO_REVISED
@@ -909,7 +926,15 @@ def _macro_field(series: MacroSeries) -> FieldSpec:
         label=label,
         unit=_MACRO_UNITS[series.unit],
         value_type=_MACRO_VALUE_TYPES.get(series.unit, FieldValueType.PRICE),
-        description=f"{series.name}({unit_text})입니다. 모든 종목에 같은 값이 붙습니다. " + tail,
+        description=" ".join(
+            part
+            for part in (
+                f"{series.name}({unit_text})입니다. 모든 종목에 같은 값이 붙습니다.",
+                tail,
+                _MACRO_NOTES.get(series.series_id, ""),
+            )
+            if part
+        ),
         disclosure_basis=(
             f"기간 끝 + {series.offset_days}일에 공개된 한국 날짜, 그날 장에서 못 쓰면 "
             f"{series.lag_sessions}세션 더 물린다(원장 매크로 계열 공개 규칙)"

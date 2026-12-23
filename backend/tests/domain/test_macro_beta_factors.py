@@ -116,3 +116,22 @@ def test_같은_날끼리_짝을_지어_기울기를_정확히_되살린다(defi
     last = start + timedelta(days=_SESSIONS)
     got = {v.security_id: v.value for v in evaluation.values if v.as_of == last}
     assert got == {security: pytest.approx(beta, abs=1e-9) for security, beta in _BETAS.items()}
+
+
+@pytest.mark.parametrize("definition", _MACRO, ids=lambda item: item.factor_id)
+def test_변화율로_쓰는_계열은_음수를_허용하지_않는다(definition: Any) -> None:
+    """변화율은 값이 0 을 지나면 뜻이 없다(2020-04-20 WTI, N-111 검토 중 1).
+
+    원장 계열 선언의 limits 아래쪽이 0 보다 작으면(음수 허용) 변화율 민감도에 쓰지 않는다.
+    """
+    pytest.importorskip("duckdb", reason="원장 선언 모듈이 duckdb 를 import 한다(extra `equity`)")
+    from tests.equity_fixture import import_ledger_module
+
+    graph = definition.default_graph
+    chg = _node(graph, "chg")
+    if chg.operator is not TimeSeriesOperator.MOMENTUM:
+        return
+    rules: Any = import_ledger_module("equity.rules_s28")
+    series_id = _series_of(graph).series_id
+    ledger = next(item for item in rules.OPEN_SERIES if item.series_id == series_id)
+    assert ledger.limits is not None and ledger.limits[0] >= 0, (series_id, ledger.limits)

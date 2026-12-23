@@ -62,3 +62,23 @@ def test_매크로_필드의_랙은_원장_공개_규칙의_세션_랙이다(ser
     lag = spec.lag_sessions if spec.lag_sessions is not None else source.lag_sessions
     assert lag == series.lag_sessions
     assert spec.expr == series.series_id
+
+
+def test_일별_계열의_공개_지연은_하루_이하다() -> None:
+    """`MacroSeries.pairing_sessions` 는 offset 달력일을 "다음 거래일 하나"로 센다(N-111 검토 경 4).
+
+    offset 이 2 이상인 일별 계열이 오면 짝 맞추기 세션이 틀리므로 그 셈을 먼저 고친다.
+    """
+    daily = [(s.series_id, s.offset_days) for s in OPEN_MACRO_SERIES if s.freq == "D"]
+    assert daily and all(offset <= 1 for _, offset in daily), daily
+
+
+def test_일별_월별이_아닌_계열은_필드가_되지_않고_실패한다() -> None:
+    """분기 계열을 "월 통계"로 잘못 보이지 않는다(N-111 검토 경 4)."""
+    from dataclasses import replace
+
+    from strategy_workbench.adapters.outbound.equity_duckdb._specs import _macro_field
+
+    monthly = next(s for s in OPEN_MACRO_SERIES if s.freq == "M")
+    with pytest.raises(ValueError, match="freq='Q'"):
+        _macro_field(replace(monthly, freq="Q"))

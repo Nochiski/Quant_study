@@ -112,6 +112,7 @@ class _CatalogSeed:
     unit: str
     fields: tuple[str, ...]
     history: int
+    description: str | None = None
 
 
 def _field_graph(field_id: str) -> FactorGraph:
@@ -131,13 +132,22 @@ _RAW_CLOSE = "price.close"
 # 매크로 민감도(팩터 35 · 36, N-111)의 창 — 종목 일별 수익률을 매크로 일별 변화에 회귀한 기울기.
 _MACRO_BETA_WINDOW = 60
 # 매크로 민감도 팩터 → (계열, 변화의 꼴). 금리 · 변동성지수는 차이(포인트), 환율 · 유가는
-# 변화율이다.
+# 변화율이다. 변화율은 0 을 지나면 뜻이 없어 음수를 허용한 계열(WTI)을 쓰지 않는다 — 유가는 브렌트.
 _MACRO_BETAS: dict[str, tuple[str, TimeSeriesOperator]] = {
     "macro.vkospi_beta_60d": ("vkospi", TimeSeriesOperator.DELTA),
     "macro.rate_beta_60d": ("ktb3y", TimeSeriesOperator.DELTA),
     "macro.fx_beta_60d": ("usdkrw_close", TimeSeriesOperator.MOMENTUM),
-    "macro.oil_beta_60d": ("wti", TimeSeriesOperator.MOMENTUM),
+    "macro.oil_beta_60d": ("brent", TimeSeriesOperator.MOMENTUM),
 }
+_MACRO_BETA_LABEL_TAIL = f", {_MACRO_BETA_WINDOW}일, 시장 수익률 제외)"
+_MACRO_BETA_MEANING = (
+    f"종목 일별 수익률을 이 계열의 일별 변화에 {_MACRO_BETA_WINDOW}세션 창으로 회귀한 "
+    "기울기입니다. 시장 수익률은 함께 넣지 않습니다. "
+    "값이 클수록 이 계열이 오를 때 같이 오르는 종목입니다."
+)
+_MACRO_BETA_OVERSEAS = (
+    " 해외 계열이라 한국과 그 나라 중 한쪽만 쉰 날 앞뒤로는 짝이 하루 어긋날 수 있습니다."
+)
 
 
 def _macro_beta_graph(series_id: str, change: TimeSeriesOperator) -> FactorGraph:
@@ -715,12 +725,22 @@ _SEEDS = (
             validate_factor_graph(
                 _macro_beta_graph(*_MACRO_BETAS[factor_id])
             ).minimum_history_sessions,
+            _MACRO_BETA_MEANING + note,
         )
-        for factor_id, label in (
-            ("macro.vkospi_beta_60d", "변동성 민감도(코스피200 변동성지수)"),
-            ("macro.rate_beta_60d", "금리 민감도(국고채 3년)"),
-            ("macro.fx_beta_60d", "환율 민감도(원/달러 종가)"),
-            ("macro.oil_beta_60d", "유가 민감도(WTI 근월)"),
+        for factor_id, label, note in (
+            (
+                "macro.vkospi_beta_60d",
+                "변동성 민감도(코스피200 변동성지수" + _MACRO_BETA_LABEL_TAIL,
+                " 변동성지수는 시장과 반대로 움직이는 성질이 커서, 이 값이 크면 시장이 빠질 때"
+                " 덜 빠지는(시장에 덜 민감한) 종목에 가깝습니다.",
+            ),
+            ("macro.rate_beta_60d", "금리 민감도(국고채 3년" + _MACRO_BETA_LABEL_TAIL, ""),
+            ("macro.fx_beta_60d", "환율 민감도(원/달러 종가" + _MACRO_BETA_LABEL_TAIL, ""),
+            (
+                "macro.oil_beta_60d",
+                "유가 민감도(브렌트 근월" + _MACRO_BETA_LABEL_TAIL,
+                _MACRO_BETA_OVERSEAS,
+            ),
         )
     ),
 )
@@ -732,7 +752,7 @@ def build_default_factor_registry() -> FactorRegistry:
         FactorDefinition(
             factor_id=seed.factor_id,
             label=seed.label,
-            description=f"{seed.label} 팩터의 PIT 안전 기본 정의",
+            description=seed.description or f"{seed.label} 팩터의 PIT 안전 기본 정의",
             category=seed.category,
             preference=seed.preference,
             output_unit=seed.unit,

@@ -20,10 +20,10 @@ PR은 GitHub 번호(`#123`)로 적는다.
 
 | 페르소나 | `구현됨-e2e` | `구현됨-e2e없음` | `예정` | `미계획` | 합계 |
 |---|---:|---:|---:|---:|---:|
-| 김철수 | 18 | 1 | 0 | 1 | 20 |
+| 김철수 | 19 | 1 | 0 | 1 | 21 |
 | 정동민 | 20 | 0 | 0 | 0 | 20 |
 | 한상목 | 17 | 1 | 0 | 1 | 19 |
-| 합계 | 55 | 2 | 0 | 2 | 59 |
+| 합계 | 56 | 2 | 0 | 2 | 60 |
 
 ### 스토리별 추적
 
@@ -49,6 +49,7 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-CS-18 | 김철수 | 내 선과 자동 후보가 겹치는 가격대를 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.stock-chart-auto.spec.ts` :: US-CS-18 내가 그은 수평선과 자동 되돌림이 겹치는 가격대를 중첩 근거로 보고, 내 선을 빼면 그 중첩이 사라진다 |
 | US-CS-19 | 김철수 | 원장의 지분·자사주·주식 수·배당과 고가·저가를 팩터 재료로 쓴다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.ledger-fields.spec.ts` :: US-CS-19 최대주주 지분율 필드로 팩터를 만들면 검증을 통과하고 추적 원시 데이터에 종목마다 값이 보인다 |
 | US-CS-20 | 김철수 | 공매도 금지 기간에 롱숏 전략의 숏이 왜 비었는지 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.short-sale-ban.spec.ts` :: US-CS-20 공매도 금지 첫날부터 숏 후보에 공매도 금지 사유가 보이고 백테스트 결과가 비운 횟수를 알린다 |
+| US-CS-21 | 김철수 | 필드를 묶음과 검색으로 찾아 고른다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.field-picker.spec.ts` :: US-CS-21 레시피와 노드 설정에서 필드를 검색해 묶음별 목록에서 키보드로 고른다 |
 | US-DM-01 | 정동민 | AI 공급자를 한 번 연결해 둔다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 설정에서 공급자를 등록하면 활성이 되고 키는 꼬리 4자리만 남는다 |
 | US-DM-02 | 정동민 | 모르는 말을 전략 화면에서 바로 묻는다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 사이드바 질문에 답이 스트리밍되고 새로고침해도 이력과 진행 중 턴이 이어진다 |
 | US-DM-03 | 정동민 | 말로 한 아이디어를 AI가 전략으로 바꿔 주고 바로 백테스트한다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 제안 카드를 미리 보고 적용하고 실행 취소·다시 실행한 뒤 적용 후 백테스트가 실행 화면까지 간다<br>`frontend/e2e/stories/dm.ai-new-strategy.spec.ts` :: US-DM-03 AI 창과 계약 서랍을 어느 입구로 펼쳐도 머리 줄이 펼친 자리에서 눌린다<br>`frontend/e2e/stories/dm.ai-new-strategy.spec.ts` :: US-DM-03 빈 새 전략에서 AI에게 아이디어를 말해 받은 전략을 적용하고 백테스트한다<br>`frontend/e2e/stories/dm.sidebar-scrollbar.spec.ts` :: US-DM-03 스크롤바가 폭을 차지하는 창에서도 AI 창이 흔들리지 않는다 |

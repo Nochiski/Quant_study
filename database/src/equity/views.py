@@ -5,7 +5,8 @@ S06 이 내는 4개: `v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_firm_mktcap`
 `v_fin_latest` + #249 1개: `v_credit_balance`(무상증자 척도 창을 가린 신용잔고) + #220·#369 2개:
 `v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가) + N-93 2개:
 `v_holder_annual` · `v_dividend_annual`(사업보고서 표의 그날 최근 보고서 한 줄) + N-94 2개:
-`v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감). 본문은 하나의
+`v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감) + N-97 1개: `v_dividend_dps`
+(주당 배당을 그날 주식 기준으로 — 분할 · 병합마다 한 줄). 본문은 하나의
 템플릿이고 읽는 자리(`{price_daily}` 등)만 두 방식으로 채운다 —
   카탈로그: `render_macros(equity_root)` 가 커밋된 테이블의 MANIFEST 파티션 경로(**절대경로**,
             P1c)를 `read_parquet([...])` 로 넣어 `catalog.write_catalog` 에 준다.
@@ -106,6 +107,7 @@ SIGNATURES: dict[str, str] = {
     "v_sector": "v_sector(as_of)",                                  # S25 WICS 주간 스냅샷 as-of
     "v_holder_annual": "v_holder_annual(as_of)",                    # N-93 사업보고서 지분 합
     "v_dividend_annual": "v_dividend_annual(as_of)",                # N-93 사업보고서 배당 법인 줄
+    "v_dividend_dps": "v_dividend_dps(as_of)",                      # N-97 주당 배당, 그날 주식 기준
     "v_shares_annual": "v_shares_annual(as_of)",                    # N-94 사업보고서 주식 총수
     "v_treasury_annual": "v_treasury_annual(as_of)",                # N-94 사업보고서 자사주 증감
 }
@@ -123,13 +125,17 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_adj_close": ("price_adj_daily", "adj_factor"),
     "v_sector": ("sector_snapshot",),
     "v_holder_annual": ("ownership_snapshot",),
-    "v_dividend_annual": ("dividend_event", "corp_ticker", "price_daily"),
+    "v_dividend_annual": ("dividend_event", "shares_outstanding", "corp_ticker", "price_daily",
+                          "adj_factor"),
+    "v_dividend_dps": ("dividend_event", "shares_outstanding", "corp_ticker", "price_daily",
+                       "adj_factor", "trading_calendar"),
     "v_shares_annual": ("shares_outstanding", "corp_ticker", "price_daily"),
     "v_treasury_annual": ("treasury_stock", "shares_outstanding", "corp_ticker", "price_daily"),
 }
 # 매크로가 다른 매크로를 부르는 경우 — 같은 카탈로그(또는 같은 세션)에 함께 있어야 한다.
 MACRO_DEPENDS: dict[str, tuple[str, ...]] = {
-    "v_adj_price": ("v_cum_adj",), "v_adj_volume": ("v_cum_adj",)}
+    "v_adj_price": ("v_cum_adj",), "v_adj_volume": ("v_cum_adj",),
+    "v_dividend_dps": ("v_dividend_annual",)}
 # 뷰가 값이 틀려 일부러 가린 행의 표시 열 — 참이면 그 행 값이 NULL 이다. 워크벤치 어댑터는 이 열을
 # 셀 종류 MASKED 로 읽고(`SourceSpec.masked_expr`), 실행 결측 정책은 그 셀을 채우지 않는다(#298).
 # 무엇을 가리나는 뷰 본문이 정하고, 이 선언과 어댑터 배선이 같은지는 backend 계약 테스트가 본다.
@@ -308,18 +314,18 @@ WHERE available_date <= as_of
 # 단위를 틀리게 적은 보고서(규칙 10 · 11 · 12, N-94)를 가리는 잣대 — 보고서 공개일 이전 20일 안의 마지막
 # 가격 행에서 읽은 보통주 상장주식수 · 시가총액이다. 법인에 보통주 티커가 여럿이면 큰 값을 쓰고, 못 찾으면
 # 잣대가 없어 검사하지 않는다. 주식 수 칸이 상장주식수의 500배 이상이면 단위 오류로 본다(11-27 사본의
-# 보고서들은 거의 정확히 1,000배 · 100만 배였고 정상 보고서는 20배를 넘지 않았다).
+# 보고서들은 거의 정확히 1,000배 · 100만 배였고 정상 보고서는 50배를 넘지 않았다).
 _LISTING_WINDOW_DAYS = 20
 _UNIT_MISMATCH_RATIO = 500
 
 
 def _listing_cte(*reports: str) -> str:
     """CTE `listing` — `reports`(corp_code · available_date 열이 있는 CTE)의 공개일마다 보통주 상장주식수 ·
-    시가총액."""
+    시가총액 · 종가."""
     pairs = " UNION ".join(f"SELECT corp_code, available_date FROM {r}" for r in reports)
     return f"""listing AS (
     SELECT q.corp_code, q.available_date,
-           max(p.shares_out) AS listed_shr, max(p.mktcap_krw) AS mktcap_krw
+           max(p.shares_out) AS listed_shr, max(p.mktcap_krw) AS mktcap_krw, max(p.close) AS close_krw
     FROM ({pairs}) q
     JOIN {{corp_ticker}} t ON t.corp_code = q.corp_code AND t.is_common
     ASOF JOIN {{price_daily}} p ON p.ticker = t.ticker AND q.available_date >= p.date
@@ -381,18 +387,30 @@ WHERE available_date <= as_of
 #   규칙 5  신탁이 회사로 옮긴 주식(현물보유량 취득)은 새 매수가 아니다. 옮긴 수량 = min(현물보유량 취득,
 #           신탁에서 나간 수량)이고, 신탁에서 나간 수량은 신탁 줄(수탁자보유물량)의 처분 → 처분이 비었으면
 #           신탁 줄의 기초 + 취득 − 소각 − 기말 → 신탁 줄이 통째로 비었으면 전년 사업보고서의 신탁 기말이다.
+#           단 신탁 줄이 비었는데 기초 합이 전년 기말 합과 같으면 회사가 신탁 잔고를 이미 기초에 넣은 것이라
+#           옮긴 수량은 0 이다(#767 재검토 중 1 — 그해 취득은 실제 매수다).
 #           취득에서 옮긴 수량을 빼고, 처분에서는 신탁 처분이 적혀 있을 때만 같은 만큼 뺀다.
 #   규칙 6  읽을 잎 줄이 있으면 '-' 는 0 이다.
 #   규칙 7  읽을 잎 줄이 없으면 주식 총수 표의 자기주식수가 올해와 전년 모두 없거나 0 일 때만 0 이다.
 #   규칙 12 기말 합이 같은 보고서 자기주식수(규칙 8 · 10 을 거친 값)의 500배 이상이거나 취득 · 처분이
 #           상장주식수보다 크면 세 칸 모두 빈 값이다. 소각은 상장주식수를 줄이므로 뒤 조건에서 뺀다.
 #   규칙 2 · 3 은 `v_holder_annual` 과 같다.
+# N-98(#764 검토) — 같은 보고서 · 전년 보고서의 숫자와 어긋나는 값
+#   음수 처분이 같은 보고서 다른 줄의 양수 처분과 크기가 같으면 옮겨 적은 것이라 둘 다 처분에서 뺀다(규칙 4 앞).
+#   그렇게 계산한 취득이나 처분이 음수면 빈 값(`negative_flow`).
+#   기말 합이 자기주식수의 꼭 2배이고 거래가 적혀 있으면 같은 물량을 두 줄에 적은 것이라 빈 값
+#   (`double_counted`). 거래가 없으면 0 이다(기초 ≠ 기말이면 아래 `flow_missing` 이 막는다).
+#   적힌 취득 · 처분 · 소각(옮긴 수량을 빼기 전)이 모두 0 인데 기초 합 ≠ 기말 합이면 거래를 적지 않은 것이라
+#   빈 값(`flow_missing`).
+#   기초가 비었고 적힌 취득 = 기말이며, 전년 사업보고서 기말이나 주식 총수 표의 자기주식수(전년 · 올해 모두)도
+#   그 수면 보유량을 취득 칸에 적은 것이라 빈 값(`holding_as_acquired`). 전년 표는 올해 공개일까지 공개된
+#   것만 본다. 전년 표가 없거나 수가 다르면 첫해 취득으로 둔다.
 _TREASURY_ANNUAL = f"""
 WITH t AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, acqs_mth3,
            {kind_class_sql('stock_knd')} AS kind,
            coalesce(acqs_mth3, '-') NOT IN ('소계', '-') AS leaf,
-           begin_shr, acquired_shr, abs(disposed_shr) AS disposed_abs,
+           begin_shr, acquired_shr, disposed_shr, abs(disposed_shr) AS disposed_abs,
            abs(retired_shr) AS retired_abs, end_shr,
            coalesce(begin_shr, acquired_shr, disposed_shr, retired_shr, end_shr) IS NOT NULL AS written,
            (coalesce(begin_shr, 0) <> 0 OR coalesce(acquired_shr, 0) <> 0
@@ -412,6 +430,7 @@ rep AS (
            coalesce(sum(disposed_abs) FILTER (WHERE kind = 'common' AND leaf), 0) AS disp,
            coalesce(sum(retired_abs) FILTER (WHERE kind = 'common' AND leaf), 0) AS ret,
            coalesce(sum(end_shr) FILTER (WHERE kind = 'common' AND leaf), 0) AS end_sum,
+           coalesce(sum(begin_shr) FILTER (WHERE kind = 'common' AND leaf), 0) AS begin_sum,
            coalesce(sum(acquired_shr) FILTER (WHERE kind = 'common' AND acqs_mth3 = '현물보유량'), 0)
                                                                              AS moved_in,
            sum(disposed_abs) FILTER (WHERE kind = 'common' AND acqs_mth3 = '수탁자보유물량') AS trust_disp,
@@ -430,6 +449,22 @@ prev_trust AS (
     WHERE kind = 'common' AND acqs_mth3 = '수탁자보유물량'
     GROUP BY corp_code, bsns_year, available_date
 ),
+prev_end AS (
+    SELECT corp_code, bsns_year, available_date, sum(end_shr) AS end_sum
+    FROM t
+    WHERE kind = 'common' AND leaf
+    GROUP BY corp_code, bsns_year, available_date
+),
+cancel AS (
+    SELECT n.corp_code, n.bsns_year, n.available_date, sum(-n.disposed_shr) AS cancelled
+    FROM t n
+    WHERE n.kind = 'common' AND n.leaf AND n.disposed_shr < 0
+      AND EXISTS (SELECT 1 FROM t p
+                  WHERE p.corp_code = n.corp_code AND p.bsns_year = n.bsns_year
+                    AND p.available_date = n.available_date AND p.kind = 'common' AND p.leaf
+                    AND p.disposed_shr = -n.disposed_shr)
+    GROUP BY n.corp_code, n.bsns_year, n.available_date
+),
 {_SHARES_REPORT},
 held AS (
     SELECT r.corp_code, r.bsns_year, r.available_date,
@@ -442,13 +477,21 @@ held AS (
 ),
 {_listing_cte("rep")},
 j AS (
-    SELECT rep.*, pt.trust_end AS prev_trust_end, coalesce(h.held, false) AS held, l.listed_shr,
-           CASE WHEN NOT {_shares_unit_bad('s', 'l.listed_shr')} THEN {_shares_treasury('s')} END
-                                                                             AS shares_treasury
+    SELECT rep.*, pt.trust_end AS prev_trust_end, pe.end_sum AS prev_end_sum,
+           coalesce(c.cancelled, 0) AS cancelled, coalesce(h.held, false) AS held, l.listed_shr,
+           CASE WHEN {_shares_unit_bad('s', 'l.listed_shr')} THEN NULL ELSE {_shares_treasury('s')} END
+                                                                             AS shares_treasury,
+           CASE WHEN ps.is_common_row THEN {_shares_treasury('ps')} END   AS prev_shares_treasury
     FROM rep
     ASOF LEFT JOIN prev_trust pt
            ON pt.corp_code = rep.corp_code AND pt.bsns_year = rep.prev_year
           AND rep.available_date >= pt.available_date
+    ASOF LEFT JOIN prev_end pe
+           ON pe.corp_code = rep.corp_code AND pe.bsns_year = rep.prev_year
+          AND rep.available_date >= pe.available_date
+    LEFT JOIN cancel c
+           ON c.corp_code = rep.corp_code AND c.bsns_year = rep.bsns_year
+          AND c.available_date = rep.available_date
     LEFT JOIN held h
            ON h.corp_code = rep.corp_code AND h.bsns_year = rep.bsns_year
           AND h.available_date = rep.available_date
@@ -456,18 +499,22 @@ j AS (
     LEFT JOIN sh s
            ON s.corp_code = rep.corp_code AND s.bsns_year = rep.bsns_year
           AND s.available_date = rep.available_date AND s.is_common_row
+    ASOF LEFT JOIN sh ps
+           ON ps.corp_code = rep.corp_code AND ps.bsns_year = rep.prev_year
+          AND rep.available_date >= ps.available_date
 ),
 moved AS (
     SELECT *,
            greatest(least(moved_in,
                           CASE WHEN trust_disp IS NOT NULL THEN trust_disp
                                WHEN n_trust_written > 0 THEN trust_flow
+                               WHEN begin_sum = prev_end_sum THEN 0
                                ELSE coalesce(prev_trust_end, 0) END), 0) AS moved_net
     FROM j
 ),
 v AS (
     SELECT *, acq - moved_net AS acquired,
-           disp - CASE WHEN trust_disp IS NOT NULL THEN moved_net ELSE 0 END AS disposed
+           disp - 2 * cancelled - CASE WHEN trust_disp IS NOT NULL THEN moved_net ELSE 0 END AS disposed
     FROM moved
 ),
 out AS (
@@ -475,8 +522,17 @@ out AS (
            CASE WHEN n_rcept_year > 1 THEN 'multi_rcept'
                 WHEN n_unknown > 0 THEN 'unknown_kind'
                 WHEN n_leaf = 0 AND held THEN 'no_rows_held'
+                WHEN acquired < 0 OR disposed < 0 THEN 'negative_flow'
                 WHEN (shares_treasury > 0 AND end_sum >= {_UNIT_MISMATCH_RATIO} * shares_treasury)
                   OR (listed_shr > 0 AND greatest(acquired, disposed) > listed_shr) THEN 'unit_mismatch'
+                WHEN shares_treasury > 0 AND end_sum = 2 * shares_treasury
+                 AND (acq <> 0 OR disp <> 0 OR ret <> 0) THEN 'double_counted'
+                WHEN n_leaf > 0 AND acq = 0 AND disp = 0 AND ret = 0
+                 AND begin_sum <> end_sum THEN 'flow_missing'
+                WHEN begin_sum = 0 AND acq > 0 AND acq = end_sum
+                 AND (prev_end_sum = end_sum
+                      OR (shares_treasury = end_sum AND prev_shares_treasury = end_sum))
+                     THEN 'holding_as_acquired'
            END AS treasury_blank_reason
     FROM v
 )
@@ -494,28 +550,120 @@ WHERE available_date <= as_of
 #           없거나 0 이면 빈 값.
 #   음수는 빈 값이다 — 주당순손실 같은 다른 숫자가 든 보고서가 있어 크기로 읽지 않는다.
 #   규칙 11 그날 보통주 시가총액보다 크면 단위 오류라 빈 값.
+#   N-98 총액이 0 인데 같은 보고서에 배당성향이나 배당수익률이 0 이 아니게 적혀 있으면 빈 값
+#           (`ratio_without_total`). 배당 표를 통째로 비운 회사는 원장만으로 가릴 수 없어 0 이다.
+# 보통주 주당 현금배당(N-97, 같은 보고서 안에서 위에서부터)
+#   ① 보통주로 읽히는 줄(값이 다른 줄이 둘이면 큰 값) ② 법인 줄 '-' ③ 종류를 못 읽는 이름의 줄 —
+#      '중간' · '분기'가 든 줄의 합에 나머지 줄의 최댓값을 더한다('중간배당' + '기말배당').
+#   ④ 우선주 등에만 값이 있으면 보통주는 배당이 없던 해다(⑥과 같다). 단 총액 ÷ (적힌 배당금 × 같은 해
+#      주식 총수 표의 보통주 유통주식수)가 0.9 ~ 1.1 이면 보통주 배당을 우선주 줄에 적은 것이라 그 값을
+#      쓴다(#765 검토 중 1 — 11-27 사본 19 보고서는 0.99 ~ 1.00, 우선주만 배당한 40 보고서는 0.39 이하).
+#   ⑤ 주당 값이 어느 줄에도 없는데 총액이 있으면 빈 값(`total_without_dps`).
+#   ⑥ 배당이 없던 해는 `_NO_DIVIDEND_DPS_IS_ZERO` 가 정한다 — 참이면 0(배당 총액과 같은 뜻), 거짓이면
+#      빈 값(`no_dividend`).
+#   ⑦ 음수가 적힌 보고서(`negative`)와 공개일 무렵 보통주 종가보다 큰 값(`over_price`)은 빈 값.
+#   ⑧ 적힌 값은 결산일 주식 기준이다(#765 검토 중 2 — 11-27 사본에서 결산일과 접수일 사이에 주식 수가
+#      바뀐 100 보고서 중 결산일 기준 95 · 접수일 기준 3 · 가릴 수 없음 2, #765 재검토). 그 사이에 보통주
+#      주식 수가 바뀌었으면(`_DPS_SHARE_EVENTS`) 계수로 나눠 공개일 주식 기준으로 맞춘다. 단 계수가 1.5
+#      이상이거나 1/1.5 이하이고 총액 ÷ (적힌 값 × 결산일 보통주 상장주식수 × 계수)가 0.9 ~ 1.1 이면 이미
+#      새 기준으로 적은 것이라 나누지 않는다(접수일 기준 3 보고서, #765 재검토 경 1). 계수가 그보다 1 에
+#      가까우면 우선주 배당이 총액의 30% 쯤인 회사의 작은 무상증자와 가려지지 않고, 접수일 상장주식수로는
+#      신주 상장이 늦은 보고서까지 걸린다. 총액이나 결산일 상장주식수가 없으면 나눈다. ⑦의 종가 비교도
+#      맞춘 값으로 한다.
+#      공개일 뒤 사건은 `v_dividend_dps` 가 사건마다 한 줄씩 더 나눈다(줄 날짜는 그 주석).
+#   ⑨ 고른 값이 없는데(0 이 될 자리) 우선주 등이 아닌 줄의 배당수익률이 0 이 아니거나, 주당 배당이 어느 줄에도
+#      없는데 배당성향이나 어느 줄 수익률이 0 이 아니면 빈 값(`ratio_without_dps`, N-98 고칠 것 5). 우선주에만
+#      배당한 해의 배당성향 · 우선주 줄 수익률은 우선주 배당이라 0 그대로다.
+_NO_DIVIDEND_DPS_IS_ZERO = True
+_NO_DIVIDEND_DPS_REASON = "" if _NO_DIVIDEND_DPS_IS_ZERO else "WHEN dps_pick IS NULL THEN 'no_dividend'"
+# 보통주 주식 수가 바뀐 사건 — factor_ok 이고 주식수 계수(이후 ÷ 이전)가 1 이 아닌 조정계수만(인적분할
+# 처럼 가격만 바뀐 사건은 factor_ok 가 아니거나 계수 1 이라 빠진다). 날짜는 적용일과 공개일 중 늦은 날
+# (주식 수가 실제로 바뀌고 알려진 날)이고 같은 날 여러 성분은 곱한다. 법인에 보통주 티커가 여럿이면 큰
+# 계수를 쓴다(11-27 사본에는 없다). `on_apply` 는 계수가 적용일까지 공개됐는지다(`v_dividend_dps` 줄 날짜).
+_DPS_SHARE_EVENTS = """fx AS (
+    SELECT corp_code, eff_date, max(sf) AS sf, bool_and(on_apply) AS on_apply
+    FROM (SELECT t.corp_code, f.ticker, greatest(f.apply_date, f.available_date) AS eff_date,
+                 product(f.share_factor) AS sf, bool_and(f.available_date <= f.apply_date) AS on_apply
+          FROM {adj_factor} f JOIN {corp_ticker} t ON t.ticker = f.ticker AND t.is_common
+          WHERE f.factor_ok
+          GROUP BY t.corp_code, f.ticker, eff_date)
+    WHERE sf <> 1
+    GROUP BY corp_code, eff_date
+)"""
 _DIVIDEND_ANNUAL = f"""
-WITH rep AS (
-    SELECT corp_code, bsns_year, available_date,
-           max(rcept_no) AS rcept_no, max(stlm_dt) AS stlm_dt,
-           max(payout_pct) FILTER (WHERE stock_knd = '-') AS payout_pct,
-           max(cash_total_krw) FILTER (WHERE stock_knd = '-') AS cash_total_krw,
-           count(*) FILTER (WHERE stock_knd = '-') AS n_corp_row,
-           count(*) FILTER (WHERE dps_krw > 0) AS n_dps
+WITH d AS (
+    SELECT *, CASE WHEN stock_knd = '-' THEN 'corp' ELSE {kind_class_sql('stock_knd')} END AS kind,
+           regexp_matches(coalesce(stock_knd, ''), '중간|분기') AS interim
     FROM {{dividend_event}}
     WHERE reprt_code = '11011' AND available_date IS NOT NULL
+),
+rep AS (
+    SELECT corp_code, bsns_year, available_date,
+           max(rcept_no) AS rcept_no, max(stlm_dt) AS stlm_dt,
+           max(payout_pct) FILTER (WHERE kind = 'corp') AS payout_pct,
+           max(cash_total_krw) FILTER (WHERE kind = 'corp') AS cash_total_krw,
+           count(*) FILTER (WHERE kind = 'corp') AS n_corp_row,
+           count(*) FILTER (WHERE dps_krw > 0) AS n_dps,
+           count(*) FILTER (WHERE coalesce(yield_pct, 0) <> 0) AS n_yield,
+           count(*) FILTER (WHERE coalesce(yield_pct, 0) <> 0 AND kind <> 'other') AS n_yield_common,
+           min(dps_krw) AS dps_min,
+           max(dps_krw) FILTER (WHERE kind = 'common' AND dps_krw > 0) AS dps_common,
+           max(dps_krw) FILTER (WHERE kind = 'corp' AND dps_krw > 0) AS dps_corp,
+           max(dps_krw) FILTER (WHERE kind = 'other' AND dps_krw > 0) AS dps_other,
+           coalesce(sum(dps_krw) FILTER (WHERE kind = 'unknown' AND dps_krw > 0 AND interim), 0)
+           + coalesce(max(dps_krw) FILTER (WHERE kind = 'unknown' AND dps_krw > 0 AND NOT interim), 0)
+                                                                             AS dps_unknown
+    FROM d
     GROUP BY corp_code, bsns_year, available_date
     {_ANNUAL_FRONTIER}
 ),
-{_listing_cte("rep")},
+{_SHARES_REPORT},
+{_DPS_SHARE_EVENTS},
+fx_rep AS (
+    SELECT rep.corp_code, rep.available_date, rep.stlm_dt, product(fx.sf) AS sf
+    FROM rep JOIN fx ON fx.corp_code = rep.corp_code
+     AND fx.eff_date > coalesce(rep.stlm_dt, rep.available_date) AND fx.eff_date <= rep.available_date
+    GROUP BY rep.corp_code, rep.available_date, rep.stlm_dt
+),
+stlm AS (SELECT corp_code, stlm_dt AS available_date FROM fx_rep),
+{_listing_cte("rep", "stlm")},
 j AS (
-    SELECT rep.*,
+    SELECT rep.*, l.close_krw, coalesce(b.sf, 1) AS sf_between, ls.listed_shr AS stlm_shr,
+           CASE WHEN dps_common > 0 THEN dps_common WHEN dps_corp > 0 THEN dps_corp
+                WHEN dps_unknown > 0 THEN dps_unknown
+                WHEN dps_other > 0 AND sh.is_common_row AND sh.distributed_shr > 0
+                 AND cash_total_krw / (dps_other * sh.distributed_shr) BETWEEN 0.9 AND 1.1
+                     THEN dps_other END AS dps_pick,
            CASE WHEN n_corp_row = 0 THEN 'no_corp_row'
                 WHEN cash_total_krw < 0 THEN 'negative'
                 WHEN coalesce(cash_total_krw, 0) = 0 AND n_dps > 0 THEN 'dps_without_total'
+                WHEN coalesce(cash_total_krw, 0) = 0
+                 AND (coalesce(payout_pct, 0) <> 0 OR n_yield > 0) THEN 'ratio_without_total'
                 WHEN l.mktcap_krw > 0 AND cash_total_krw > l.mktcap_krw THEN 'unit_mismatch'
            END AS total_blank_reason
     FROM rep LEFT JOIN listing l USING (corp_code, available_date)
+    LEFT JOIN fx_rep b USING (corp_code, available_date)
+    LEFT JOIN listing ls ON ls.corp_code = rep.corp_code AND ls.available_date = b.stlm_dt
+    ASOF LEFT JOIN sh ON sh.corp_code = rep.corp_code AND sh.bsns_year = rep.bsns_year
+                     AND rep.available_date >= sh.available_date
+),
+j2 AS (
+    SELECT * REPLACE (CASE WHEN (sf_between >= 1.5 OR sf_between <= 1 / 1.5)
+                            AND cash_total_krw / (dps_pick * stlm_shr * sf_between) BETWEEN 0.9 AND 1.1
+                           THEN 1 ELSE sf_between END AS sf_between)
+    FROM j
+),
+k AS (
+    SELECT *, dps_pick / sf_between AS dps_now,
+           CASE WHEN dps_min < 0 THEN 'negative'
+                WHEN dps_pick IS NULL AND n_dps = 0 AND cash_total_krw > 0 THEN 'total_without_dps'
+                WHEN close_krw > 0 AND dps_pick / sf_between > close_krw THEN 'over_price'
+                WHEN dps_pick IS NULL AND (n_yield_common > 0
+                     OR (n_dps = 0 AND (coalesce(payout_pct, 0) <> 0 OR n_yield > 0)))
+                     THEN 'ratio_without_dps'
+                {_NO_DIVIDEND_DPS_REASON}
+           END AS dps_blank_reason
+    FROM j2
 )
 SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
        CAST(payout_pct AS DOUBLE) AS payout_pct,
@@ -523,9 +671,49 @@ SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
             WHEN payout_pct IS NULL THEN 'blank' END AS payout_blank_reason,
        CASE WHEN total_blank_reason IS NULL THEN CAST(coalesce(cash_total_krw, 0) AS DOUBLE) END
                                                     AS cash_total_krw,
-       total_blank_reason
-FROM j
+       total_blank_reason,
+       CASE WHEN dps_blank_reason IS NULL THEN CAST(coalesce(dps_now, 0) AS DOUBLE) END AS dps_krw,
+       dps_blank_reason
+FROM k
 WHERE available_date <= as_of
+"""
+# 주당 배당의 그날 주식 기준 판(N-97 ⑧) — `v_dividend_annual` 의 보고서 줄에 더해, 공개일 뒤 다음 보고서가
+# 보이기 전에 보통주 주식 수가 바뀐 사건(적용일 ≤ as_of)마다 그때까지 계수를 곱해 나눈 줄을 낸다. 0 · 빈 값은
+# 나눠도 같아 줄을 더하지 않는다. 줄 날짜는 적용일의 직전 거래일이라(#765 검토 분할 날) 원천 랙 1세션을
+# 지나 적용일부터 보여, 적용일 종가와 같은 주식 기준이다 — 분할 · 병합은 미리 공시되고 그날 기준가가 이미
+# 새 기준이다. 계수가 적용일 뒤에 공개된 사건은 공개일 그대로다. 줄 날짜가 보고서 공개일보다 이르면(휴장일
+# 접수) 공개일로 올리고, 한 날짜에 줄이 둘이면 나중 사건까지 나눈 새 기준 한 줄만 남긴다. 랙을 1세션이
+# 아닌 값으로 바꿔 읽으면 분할 날이 그만큼 어긋난다.
+_DIVIDEND_DPS = f"""
+WITH r AS (
+    SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
+           lead(available_date) OVER (PARTITION BY corp_code ORDER BY available_date) AS next_date
+    FROM v_dividend_annual(as_of)
+),
+{_DPS_SHARE_EVENTS},
+ev AS (
+    SELECT fx.corp_code, fx.eff_date, fx.sf,
+           CASE WHEN fx.on_apply THEN coalesce(c.date, fx.eff_date) ELSE fx.eff_date END AS row_date
+    FROM fx ASOF LEFT JOIN {{trading_calendar}} c ON fx.eff_date > c.date
+    WHERE fx.eff_date <= as_of
+),
+u AS (
+    SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
+           NULL::DATE AS eff_date
+    FROM r
+    UNION ALL
+    SELECT r.corp_code, r.bsns_year, r.rcept_no, r.stlm_dt, greatest(ev.row_date, r.available_date),
+           r.dps_krw / product(ev.sf) OVER (PARTITION BY r.corp_code, r.available_date
+                                            ORDER BY ev.eff_date),
+           r.dps_blank_reason, ev.eff_date
+    FROM r JOIN ev ON ev.corp_code = r.corp_code AND ev.eff_date > r.available_date
+                  AND (r.next_date IS NULL OR ev.row_date < r.next_date)
+    WHERE r.dps_krw > 0
+)
+SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason
+FROM u
+QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
+                           ORDER BY eff_date DESC NULLS LAST) = 1
 """
 
 TEMPLATES: dict[str, str] = {
@@ -990,6 +1178,7 @@ WHERE a.date <= as_of
 """,
     "v_holder_annual": _HOLDER_ANNUAL,
     "v_dividend_annual": _DIVIDEND_ANNUAL,
+    "v_dividend_dps": _DIVIDEND_DPS,
     "v_shares_annual": _SHARES_ANNUAL,
     "v_treasury_annual": _TREASURY_ANNUAL,
 }

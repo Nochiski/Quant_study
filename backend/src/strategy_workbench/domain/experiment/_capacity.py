@@ -106,13 +106,14 @@ def execution_costs(artifacts: RawArtifactBundle) -> ExecutionCosts:
     (주문은 모두 DAY 주문).
 
     기준 거래량은 (세션, 종목) 마다 한 번 센다 — 같은 날 한 종목의 여러 체결은 한 거래량을 나눠
-    쓴다.
+    쓴다. 상장폐지 정산은 시장에 낸 주문이 아니라 모든 값에서 뺀다.
     """
-    traded = sum(fill.price * float(fill.quantity) for fill in artifacts.fills)
-    impact = sum(fill.slippage_per_share * float(fill.quantity) for fill in artifacts.fills)
+    fills = [fill for fill in artifacts.fills if not fill.delisting]
+    traded = sum(fill.price * float(fill.quantity) for fill in fills)
+    impact = sum(fill.slippage_per_share * float(fill.quantity) for fill in fills)
     ordered = sum(Decimal(order.quantity) for order in artifacts.orders)
-    filled = sum(Decimal(fill.quantity) for fill in artifacts.fills)
-    volumes = {(fill.session, fill.security_id): fill.cap_volume for fill in artifacts.fills}
+    filled = sum(Decimal(fill.quantity) for fill in fills)
+    volumes = {(fill.session, fill.security_id): fill.cap_volume for fill in fills}
     known = None not in volumes.values()
     volume = sum(value for value in volumes.values() if value is not None)
     wanted = sum(abs(row.target_notional) for row in artifacts.roundings)

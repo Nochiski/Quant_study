@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
@@ -198,6 +199,29 @@ def test_session_totals_read_fills_and_sell_tax_cost_records() -> None:
     assert (totals.buy_count, totals.buy_notional) == (1, 550.0)
     assert (totals.sell_count, totals.sell_notional) == (1, 300.0)
     assert (totals.fees, totals.taxes) == (2.0, 0.5)
+
+
+def test_delisting_settlements_are_counted_apart_from_buys_and_sells() -> None:
+    """롱 정산은 매도로, 숏 상환은 매수로 세지 않는다."""
+    result = _result()
+    settlements = (
+        replace(_fill(3, "C", "sell", 4, 50.0), delisting=True),
+        replace(_fill(3, "D", "buy", 2, 30.0), delisting=True),
+    )
+    result = replace(result, artifacts=replace(result.artifacts, fills=(*FILLS, *settlements)))
+
+    report = project_session_holdings(result, _day(3), NAMES)
+    assert report.holdings is not None
+    totals = report.holdings.totals
+    assert (totals.buy_count, totals.buy_notional) == (1, 550.0)
+    assert (totals.sell_count, totals.sell_notional) == (1, 300.0)
+    assert (totals.settled_count, totals.settled_notional) == (2, 260.0)
+    assert totals.fees == 4.0
+    for security_id in ("C", "D"):
+        (session, *_) = project_security_trades(result, security_id, NAMES).sessions
+        assert [fill.delisting for fill in session.fills] == [True]
+    (_, third, *_) = project_security_trades(result, "B", NAMES).sessions
+    assert [fill.delisting for fill in third.fills] == [False]
 
 
 def test_session_pnl_is_equity_change_and_realized_is_closed_trades() -> None:

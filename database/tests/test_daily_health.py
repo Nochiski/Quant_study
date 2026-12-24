@@ -910,3 +910,61 @@ def test_kiwoom_call_log_skips_before_the_first_record_and_on_holidays(tmp_path)
     _kw(sub)
     _call_log(sub / "kiwoom.db", DP, 1, "2026-09-07T12:05:00")
     assert _call_log_check(sub, holidays=(D,)).status is lh.Status.SKIP
+
+
+def test_kiwoom_call_log_ignores_short_selling_runs_that_did_not_commit(tmp_path):
+    # 같은 날 공매도를 원장에 넣지 않고 받기만 한 런(`--commit` 없는 `--fetch`)은 물어본 수에 넣지 않는다
+    _kw(tmp_path)
+    run_db = tmp_path / "daily_run.db"
+    _kw_run(run_db, D, 2664)
+    _kw_run(run_db, D, 2664, trs="ka10014", commit=False)
+    _call_log(tmp_path / "kiwoom.db", D, 2664, "2026-09-08T12:05:00")
+    c = _call_log_check(tmp_path)
+    assert c.status is lh.Status.PASS and c.value == {"asked": [2664], "logged": [2664]}
+
+
+def test_kiwoom_call_log_compares_run_by_run_not_the_total(tmp_path):
+    # 두 런이 100종목씩 넣었는데 기록은 한 런 몫(200줄)뿐 - 합계는 같아도 한 런의 기록이 빠졌다
+    _kw(tmp_path)
+    run_db = tmp_path / "daily_run.db"
+    _kw_run(run_db, D, 100)
+    _kw_run(run_db, D, 100, trs="ka10014")
+    _call_log(tmp_path / "kiwoom.db", D, 200, "2026-09-08T12:05:00")
+    c = _call_log_check(tmp_path)
+    assert c.status is lh.Status.FAIL and c.value == {"asked": [100, 100], "logged": [200]}
+
+
+def _other_checks(report):
+    return [(c.name, c.status, c.value) for c in report.checks if c.name != "kiwoom.ka10014.call_log"]
+
+
+@pytest.mark.parametrize("broken", ["locked", "corrupt"])
+def test_unreadable_run_log_fails_only_the_call_log_check(tmp_path, monkeypatch, broken):
+    # warn 검사 하나가 읽기 오류로 건전성 리포트 전체(08:10 확정판)를 멈추면 안 된다
+    monkeypatch.setattr(lh, "CALL_LOG_READ_TIMEOUT_SEC", 0.05)       # 잠금을 5초씩 기다리지 않는다
+    krx = _krx(tmp_path, stk=2563, ksq=1820)
+    _kw(tmp_path)
+    run_db = tmp_path / "daily_run.db"
+    _kw_run(run_db, D, 2664)
+    _call_log(tmp_path / "kiwoom.db", D, 2664, "2026-09-08T12:05:00")
+    good = lh.run(D, _call_log_paths(tmp_path, krx))
+    holder = None
+    if broken == "locked":
+        holder = sqlite3.connect(run_db)
+        holder.execute("BEGIN EXCLUSIVE")
+    else:
+        run_db.write_bytes(b"not a sqlite file" * 100)
+    try:
+        bad = lh.run(D, _call_log_paths(tmp_path, krx))
+    finally:
+        if holder is not None:
+            holder.rollback(); holder.close()
+    c = _by(bad)["kiwoom.ka10014.call_log"]
+    assert c.level is lh.Level.WARN and c.status is lh.Status.FAIL and "읽지 못했다" in c.detail
+    assert _other_checks(bad) == _other_checks(good)
+
+
+def _call_log_paths(tmp_path, krx):
+    p = _paths(tmp_path, krx=krx, kiwoom=str(tmp_path / "kiwoom.db"))
+    p.run_db = str(tmp_path / "daily_run.db")
+    return p

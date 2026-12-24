@@ -407,14 +407,16 @@ def check_kiwoom(con: sqlite3.Connection, krx: sqlite3.Connection | None, d: str
 # tests/test_daily_kw.py (k) 에 있다. 모양이 바뀌어 못 읽으면 물어본 수가 비어 warn 이 난다(조용히 통과하지 않는다)
 _KW_RUN_HEAD = re.compile(r"^trs=(\S+) universe=(\d+) ")
 _KW_RUN_COMMITTED = re.compile(r" \| commit=1 ")
+# 실행 기록은 다른 체인도 함께 쓰는 파일이고 원장 락 밖이다. 잠금을 이만큼 기다린 뒤에는 이 검사만 warn FAIL 로 돌린다
+CALL_LOG_READ_TIMEOUT_SEC = 5.0
 
 
 def _short_selling_asked(run_db: str, d: str) -> list[int]:
     """D 의 공매도 수집 런 가운데 원장에 넣은 런마다 물어본 종목 수(런 순서). 실행 기록이 없으면 빈 리스트."""
     from daily.kw_daily import FETCH_SOURCE  # 런 source 이름의 정본은 수집기다
-    con = _ro(run_db) if run_db else None
-    if con is None:
+    if not run_db or not os.path.exists(run_db):
         return []
+    con = sqlite3.connect(f"file:{run_db}?mode=ro", uri=True, timeout=CALL_LOG_READ_TIMEOUT_SEC)
     try:
         if not _has_table(con, "run"):
             return []
@@ -436,10 +438,20 @@ def check_kiwoom_call_log(con: sqlite3.Connection, run_db: str, d: str, trading_
     물어본 수는 실행 기록(`daily_run.db`)의 그 런에서 읽는다. 요청 유니버스 파일(`universe_kw.json`)은 다음 날 06:00
     마스터 뒤에 다시 쓰여 저녁에 물어본 수와 자주 어긋나므로 쓰지 않는다. 기록은 받은 시각으로 런을 가른다 - 같은 날
     저녁 직행과 06:00 보강이 모두 넣었으면 둘 다 맞아야 한다. 넣은 런이 하나도 없는 날(관문 · 보강 모두 실패)도 warn 이다.
-    표가 아직 없는 첫날 · 휴장일은 SKIP 이다."""
-    from daily.kw_daily import CALL_LOG_TABLE  # 기록 표 이름의 정본은 수집기다
+    표가 아직 없는 첫날 · 휴장일은 SKIP 이다. 실행 기록 · 기록 표를 읽다 난 `sqlite3.Error` 는 이 검사의 warn FAIL 로 돌린다 -
+    warn 검사 하나가 건전성 리포트 전체(08:10 확정판)를 멈추면 안 된다."""
     name = "kiwoom.ka10014.call_log"
     expected = "공매도를 원장에 넣은 런마다 기록 줄 수 = 그 런이 물어본 종목 수, 넣은 런 1개 이상"
+    try:
+        return _call_log_check(con, run_db, d, trading_day, name, expected)
+    except sqlite3.Error as e:
+        return [Check(name, Level.WARN, Status.FAIL, None, expected,
+                      f"실행 기록 또는 기록 표를 읽지 못했다 - run_db={run_db} d={d} err={type(e).__name__}: {e}")]
+
+
+def _call_log_check(con: sqlite3.Connection, run_db: str, d: str, trading_day: bool, name: str,
+                    expected: str) -> list[Check]:
+    from daily.kw_daily import CALL_LOG_TABLE  # 기록 표 이름의 정본은 수집기다
     if not _has_table(con, CALL_LOG_TABLE):
         return [Check(name, Level.WARN, Status.SKIP, None, expected, f"{CALL_LOG_TABLE} 표 없음 - 첫 기록 전")]
     if not trading_day:

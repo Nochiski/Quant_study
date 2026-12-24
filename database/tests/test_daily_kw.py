@@ -1124,3 +1124,25 @@ def test_health_passes_when_only_the_cover_committed(tmp_path, monkeypatch):
     assert kw_daily.main(["--cover", "--date", D, "--tr", COVER_TRS]) == 0
     c = _health_call_log(tmp_path)
     assert c.status.value == "pass" and c.value == {"asked": [100], "logged": [100]}
+
+
+def test_no_call_log_when_merging_the_rows_fails(tmp_path, monkeypatch):
+    # 기록은 원장에 줄을 넣은 다음에 적는다 - 넣다가 죽으면 한 줄도 남지 않아야 그날이 0 으로 읽히지 않는다
+    _prepare_call_log(tmp_path, monkeypatch)
+
+    def broken(con, spec, date, dry_run):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(kw_daily, "merge_tr", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"])
+    assert _call_log(tmp_path) == []
+
+
+def test_health_ignores_a_short_selling_fetch_without_commit(tmp_path, monkeypatch):
+    # 저녁 직행 뒤 손으로 `--fetch --tr ka10014`(넣지 않고 받기만)를 돌린 날 - 그 런은 물어본 수에 넣지 않는다
+    _prepare_call_log(tmp_path, monkeypatch)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"]) == 0
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10014"]) == 0
+    c = _health_call_log(tmp_path)
+    assert c.status.value == "pass" and c.value == {"asked": [4], "logged": [4]}

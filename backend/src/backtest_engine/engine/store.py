@@ -428,6 +428,7 @@ class EventStore:
                         payload.slippage_per_share,
                         payload.cap_volume,
                         payload.sell_tax,
+                        payload.delisting,
                     )
                 )
                 traded_notional += quantity * payload.price
@@ -711,6 +712,7 @@ class PersistentEventStore(EventStore):
             slippage_per_share,
             cap_volume,
             fill_tax,
+            delisting,
         ) = wire
         try:
             side_value = _SIDE_BY_WIRE[side]
@@ -731,6 +733,7 @@ class PersistentEventStore(EventStore):
             slippage_per_share=slippage_per_share,
             cap_volume=cap_volume,
             sell_tax=fill_tax,
+            delisting=delisting,
         )
 
     def order_update_from_wire(self, ts: datetime, wire: tuple[Any, ...]) -> OrderUpdateEvent:

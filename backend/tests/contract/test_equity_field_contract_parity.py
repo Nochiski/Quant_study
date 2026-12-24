@@ -61,7 +61,7 @@ EXPECTED_SHARED = frozenset(
 
 # 필드 계약 판에 닿는 dataclass 와 그 판에서 빠지는 문장 칸.
 _PROSE_BY_TYPE: dict[type, set[str]] = {
-    FieldSpec: {"label", "description", "disclosure_basis", "evidence", "lag_basis"},
+    FieldSpec: {"label", "description", "disclosure_basis", "evidence", "lag_basis", "group"},
     SourceSpec: {"lag_basis"},
     DatasetFieldProfile: {
         "label",
@@ -69,6 +69,7 @@ _PROSE_BY_TYPE: dict[type, set[str]] = {
         "description",
         "disclosure_basis",
         "evidence",
+        "group",
     },
     **{
         data: set()

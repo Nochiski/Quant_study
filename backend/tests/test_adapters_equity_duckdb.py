@@ -16,7 +16,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from threading import Condition, Event
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -125,6 +125,9 @@ from tests.equity_fixture import (
     write_catalog,
     write_equity_table,
 )
+
+if TYPE_CHECKING:
+    from duckdb import DuckDBPyConnection
 
 pytest.importorskip("duckdb", reason="backend optional extra `equity` (uv sync --extra equity)")
 
@@ -467,6 +470,64 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     assert {f: p.description for f, p in profiles.items()} == {
         spec.field_id: spec.description for spec in FIELD_SPECS
     }
+
+
+def test_grid_field_starts_on_its_first_value_not_the_calendar_start(root: Path) -> None:
+    """격자 원천도 캘린더 첫날이 아니라 그 필드에 값이 처음 있는 날부터 보인다(N-102).
+
+    손 픽스처의 수급 · 공매도 행은 2024-01-08, 신용 잔고는 2024-01-03 부터 있다. 캘린더는
+    2023-12-26 에 시작한다. 가격은 첫 세션부터 있어 그대로다.
+    """
+    profiles = {p.field_id: p for p in EquityDuckdbAdapter(root).list_fields()}
+    starts = {field_id: p.coverage.starts_on for field_id, p in profiles.items()}
+    assert starts["price.close"] == WB_SESSIONS[0]
+    assert starts["price.adj_close"] == WB_SESSIONS[0]
+    assert starts["flow.foreign_net_buy"] == date(2024, 1, 8)
+    assert starts["flow.pension_net_buy"] == date(2024, 1, 8)
+    assert starts["short.short_sale_volume"] == date(2024, 1, 8)
+    assert starts["credit.margin_balance"] == date(2024, 1, 3)
+    assert starts["wise.consensus_op"] == date(2023, 12, 28)
+
+
+def test_every_field_falls_in_one_plain_named_group(adapter: EquityDuckdbAdapter) -> None:
+    """필드 고르기 화면의 묶음(N-102). id 앞머리로 가르고, WISE 재무비율만 재무로 옮긴다."""
+    groups = {p.field_id: p.group for p in adapter.list_fields()}
+    assert set(groups.values()) == {"가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건"}
+    assert groups["price.adj_close"] == "가격"
+    assert groups["financial.shares_issued"] == "재무"
+    assert groups["wise.consensus_op"] == "컨센서스"
+    assert groups["wise.per"] == groups["wise.dividend_yield"] == "재무"
+    assert groups["short.borrowed_quantity"] == "공매도"
+    assert groups["event.dividend_payout"] == "사건"
+
+
+def test_coverage_reads_each_source_with_one_query(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """채움 비율 · 시작일은 필드마다가 아니라 원천마다 한 번 묻는다(N-102).
+
+    매크로 계열처럼 한 원천에 필드가 수십 개 붙으면 필드마다 묻는 질의가 목록 응답을 늦춘다.
+    원천 질의 말고 유니버스 분모 질의 셋(격자 행 · 종목 · 법인)이 더 있다.
+    """
+    adapter = EquityDuckdbAdapter(root)
+    statements: list[str] = []
+    connect = adapter._connect  # pyright: ignore[reportPrivateUsage]  # reason: 원천 질의 수를 센다
+
+    class Counting:
+        def __init__(self, con: DuckDBPyConnection) -> None:
+            self._con = con
+
+        def execute(self, sql: str) -> DuckDBPyConnection:
+            statements.append(sql)
+            return self._con.execute(sql)
+
+        def close(self) -> None:
+            self._con.close()
+
+    monkeypatch.setattr(adapter, "_connect", lambda sources: Counting(connect(sources)))
+    served = {p.field_id for p in adapter.list_fields()}
+    sources = {spec.source for spec in FIELD_SPECS if spec.field_id in served}
+    assert len(statements) == len(sources) + 3
 
 
 def test_declarations_their_query_does_not_read_are_rejected() -> None:
@@ -1161,6 +1222,88 @@ def test_배당_총액은_주당_배당이_없을_때만_0_이고_시가총액�
     _blank_since(result, date(2024, 1, 10), "000660:1", (field,), date(2024, 1, 9))
 
 
+_DPS = "event.dividend_per_share"
+
+
+def test_주당_배당은_분기_보고서의_분기_배당이_사업보고서_값을_지우지_않는다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """N-97 문제 1 — 005930 의 2024 3분기 보고서(01-10)가 분기 배당 100 을 적었다. 01-11 셀은 그날
+    최근 사업보고서(2023, 01-09)의 400 이다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, date(2024, 1, 11), "005930:1", _DPS)
+    assert (cell.value, cell.available_date) == (400.0, date(2024, 1, 9))
+
+
+def test_주당_배당은_늦게_낸_옛_연도_보고서가_최신_값을_덮지_않는다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """N-97 문제 2 — 005930 의 2021 사업보고서(999)를 2022 보고서 뒤(01-05)에 냈다."""
+    result = _raw(adapter, start=START, end=START, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, START, "005930:1", _DPS)
+    assert (cell.value, cell.available_date) == (361.0, date(2023, 3, 7))
+
+
+def test_주당_배당은_보통주_줄이_둘이면_큰_값이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 1 — 036220 의 2023 사업보고서는 보통주 줄을 100 · 120 두 줄로 나눠 적었다. 큰 값
+    120 은 결산일 주식 기준이고, 공개일(01-09)에 병합(주식수 계수 0.5)이 있어 공개일 주식 기준
+    240 이다(규칙 8)."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    assert _field(result, date(2024, 1, 10), "036220:2", _DPS) == 240.0
+
+
+def test_주당_배당은_보고서_뒤_분할_날부터_새_주식_기준이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 8 — 000660 의 2022 사업보고서(1,200)는 01-08(월요일)에 2:1 분할했다. 분할 줄은
+    적용일의 직전 거래일(01-05)에 내 원천 랙 1세션을 지나 분할 날부터 새 기준이다(#765 검토
+    분할 날). 01-10 은 2023 보고서(01-09, 우선주만 배당 → 0)다."""
+    result = _raw(adapter, start=date(2024, 1, 5), end=END, fields=(_DPS,), universe="krx.all")
+    cells = [_cell(result, day, "000660:1", _DPS) for day in
+             (date(2024, 1, 5), date(2024, 1, 8), date(2024, 1, 9), date(2024, 1, 10))]
+    assert [(c.value, c.available_date) for c in cells] == [
+        (1_200.0, date(2023, 3, 8)), (600.0, date(2024, 1, 5)), (600.0, date(2024, 1, 5)),
+        (0.0, date(2024, 1, 9))]
+
+
+def test_주당_배당의_분할_날_셀은_창이_분할_날에_끝나도_같다(adapter: EquityDuckdbAdapter) -> None:
+    """#765 검토 분할 날 — 매크로는 창 끝을 `as_of` 로 받는다. 분할 날(01-08)에 끝나는 창과 그
+    뒤까지 가는 창에서 분할 날 셀이 같다."""
+    day = date(2024, 1, 8)
+    short = _raw(adapter, start=START, end=day, fields=(_DPS,), universe="krx.all")
+    long = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cells = [_cell(result, day, "000660:1", _DPS) for result in (short, long)]
+    assert [(c.value, c.available_date) for c in cells] == [(600.0, date(2024, 1, 5))] * 2
+
+
+def test_주당_배당은_못_읽는_이름뿐이면_중간_배당_합에_나머지_최댓값을_더한다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """N-97 규칙 3 — 036220 의 2024 사업보고서(01-11)는 '중간배당' 50 · '기말배당' 70 두 줄이다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, date(2024, 1, 12), "036220:2", _DPS)
+    assert (cell.value, cell.available_date) == (120.0, date(2024, 1, 11))
+
+
+def test_주당_배당은_우선주에만_배당한_해에_보통주가_0_이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 4 — 000660 의 2023 사업보고서(01-09)는 우선주 줄에만 300 을 적었다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, date(2024, 1, 10), "000660:1", _DPS)
+    assert (cell.value, cell.available_date) == (0.0, date(2024, 1, 9))
+
+
+def test_주당_배당은_배당이_없던_해에_0_이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 6 — 036220 의 2022 사업보고서(01-04)는 주당 배당 · 총액이 모두 비었다."""
+    result = _raw(adapter, start=START, end=START, fields=(_DPS,), universe="krx.all")
+    cell = _cell(result, START, "036220:2", _DPS)
+    assert (cell.value, cell.available_date) == (0.0, date(2024, 1, 4))
+
+
+def test_주당_배당이_공개일_종가보다_크면_빈_값이다(adapter: EquityDuckdbAdapter) -> None:
+    """N-97 규칙 7 — 005930 의 2024 사업보고서(01-11) 주당 배당 90,000 은 그날 종가 75,500 보다
+    크다."""
+    result = _raw(adapter, start=START, end=END, fields=(_DPS,), universe="krx.all")
+    _blank_since(result, date(2024, 1, 12), "005930:1", (_DPS,), date(2024, 1, 11))
+
+
 def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(
     adapter: EquityDuckdbAdapter,
 ) -> None:
@@ -1812,7 +1955,13 @@ def test_catalog_view_without_its_mask_column_drops_only_that_source(tmp_path: P
     assert "missing=['adj_gap']" in denied.detail
 
 
-def test_catalog_view_without_a_field_column_drops_only_that_source(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("absent", "field_id"),
+    [("cash_total_krw, total_blank_reason", "event.dividend_total")],
+)
+def test_catalog_view_without_a_field_column_drops_only_that_source(
+    tmp_path: Path, absent: str, field_id: str
+) -> None:
     """필드가 읽는 열이 없는 옛 뷰도 그 원천만 뺀다 — #763 판 카탈로그의 `v_dividend_annual` 에는
     배당 총액 열(`cash_total_krw`, N-94)이 없다. 커버율 질의가 필드 식을 그대로 읽어, 부팅 열 확인이
     필드 식을 보지 않으면 카탈로그를 다시 만들기 전까지 `list_fields()` 전체가 죽는다."""
@@ -1828,17 +1977,49 @@ def test_catalog_view_without_a_field_column_drops_only_that_source(tmp_path: Pa
         assert row is not None
         catalog.execute(
             "CREATE OR REPLACE MACRO v_dividend_annual(as_of) AS TABLE "
-            f"SELECT * EXCLUDE (cash_total_krw, total_blank_reason) FROM ({row[0]})"
+            f"SELECT * EXCLUDE ({absent}) FROM ({row[0]})"
         )
     finally:
         catalog.close()
     adapter = EquityDuckdbAdapter(root)
     served = {p.field_id for p in adapter.list_fields()}
     assert "price.close" in served
-    assert not served & {"event.dividend_total", "event.dividend_payout"}
-    denied = _raw(adapter, fields=("event.dividend_total",))
+    assert not served & {"event.dividend_total", "event.dividend_payout", field_id}
+    denied = _raw(adapter, fields=(field_id,))
     assert denied.detail is not None and "catalog_columns_missing" in denied.detail
-    assert "missing=['cash_total_krw']" in denied.detail
+    assert f"missing=['{absent.split(',')[0]}']" in denied.detail
+
+
+def test_catalog_without_the_dps_macro_drops_only_the_dps_source(tmp_path: Path) -> None:
+    """#765 전 카탈로그(#764 판)에는 `v_dividend_dps` 가 없고 `v_dividend_annual` 에 주당 배당 열도
+    없다. 주당 배당만 빠지고 같은 뷰의 배당성향 · 총액은 남는다."""
+    import duckdb
+
+    root = build_workbench_root(tmp_path / "equity")
+    catalog = duckdb.connect(str(root / "equity.duckdb"))
+    try:
+        row = catalog.execute(
+            "SELECT macro_definition FROM duckdb_functions() "
+            "WHERE function_name = 'v_dividend_annual'"
+        ).fetchone()
+        assert row is not None
+        catalog.execute("DROP MACRO TABLE v_dividend_dps")
+        catalog.execute(
+            "CREATE OR REPLACE MACRO v_dividend_annual(as_of) AS TABLE "
+            f"SELECT * EXCLUDE (dps_krw, dps_blank_reason) FROM ({row[0]})"
+        )
+    finally:
+        catalog.close()
+    meta_path = root / "_catalog_meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["macros"] = [m for m in meta["macros"] if not m.startswith("v_dividend_dps(")]
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    adapter = EquityDuckdbAdapter(root)
+    served = {p.field_id for p in adapter.list_fields()}
+    assert {"event.dividend_total", "event.dividend_payout"} <= served
+    assert "event.dividend_per_share" not in served
+    denied = _raw(adapter, fields=("event.dividend_per_share",))
+    assert denied.detail is not None and "catalog_macro_missing" in denied.detail
 
 
 @pytest.mark.parametrize(

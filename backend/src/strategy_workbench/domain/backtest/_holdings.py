@@ -6,7 +6,7 @@
 
 매매 구분은 그 세션 그 종목의 체결 순수량(매수 − 매도)과 앞 세션·이 세션 끝 보유로 정한다. 체결
 없이 수량이 바뀐 세션(분할·병합)은 매매가 아니라 `held` 이고, 체결 없이 장부에서 빠진 종목은
-`removed` 다.
+`removed` 다. 엔진의 상장폐지 정산 체결(`fills.delisting`)로 빠진 종목은 `delisted` 다.
 """
 
 from __future__ import annotations
@@ -44,7 +44,8 @@ class HoldingChange(StrEnum):
     REDUCED = "reduced"  # 반대 방향으로 체결해 수량을 줄임(남은 보유 있음)
     HELD = "held"  # 그 세션 체결 순수량이 없음
     SOLD = "sold"  # 체결로 보유가 0이 됨
-    REMOVED = "removed"  # 체결 없이 장부에서 빠짐(상장폐지 정산 등)
+    DELISTED = "delisted"  # 상장폐지 정산으로 보유가 0이 됨(N-108)
+    REMOVED = "removed"  # 체결 없이 장부에서 빠짐(병합 내림 등)
 
 
 @dataclass(frozen=True)
@@ -64,10 +65,12 @@ class HoldingRow:
 @dataclass(frozen=True)
 class ClosedHolding:
     security: SecurityLabel
-    change: HoldingChange  # SOLD 또는 REMOVED
+    change: HoldingChange  # SOLD·DELISTED·REMOVED
     previous_quantity: str
     # 그 세션에 청산된 거래(`trades.closed_on`)의 비용 후 손익 합. 청산 거래가 없으면 None.
     realized_pnl: float | None
+    # 상장폐지 정산 금액(수량 × 정산가, 비용 전). 정산이 아니면 None 이다. 0원 정산은 0.
+    settled_amount: float | None
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,10 @@ class SessionTradeTotals:
     buy_notional: float
     sell_count: int
     sell_notional: float
+    # 상장폐지 정산(N-108). 시장에 낸 주문이 아니라 매수·매도에 넣지 않는다. 금액은 롱 정산과 숏
+    # 상환의 크기를 더한 값이다. 비용은 `fees`·`taxes` 에 함께 들어 있다.
+    settled_count: int
+    settled_notional: float
     fees: float
     # 그 세션 매도 거래세 비용 기록의 합. 지표 `total_taxes` 와 같은 원천이다.
     taxes: float
@@ -170,6 +177,7 @@ class SecurityFillRow:
     notional: float
     fee: float
     sell_tax: float | None
+    delisting: bool  # 상장폐지 정산. `side` 는 롱이면 sell, 숏 상환이면 buy 다.
 
 
 @dataclass(frozen=True)
@@ -279,7 +287,7 @@ class _Ledger:
         return {} if index == 0 else self.positions.get(self.sessions[index - 1], {})
 
     def removed(self, session: date, security_id: str) -> bool:
-        """체결 없이 그 세션 끝 장부에서 빠졌다(병합 내림·상장폐지 정산 등)."""
+        """체결 없이 그 세션 끝 장부에서 빠졌다(병합 내림 등)."""
         return (
             security_id in self.previous(session)
             and security_id not in self.positions.get(session, {})
@@ -304,6 +312,11 @@ class _Ledger:
         key = (session, security_id)
         return self.realized[key] if key in self.closing else None
 
+    def settlement(self, session: date, security_id: str) -> RawFill | None:
+        """그 세션에 그 종목 보유를 끝낸 상장폐지 정산 체결."""
+        fills = self.fills.get(session, {}).get(security_id, [])
+        return next((fill for fill in fills if fill.delisting), None)
+
     def change(self, session: date, security_id: str) -> HoldingChange:
         before = self.previous(session).get(security_id)
         after = self.positions.get(session, {}).get(security_id)
@@ -312,6 +325,8 @@ class _Ledger:
             if before is None:
                 # 같은 세션에 사서 다 판 경우. 보유 표에는 나오지 않고 종목 기록에만 나온다.
                 return HoldingChange.SOLD if fills else HoldingChange.HELD
+            if self.settlement(session, security_id) is not None:
+                return HoldingChange.DELISTED
             return HoldingChange.SOLD if fills else HoldingChange.REMOVED
         after_quantity = Decimal(after.quantity)
         if before is None or (Decimal(before.quantity) > 0) != (after_quantity > 0):
@@ -395,13 +410,19 @@ def _session_holdings(ledger: _Ledger, session: date) -> SessionHoldings:
             change=ledger.change(session, security_id),
             previous_quantity=position.quantity,
             realized_pnl=ledger.realized_pnl(session, security_id),
+            settled_amount=(
+                None
+                if (fill := ledger.settlement(session, security_id)) is None
+                else float(fill.quantity) * fill.price
+            ),
         )
         for security_id, position in sorted(ledger.previous(session).items())
         if security_id not in current
     )
     all_fills = [fill for items in fills.values() for fill in items]
-    buys = [fill for fill in all_fills if fill.side == "buy"]
-    sells = [fill for fill in all_fills if fill.side != "buy"]
+    settled = [fill for fill in all_fills if fill.delisting]
+    buys = [fill for fill in all_fills if fill.side == "buy" and not fill.delisting]
+    sells = [fill for fill in all_fills if fill.side != "buy" and not fill.delisting]
     previous_equity = ledger.previous_equity(session)
     return SessionHoldings(
         session=session,
@@ -417,6 +438,8 @@ def _session_holdings(ledger: _Ledger, session: date) -> SessionHoldings:
             buy_notional=sum(float(fill.quantity) * fill.price for fill in buys),
             sell_count=len(sells),
             sell_notional=sum(float(fill.quantity) * fill.price for fill in sells),
+            settled_count=len(settled),
+            settled_notional=sum(float(fill.quantity) * fill.price for fill in settled),
             fees=sum(fill.fee for fill in all_fills),
             taxes=ledger.taxes.get(session, 0.0),
             realized_pnl=ledger.session_realized_pnl(session),
@@ -538,6 +561,7 @@ def project_security_trades(
                     notional=float(fill.quantity) * fill.price,
                     fee=fill.fee,
                     sell_tax=fill.sell_tax,
+                    delisting=fill.delisting,
                 )
                 for fill in ledger.fills.get(session, {}).get(security_id, [])
             ),

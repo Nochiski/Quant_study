@@ -337,6 +337,7 @@
   color: var(--return-down);
 }
 
+.holdings-change--delisted,
 .holdings-change--removed {
   background: var(--status-warn-soft);
   color: var(--status-warn);

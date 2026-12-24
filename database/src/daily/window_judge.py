@@ -151,6 +151,8 @@ EXCLUDED_CRIT_PREFIXES: tuple[str, ...] = (
     # 주말 보강판(weekend_supplement.sh — N-45) — 정규 판과 섞지 않는 별도 판이라 정규 체인 판정 밖이다(휴일 줄은
     # 직전 거래일에 귀속되므로 세면 정규 판이 멀쩡한 D 가 실패가 된다)
     "주말 보강판 ",
+    # 다시 받을 수 없는 KIS 자료(kis_extra.sh — N-90) — 점수 체인이 읽지 않는 별도 원장이다
+    "kis_extra 직전 거래일 자료 빠짐",
 )
 _YMD_RE = re.compile(r"^\d{8}$")
 _WEEKDAY = "월화수목금토일"

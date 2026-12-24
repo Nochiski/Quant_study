@@ -171,7 +171,7 @@ def _profit(daily: list[tuple[str, date, str, str, date, float, date]],
         con, {"consensus_daily": "consensus_daily", "consensus_matrix": "consensus_matrix"},
         names=("v_consensus_profit",)) == ["v_consensus_profit"]
     return con.execute("SELECT ticker, obs_month, target_period, metric, src, CAST(est_mean AS DOUBLE) "
-                       "FROM v_consensus_profit(?) ORDER BY metric, obs_month, src",
+                       "FROM v_consensus_profit(?) ORDER BY metric, obs_month, src, available_date",
                        [as_of]).fetchall()
 
 
@@ -207,10 +207,17 @@ def test_같은_달_v3_가_먼저_알려졌으면_v3_행이_남고_as_of_뒤는_
     assert _profit([], matrix, as_of=date(2026, 9, 1)) == []
 
 
-def test_그_달_첫_WISE_행이_빈_값이면_같은_달_처음_값이_있는_행이_남는다() -> None:
+def test_그_달_첫_WISE_행이_빈_값이면_빈_행과_첫_값_있는_행을_함께_둔다() -> None:
+    daily = [("T", _AUG, "202612", "op", date(2026, 8, 20), 10.0, date(2026, 8, 21))]
     matrix = [("T", "202612", "121500", "current", 1, date(2026, 9, 1), None, date(2026, 9, 1)),
-              ("T", "202612", "121500", "current", 1, date(2026, 9, 2), 11.0, date(2026, 9, 2))]
-    assert _profit([], matrix) == [("T", _SEP, "202612", "op", "wise_matrix", 11.0)]
+              ("T", "202612", "121500", "current", 1, date(2026, 9, 2), 11.0, date(2026, 9, 2)),
+              ("T", "202612", "121500", "current", 1, date(2026, 9, 3), 12.0, date(2026, 9, 3))]
+    # 값이 들어오기 전(9/1)은 빈 값이고 8월 값을 잇지 않는다 - as_of 를 달 안에 잡아도 뒤에 잡아도 같다
+    want = [("T", _AUG, "202612", "op", "v3", 10.0),
+            ("T", _SEP, "202612", "op", "wise_matrix", None),
+            ("T", _SEP, "202612", "op", "wise_matrix", 11.0)]
+    assert _profit(daily, matrix) == want
+    assert _profit(daily, matrix, as_of=date(2026, 9, 1)) == want[:2]
 
 
 def test_한_지식_세션에_WISE_수집분이_둘이면_늦게_받은_쪽이_남는다() -> None:

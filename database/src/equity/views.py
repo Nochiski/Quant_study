@@ -810,8 +810,9 @@ WHERE u.date <= as_of
 # (`consensus_daily`, 2026-08-31 에서 멈춤)와 같은 모양 - (종목, 관측 달, 대상 결산기, 계정)마다 그 달
 # 먼저 알 수 있던 한 행 - 으로 WISE 매트릭스(c1050001, 비교 시점 'current', 가장 가까운 결산기
 # `fy_rank = 1`)를 싣는다. 관측 달은 WISE 수집분의 지식 세션(`available_date`) 달이라 장 전 수집분은
-# 앞 달 관측이 되고, 같은 달 v3 행이 먼저 알려졌으면 v3 행이 남는다. 값이 빈 행은 그 달 값 있는 행이
-# 하나도 없을 때만 남아(옛 값을 잇지 않고 빈 값), 한 지식 세션에 WISE 수집분이 둘이면 늦게 받은 쪽이
+# 앞 달 관측이 되고, 같은 달 v3 행이 먼저 알려졌으면 v3 행이 남는다. 그 달 첫 행이 빈 값이면 그
+# 빈 행과 그 달 첫 값 있는 행을 함께 두어, 값이 들어오기 전까지는 옛 달 값을 잇지 않고 빈 값이다
+# (as_of 를 어디로 잡아도 같은 날의 값이 같다). 한 지식 세션에 WISE 수집분이 둘이면 늦게 받은 쪽이
 # 남는다. 이은 달의 값 차이는 원천이
 # 바뀐 차이다(11-27 사본, 같은 종목 · 결산기 v3 8월 → WISE 9월 첫 값 |변화| 중앙값 영업이익 2.2% ·
 # 순이익 3.8%, 원천이 같은 7월 → 8월은 1.3% · 1.3%).
@@ -833,8 +834,11 @@ WITH u AS (
 SELECT ticker, obs_month, target_period, metric, src, obs_date, est_mean, available_date
 FROM u
 QUALIFY row_number() OVER (PARTITION BY ticker, obs_month, target_period, metric
-                           ORDER BY (est_mean IS NULL), available_date, src, fetched DESC,
-                                    obs_date) = 1
+                           ORDER BY available_date, src, fetched DESC, obs_date) = 1
+     OR (est_mean IS NOT NULL
+         AND row_number() OVER (PARTITION BY ticker, obs_month, target_period, metric,
+                                             est_mean IS NULL
+                                ORDER BY available_date, src, fetched DESC, obs_date) = 1)
 """
 
 TEMPLATES: dict[str, str] = {

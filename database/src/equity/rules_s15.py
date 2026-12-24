@@ -347,10 +347,12 @@ FIELDS_HOLDER: tuple[FieldProfile, ...] = (
         recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
         requires_confirmation=False, disclosure_basis=_HOLDER_DISCLOSURE,
         evidence="equity 내부 스코프. FACTORS 정본 E01 의 정본 재료(비율 축). 롤링 2년 창은 "
-                 "event.insider_net_buy 와 같다. 한 법인 · 하루 여러 보고를 한 값으로 접는 규칙은 "
-                 "아직 없다(N-104) - 지배회사와 그 모회사처럼 둘 이상이 같은 주식을 각자 보고한다"
-                 "(11-27 사본: (법인, 공개일, 변동 수량, 보유 수량)이 같고 보고자가 둘 이상인 묶음 "
-                 "797개 · 268개 법인, 보유 0 포함). 보고를 더하면 그 주식을 두 번 센다.",
+                 "event.insider_net_buy 와 같다. 한 법인 · 하루 여러 보고가 같은 주식을 함께 "
+                 "보고한 것인지 판정을 마친 뒤 화면에 연다(N-104). 11-27 사본: 변동이 0 이 아니고 "
+                 "(법인, 공개일, 변동 수량, 보유 수량)이 같은데 보고자가 둘 이상인 묶음 777 중 "
+                 "735 는 임원 여러 명이 같은 수량을 각자 받은 것(자사주 상여 등)이라 겹침이 "
+                 "아니고, 같은 주식을 함께 보고했다고 볼 만한 것은 임원이 아닌 주주가 낀 42 묶음"
+                 "(24 법인)이다.",
         coverage_axis="table_rows", scope="internal", row_filter="src = 'elestock'"),
     FieldProfile(
         field_id="event.major_holder_stake", columns=("rate_pct",),

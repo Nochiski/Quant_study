@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -96,8 +97,10 @@ def test_새_필드가_다_서고_묶음과_랙이_원장과_같다(adapter: Equ
 
 
 def test_지수_표가_없는_루트는_시장_지수_필드만_뺀다(tmp_path) -> None:
-    served = {p.field_id for p in EquityDuckdbAdapter(
-        build_workbench_root(tmp_path / "equity")).list_fields()}
+    served = {
+        p.field_id
+        for p in EquityDuckdbAdapter(build_workbench_root(tmp_path / "equity")).list_fields()
+    }
     assert not served & set(WB_INDEX_FIELDS)
     assert set(WB_N104_FIELDS) <= served
 
@@ -145,8 +148,11 @@ def test_투자자_세부_주체는_KIS_행에_없으면_0_이_아니라_결측�
     assert cells[(after, "005930:1", "flow.financial_investment_net_buy")][0] == -200_000
     # 000660 01-08 은 KIS 단독 행 - 은행은 있고 기타금융 · 국가 · 기타외국인은 없다
     assert cells[(after, "000660:1", "flow.bank_net_buy")][0] == -150_000
-    for field in ("flow.other_financial_net_buy", "flow.government_net_buy",
-                  "flow.other_foreign_net_buy"):
+    for field in (
+        "flow.other_financial_net_buy",
+        "flow.government_net_buy",
+        "flow.other_foreign_net_buy",
+    ):
         value, _, kind = cells[(after, "000660:1", field)]
         assert (value, kind) == (None, CellKind.MISSING), field
 
@@ -201,3 +207,49 @@ def test_새_필드도_행_경로와_열_경로가_같은_셀을_낸다(adapter:
         adapter.load_raw_observations(query), field_ids=query.field_ids
     )
     assert list(adapter.load_raw_panel(query).observations()) == list(reference.observations())
+
+
+@pytest.mark.parametrize(
+    ("macro", "absent", "kept", "dropped"),
+    [
+        (
+            "v_adj_close",
+            "adj_high, adj_low",
+            "price.adj_close",
+            {"price.adj_high", "price.adj_low"},
+        ),
+        (
+            "v_credit_balance",
+            "whol_stln_rmnd_stcn_shr",
+            "credit.margin_balance",
+            {"credit.stock_loan_balance"},
+        ),
+        (
+            "v_holder_annual",
+            "largest_holder_max_stake_pct",
+            "event.largest_holder_stake",
+            {"event.largest_holder_max_stake"},
+        ),
+    ],
+)
+def test_새_열이_없는_옛_카탈로그는_새_필드만_빼고_같은_뷰의_기존_필드는_남긴다(
+    tmp_path: Path, macro: str, absent: str, kept: str, dropped: set[str]
+) -> None:
+    import duckdb
+
+    root = build_workbench_root(tmp_path / "equity")
+    catalog = duckdb.connect(str(root / "equity.duckdb"))
+    try:
+        row = catalog.execute(
+            "SELECT macro_definition FROM duckdb_functions() WHERE function_name = ?", [macro]
+        ).fetchone()
+        assert row is not None
+        catalog.execute(
+            f"CREATE OR REPLACE MACRO {macro}(as_of) AS TABLE "
+            f"SELECT * EXCLUDE ({absent}) FROM ({row[0]})"
+        )
+    finally:
+        catalog.close()
+    served = {p.field_id for p in EquityDuckdbAdapter(root).list_fields()}
+    assert kept in served
+    assert not served & dropped

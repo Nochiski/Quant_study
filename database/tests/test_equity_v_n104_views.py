@@ -134,6 +134,13 @@ def test_지수_행이_빠진_날은_그날과_다음_날_수익률이_빈_값�
     assert [got[("P", d)][0] is None for d in _DAYS] == [True, False, True, True, False]
 
 
+def test_두_지수가_함께_빠진_날도_그날과_다음_날_수익률이_빈_값이다() -> None:
+    index = [row for row in _INDEX if row[2] != _DAYS[2]]
+    got = _market(index, [("P", d, "KOSPI") for d in _DAYS] + [("Q", d, "KOSDAQ") for d in _DAYS])
+    for ticker in ("P", "Q"):
+        assert [got[(ticker, d)][0] is None for d in _DAYS] == [True, False, True, True, False]
+
+
 def test_as_of_뒤_행은_내지_않고_앞_행은_바뀌지_않는다() -> None:
     uni = [("P", d, "KOSPI") for d in _DAYS]
     early = _market(_INDEX, uni, as_of=_DAYS[2])
@@ -144,8 +151,10 @@ def test_as_of_뒤_행은_내지_않고_앞_행은_바뀌지_않는다() -> None
 # ── 컨센서스 영업이익 · 순이익 잇기 ──────────────────────────────────────────
 
 def _profit(daily: list[tuple[str, date, str, str, date, float, date]],
-            matrix: list[tuple[str, str, str, str, int, date, float, date]],
-            as_of: date = date(2026, 12, 31)) -> list[tuple[object, ...]]:
+            matrix: list[tuple[str, str, str, str, int, date, float | None, date]],
+            as_of: date = date(2026, 12, 31),
+            fetched: dict[int, date] | None = None) -> list[tuple[object, ...]]:
+    fetched = fetched or {}  # 매트릭스 행 번호 → 수집일(없으면 기준일과 같다)
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE consensus_daily (ticker VARCHAR, obs_month DATE, "
                 "target_period VARCHAR, metric VARCHAR, src VARCHAR, obs_date DATE, "
@@ -156,7 +165,8 @@ def _profit(daily: list[tuple[str, date, str, str, date, float, date]],
                 "acc_cd VARCHAR, lookback VARCHAR, fy_rank BIGINT, base_date DATE, "
                 "fetched_date DATE, value DECIMAL(24,6), available_date DATE)")
     con.executemany("INSERT INTO consensus_matrix VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    [(t, p, a, lb, k, b, b, v, av) for t, p, a, lb, k, b, v, av in matrix])
+                    [(t, p, a, lb, k, b, fetched.get(i, b), v, av)
+                     for i, (t, p, a, lb, k, b, v, av) in enumerate(matrix)])
     assert views.install_temp_macros(
         con, {"consensus_daily": "consensus_daily", "consensus_matrix": "consensus_matrix"},
         names=("v_consensus_profit",)) == ["v_consensus_profit"]
@@ -195,3 +205,19 @@ def test_같은_달_v3_가_먼저_알려졌으면_v3_행이_남고_as_of_뒤는_
     matrix = [("T", "202612", "121500", "current", 1, date(2026, 9, 2), 11.0, date(2026, 9, 2))]
     assert _profit(daily, matrix) == [("T", _SEP, "202612", "op", "v3", 10.0)]
     assert _profit([], matrix, as_of=date(2026, 9, 1)) == []
+
+
+def test_그_달_첫_WISE_행이_빈_값이면_같은_달_처음_값이_있는_행이_남는다() -> None:
+    matrix = [("T", "202612", "121500", "current", 1, date(2026, 9, 1), None, date(2026, 9, 1)),
+              ("T", "202612", "121500", "current", 1, date(2026, 9, 2), 11.0, date(2026, 9, 2))]
+    assert _profit([], matrix) == [("T", _SEP, "202612", "op", "wise_matrix", 11.0)]
+
+
+def test_한_지식_세션에_WISE_수집분이_둘이면_늦게_받은_쪽이_남는다() -> None:
+    day = date(2026, 9, 4)
+    early = ("T", "202612", "121500", "current", 1, day, 20.0, day)
+    late = ("T", "202612", "121500", "current", 1, day, 21.0, day)
+    saturday, monday = date(2026, 9, 5), date(2026, 9, 7)
+    want = [("T", _SEP, "202612", "op", "wise_matrix", 21.0)]
+    assert _profit([], [early, late], fetched={0: saturday, 1: monday}) == want
+    assert _profit([], [late, early], fetched={0: monday, 1: saturday}) == want

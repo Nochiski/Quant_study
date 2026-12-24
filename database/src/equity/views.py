@@ -774,7 +774,8 @@ WHERE available_date <= as_of
 # 그 지수 안에서 잰 일간 수익률(그 지수의 직전 행 종가 대비)을 그날 `universe_daily` 행마다 붙인다.
 # 자기 시장 수익률은 그날 행의 시장(KOSPI · KOSDAQ)으로 고른다 - 수익률을 지수 안에서 먼저 재므로
 # 시장을 옮긴 날에도 끊기지 않는다. 시장 칸이 빈 행(ETF)은 자기 시장 수익률이 빈 값이고 두 종가는
-# 붙는다. 한 지수의 그날 행이 없으면 그날과 다음 날 수익률이 빈 값이다(이어 붙이지 않는다).
+# 붙는다. 한 지수의 그날 행이 없으면 그날과 다음 날 수익률이 빈 값이다(이어 붙이지 않는다). 날짜 축은
+# 종목 격자의 날짜라 두 지수가 함께 빠진 날도 같다.
 # 지수 행은 가격류라 그날 장 마감 값이다 - as_of 는 행 절단으로만 작용한다.
 _MARKET_INDEX = """
 WITH ix AS (
@@ -787,11 +788,16 @@ WITH ix AS (
       AND date <= as_of
     GROUP BY date
 ),
+d AS (
+    SELECT DISTINCT u.date, ix.kospi_close, ix.kosdaq_close
+    FROM {universe_daily} u LEFT JOIN ix ON ix.date = u.date
+    WHERE u.date <= as_of
+),
 r AS (
     SELECT date, kospi_close, kosdaq_close,
            kospi_close / lag(kospi_close) OVER (ORDER BY date) - 1   AS kospi_return,
            kosdaq_close / lag(kosdaq_close) OVER (ORDER BY date) - 1 AS kosdaq_return
-    FROM ix
+    FROM d
 )
 SELECT u.ticker, u.date,
        CASE u.market WHEN 'KOSPI' THEN r.kospi_return WHEN 'KOSDAQ' THEN r.kosdaq_return END
@@ -804,26 +810,29 @@ WHERE u.date <= as_of
 # (`consensus_daily`, 2026-08-31 에서 멈춤)와 같은 모양 - (종목, 관측 달, 대상 결산기, 계정)마다 그 달
 # 먼저 알 수 있던 한 행 - 으로 WISE 매트릭스(c1050001, 비교 시점 'current', 가장 가까운 결산기
 # `fy_rank = 1`)를 싣는다. 관측 달은 WISE 수집분의 지식 세션(`available_date`) 달이라 장 전 수집분은
-# 앞 달 관측이 되고, 같은 달 v3 행이 먼저 알려졌으면 v3 행이 남는다. 이은 달의 값 차이는 원천이
+# 앞 달 관측이 되고, 같은 달 v3 행이 먼저 알려졌으면 v3 행이 남는다. 값이 빈 행은 싣지 않아 그 달 처음
+# 값이 있는 행이 남고, 한 지식 세션에 WISE 수집분이 둘이면 늦게 받은 쪽이 남는다. 이은 달의 값 차이는 원천이
 # 바뀐 차이다(11-27 사본, 같은 종목 · 결산기 v3 8월 → WISE 9월 첫 값 |변화| 중앙값 영업이익 2.2% ·
 # 순이익 3.8%, 원천이 같은 7월 → 8월은 1.3% · 1.3%).
 _CONSENSUS_PROFIT = """
 WITH u AS (
-    SELECT ticker, obs_month, target_period, metric, src, obs_date, est_mean, available_date
+    SELECT ticker, obs_month, target_period, metric, src, obs_date, est_mean, available_date,
+           CAST(NULL AS TIMESTAMP) AS fetched
     FROM {consensus_daily}
-    WHERE metric IN ('op', 'ni') AND available_date <= as_of
+    WHERE metric IN ('op', 'ni') AND est_mean IS NOT NULL AND available_date <= as_of
     UNION ALL
     SELECT ticker, CAST(date_trunc('month', available_date) AS DATE), target_period,
            CASE acc_cd WHEN '121500' THEN 'op' ELSE 'ni' END, 'wise_matrix',
-           coalesce(base_date, fetched_date), CAST(value AS DECIMAL(20, 4)), available_date
+           coalesce(base_date, fetched_date), CAST(value AS DECIMAL(20, 4)), available_date,
+           CAST(fetched_date AS TIMESTAMP)
     FROM {consensus_matrix}
     WHERE acc_cd IN ('121500', '122710') AND lookback = 'current' AND fy_rank = 1
-      AND available_date <= as_of
+      AND value IS NOT NULL AND available_date <= as_of
 )
 SELECT ticker, obs_month, target_period, metric, src, obs_date, est_mean, available_date
 FROM u
 QUALIFY row_number() OVER (PARTITION BY ticker, obs_month, target_period, metric
-                           ORDER BY available_date, src, obs_date) = 1
+                           ORDER BY available_date, src, obs_date, fetched DESC) = 1
 """
 
 TEMPLATES: dict[str, str] = {

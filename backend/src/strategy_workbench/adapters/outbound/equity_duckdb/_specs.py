@@ -47,7 +47,7 @@ from strategy_workbench.domain.equity.facade.research_data import (
 
 PRICE_TABLE = "price_daily"
 CALENDAR_TABLE = "trading_calendar"
-# 시장 지수 종가. security 축이 아니라 결과 옆 참고선만 읽는다(GAP-09).
+# 시장 지수 종가. 결과 옆 참고선(GAP-09)과, 종목 격자에 퍼뜨린 시장 지수 필드의 원천(N-104)이다.
 INDEX_TABLE = "index_daily"
 SPAN_TABLE = "security_span"
 UNIVERSE_TABLE = "universe_daily"
@@ -290,7 +290,7 @@ _WISE_MATRIX_MORE: dict[str, tuple[str, str, str, FieldValueType, str]] = {
     "roe": ("211500", "ROE", "pct", FieldValueType.RATIO, "퍼센트"),
     "per": ("382000", "PER", "배", FieldValueType.RATIO, "배"),
     "pbr": ("382400", "PBR", "배", FieldValueType.RATIO, "배"),
-    "recommendation": ("610100", "투자의견 점수", "score", FieldValueType.RATIO, "점"),
+    "recommendation": ("610100", "투자의견 점수", "score", FieldValueType.RATIO, "점, 실측 2 ~ 5"),
 }
 _WISE_MATRIX_CODES = {
     **_WISE_MATRIX_ACCOUNTS,
@@ -1060,7 +1060,8 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         "listing_age_days",
         "상장 경과일",
         "days",
-        "상장일부터 그날까지의 달력일 수입니다. 재상장한 종목은 새 상장일부터 다시 셉니다. 갓 "
+        "상장일부터 그날까지의 달력일 수입니다. 재상장한 종목은 새 상장일부터 다시 셉니다. 상장 "
+        "마스터에 상장일이 없는 종목은 원장에 처음 나온 날부터 세어 실제보다 작을 수 있습니다. 갓 "
         "상장한 종목을 거를 때 씁니다.",
         "universe_daily.listing_age_days = date − 상장일(KRX 상장 마스터)",
     ),
@@ -1078,8 +1079,9 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         "CAST(admin_state AS INTEGER)",
         "관리종목(0/1)",
         "flag",
-        "그날 관리종목이면 1, 아니면 0 입니다. 코스피는 지정 공시로 기간을 추정해 코스닥보다 덜 "
-        "정확하므로, 두 시장의 관리종목 비율을 직접 견주지 마세요.",
+        "그날 관리종목이면 1, 아니면 0 이고 판정할 근거가 없는 날은 빈 값입니다. 코스피는 지정 "
+        "공시로 기간을 추정해 코스닥보다 덜 정확하므로, 두 시장의 관리종목 비율을 직접 견주지 "
+        "마세요.",
         "universe_daily.admin_state(KOSDAQ 소속부 스냅샷 / KOSPI 지정 공시 창, 근거는 "
         "admin_state_basis) 참 → 1, 거짓 → 0",
     ),
@@ -1177,9 +1179,10 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         unit="days",
         value_type=FieldValueType.COUNT,
         description=(
-            "그날까지 낸 정기보고서(사업 · 반기 · 분기) 원본 가운데 가장 최근 것의 법정 기한 대비 "
-            "제출일 차이(일)입니다. 양수는 기한 뒤 늦게 낸 날 수, 음수는 기한 전에 낸 날 수입니다. "
-            "정정 보고서는 보지 않습니다."
+            "그날까지 공개된 정기보고서 원본 가운데 가장 늦게 공개된 것(같은 날 여럿이면 차이가 "
+            "큰 것)의 법정 기한 대비 제출일 차이(일)입니다. 기한은 휴장일 보정이 없어, 기한이 "
+            "휴장일이면 다음 거래일 제출도 +1 ~ +3 으로 보입니다. 음수는 기한 전 제출이고 정정 "
+            "보고서는 보지 않습니다."
         ),
         disclosure_basis="DART 정기보고서 접수일(rcept_dt)",
         evidence=(

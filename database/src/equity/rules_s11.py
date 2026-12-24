@@ -445,10 +445,12 @@ FIELDS_DISCLOSURE: tuple[FieldProfile, ...] = (
         disclosure_basis="정기보고서 접수일(rcept_dt) — 지연은 접수 시점에 확정된다",
         evidence="disclosure_version.delay_days = rcept_dt − legal_deadline(사업 90일·반기/분기 "
                  "45일). 사후 확정되는 상폐 라벨보다 먼저 뜨는 신호(FACTORS §7). **부호 규약"
-                 "(N-104)**: 값 그대로 - 양수는 기한 뒤 늦게 낸 일수, 음수는 기한 전에 낸 일수이고 "
-                 "음수가 정상값이다. 정정 보고서 행은 읽지 않는다(원본의 지연만) - 정정이 과거 "
+                 "(N-104)**: 값 그대로 - 양수는 역일 기한 뒤에 낸 일수, 음수는 기한 전에 낸 일수다. "
+                 "legal_deadline 은 휴장일 보정이 없어 기한이 휴장일이면 다음 거래일 제출도 +1 ~ +3 "
+                 "이다(11-27 사본 원본 양수 44,098행 중 31,187행, 휴장 보정 정본은 factor_inputs 의 "
+                 "filing_late). 정정 보고서 행은 읽지 않는다(원본의 지연만) - 정정이 과거 "
                  "보고서의 지연을 바꾸지 않는다. 법인 축이라 소비자는 그날까지 접수된 원본 가운데 "
-                 "가장 최근 것을 쓴다.",
+                 "가장 늦게 공개된 것(같은 날 여럿이면 차이가 큰 쪽)을 쓴다.",
         coverage_axis="table_rows", scope="internal", row_filter="NOT is_correction"),
 )
 

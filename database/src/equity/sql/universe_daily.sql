@@ -20,7 +20,8 @@
 --   admin_state      = master 행 → is_admin_issue(measured)
 --                    / KOSDAQ ∧ sect_tp 측정 → 소속부 ∈ {관리종목, 투자주의환기종목} (measured)
 --                    / 그 외 상장주(KOSPI 전부·KOSDAQ 소속부 공란 2011-04 이전) → 지정 신호 후
---                      admin_window_td 거래일 창 (derived_kospi_window, 해제 공시 3건뿐이라 미반영).
+--                      admin_window_td 거래일 창 (derived_kospi_window, 해제는 미반영 - 12-24 판에
+--                      코스피 · 2011-04 전 코스닥 관리종목 해제 공시 0건).
 --                      지정 우려 · 예고 · 사유 해소 안내는 지정 신호가 아니다(N-113) - 코스피는
 --                      원천에 지정 공시가 없어 이 창은 '지정사유 추가 (우려)' 안내(이미 관리종목,
 --                      2012~2016 6종목)로만 켜진다

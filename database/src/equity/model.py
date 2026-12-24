@@ -383,7 +383,8 @@ RULES_VERSION = "e1.43.0"                # BuildRecord.rules_version 에 실린�
 #          `corp_name_current` · `observed_date` 만 다른 행으로 쌓인다 — 옛 식은 격리 행이 판본 수만큼 불고 `n_src_rows` 가
 #          판본까지 셌다. 산출: 통과 사건의 값은 그대로이고 `n_src_rows` 와 격리 행 수만 준다(하류 `adj_factor` 는 통과 사건만 읽는다).
 # e1.43.0: `universe_daily` 관리종목 신호가 지정 우려 · 예고 · 사유 해소 안내를 세지 않는다(N-113). 코스피 2026-09-01 전
-#          파생 창이 사실상 꺼져 `admin_state` · `signal_admin` · `no_trade_reason` · `status` 가 바뀐다(11-27 사본 35,132행).
+#          파생 창이 '지정사유 추가' 안내 6종목만 남아 `admin_state` · `signal_admin` · `no_trade_reason` · `status` 가
+#          바뀌고(11-27 사본 34,754행) 2015-03 의 `adv20_rank_pct` 8,573행이 따라 바뀐다.
 #          `dataset_profile` 은 `universe.admin_state` 근거 문구가 바뀐다. (e1.38 ~ e1.42 는 열린 다른 PR 몫)
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.

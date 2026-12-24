@@ -660,6 +660,12 @@ def _synthetic(tmp_path: Path, make_stage_tree, *, d_end_reason: str) -> build.B
              "has_ticker": True, "report_nm": "기타시장안내(관리종목 지정 사유 해소)"},
             {"rcept_no": "20200110000001", "rcept_dt": TD[4], "ticker": "D00040",
              "has_ticker": True, "report_nm": "기타시장안내(관리종목 지정 우려)"},
+            # 예고만 든 안내 · 우선주의 사유 추가 우려도 보통주 신호가 아니다(N-113)
+            {"rcept_no": "20200106000002", "rcept_dt": TD[0], "ticker": "D00040",
+             "has_ticker": True, "report_nm": "투자유의안내(관리종목지정 예고)"},
+            {"rcept_no": "20200108000002", "rcept_dt": TD[2], "ticker": "D00040",
+             "has_ticker": True,
+             "report_nm": "기타시장안내(가나 1우선주 관리종목 지정사유 추가 우려)"},
             # 지정사유 추가 우려는 이미 관리종목이라는 안내라 신호다(N-113)
             {"rcept_no": "20200114000002", "rcept_dt": TD[6], "ticker": "D00040",
              "has_ticker": True, "report_nm": "투자유의안내(관리종목지정 사유 추가 우려 예고)"},

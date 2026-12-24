@@ -179,16 +179,17 @@ WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family, ban
         ('lease_paid_ytd', 'c_nm', 'nm', ['리스부채의상환', '금융리스부채의지급', '리스부채의감소', '리스부채의지급'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('st_borrow_proceeds_ytd', 'a_concept', 'concept', ['ProceedsFromShortTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('st_borrow_proceeds_ytd', 'c_nm', 'nm', ['단기차입금의증가', '단기차입금의차입'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
-        ('st_borrow_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfShortTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', ['유동성장기차입금의상환', '유동성장기부채의상환', '재무활동으로인한현금유출액', '기타금융부채의감소']),
+        ('st_borrow_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfShortTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', ['유동성장기차입금의상환', '유동성장기차입금의감소', '유동성장기차입금상환', '유동성장기차입금감소', '유동성장기부채의상환', '유동성장기부채의감소', '유동성장기부채상환', '유동성장기부채감소', '(유동성)장기부채의상환', '유동성장기차입부채의상환', '유동성장기차입부채의감소', '유동성장차입금의상환', '유동성장기채무의상환', '유동성장기채무의감소', '유동성차입금의상환', '유동성차입금의감소', '재무활동으로인한현금유출액', '기타금융부채의감소']),
         ('st_borrow_repaid_ytd', 'c_nm', 'nm', ['단기차입금의상환', '단기차입금의감소'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('lt_borrow_proceeds_ytd', 'a_concept', 'concept', ['ProceedsFromLongTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('lt_borrow_proceeds_ytd', 'c_nm', 'nm', ['장기차입금의증가', '장기차입금의차입'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
-        ('lt_borrow_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfLongTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', ['유동성장기차입금의상환']),
+        ('lt_borrow_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfLongTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', ['유동성장기차입금의상환', '유동성장기차입금의감소', '유동성장기차입금상환', '유동성장기차입금감소', '유동성장기부채의상환', '유동성장기부채의감소', '유동성장기부채상환', '유동성장기부채감소', '(유동성)장기부채의상환', '유동성장기차입부채의상환', '유동성장기차입부채의감소', '유동성장차입금의상환', '유동성장기채무의상환', '유동성장기채무의감소', '유동성차입금의상환', '유동성차입금의감소']),
         ('lt_borrow_repaid_ytd', 'c_nm', 'nm', ['장기차입금의상환'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('bonds_proceeds_ytd', 'a_concept', 'concept', ['ProceedsFromBonds'], ['CF'], 'pick', NULL, NULL, 'cf', ['전환사채의발행']),
         ('bonds_proceeds_ytd', 'c_nm', 'nm', ['사채의발행', '사채의증가'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
-        ('bonds_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfBonds'], ['CF'], 'pick', NULL, NULL, 'cf', ['전환사채의상환']),
+        ('bonds_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfBonds'], ['CF'], 'pick', NULL, NULL, 'cf', ['전환사채의상환', '유동성장기차입금의상환', '유동성장기차입금의감소', '유동성장기차입금상환', '유동성장기차입금감소', '유동성장기부채의상환', '유동성장기부채의감소', '유동성장기부채상환', '유동성장기부채감소', '(유동성)장기부채의상환', '유동성장기차입부채의상환', '유동성장기차입부채의감소', '유동성장차입금의상환', '유동성장기채무의상환', '유동성장기채무의감소', '유동성차입금의상환', '유동성차입금의감소']),
         ('bonds_repaid_ytd', 'c_nm', 'nm', ['사채의상환'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('lt_current_repaid_ytd', 'c_nm', 'nm', ['유동성장기차입금의상환', '유동성장기차입금의감소', '유동성장기차입금상환', '유동성장기차입금감소', '유동성장기부채의상환', '유동성장기부채의감소', '유동성장기부채상환', '유동성장기부채감소', '(유동성)장기부채의상환', '유동성장기차입부채의상환', '유동성장기차입부채의감소', '유동성장차입금의상환', '유동성장기채무의상환', '유동성장기채무의감소', '유동성차입금의상환', '유동성차입금의감소'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('revenue', 'd_insurance_gross', 'concept', ['OperatingIncomeInsurance', 'InvestmentIncome'], ['IS', 'CIS'], 'sum', 'InvestmentIncome', 'insurance_gross', 'flow', NULL),
         ('revenue', 'e_banking_gross', 'concept', ['RevenueFromInterest', 'FeeAndCommissionIncome', 'OperatingIncomeInsurance'], ['IS', 'CIS'], 'sum', 'RevenueFromInterest', 'banking_gross', 'flow', NULL),
         ('capex_ytd', 'd_ppe_parts', 'concept', ['PurchaseOfLand', 'PurchaseOfBuildings', 'PurchaseOfStructure', 'PurchaseOfMachinery', 'PurchaseOfVehicles', 'PurchaseOfOfficeEquipment', 'PurchaseOfConstructionInProgress', 'PurchaseOfOtherPropertyPlantAndEquipment', 'PurchaseOfFixturesAndFittings'], ['CF'], 'sum_abs', NULL, 'ppe_parts', 'cf', NULL),
@@ -822,6 +823,7 @@ wide_acct AS (
            max(a.v) FILTER (WHERE a.metric = 'lt_borrow_repaid_ytd')AS lt_borrow_repaid_ytd,
            max(a.v) FILTER (WHERE a.metric = 'bonds_proceeds_ytd')AS bonds_proceeds_ytd,
            max(a.v) FILTER (WHERE a.metric = 'bonds_repaid_ytd')  AS bonds_repaid_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'lt_current_repaid_ytd')AS lt_current_repaid_ytd,
            -- 차입금 구성 칸 중 줄은 있는데 값이 갈려 비운 칸이 있는가(N-116) - 그러면 합을 믿을 수 없다
            bool_or(a.metric IN ('borrowings_st', 'borrowings_lt', 'borrowings_lt_current', 'bonds', 'convertible_bonds') AND a.v IS NULL)
                                                                  AS borrowings_parts_ambiguous,
@@ -942,6 +944,13 @@ borrow_line AS (
            (f.account_nm_norm LIKE '%차입%' OR f.account_nm_norm LIKE '%사채%'
             OR f.account_nm_norm LIKE '%전환권조정%' OR f.account_nm_norm LIKE '%상환할증금%'
             OR f.account_nm_norm LIKE '%신주인수권조정%')            AS borrow_nm,
+           ((f.account_nm_norm LIKE '%금융부채%' OR f.account_nm_norm LIKE '%금융채무%')
+            AND NOT regexp_matches(f.account_nm_norm,
+                                   '기타|비금융|파생|당기손익|공정가치|단기매매|매입채무|미지급|비지배|리스|보증'))
+                                                                 AS bundle_nm,
+           ((f.account_nm_norm LIKE '%기타%금융부채%' OR f.account_nm_norm LIKE '%기타%금융채무%')
+            AND NOT regexp_matches(f.account_nm_norm, '비금융|매입채무|미지급'))
+                                                                 AS other_fin_nm,
            f.thstrm_amount                                       AS amt,
            count(DISTINCT a.metric)                              AS n_metric
     FROM fin f
@@ -962,18 +971,41 @@ borrow_bs AS (
     SELECT corp_code, bsns_year, reprt_code, fs_div, rp,
            coalesce(bool_or(amt <> 0 AND (n_metric > 0 OR borrow_nm)), FALSE)      AS has_borrow,
            coalesce(bool_or(amt <> 0 AND n_metric = 0 AND borrow_nm), FALSE)       AS has_unmapped,
-           list(amt) FILTER (WHERE n_metric >= 2 AND amt <> 0)   AS shared_amts
+           list(amt) FILTER (WHERE n_metric >= 2 AND amt <> 0)   AS shared_amts,
+           coalesce(bool_or(amt <> 0 AND bundle_nm), FALSE)      AS has_bundle,
+           coalesce(bool_or(amt <> 0 AND other_fin_nm), FALSE)   AS has_other_fin
     FROM borrow_line
     GROUP BY corp_code, bsns_year, reprt_code, fs_div, rp
 ),
-borrow_sum AS (
+borrow_cf AS (
+    -- 현금흐름표의 차입 · 사채 흐름(이자 줄 제외). 끝말로 유입(증가 · 차입 · 발행 · 조달 · 유입)과 유출(상환 · 감소 ·
+    -- 유출)을 가르고, 순증감 줄은 부호로 가른다. 사채상환손실 같은 손익 줄은 끝말이 달라 빠진다.
+    SELECT corp_code, bsns_year, reprt_code, fs_div, rp,
+           coalesce(sum(abs(thstrm_amount)) FILTER (
+               WHERE regexp_matches(account_nm_norm, '(증가|차입|발행|조달|유입)\)?$')
+                  OR (regexp_matches(account_nm_norm, '증감\)?$') AND thstrm_amount > 0)), 0) AS flow_in,
+           coalesce(sum(abs(thstrm_amount)) FILTER (
+               WHERE regexp_matches(account_nm_norm, '(상환|감소|유출)\)?$')
+                  OR (regexp_matches(account_nm_norm, '증감\)?$') AND thstrm_amount < 0)), 0) AS flow_out
+    FROM fin
+    WHERE sj_div = 'CF' AND thstrm_amount IS NOT NULL AND thstrm_amount <> 0
+      AND (account_nm_norm LIKE '%차입%' OR account_nm_norm LIKE '%사채%') AND account_nm_norm NOT LIKE '%이자%'
+    GROUP BY corp_code, bsns_year, reprt_code, fs_div, rp
+),
+borrow_pre AS (
     -- 구성 칸이 하나라도 있으면 있는 칸만 더한다(`parts`). 재무상태표에 차입 · 사채 줄이 아예 없으면 빚이 없는
     -- 것이라 0 이다(`none_in_bs` - 주인 결정 2026-12-22 ①, capex `none_in_cf` 선례). 목록 밖 차입 줄이 있거나 구성
     -- 칸이 모호해 비었거나 한 줄이 두 칸에 함께 들어갔으면 합을 믿을 수 없어 NULL(`unmapped`), 재무상태표 줄이
     -- 없으면 NULL(`no_bs_statement`).
+    -- 빚을 품을 수 있는 묶음 줄(금융부채 · 단기금융부채 · 상각후원가측정금융부채 등)이 있으면 0 도 합도 내지 않는다 -
+    -- 큰 회사가 차입금을 이 줄에 묶어 적어 합이 0 이나 일부만 되었다(e1.45.0 재검). '기타금융부채' 류는 보증금 ·
+    -- 미지급금이 대부분이라 혼자서는 비우지 않고, 차입 현금흐름이나 부채총계 1% 를 넘는 이자 지급이 함께 있을 때만
+    -- 0 을 비운다.
     SELECT w.corp_code, w.bsns_year, w.reprt_code, w.fs_div, w.rp,
+           coalesce(c.flow_in, 0)                                AS flow_in,
+           coalesce(c.flow_out, 0)                               AS flow_out,
            CASE WHEN b.corp_code IS NULL THEN 'no_bs_statement'
-                WHEN b.has_unmapped OR coalesce(w.borrowings_parts_ambiguous, FALSE) THEN 'unmapped'
+                WHEN b.has_unmapped OR b.has_bundle OR coalesce(w.borrowings_parts_ambiguous, FALSE) THEN 'unmapped'
                 WHEN coalesce(list_contains(b.shared_amts, w.borrowings_st), FALSE)::INTEGER
                      + coalesce(list_contains(b.shared_amts, w.borrowings_lt), FALSE)::INTEGER
                      + coalesce(list_contains(b.shared_amts, w.borrowings_lt_current), FALSE)::INTEGER
@@ -982,12 +1014,53 @@ borrow_sum AS (
                      THEN 'unmapped'
                 WHEN coalesce(w.borrowings_st, w.borrowings_lt, w.borrowings_lt_current, w.bonds,
                               w.convertible_bonds) IS NOT NULL THEN 'parts'
-                WHEN NOT b.has_borrow THEN 'none_in_bs'
-                ELSE 'unmapped' END                              AS basis
+                WHEN b.has_borrow THEN 'unmapped'
+                WHEN b.has_other_fin
+                     AND (c.corp_code IS NOT NULL
+                          OR abs(coalesce(w.interest_paid_ytd, 0)) > 0.01 * abs(w.total_liab)) THEN 'unmapped'
+                ELSE 'none_in_bs' END                            AS basis,
+           CASE WHEN coalesce(w.borrowings_st, w.borrowings_lt, w.borrowings_lt_current, w.bonds,
+                              w.convertible_bonds) IS NOT NULL
+                THEN coalesce(w.borrowings_st, 0) + coalesce(w.borrowings_lt, 0)
+                     + coalesce(w.borrowings_lt_current, 0) + coalesce(w.bonds, 0)
+                     + coalesce(w.convertible_bonds, 0) END        AS parts_sum
     FROM wide_acct w
     LEFT JOIN borrow_bs b
       ON b.corp_code = w.corp_code AND b.bsns_year = w.bsns_year
      AND b.reprt_code = w.reprt_code AND b.fs_div = w.fs_div AND b.rp = w.rp
+    LEFT JOIN borrow_cf c
+      ON c.corp_code = w.corp_code AND c.bsns_year = w.bsns_year
+     AND c.reprt_code = w.reprt_code AND c.fs_div = w.fs_div AND c.rp = w.rp
+),
+borrow_open AS (
+    -- 사업보고서 기말의 믿을 만한 차입금 잔액 - `parts` 합, 또는 차입 현금흐름도 없는 `none_in_bs` 의 0. 같은 기말에
+    -- 값이 갈리면 모른다(NULL).
+    SELECT k.corp_code, k.fs_div, k.period_end,
+           CASE WHEN count(DISTINCT coalesce(v.bal, -1)) = 1 THEN max(v.bal) END AS bal
+    FROM kept k
+    JOIN (SELECT p.*, CASE WHEN p.basis = 'parts' THEN p.parts_sum
+                           WHEN p.basis = 'none_in_bs' AND p.flow_in = 0 AND p.flow_out = 0 THEN 0 END AS bal
+          FROM borrow_pre p) v
+      ON v.corp_code = k.corp_code AND v.bsns_year = k.bsns_year
+     AND v.reprt_code = k.reprt_code AND v.fs_div = k.fs_div AND v.rp = k.rp
+    WHERE k.report_code = '11011'
+    GROUP BY k.corp_code, k.fs_div, k.period_end
+),
+borrow_sum AS (
+    -- 빚 줄이 없는데 차입 현금흐름이 있으면(`none_in_bs` 후보) 기초 잔액(회계연도 시작 전날이 기말인 사업보고서의
+    -- 잔액)에 유입을 더하고 유출을 뺀 값이 0 근처(기초 + 유입의 10% 안)일 때만 0 을 둔다. 기초를 모르거나 남는
+    -- 빚이 있으면 `unmapped` 다 - 빌린 돈이 기말에 남았는데 재무상태표에 차입 이름 줄이 없는 것이다.
+    SELECT p.corp_code, p.bsns_year, p.reprt_code, p.fs_div, p.rp,
+           CASE WHEN p.basis <> 'none_in_bs' OR (p.flow_in = 0 AND p.flow_out = 0) THEN p.basis
+                WHEN o.bal IS NOT NULL AND o.bal + p.flow_in - p.flow_out <= 0.1 * (o.bal + p.flow_in) THEN 'none_in_bs'
+                ELSE 'unmapped' END                              AS basis
+    FROM borrow_pre p
+    LEFT JOIN kept k
+      ON k.corp_code = p.corp_code AND k.bsns_year = p.bsns_year
+     AND k.reprt_code = p.reprt_code AND k.fs_div = p.fs_div AND k.rp = p.rp
+    LEFT JOIN borrow_open o
+      ON o.corp_code = p.corp_code AND o.fs_div = p.fs_div
+     AND o.period_end = CAST(k.period_start - INTERVAL 1 DAY AS DATE)
 ),
 basis_prev AS (
     -- 직전 회계연도(`bsns_year` − 1) 의 같은 `report_code`·`fs_div` 행이 어떤 매출 기준으로
@@ -1093,7 +1166,8 @@ cfqwide AS (
            max(v) FILTER (WHERE metric = 'lt_borrow_proceeds_ytd')AS lt_borrow_proceeds_q,
            max(v) FILTER (WHERE metric = 'lt_borrow_repaid_ytd')AS lt_borrow_repaid_q,
            max(v) FILTER (WHERE metric = 'bonds_proceeds_ytd')AS bonds_proceeds_q,
-           max(v) FILTER (WHERE metric = 'bonds_repaid_ytd')  AS bonds_repaid_q
+           max(v) FILTER (WHERE metric = 'bonds_repaid_ytd')  AS bonds_repaid_q,
+           max(v) FILTER (WHERE metric = 'lt_current_repaid_ytd')AS lt_current_repaid_q
     FROM cfq
     GROUP BY corp_code, bsns_year, reprt_code, fs_div, rp
 )
@@ -1126,7 +1200,7 @@ SELECT
     w.cf_depreciation_ytd, w.cf_amortisation_ytd, w.cf_interest_expense_ytd, w.interest_paid_ytd,
     w.income_tax_paid_ytd, w.capex_intangible_ytd, w.ppe_disposal_ytd, w.lease_paid_ytd,
     w.st_borrow_proceeds_ytd, w.st_borrow_repaid_ytd, w.lt_borrow_proceeds_ytd,
-    w.lt_borrow_repaid_ytd, w.bonds_proceeds_ytd, w.bonds_repaid_ytd,
+    w.lt_borrow_repaid_ytd, w.bonds_proceeds_ytd, w.bonds_repaid_ytd, w.lt_current_repaid_ytd,
     CASE bs.basis WHEN 'parts' THEN coalesce(w.borrowings_st, 0) + coalesce(w.borrowings_lt, 0)
                                     + coalesce(w.borrowings_lt_current, 0) + coalesce(w.bonds, 0)
                                     + coalesce(w.convertible_bonds, 0)
@@ -1145,7 +1219,7 @@ SELECT
     cq.cf_depreciation_q, cq.cf_amortisation_q, cq.cf_interest_expense_q, cq.interest_paid_q,
     cq.income_tax_paid_q, cq.capex_intangible_q, cq.ppe_disposal_q, cq.lease_paid_q,
     cq.st_borrow_proceeds_q, cq.st_borrow_repaid_q, cq.lt_borrow_proceeds_q, cq.lt_borrow_repaid_q,
-    cq.bonds_proceeds_q, cq.bonds_repaid_q,
+    cq.bonds_proceeds_q, cq.bonds_repaid_q, cq.lt_current_repaid_q,
     cm.n_rows                                                   AS cf_q_n_rows,
     cm.available_date                                           AS cf_q_available_date,
     j.avail_dt                                                  AS available_date,

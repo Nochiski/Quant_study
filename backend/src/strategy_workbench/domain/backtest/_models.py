@@ -525,6 +525,9 @@ class RawFill:
     cap_volume: int | None = None
     # 구판 산출물은 체결별 세금을 싣지 않았으므로 None으로 구별한다.
     sell_tax: float | None = None
+    # 상장폐지 정산(N-108). 시장에 낸 주문이 아니라 `order_id`에 맞는 주문이 없다. 이 칸이 없던 옛
+    # 결과에는 정산 자체가 없었다.
+    delisting: bool = False
 
 
 class RunCostKind(StrEnum):

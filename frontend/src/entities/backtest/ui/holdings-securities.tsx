@@ -8,6 +8,7 @@ import { useBacktestSecurityTrades } from "../model/backtest-queries";
 import { periodBar } from "../model/holdings-layout";
 import { BacktestResultFailure } from "./backtest-run-failure";
 import {
+  changeLabel,
   changeText,
   holdingMoney,
   holdingPercent,
@@ -299,7 +300,11 @@ const SecurityTrades = ({ runId, summary }: { runId: string; summary: SecuritySu
                       <tr key={fill.fill_id}>
                         {index === 0 ? date : null}
                         <td>
-                          <span className={`holdings-side holdings-side--${fill.side}`}>{sideLabel(fill.side)}</span>
+                          {fill.delisting ? (
+                            <span className="holdings-change holdings-change--delisted">{changeLabel("delisted")}</span>
+                          ) : (
+                            <span className={`holdings-side holdings-side--${fill.side}`}>{sideLabel(fill.side)}</span>
+                          )}
                         </td>
                         <td className="is-number">{holdingShares(fill.quantity)}</td>
                         <td className="is-number">{holdingPrice(fill.price)}</td>

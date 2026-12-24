@@ -20,6 +20,7 @@ from strategy_workbench.domain.equity._models import (
     canonical_revision,
     describe_universe,
     field_contract_snapshot_id,
+    field_group,
 )
 
 __all__ = [
@@ -44,4 +45,5 @@ __all__ = [
     "canonical_revision",
     "describe_universe",
     "field_contract_snapshot_id",
+    "field_group",
 ]

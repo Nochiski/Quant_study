@@ -163,6 +163,7 @@ def test_사업보고서_칸과_공시_지연일은_공개_다음_세션부터_�
     assert cells[(date(2024, 1, 10), "036220:2", audit)][2] is CellKind.MISSING
     delay = "event.disclosure_delay_days"
     assert cells[(date(2024, 1, 5), "005930:1", delay)][0] == -86
+    # 같은 날 낸 원본 지연 1 은 읽지 않는다
     assert cells[(date(2024, 1, 10), "036220:2", delay)][0] == 3
     # 000660 은 01-09 정정본(지연 99)을 읽지 않고 원본 값이 이어진다
     assert cells[(date(2024, 1, 10), "000660:1", delay)][:2] == (0, date(2023, 8, 14))

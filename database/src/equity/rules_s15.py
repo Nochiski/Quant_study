@@ -476,7 +476,8 @@ FIELDS_AUDIT: tuple[FieldProfile, ...] = (
                  "의견거절, 부적정, other} — FACTORS 정본 E08(비적정 감사의견)의 재료이자 "
                  "상장폐지 선행 신호다.",
         coverage_axis="table_rows", scope="internal"),
-    # N-104 - 화면 어댑터는 범주 필드를 읽지 않아 비적정 여부를 0/1 로 낸다. 위 범주 선언은 그대로다.
+    # N-104 - 화면 어댑터는 범주 필드를 읽지 않아 비적정 여부를 0/1 로 낸다.
+    # 위 범주 선언은 그대로다.
     FieldProfile(
         field_id="event.audit_non_clean", columns=("adt_opinion_class",),
         label="비적정 감사의견(0/1, 최근 사업보고서)", unit="0/1", value_type="count",
@@ -485,8 +486,9 @@ FIELDS_AUDIT: tuple[FieldProfile, ...] = (
         disclosure_basis="사업보고서 접수일(rcept_dt) - 내용일은 결산기준일 stlm_dt",
         evidence="v_audit_annual.audit_non_clean ← 그날 최근 사업보고서(11011)의 당기 줄 "
                  "adt_opinion_class. 하나라도 한정 · 부적정 · 의견거절이면 1, 모두 적정이면 0, "
-                 "분류를 못 한 값(other · NULL)이 섞이거나 당기 줄을 못 고르거나 그 보고서 공개일까지 "
-                 "같은 해 접수번호가 둘 보였으면 NULL(빈 값 사유 audit_blank_reason).",
+                 "비적정 없이 분류를 못 한 값(other · NULL)이 섞이거나 당기 줄을 못 고르거나 "
+                 "그 보고서 공개일까지 같은 해 접수번호가 둘 보였으면 NULL(빈 값 사유 "
+                 "audit_blank_reason).",
         coverage_axis="table_rows", scope="internal"),
 )
 

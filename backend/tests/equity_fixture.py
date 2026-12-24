@@ -1292,6 +1292,8 @@ WB_DISCLOSURE_DELAY: dict[str, tuple[bool, int]] = {
     "R05930Q3": (False, 0), "R05930FY": (False, -86), "R00660Q1C": (True, 99),
     "R00660Q2": (False, 0), "R36220FY": (False, 3),
 }
+# 036220 은 같은 날 원본을 하나 더 냈다(지연 1) - 같은 날 원본이 여럿이면 지연이 큰 쪽(3)을 읽는다
+WB_DELAY_SAME_DAY: DisclosureRow = ("R36220FYB", None, "C36220", date(2024, 1, 9), False, 1)
 
 
 def wb_close(ticker: str, session: date) -> float:
@@ -1742,6 +1744,7 @@ def build_workbench_root(
                 )
                 for rcept in sorted(set(WB_FIN_RCEPT.values()))
             ]
+            + [WB_DELAY_SAME_DAY]
         ),
     )
     write_equity_table(root, "audit_opinion", audit_table(WB_AUDIT_ROWS))

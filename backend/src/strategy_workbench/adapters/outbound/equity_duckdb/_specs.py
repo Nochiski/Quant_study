@@ -1116,8 +1116,8 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.COUNT,
         description=(
             "최근 사업보고서의 당기 감사의견이 한정 · 부적정 · 의견거절이면 1, 적정이면 0 입니다. "
-            "의견을 분류할 수 없거나, 그 보고서가 공개될 때까지 같은 해 보고서가 둘 "
-            "보였으면 빈 값입니다. " + _REPORT_LATEST
+            "비적정 의견 없이 분류할 수 없는 의견이 섞였거나, 그 보고서가 공개될 때까지 "
+            "같은 해 보고서가 둘 보였으면 빈 값입니다. " + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,
         evidence=(

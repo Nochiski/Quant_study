@@ -660,6 +660,9 @@ def _synthetic(tmp_path: Path, make_stage_tree, *, d_end_reason: str) -> build.B
              "has_ticker": True, "report_nm": "기타시장안내(관리종목 지정 사유 해소)"},
             {"rcept_no": "20200110000001", "rcept_dt": TD[4], "ticker": "D00040",
              "has_ticker": True, "report_nm": "기타시장안내(관리종목 지정 우려)"},
+            # 지정사유 추가 우려는 이미 관리종목이라는 안내라 신호다(N-113)
+            {"rcept_no": "20200114000002", "rcept_dt": TD[6], "ticker": "D00040",
+             "has_ticker": True, "report_nm": "투자유의안내(관리종목지정 사유 추가 우려 예고)"},
             # has_ticker=false 는 무시된다 (K00010 을 다시 정지시키지 않는다)
             {"rcept_no": "20200116000002", "rcept_dt": TD[8], "ticker": "K00010",
              "has_ticker": False, "report_nm": "주권매매거래정지(오염)"}]),
@@ -778,12 +781,13 @@ def test_KOSPI_관리종목은_지정_신호_창_derived(tmp_path: Path, make_st
 
 def test_관리종목_지정_우려_예고_해소_안내는_신호도_창도_켜지_않는다(tmp_path: Path,
                                                          make_stage_tree) -> None:
-    """코스피 '관리종목' 공시는 우려 · 예고 · 사유 해소 안내뿐이다(N-113). 지정이 아니므로
-    signal_admin 도 365세션 창도 켜지 않는다 - 켜지면 그 종목이 investable · liquid 에서 빠진다."""
+    """코스피 '관리종목' 공시는 거의 모두 우려 · 예고 · 사유 해소 안내다(N-113). 지정이 아니므로
+    signal_admin 도 365세션 창도 켜지 않는다 - 켜지면 그 종목이 investable · liquid 에서 빠진다.
+    '지정사유 추가 우려'만은 이미 관리종목이라는 뜻이라 신호다(td7, 창 3세션)."""
     r = _synthetic(tmp_path, make_stage_tree, d_end_reason="coverage_gap")
     assert r.ok and r.out_dir is not None
-    assert _cell(r.out_dir, "D00040", "signal_admin") == [False] * 10
-    assert _cell(r.out_dir, "D00040", "admin_state") == [False] * 10
+    assert _cell(r.out_dir, "D00040", "signal_admin") == [False] * 6 + [True] + [False] * 3
+    assert _cell(r.out_dir, "D00040", "admin_state") == [False] * 6 + [True] * 3 + [False]
 
 
 def test_master_행이_있으면_측정값이_우선하고_admin_flag가_채워진다(tmp_path: Path,

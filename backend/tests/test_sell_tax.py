@@ -62,7 +62,7 @@ def test_only_the_sell_fill_is_taxed_at_the_rate_of_its_session(
         (Side.SELL, 700, 90.0),
     ]
     assert [fill.sell_tax for fill in store.fills()] == [0.0, expected_tax]
-    assert [row[-1] for row in tables.fills] == [0.0, expected_tax]
+    assert [row[10] for row in tables.fills] == [0.0, expected_tax]
     taxes = store.costs()
     assert [(cost.kind, cost.ts.date(), cost.amount) for cost in taxes] == [
         (CostKind.SELL_TAX, date(2026, 8, 4), expected_tax)
@@ -157,7 +157,7 @@ def test_actual_fill_tax_is_computed_once_and_consumed_without_recalculation(
     store = _run("python", ((date(2026, 8, 1), 20.0),)).event_store
     assert len(calls) == len(store.fills()) == 2
     assert [fill.sell_tax for fill in store.fills()] == [0.0, 7.25]
-    assert [row[-1] for row in store.result_tables().fills] == [0.0, 7.25]
+    assert [row[10] for row in store.result_tables().fills] == [0.0, 7.25]
     assert [cost.amount for cost in store.costs()] == [7.25]
     assert store.snapshots()[-1].cash == 86_000.0 - 7.25
 
@@ -166,7 +166,7 @@ def test_persistent_fill_wire_keeps_the_actual_tax() -> None:
     store = PersistentEventStore(object())
     store.bind_feed(DataFeed(GOLDEN_BARS), (_A,))
     fill = store.fill_from_wire(
-        day(4), ("F-1", "O-1", 0, 700, "sell", 90.0, 0.0, 0.0, 1_000, 7.25)
+        day(4), ("F-1", "O-1", 0, 700, "sell", 90.0, 0.0, 0.0, 1_000, 7.25, False)
     )
     assert fill.sell_tax == 7.25
     assert fill.cap_volume == 1_000

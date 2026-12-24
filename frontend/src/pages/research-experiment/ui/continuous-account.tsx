@@ -352,11 +352,13 @@ export const ContinuousAccount = ({
                         <code>{fill.security_id}</code>
                       </td>
                       <td>
-                        {fill.side === "buy"
-                          ? t("experiments.continuous.buy")
-                          : fill.side === "sell"
-                            ? t("experiments.continuous.sell")
-                            : fill.side}
+                        {fill.delisting
+                          ? t("backtest.holdings.change.delisted")
+                          : fill.side === "buy"
+                            ? t("experiments.continuous.buy")
+                            : fill.side === "sell"
+                              ? t("experiments.continuous.sell")
+                              : fill.side}
                       </td>
                       <td>{fill.quantity}</td>
                       <td>{money(fill.price)}</td>

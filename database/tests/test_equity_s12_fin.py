@@ -2755,3 +2755,11 @@ def test_직전_판에_없던_새_칸은_커버리지_낙폭_판정에서_빠진
     assert g.metrics["coverage_compared"] is True
     assert g.metrics["coverage_fail"] == [] and g.metrics["coverage_warn"] == []
     assert g.metrics["coverage_by_group"][_BANKING_GROUP]["metrics"]["ppe"] == {"n_valid": 0, "ratio": 0.0}
+
+
+def test_차입금_구성_칸_목록은_sql_과_같다() -> None:
+    """`.sql` 의 구성 칸 목록(`borrow_line` 토큰 대조 · 모호 표식)이 `BORROWINGS_PARTS` 와 어긋나면 합계 근거가 틀린다."""
+    sql = rules_s12.SQL_PATH.read_text(encoding="utf-8")
+    parts = ", ".join(f"'{m}'" for m in rules_s12.BORROWINGS_PARTS)
+    assert f"a.metric IN ({parts})" in sql
+    assert sql.count(parts) == 2

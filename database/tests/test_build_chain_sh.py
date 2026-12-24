@@ -35,6 +35,14 @@ if [ "$1" = "-" ]; then
   exec "$REAL_PY" - "$@" <<<"$code"
 fi
 if [ "$1" = "-m" ] && [ "$2" = "stage.health" ]; then exit "${RC_STAGE_HEALTH:-0}"; fi
+if [ "$1" = "-m" ] && [ "$2" = "equity" ]; then
+  shift 2; echo "$*" >> equity_calls.txt
+  case "$*" in
+    *"build macro_series"*) [ -z "${MACRO_SLEEP:-}" ] || sleep "$MACRO_SLEEP"
+      [ -z "${MACRO_OUT:-}" ] || echo "$MACRO_OUT"; exit "${RC_MACRO:-0}" ;;
+    catalog) [ -z "${CATALOG_META:-}" ] || echo "$CATALOG_META" > data/equity/_catalog_meta.json ;;
+  esac
+fi
 exit 0
 """
 
@@ -49,7 +57,7 @@ def _root(home: Path) -> Path:
         "scripts/run_stage_all.sh": ("#!/usr/bin/env bash\nmkdir -p logs/stage_all && "
                                      "echo stage > logs/stage_all/summary.tsv\n"),
         "scripts/equity_rebuild_all.sh": '#!/usr/bin/env bash\nexit "${RC_EQUITY:-0}"\n',
-        "scripts/notify.sh": '#!/usr/bin/env bash\necho "$1|$2" >> notify.txt\n',
+        "scripts/notify.sh": '#!/usr/bin/env bash\necho "$1|$2" >> notify.txt; echo "$3" >> notify_body.txt\n',
     }
     for rel, body in stubs.items():
         p = root / rel
@@ -218,3 +226,113 @@ def test_failed_build_keeps_latest_and_ready(tmp_path: Path, fail: dict[str, str
         assert (r["date"], r["builds"]) == ("20261006", {"t1": "b_ok"})
     failed = _read(root / "data" / "deliver" / "history" / "20261007_morning.json")
     assert failed["health"] != {"stage": "ok", "equity": "ok"}
+
+
+# ── 매크로 계열(N-101): 실패해도 아침이 서고 warn 한 건만 남는다 ──────────────────────────────────
+
+def _macro_run(home: Path, **env: str) -> tuple[list[str], list[str]]:
+    """아침 체인 한 번 → (equity 호출들, 알림들). 판정은 늘 성공이어야 한다."""
+    p = _chain(home, "20261006", "snap_x", **env)
+    root = home / "quant-ledger"
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert _ready(root)[1]["date"] == "20261006"
+    return ((root / "equity_calls.txt").read_text(encoding="utf-8").splitlines(),
+            (root / "notify.txt").read_text(encoding="utf-8").splitlines())
+
+
+def test_a_server_without_macro_data_runs_the_morning_as_before(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    calls, notes = _macro_run(tmp_path)
+    assert [c.split()[0] for c in calls] == ["catalog", "contract"]
+    assert [n.split("|")[0] for n in notes] == ["info"]
+    assert not (root / "data" / "macro_db").exists()
+
+
+def test_macro_series_is_built_from_its_own_root_right_before_the_catalog(tmp_path: Path) -> None:
+    (_root(tmp_path) / "data" / "macro_db" / "stage").mkdir(parents=True)
+    calls, notes = _macro_run(tmp_path)
+    assert calls[0] == "--stage-root data/macro_db/stage build macro_series --basis morning --memory-limit 4GB"
+    assert [c.split()[0] for c in calls[1:]] == ["catalog", "contract"]
+    assert [n.split("|")[0] for n in notes] == ["info"]
+
+
+def test_a_failed_macro_build_only_warns(tmp_path: Path) -> None:
+    (_root(tmp_path) / "data" / "equity" / "macro_series").mkdir(parents=True)     # 표만 있고 stage 가 사라졌어도 알린다
+    calls, notes = _macro_run(tmp_path, RC_MACRO="1")
+    assert "catalog" in calls
+    assert notes[1:] == ["warn|확정판 기록형 단계 실패: 매크로 계열(rc=1)"]
+
+
+@pytest.mark.parametrize(("out", "why"), [
+    (("gate_failed table=macro_series\n  EG1   pass  격자 등식 성립  {'lhs': 1}\n"
+     "  EG3_macro_series fail  n_previous_rows_lost=9 사라진 날짜=['2026-11-04']  {'n': 9}\n  EG4   skip  upstream_failed  {}"),
+     "매크로 앞 판본 유지: EG3_macro_series n_previous_rows_lost=9 사라진 날짜=['2026-11-04'] | "),
+    ("Traceback …\nFileNotFoundError: stg_macro_ecos", "매크로 앞 판본 유지: FileNotFoundError: stg_macro_ecos | "),
+])
+def test_the_warning_says_why_the_macro_build_failed(tmp_path: Path, out: str, why: str) -> None:
+    root = _root(tmp_path)
+    (root / "data" / "macro_db" / "stage").mkdir(parents=True)
+    _macro_run(tmp_path, RC_MACRO="1", MACRO_OUT=out)
+    assert why in (root / "notify_body.txt").read_text(encoding="utf-8").splitlines()[-1]
+
+
+def test_a_slow_macro_build_is_cut_at_two_minutes(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "data" / "macro_db" / "stage").mkdir(parents=True)
+    shim = tmp_path / "bin" / "timeout"            # 상한만 1초로 바꿔 부르는 대역 — 적힌 상한은 따로 남긴다
+    shim.parent.mkdir()
+    shim.write_text(f'#!/usr/bin/env bash\necho "$1 $2 $3" >> "{tmp_path}/limits.txt"; shift 3\n'
+                    f'exec "{shutil.which("timeout")}" -k 1 1 "$@"\n', encoding="utf-8")
+    shim.chmod(0o755)
+    calls, notes = _macro_run(tmp_path, MACRO_SLEEP="30", PATH=f"{shim.parent}:{os.environ['PATH']}")
+    assert (tmp_path / "limits.txt").read_text(encoding="utf-8") == "-k 10 120\n"
+    assert "catalog" in calls
+    assert notes[1:] == ["warn|확정판 기록형 단계 실패: 매크로 계열(rc=124)"]
+
+
+@pytest.mark.parametrize("text", ['{"table": "macro_series", "curr', "[]", '{"current_build": "m_1"}'])
+def test_an_unreadable_macro_manifest_is_set_aside(tmp_path: Path, text: str) -> None:
+    """이 파일을 못 읽으면 카탈로그와 인계 파일이 함께 멈춘다 — 표를 옆으로 옮기고 아침을 세운다."""
+    root = _root(tmp_path)
+    (root / "src").symlink_to(SCRIPT.parents[1] / "src")
+    table = root / "data" / "equity" / "macro_series"
+    table.mkdir(parents=True)
+    (table / "MANIFEST.json").write_text(text, encoding="utf-8")
+    _, notes = _macro_run(tmp_path)
+    assert not table.exists()
+    moved = list((table.parent / "_failed").glob("macro_series_*/MANIFEST.json"))
+    assert [p.read_text(encoding="utf-8") for p in moved] == [text]
+    assert notes == ["warn|매크로 표를 옆으로 옮겼다", notes[1]] and notes[1].startswith("info|")
+
+
+def test_a_readable_macro_manifest_stays(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "src").symlink_to(SCRIPT.parents[1] / "src")
+    table = root / "data" / "equity" / "macro_series"
+    table.mkdir(parents=True)
+    (table / "MANIFEST.json").write_text('{"table": "macro_series", "current_build": "m_1", "builds": []}', encoding="utf-8")
+    _, notes = _macro_run(tmp_path)
+    assert table.exists() and len(notes) == 1
+
+
+def test_odd_macro_values_are_reported_while_the_build_stands(tmp_path: Path) -> None:
+    (_root(tmp_path) / "data" / "macro_db" / "stage").mkdir(parents=True)
+    out = "ok table=macro_series\n  EG_macro_alert pass  warn: stuck_series=['spx']  {'warn': True}"
+    _, notes = _macro_run(tmp_path, MACRO_OUT=out)
+    assert sorted(n.split("|")[0] for n in notes) == ["info", "warn"]
+    assert "warn|매크로 값 확인" in notes
+    _, notes = _macro_run(tmp_path, MACRO_OUT=out.replace("warn: stuck_series=['spx']", "알릴 것 없음"))
+    assert len(notes) == 3                         # 두 번째 실행은 info 한 건만 더한다
+
+
+def test_a_view_left_out_of_the_catalog_is_reported(tmp_path: Path) -> None:
+    _root(tmp_path)
+    _, notes = _macro_run(tmp_path, CATALOG_META='{"macros_skipped": {\n "v_macro_series": "broken: IO Error"\n}}')
+    assert notes[1:] == ["warn|확정판 기록형 단계 실패: 카탈로그에서 빠진 뷰(rc=1)"]
+
+
+def test_a_failed_research_build_does_not_touch_macro(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "data" / "macro_db" / "stage").mkdir(parents=True)
+    assert _chain(tmp_path, "20261006", "snap_x", RC_EQUITY="1").returncode == 2
+    assert not (root / "equity_calls.txt").exists()

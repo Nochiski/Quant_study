@@ -3,7 +3,7 @@
 #   사용: scripts/build_chain.sh <evening|morning> --date YYYYMMDD [--dry-run]
 #   호출: scripts/build_evening.sh (21:20 KST 크론, 결정 11) · scripts/build_morning.sh (daily_build.sh 안)
 #   순서: 빌드 락 → 원장 스냅샷 5 DB → 문서 프리패스(있을 때) → stage 전량(basis) → stage 건전성 C1~C6
-#         → equity 전량(basis) → equity catalog → equity contract(기록형) → 인계 JSON
+#         → equity 전량(basis) → 매크로 계열(기록형, N-101) → equity catalog → equity contract(기록형) → 인계 JSON
 #         → _READY.json 완료 신호 → 스냅샷·_pinned GC → 알림
 #   저녁·아침의 차이는 basis(빌드 id 접두어 e_/m_)·대상일·로그 디렉토리뿐이라 한 파일에 둔다.
 #   두 체인이 갈라지면 잠정판과 확정판이 조용히 다른 규칙으로 지어진다.
@@ -47,7 +47,7 @@ if [ -n "$DRY" ]; then
   echo "  4. stage:  scripts/run_stage_all.sh <snap> --basis $BASIS   (62표 — doc 4표는 skipped.txt, 실측 43~66분)"
   echo "  5. 건전성: $PY -m stage.health --basis $BASIS --date $D --built-on $(TZ=Asia/Seoul date +%Y%m%d) --out logs/health/stage_${D}_${BASIS}.json"
   echo "  6. equity: scripts/equity_rebuild_all.sh $BASIS --basis $BASIS   (29표, 실측 9~11분)"
-  echo "  7. 카탈로그: $PY -m equity catalog"
+  echo "  7. 카탈로그: 매크로 계열 1표(macro_step, 기록형 · 120초 상한) → $PY -m equity catalog"
   echo "  8. 계약:   $PY -m equity contract --engine-src \$QL_HOME/_engine   (기록형 — 판정에 넣지 않는다)"
   echo "  9. 인계:   data/deliver/latest_${BASIS}.json + data/deliver/history/${D}_${BASIS}.json"
   echo " 10. 완료신호: data/stage/_READY.json · data/equity/_READY.json   (stage·equity 둘 다 ok 일 때만)"
@@ -72,6 +72,7 @@ LOG="logs/$BASIS/build_${D}.log"
 RUN=$(mktemp)
 FAILED=""
 FAILED_SOFT=""     # 기록형 단계(문서 프리패스·소비자 계약) — warn 만 내고 판정·rc 는 건드리지 않는다
+MACRO_WHY=""
 SNAP=""; STARTED_ISO=""; STAGE_S=0; EQUITY_S=0; H_STAGE="fail"; H_EQUITY="fail"
 step() {
   local name="$1"; shift
@@ -129,7 +130,53 @@ health_step() {
      --out "logs/health/stage_${D}_${BASIS}.json" --skip "${skip:-}" --started-at "$STARTED_ISO"
 }
 equity_step() { scripts/equity_rebuild_all.sh "${BASIS}_${D}" --basis "$BASIS"; }   # 로그 logs/equity/rebuild_<basis>_<D>/
+# `macro_series` 의 MANIFEST 를 못 읽으면 카탈로그와 인계 파일이 함께 멈춘다 — 표를 `_failed/` 로 옮겨 두고 이 표 없이 간다.
+# 지우지 않는다. 읽어 보는 일 자체가 안 되면(파이썬 · import 실패) 건드리지 않는다 — 'unreadable' 이 찍힐 때만 옮긴다.
+macro_set_aside() {
+  local table=data/equity/macro_series away why
+  [ -e "$table/MANIFEST.json" ] || return 0
+  why=$($PY - "$table/MANIFEST.json" <<'PY'
+import sys
+from pathlib import Path
+
+from stage import manifest
+
+try:
+    manifest.load(Path(sys.argv[1]))
+except Exception as e:  # noqa: BLE001  # reason: 까닭이 무엇이든 못 읽으면 카탈로그가 멈춘다
+    print("unreadable", type(e).__name__)
+PY
+  )
+  [[ "$why" == unreadable* ]] || return 0
+  away="data/equity/_failed/macro_series_$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p data/equity/_failed && mv "$table" "$away" || return 0
+  MACRO_WHY="매크로 표를 $away 로 옮겼다 | "
+  scripts/notify.sh warn "매크로 표를 옆으로 옮겼다" "D=$D MANIFEST.json 을 못 읽는다(${why#unreadable }) — $away. 다음 실행이 새로 짓는다"
+}
+# 매크로 계열(N-101) — 연구 stage 와 따로 저녁에 지어 둔 매크로 stage(scripts/macro_stage.sh)로 `macro_series` 1표를 짓는다.
+# 실패해도 앞 판본을 쓰면 되는 표라 `equity_order.txt`(한 표 실패 = 전부 되돌림)에 넣지 않는다. 카탈로그 앞이어야 한다 —
+# 뒤에 지으면 화면이 카탈로그를 낡은 것으로 본다. stage 도 표도 없는 서버에서는 아무것도 하지 않는다.
+macro_step() {
+  if [ ! -e data/macro_db/stage ] && [ ! -e data/equity/macro_series ]; then
+    echo "  매크로 stage 없음 — 짓지 않는다"; return 0
+  fi
+  local out rc alert
+  out=$(timeout -k 10 120 $PY -m equity --stage-root data/macro_db/stage build macro_series \
+    --basis "$BASIS" --memory-limit 4GB 2>&1); rc=$?
+  echo "$out"
+  alert=$(sed -n 's/^  EG_macro_alert pass  *\(warn: .*\)  {.*/\1/p' <<< "$out")
+  [ -z "$alert" ] || scripts/notify.sh warn "매크로 값 확인" "D=$D 새 판본은 섰다 — ${alert#warn: }"
+  # 실패한 까닭 — 처음 걸린 게이트의 설명, 게이트까지 못 갔으면 마지막 줄. 끝의 warn 본문에 싣는다
+  if [ "$rc" -ne 0 ]; then
+    MACRO_WHY=$(sed -n 's/^  \(EG[^ ]*\)  *fail  *\(.*\)  {.*/\1 \2/p' <<< "$out" | head -1)
+    MACRO_WHY="매크로 앞 판본 유지: ${MACRO_WHY:-$(tail -1 <<< "$out")} | "
+  fi
+  macro_set_aside
+  return "$rc"
+}
 catalog_step() { $PY -m equity catalog; }
+# 카탈로그가 뺀 뷰(`catalog.BROKEN`)가 있으면 그 줄을 찍고 실패로 끝난다 — 카탈로그 자체는 섰다
+broken_view_step() { ! grep '": "broken: ' data/equity/_catalog_meta.json; }
 # EGC 소비자 계약 — 제품 백테스트가 쓰는 워크벤치 어댑터(`_engine/strategy_workbench`)가 이 판을
 # 읽을 수 있는지 본다(DEFECT-C05·#372). `_engine` 은 deploy.sh 가 저장소 backend/src/strategy_workbench/
 # 에서 민다. 사건은 카탈로그 뷰를 함께 읽어 catalog 단계 뒤에 돈다.
@@ -312,7 +359,13 @@ if step "스냅샷" snapshot_step; then
 fi
 if [ "$H_STAGE" = "ok" ]; then
   T1=$(date +%s)
-  if step "equity 전량" equity_step && step "equity catalog" catalog_step; then H_EQUITY="ok"; fi
+  if step "equity 전량" equity_step; then
+    step_soft "매크로 계열" macro_step
+    if step "equity catalog" catalog_step; then
+      H_EQUITY="ok"
+      step_soft "카탈로그에서 빠진 뷰" broken_view_step
+    fi
+  fi
   EQUITY_S=$(( $(date +%s) - T1 ))
   # 계약은 판이 선 뒤에만 의미가 있다. 실패해도 판은 쓸 수 있으므로 elapsed·판정에서 뺀다.
   [ "$H_EQUITY" = "ok" ] && step_soft "equity contract" contract_step
@@ -345,7 +398,7 @@ scripts/notify.sh info "$LABEL 준비 $(TZ=Asia/Seoul date +%H:%M)" \
   "$LABEL D=$D 준비 완료 (stage $((STAGE_S / 60))분 · equity $((EQUITY_S / 60))분) | $SUMMARY"
 if [ -n "$FAILED_SOFT" ]; then
   scripts/notify.sh warn "$LABEL 기록형 단계 실패:$FAILED_SOFT" \
-    "판정에는 넣지 않는다(문서 프리패스·소비자 계약) — $SUMMARY | 로그 $LOG"
+    "판정에는 넣지 않는다(문서 프리패스·매크로 계열·소비자 계약) — $MACRO_WHY$SUMMARY | 로그 $LOG"
 fi
 if [ -n "$FAILED" ]; then
   scripts/notify.sh warn "$LABEL 빌드 부분 실패: $FAILED" "판은 준비됐으나 후처리가 실패했다 — $SUMMARY | 로그 $LOG"

@@ -174,18 +174,20 @@ def eg0_inputs(ctx: EquityGateContext) -> GateResult:
 
 
 def eg7_range(ctx: EquityGateContext) -> GateResult:
-    """EG7 — 격리형. 위반 행은 이미 `_reject/<reason>/` 로 갔고 여기서는 비율만 본다."""
+    """EG7 — 격리형. 위반 행은 이미 `_reject/<reason>/` 로 갔고 여기서는 비율만 본다(`waiting_reasons` 는 뺀다)."""
     thr = threshold(ctx, "EG7")
-    total = ctx.n_out + ctx.n_reject
-    ratio = (ctx.n_reject / total) if total else 0.0
-    metrics: dict[str, object] = {"n_reject": ctx.n_reject, "n_out": ctx.n_out,
+    n_waiting = sum(ctx.reject_by_reason.get(r, 0) for r in ctx.rule.waiting_reasons)
+    n_bad = ctx.n_reject - n_waiting
+    total = ctx.n_out + n_bad
+    ratio = (n_bad / total) if total else 0.0
+    metrics: dict[str, object] = {"n_reject": ctx.n_reject, "n_waiting": n_waiting, "n_out": ctx.n_out,
                                   "reject_ratio": ratio, "threshold": thr,
                                   "reject_by_reason": dict(ctx.reject_by_reason)}
     ok = ratio <= thr
     return GateResult("EG7", GateStatus.PASS if ok else GateStatus.FAIL,
                       "격리 비율 이내" if ok else
                       f"reject ratio {ratio:.6f} > threshold {thr} "
-                      f"(n_reject={ctx.n_reject} n_out={ctx.n_out})", metrics)
+                      f"(n_reject={n_bad} n_out={ctx.n_out})", metrics)
 
 
 def eg1_equation(ctx: EquityGateContext) -> GateResult:

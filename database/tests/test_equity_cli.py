@@ -208,8 +208,9 @@ def test_빌드_순서는_등록된_34표_전건이다() -> None:
     통째로 빠졌고, `summary.txt` 에는 아무 표시도 남지 않아 '28표 전부 통과' 를 29로 오독했다."""
     order = _order()
     assert len(order) == len(set(order)) == 34          # 29 + sector_snapshot(S25, 2026-09-20) + S26 3표(10-22) + S27(11-03)
-    # `sample_table` 은 T0 샘플이라 빌드 대상이 아니다
-    assert set(order) == {n for n in REGISTERED if n != "sample_table"}
+    # `sample_table` 은 T0 샘플이라 빌드 대상이 아니다. `macro_series`(S28, N-101)는 build_chain.sh 가 따로 짓는다 —
+    # 여기 넣으면 매크로 하나의 실패로 34표가 모두 되돌아간다
+    assert set(order) == REGISTERED - {"sample_table", "macro_series"}
 
 
 def test_두_스크립트가_순서_파일_하나만_읽는다() -> None:

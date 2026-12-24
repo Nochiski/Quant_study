@@ -132,7 +132,7 @@ def test_plan_calls_nothing_and_creates_no_file(world: World, capsys: pytest.Cap
     assert rc == 0 and world.n_calls() == 0
     assert not world.db.exists() and not world.db.parent.exists()
     assert [ln.split()[2] for ln in lines] == ["ecos", "krx_drv", "kis_ovs"]
-    assert "항목 31" in lines[0] and "콜 3 " in lines[1] and "코드 25" in lines[2]
+    assert "항목 32" in lines[0] and "콜 3 " in lines[1] and "코드 25" in lines[2]
 
 
 def test_plan_leaves_out_what_an_existing_file_already_has(world: World, capsys: pytest.CaptureFixture[str]) -> None:

@@ -912,6 +912,10 @@ def test_event_fields_are_the_latest_filing_with_its_publication_date(
     # 보고가 값 없이 하나뿐이면 합도 결측이다(0 으로 접지 않는다)
     empty = _cell(result, date(2024, 1, 10), "000660:1", "event.insider_net_buy")
     assert (empty.value, empty.kind) == (None, CellKind.MISSING)
+    # 한 보고서에 함께 실린 보고자의 같은 변동은 한 번만 센다. 다른 보고서의 같은 수는
+    # 더한다(N-115)
+    joint = _cell(result, date(2024, 1, 8), "035420:1", "event.insider_net_buy")
+    assert (joint.value, joint.available_date) == (600.0, date(2024, 1, 5))
     # 배당은 종류 축을 접어 보통주 값이 우선주 티커에도 간다(FIELD_MAP 부분 판정 ②)
     old = _cell(result, START, "005930:1", "event.dividend_per_share")
     assert (old.value, old.available_date) == (361.0, date(2023, 3, 7))

@@ -363,7 +363,8 @@ eg3_short_daily.gate_name = "EG3_short_daily"       # type: ignore[attr-defined]
 # 전부 stage `lag_known=false` 라 공표 시각을 잰 적이 없다 — STAGE_HANDOFF §2 「lag_known=false 는
 # lag 0 을 적용하면 안 된다」 + FIELD_MAP §1 랙 단위 「나머지 전부 1 세션」.
 # 원천별 접미사 컬럼을 나란히 두는 테이블이므로(사용자 확정 09-06) **field_id 하나 = 컬럼 하나**로
-# 선언한다 — 두 원천을 폴백 병합하면 시계열이 원천을 섞는다(FIELD_MAP §2 `short.short_sale_value`).
+# 선언한다. 표는 두 원천을 합치지 않고, 소비자가 읽는 세 필드의 폐지 종목 빈칸은 뷰 `v_short_merged` 가
+# KIS 로 채운다(N-105) — 여기서 재는 커버율은 키움 열의 것이다(FIELD_MAP §2 `short.short_sale_value`).
 # 선언하지 않는 것: `short.short_balance_ratio` 는 공매도량 ÷ 상장주식수라 **비율 계산이 팩터층
 # 몫**이고 이 테이블에 그 컬럼이 없다(FIELD_MAP §2 「진짜 잔고 아님」). 대차 금액축
 # (`lending_balance_kis_krw`)과 KIS 비율·평균가 축도 field_id 가 없어 선언하지 않는다.
@@ -376,29 +377,31 @@ _SAXIS: tuple[str, str] = ("ticker", "date")
 FIELDS: tuple[FieldProfile, ...] = (
     FieldProfile(
         field_id="short.short_sale_value", columns=("short_value_kiwoom_krw",),
-        label="공매도 거래대금(키움)", unit="KRW", value_type="amount", frequency="session",
+        label="공매도 거래대금", unit="KRW", value_type="amount", frequency="session",
         recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
         requires_confirmation=False,
         disclosure_basis="원장 날짜 = 매매일. 키움 ka10014 는 공표 시각을 주지 않는다"
                          "(stage lag_known=false) → 익일 지식으로 쓴다",
         evidence="short_daily.short_value_kiwoom_krw ← stg_short_daily_kiwoom."
-                 "shrts_trde_prica_krw(stage unit_scale=1e3 완료 → **원 단위**). 원천은 키움 "
-                 "하나로 고정이고 미결이 아니다 — KRX 정본이 없는 축이라 둘 중 하나를 골라야 "
+                 "shrts_trde_prica_krw(stage unit_scale=1e3 완료 → **원 단위**). 표의 정본 축은 "
+                 "키움이고 미결이 아니다 — KRX 정본이 없는 축이라 둘 중 하나를 골라야 "
                  "했고, 커버가 넓은 쪽을 골랐다(절단본 measured 키움 18,265 vs KIS 3,891). KIS 축 "
-                 "`short_value_kis_krw` 는 같은 테이블에 그대로 남아 있지만 이 field_id 로 "
-                 "폴백 병합하지 않는다(단위·정의 차가 조용히 섞인다). 결측 사유는 "
+                 "`short_value_kis_krw` 는 같은 테이블에 그대로 남아 있고, 키움이 답하지 않은 칸(폐지 "
+                 "종목)만 뷰 `v_short_merged` 가 KIS 로 채워 소비자에게 낸다(N-105 — 두 원천이 함께 "
+                 "값을 가진 칸은 0, 금액 ÷ (수량 × 종가) 중앙값은 키움 1.0 · KIS 0.9997). 원천은 "
+                 "뷰의 `short_src` 가 말한다. 결측 사유는 "
                  "fill_kind_short_kiwoom 이 나르고, 키움 공매도 평균가는 단위 미측정이라 "
                  "`short_avg_price_kiwoom_raw` + `_basis='unknown'` 로 따로 남는다(FX-3-009).",
         coverage_axis="grid_session", axis_columns=_SAXIS),
     FieldProfile(
         field_id="short.short_sale_volume", columns=("short_volume_kiwoom_shr",),
-        label="공매도 거래량(키움)", unit="주", value_type="count", frequency="session",
+        label="공매도 거래량", unit="주", value_type="count", frequency="session",
         recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
         requires_confirmation=False,
         disclosure_basis="원장 날짜 = 매매일. 키움 ka10014 는 공표 시각을 주지 않는다"
                          "(stage lag_known=false) → 익일 지식으로 쓴다",
         evidence="short_daily.short_volume_kiwoom_shr ← stg_short_daily_kiwoom.shrts_trde_qty_shr. "
-                 "원천은 거래대금과 같은 이유로 키움 고정이다. **F05 가 요구하는 재료가 이것이다** "
+                 "원천은 거래대금과 같이 키움이고 폐지 종목 빈칸은 KIS 다(`v_short_merged`, N-105). **F05 가 요구하는 재료가 이것이다** "
                  "— 팩터 정의는 `short.short_balance_ratio` 를 가리키고 있었는데 그 필드는 "
                  "만들지 않기로 확정한 것이다(분모 상장주식수가 다른 표에 있어 셀 하나로 굽지 "
                  "않는다). 비율은 이 값 ÷ `price.shares_outstanding` 로 **팩터층이** 낸다. "
@@ -437,7 +440,7 @@ FIELDS: tuple[FieldProfile, ...] = (
         coverage_axis="grid_session", scope="internal", axis_columns=_SAXIS),
     FieldProfile(
         field_id="short.borrowed_quantity", columns=("lending_balance_kiwoom_shr",),
-        label="대차잔고(주식수, 키움)", unit="주", value_type="count", frequency="session",
+        label="대차잔고(주식수)", unit="주", value_type="count", frequency="session",
         recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
         requires_confirmation=False,
         disclosure_basis="원장 날짜 = 대차 잔량 기준일. 키움 ka20068 은 공표 시각을 주지 "
@@ -459,12 +462,11 @@ FIELDS: tuple[FieldProfile, ...] = (
                  "0건이고 공유 티커도 0개다(KIS 대차는 키움 API 가 못 주는 폐지 종목을 메우려고 "
                  "모은 축이다). 그래서 겹침 일치가 아니라 위 항등식이 근거다. "
                  "KIS 축 `lending_balance_kis_shr` 는 같은 테이블에 그대로 남아 있고 "
-                 "**폴백 병합하지 않는다** — 둘을 coalesce 하면 한 시계열 안에서 원천이 바뀌고 "
-                 "그 자리가 값의 점프로 보인다(`short.short_sale_value` 와 같은 규약). KIS 만 "
-                 "덮는 493,445셀(전부 폐지 종목)은 이 field_id 로 나가지 않으므로 컬럼을 직접 "
-                 "읽어야 한다 — 커버는 이 행의 estimated_coverage_pct 가 재는 사실이다. "
+                 "KIS 만 덮는 493,445셀(전부 폐지 종목)은 뷰 `v_short_merged` 가 채워 이 field_id 로 "
+                 "나간다(N-105). 공유 티커가 없어 한 시계열 안에서 원천이 바뀌지 않고, 원천은 "
+                 "뷰의 `lending_src` 가 말한다. estimated_coverage_pct 는 키움 열만 잰 값이다. "
                  "원장이 주는 음수 잔고는 자르지 않고 보존한다(원칙 ④) — 키움 축은 stage 불변식 "
-                 "`rmnd_negative` 가 지켜 서버 실측 0 이고, 건수는 EG3_short_daily 기록형. "
+                 "`rmnd_negative` 가 지켜 서버 실측 0 이고 KIS 축에는 2,691행이 있다. 건수는 EG3_short_daily 기록형. "
                  "금액축 `lending_balance_kiwoom_krw`(stage ×1e6)는 별개 컬럼이고 field_id 가 "
                  "없다.",
         coverage_axis="grid_session", axis_columns=_SAXIS),
@@ -538,7 +540,7 @@ SHORT_DAILY = register(EquityTable(
                                "rmnd_amt_krw", "observed_date", "observed_n"),
         "stg_lending_daily": ("ticker", "date", "rmnd", "remn_amt_krw", "observed_date",
                               "observed_n"),
-        "stg_shards_kiwoom": ("src_api", "ticker", "req_start", "req_end", "status"),
+        "stg_shards_kiwoom": ("src_api", "ticker", "req_start", "req_end", "status", "cap"),
         "stg_units_kis": ("dataset", "ticker", "status", "window_from", "window_to")},
     available_basis=("default",),
     content_date_column="date",

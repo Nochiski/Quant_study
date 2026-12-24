@@ -612,9 +612,9 @@ ShortRow = tuple[
 """ticker, date, short_volume_kiwoom_shr, short_value_kiwoom_krw, lending_balance_kiwoom_shr,
 fill_kind_short_kiwoom, fill_kind_lending_kiwoom — 결측 사유가 원천마다 하나다(S09).
 
-대차 축은 S09-2(2026-09-08)에 KIS → 키움(ka20068)으로 옮겼다. 어댑터가 읽는 컬럼만 담는
-합성표라 KIS 축(`lending_balance_kis_shr`·`fill_kind_loan_kis`)은 여기 없다 — 실물
-`short_daily` 에는 둘 다 있다."""
+KIS 축은 전부 `not_collected` 다 — 폐지 종목을 KIS 로 채우는 규칙은 원장
+`tests/test_equity_v_short_merged.py` 와 절단본을 읽는 `tests/test_equity_s21_workbench.py` 가
+본다."""
 
 
 def short_table(rows: list[ShortRow]) -> pa.Table:
@@ -627,6 +627,11 @@ def short_table(rows: list[ShortRow]) -> pa.Table:
             "lending_balance_kiwoom_shr": _decimal([r[4] for r in rows], pa.decimal128(12, 0)),
             "fill_kind_short_kiwoom": _fill_kind([r[5] for r in rows]),
             "fill_kind_lending_kiwoom": _fill_kind([r[6] for r in rows]),
+            "short_volume_kis_shr": _decimal([None] * len(rows), pa.decimal128(10, 0)),
+            "short_value_kis_krw": _decimal([None] * len(rows), pa.decimal128(15, 0)),
+            "lending_balance_kis_shr": _decimal([None] * len(rows), pa.decimal128(12, 0)),
+            "fill_kind_short_kis": _fill_kind([("not_collected", "none")] * len(rows)),
+            "fill_kind_loan_kis": _fill_kind([("not_collected", "none")] * len(rows)),
             "available_date": pa.array([r[1] for r in rows], type=pa.date32()),
             "available_basis": pa.array(["default"] * len(rows), type=pa.string()),
         }
@@ -685,7 +690,7 @@ def import_ledger_module(name: str) -> ModuleType:
 LEDGER_MACROS = (
     "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus",
     "v_holder_annual", "v_dividend_annual", "v_dividend_dps", "v_shares_annual",
-    "v_treasury_annual",
+    "v_treasury_annual", "v_short_merged",
 )
 
 

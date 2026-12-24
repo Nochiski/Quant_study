@@ -324,7 +324,12 @@ def test_list_factor_catalog_judges_availability_by_the_connected_adapter_fields
     availability = {
         item["id"]: item["availability"] for item in json.loads(result.content)["factors"]
     }
-    assert {factor for factor, value in availability.items() if value == "unavailable"} == missing
+    # mock 어댑터에는 매크로 계열 필드가 없어 매크로 민감도 넷(N-111)도 `unavailable` 이다
+    macro = {factor for factor in availability if factor.startswith("macro.")}
+    assert len(macro) == 4
+    assert {
+        factor for factor, value in availability.items() if value == "unavailable"
+    } == missing | macro
     assert list(availability.values()).count("implemented") == 5
 
 

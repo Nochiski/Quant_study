@@ -180,6 +180,26 @@ def span_table(rows: list[SpanRow]) -> pa.Table:
     )
 
 
+def macro_series_table(rows: Sequence[tuple[str, str, date, date, float]]) -> pa.Table:
+    """`macro_series`(원장 S28) 열. 뷰는 series_id · freq · date · available_date · value 만
+    읽는다."""
+    return pa.table(
+        {
+            "series_id": [row[0] for row in rows],
+            "date": pa.array([row[2] for row in rows], type=pa.date32()),
+            "available_date": pa.array([row[3] for row in rows], type=pa.date32()),
+            "value": pa.array([row[4] for row in rows], type=pa.float64()),
+            "unit": [None] * len(rows),
+            "source": ["test"] * len(rows),
+            "freq": [row[1] for row in rows],
+            "value_basis": ["final"] * len(rows),
+            "fetched_at_utc": [None] * len(rows),
+            "is_backfill": pa.array([True] * len(rows), type=pa.bool_()),
+            "available_basis": ["convention"] * len(rows),
+        },
+    )
+
+
 def calendar_table(sessions: list[date]) -> pa.Table:
     ordered = sorted(sessions)
     return pa.table(
@@ -685,7 +705,7 @@ def import_ledger_module(name: str) -> ModuleType:
 LEDGER_MACROS = (
     "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus",
     "v_holder_annual", "v_dividend_annual", "v_dividend_dps", "v_shares_annual",
-    "v_treasury_annual",
+    "v_treasury_annual", "v_macro_series",
 )
 
 
@@ -1416,6 +1436,18 @@ WB_PROFILE_FIELDS = (
     *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
 )
+# 매크로 계열 손 픽스처(원장 S28, N-111) — (series_id, freq, 기간 날짜, 공개된 한국 날짜, 값).
+# 값은 지어낸 것이다. 거래소 파생(vkospi)은 다음 날 공개, 한국은행 일별(ktb3y)은 그날 공개, 월 통계
+# (cpi)는 기간 끝 + 10일 공개다.
+WB_MACRO_ROWS: list[tuple[str, str, date, date, float]] = [
+    *(("vkospi", "D", day, nxt, 14.0 + 0.5 * i)
+      for i, (day, nxt) in enumerate(zip(WB_SESSIONS[4:-1], WB_SESSIONS[5:], strict=True))),
+    *(("ktb3y", "D", day, day, 3.20 + 0.01 * i) for i, day in enumerate(WB_SESSIONS[4:])),
+    ("cpi", "M", date(2023, 11, 30), date(2023, 12, 10), 112.0),
+    ("cpi", "M", date(2023, 12, 31), date(2024, 1, 10), 113.0),
+]
+
+
 WB_PROFILE_ROWS = [
     (
         field_id,
@@ -1438,6 +1470,7 @@ def build_workbench_root(
     profile_rows: Sequence[tuple[str, int | None, str]] | None = None,
     extra_policy_rows: list[PolicyRow] | None = None,
     wise: bool = True,
+    macro: bool = True,
 ) -> Path:
     """워크벤치 어댑터 손 픽스처 equity_root 를 만든다.
 
@@ -1458,7 +1491,8 @@ def build_workbench_root(
     `profile_rows` 를 주면 `dataset_profile` 을 그 행으로 쓴다(기본 `WB_PROFILE_ROWS`). 일부 필드의
     행만 빠진 대장을 만들 때 쓴다.
 
-    `wise=False` 면 WISE 3표(원장 S26, #608)가 없는 옛 판 루트다.
+    `wise=False` 면 WISE 3표(원장 S26, #608)가 없는 옛 판 루트다. `macro=False` 면 매크로 계열 표
+    (원장 S28, N-111)가 없는 판이다 — 실제 원장 사본이 아직 그렇다.
     """
     prices: list[PriceRow] = []
     universe: list[UniverseRow] = []
@@ -1619,6 +1653,8 @@ def build_workbench_root(
             root, "consensus_annual", wise_annual_table(), year_column="fetched_date"
         )
         write_equity_table(root, "fin_ratio_wise", wise_ratio_table(), year_column="fetched_date")
+    if macro:
+        write_equity_table(root, "macro_series", macro_series_table(WB_MACRO_ROWS))
     if profile:
         write_equity_table(
             root, "dataset_profile", profile_table(profile_rows or WB_PROFILE_ROWS)

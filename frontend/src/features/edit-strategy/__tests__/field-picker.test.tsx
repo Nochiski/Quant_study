@@ -10,12 +10,21 @@ const field = (
   label: string,
   group: string,
   description = "",
-) => ({ field_id, label, group, description }) as DatasetFieldProfile;
+  estimated_coverage_pct = 80,
+) =>
+  ({
+    field_id,
+    label,
+    group,
+    description,
+    coverage: { estimated_coverage_pct },
+  }) as DatasetFieldProfile;
 
 const fields = [
   field("price.adj_close", "수정 종가", "가격", "분할에 맞춘 종가"),
   field("price.volume", "거래량", "가격"),
   field("flow.foreign_net_buy", "외국인 순매수", "수급", "외국인 매수 - 매도"),
+  field("macro.spx", "S&P500", "매크로 · 해외 지수", "", 0),
 ];
 
 const Harness = ({
@@ -58,11 +67,13 @@ afterEach(cleanup);
 describe("필드 고르기", () => {
   it("목록을 API 묶음 칸으로 나누고 처음 나온 순서를 지킨다", () => {
     render(<Harness />);
+    // 값이 한 번도 없는 필드(채움 0%)에만 "자료 없음"이 붙는다(N-111 검토 경 2)
     expect(
       groupsOf(screen.getByRole("combobox", { name: "데이터 필드 1" })),
     ).toEqual([
       ["가격", ["수정 종가", "거래량"]],
       ["수급", ["외국인 순매수"]],
+      ["매크로 · 해외 지수", ["S&P500 (자료 없음)"]],
     ]);
   });
 

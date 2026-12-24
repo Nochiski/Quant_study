@@ -258,6 +258,12 @@ _LEDGER_UNITS = {
     "원": "KRW",
     "주": "shares",
     "명": "count",
+    # N-104 - 지수 포인트 · 비율(0.01 = 1%) · 일 수 · 0/1 · 원천 점수는 배율 없이 이름만 옮긴다.
+    "pt": "pt",
+    "비율": "ratio",
+    "일": "days",
+    "0/1": "flag",
+    "점": "score",
 }
 _CONTEXT_UNITS = {("consensus.recommendation", ""): "score"}
 _LEDGER_FREQUENCIES = {"session": "daily", "monthly": "monthly", "event": "event"}
@@ -269,6 +275,9 @@ _CONTEXT_FREQUENCIES = {
     ("ownership_snapshot", "report"): "annual",
     ("treasury_stock", "report"): "annual",
     ("shares_outstanding", "report"): "annual",
+    ("audit_opinion", "report"): "annual",
+    # 정기보고서 원본(사업 · 반기 · 분기)마다 한 행이다.
+    ("disclosure_version", "report"): "quarterly",
 }
 
 

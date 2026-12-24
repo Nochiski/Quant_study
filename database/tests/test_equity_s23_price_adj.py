@@ -755,8 +755,11 @@ def test_price_adj_close_필드는_이_표만_선언한다() -> None:
     fp = rules_s23.FIELDS[0]
     assert fp.view_name is None and fp.coverage_table is None    # 뷰가 아니라 표의 컬럼이다
     assert fp.recommended_lag_sessions == 0 and fp.point_in_time is True
-    # 조정 OHLC·거래량은 소비 어휘가 없어 선언하지 않는다(FIELD_MAP §2 · FACTORS 정본 54)
-    assert [f.field_id for f in rules_s23.FIELDS] == ["price.adj_close"]
+    # 조정 시가 · 거래량은 소비 어휘가 없어 선언하지 않는다(FIELD_MAP §2 · FACTORS 정본 54).
+    # 고가 · 저가는 N-104 에 내부 스코프로 연다.
+    assert [f.field_id for f in rules_s23.FIELDS] == [
+        "price.adj_close", "price.adj_high", "price.adj_low"]
+    assert {f.scope for f in rules_s23.FIELDS[1:]} == {"internal"}
 
 
 def test_dataset_profile_이_이_표를_훑는다() -> None:

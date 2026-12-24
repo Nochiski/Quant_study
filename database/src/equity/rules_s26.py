@@ -44,6 +44,16 @@ REJECT_REASONS: tuple[str, ...] = ()     # 격리 사유 없음 — stage 행을
 
 # 리비전 필드가 읽는 계정 — WISE 매트릭스 acc_cd(c1050001 T4)
 MATRIX_ACCOUNTS: dict[str, str] = {"op": "121500", "ni": "122710"}
+# 매트릭스의 나머지 일곱 계정(N-104) - 필드 이름 → (acc_cd, 이름, 단위, 값 타입). 같은 네 비교 시점을 연다.
+MATRIX_MORE_ACCOUNTS: dict[str, tuple[str, str, str, str]] = {
+    "revenue": ("121000", "매출액", "억원", "amount"),
+    "eps": ("312000", "EPS", "원", "amount"),
+    "bps": ("314000", "BPS", "원", "amount"),
+    "roe": ("211500", "ROE", "%", "ratio"),
+    "per": ("382000", "PER", "배", "ratio"),
+    "pbr": ("382400", "PBR", "배", "ratio"),
+    "recommendation": ("610100", "투자의견 점수", "점", "ratio"),
+}
 # 재무비율 필드가 읽는 계정 — WISE cF4002 accode
 RATIO_ACCOUNTS: dict[str, str] = {"per": "382100", "pbr": "382500", "dividend_yield": "431800"}
 
@@ -206,7 +216,9 @@ _LOOKBACK_NAMES = {"1w": "1주 전", "1m": "1개월 전", "3m": "3개월 전"}
 
 
 def _matrix_field(metric: str, lookback: str) -> FieldProfile:
-    name = _MATRIX_NAMES[metric]
+    acc, name, unit, value_type = (
+        (MATRIX_ACCOUNTS[metric], _MATRIX_NAMES[metric], "억원", "amount")
+        if metric in MATRIX_ACCOUNTS else MATRIX_MORE_ACCOUNTS[metric])
     if lookback == "current":
         field_id, label = f"wise.consensus_{metric}", f"WISE 컨센서스 {name}(FY1)"
         extra = ""
@@ -215,13 +227,13 @@ def _matrix_field(metric: str, lookback: str) -> FieldProfile:
         field_id, label = f"wise.consensus_{metric}_{lookback}_ago", f"WISE 컨센서스 {name}(FY1, {when})"
         extra = f"WISE 가 그 수집일에 함께 준 {when} 시점 값이고 우리 이력을 늦춰 만든 값이 아니다. "
     return FieldProfile(
-        field_id=field_id, columns=("value",), label=label, unit="억원", value_type="amount",
+        field_id=field_id, columns=("value",), label=label, unit=unit, value_type=value_type,
         frequency="session", recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
         requires_confirmation=False, disclosure_basis=_DISC,
-        evidence=(f"consensus_matrix.value WHERE acc_cd='{MATRIX_ACCOUNTS[metric]}' AND lookback='{lookback}' "
+        evidence=(f"consensus_matrix.value WHERE acc_cd='{acc}' AND lookback='{lookback}' "
                   "AND fy_rank = 1 — 수집 달 이후로 끝나는 가장 가까운 결산기(FY1). " + extra + _SINCE),
         coverage_axis="grid_security", scope="internal",
-        row_filter=f"acc_cd = '{MATRIX_ACCOUNTS[metric]}' AND lookback = '{lookback}' AND fy_rank = 1",
+        row_filter=f"acc_cd = '{acc}' AND lookback = '{lookback}' AND fy_rank = 1",
         axis_columns=("ticker", "fetched_date"))
 
 
@@ -255,7 +267,8 @@ def _ratio_field(name: str, label: str, unit: str) -> FieldProfile:
 
 
 FIELDS_MATRIX: tuple[FieldProfile, ...] = tuple(
-    _matrix_field(metric, lookback) for metric in MATRIX_ACCOUNTS for lookback in ("current", "1w", "1m", "3m"))
+    _matrix_field(metric, lookback) for metric in (*MATRIX_ACCOUNTS, *MATRIX_MORE_ACCOUNTS)
+    for lookback in ("current", "1w", "1m", "3m"))
 FIELDS_ANNUAL: tuple[FieldProfile, ...] = tuple(_annual_field(metric) for metric in MATRIX_ACCOUNTS)
 FIELDS_RATIO: tuple[FieldProfile, ...] = (
     _ratio_field("per", "WISE PER(최근 12월 결산 실적)", "배"),
@@ -354,5 +367,5 @@ FIN_RATIO_WISE = register(EquityTable(
 TABLES: tuple[EquityTable, ...] = (CONSENSUS_MATRIX, CONSENSUS_ANNUAL, FIN_RATIO_WISE)
 
 __all__ = ["CONSENSUS_ANNUAL", "CONSENSUS_MATRIX", "FIELDS_ANNUAL", "FIELDS_MATRIX", "FIELDS_RATIO",
-           "FIN_RATIO_WISE", "LOOKBACKS", "MATRIX_ACCOUNTS", "PERIOD_KINDS", "RATIO_ACCOUNTS",
+           "FIN_RATIO_WISE", "LOOKBACKS", "MATRIX_ACCOUNTS", "MATRIX_MORE_ACCOUNTS", "PERIOD_KINDS", "RATIO_ACCOUNTS",
            "REJECT_REASONS", "TABLES"]

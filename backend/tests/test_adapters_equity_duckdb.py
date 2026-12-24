@@ -110,6 +110,7 @@ from tests.equity_fixture import (
     WB_HALT_DATE,
     WB_INCONSISTENT,
     WB_LATE_FACTOR,
+    WB_N104_FIELDS,
     WB_PROFILE_LAG_THREE,
     WB_PROFILE_LAG_ZERO,
     WB_PROFILE_ROWS,
@@ -175,6 +176,10 @@ ALL_FIELDS = (
     "event.insider_net_buy",
     *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
+    # N-104 - 시장 지수 필드는 지수 표를 더한 루트에서만 선다(test_adapters_equity_duckdb_n104)
+    *WB_N104_FIELDS,
+    "price.adj_high",
+    "price.adj_low",
 )
 
 # 경고 문장이 한글로 완성됐는지 보는 표지. 문장은 경고를 만드는 `equity_duckdb/_adapter.py`가
@@ -468,7 +473,7 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     assert profiles["price.close"].coverage.starts_on == WB_SESSIONS[0]
     # 설명은 선언표 문장 그대로 소비자에게 간다 — 판정 접두를 붙이지 않는다(#373).
     assert {f: p.description for f, p in profiles.items()} == {
-        spec.field_id: spec.description for spec in FIELD_SPECS
+        spec.field_id: spec.description for spec in FIELD_SPECS if spec.field_id in ALL_FIELDS
     }
 
 
@@ -492,7 +497,9 @@ def test_grid_field_starts_on_its_first_value_not_the_calendar_start(root: Path)
 def test_every_field_falls_in_one_plain_named_group(adapter: EquityDuckdbAdapter) -> None:
     """필드 고르기 화면의 묶음(N-102). id 앞머리로 가르고, WISE 재무비율만 재무로 옮긴다."""
     groups = {p.field_id: p.group for p in adapter.list_fields()}
-    assert set(groups.values()) == {"가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건"}
+    assert set(groups.values()) == {
+        "가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건", "종목 상태"
+    }
     assert groups["price.adj_close"] == "가격"
     assert groups["financial.shares_issued"] == "재무"
     assert groups["wise.consensus_op"] == "컨센서스"

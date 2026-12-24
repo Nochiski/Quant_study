@@ -17,6 +17,7 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -245,15 +246,26 @@ PolicyRow = tuple[str, str, int, str]
 """universe_id, policy, rule_seq, predicate."""
 
 
-def universe_table(rows: list[UniverseRow]) -> pa.Table:
-    return pa.table(
-        {
-            "date": pa.array([r[1] for r in rows], type=pa.date32()),
-            "ticker": pa.array([r[0] for r in rows], type=pa.string()),
-            "status": pa.array([r[3] for r in rows], type=pa.string()),
-            "sec_type": pa.array([r[2] for r in rows], type=pa.string()),
-        }
-    )
+UniverseState = tuple[str | None, bool, bool, int]
+"""market, admin_state, signal_delist, listing_age_days - 종목 상태 필드(N-104)가 읽는 열."""
+
+
+def universe_table(
+    rows: list[UniverseRow], state: Sequence[UniverseState] | None = None
+) -> pa.Table:
+    columns: dict[str, pa.Array] = {
+        "date": pa.array([r[1] for r in rows], type=pa.date32()),
+        "ticker": pa.array([r[0] for r in rows], type=pa.string()),
+        "status": pa.array([r[3] for r in rows], type=pa.string()),
+        "sec_type": pa.array([r[2] for r in rows], type=pa.string()),
+    }
+    if state is not None:
+        columns["market"] = pa.array([s[0] for s in state], type=pa.string())
+        columns["admin_state"] = pa.array([s[1] for s in state], type=pa.bool_())
+        columns["signal_delist"] = pa.array([s[2] for s in state], type=pa.bool_())
+        columns["listing_age_days"] = pa.array([s[3] for s in state], type=pa.int64())
+        columns["available_date"] = pa.array([r[1] for r in rows], type=pa.date32())
+    return pa.table(columns)
 
 
 def policy_table(rows: list[PolicyRow]) -> pa.Table:
@@ -339,12 +351,58 @@ def fin_std_table(rows: list[dict[str, object]]) -> pa.Table:
     return pa.table(columns)
 
 
-def disclosure_version_table(rows: list[tuple[str, date | None]]) -> pa.Table:
-    """`disclosure_version` 중 `v_fin_latest.has_correction` 이 읽는 (rcept_no, 첫 정정일)."""
+DisclosureRow = tuple[str, date | None, str, date, bool, int | None]
+"""rcept_no, first_correction_dt, corp_code, rcept_dt(= available_date), is_correction,
+delay_days."""
+
+
+def disclosure_version_table(rows: list[DisclosureRow]) -> pa.Table:
+    """`disclosure_version` 중 `v_fin_latest.has_correction` 이 읽는 (rcept_no, 첫 정정일)과
+    `event.disclosure_delay_days`(N-104)가 읽는 법인 · 접수일 · 정정 여부 · 지연일."""
     return pa.table(
         {
             "rcept_no": pa.array([r[0] for r in rows], type=pa.string()),
             "first_correction_dt": pa.array([r[1] for r in rows], type=pa.date32()),
+            "corp_code": pa.array([r[2] for r in rows], type=pa.string()),
+            "rcept_dt": pa.array([r[3] for r in rows], type=pa.date32()),
+            "is_correction": pa.array([r[4] for r in rows], type=pa.bool_()),
+            "delay_days": pa.array([r[5] for r in rows], type=pa.int64()),
+            "available_date": pa.array([r[3] for r in rows], type=pa.date32()),
+        }
+    )
+
+
+AuditRow = tuple[str, str, str, str, date, str | None]
+"""corp_code, bsns_year, bsns_year_label, rcept_no, available_date, adt_opinion_class."""
+
+
+def audit_table(rows: list[AuditRow]) -> pa.Table:
+    """`audit_opinion`(S15) 중 `v_audit_annual`(N-104)이 읽는 열 - 사업보고서(11011)만."""
+    return pa.table(
+        {
+            "corp_code": pa.array([r[0] for r in rows], type=pa.string()),
+            "bsns_year": pa.array([r[1] for r in rows], type=pa.string()),
+            "reprt_code": pa.array(["11011"] * len(rows), type=pa.string()),
+            "bsns_year_label": pa.array([r[2] for r in rows], type=pa.string()),
+            "rcept_no": pa.array([r[3] for r in rows], type=pa.string()),
+            "stlm_dt": pa.array([date(int(r[1]), 12, 31) for r in rows], type=pa.date32()),
+            "adt_opinion_class": pa.array([r[5] for r in rows], type=pa.string()),
+            "available_date": pa.array([r[4] for r in rows], type=pa.date32()),
+        }
+    )
+
+
+def index_table(closes: dict[str, list[tuple[date, float]]]) -> pa.Table:
+    """`index_daily` 중 `v_market_index`(N-104)가 읽는 열 - 지수 이름 → (날짜, 종가)."""
+    classes = {"코스피": "KOSPI", "코스닥": "KOSDAQ"}
+    rows = [(name, d, v) for name, series in closes.items() for d, v in series]
+    return pa.table(
+        {
+            "index_class": pa.array([classes[r[0]] for r in rows], type=pa.string()),
+            "index_name": pa.array([r[0] for r in rows], type=pa.string()),
+            "date": pa.array([r[1] for r in rows], type=pa.date32()),
+            "close_idx": _decimal([r[2] for r in rows], pa.decimal128(10, 2)),
+            "available_date": pa.array([r[1] for r in rows], type=pa.date32()),
         }
     )
 
@@ -570,6 +628,13 @@ FlowRow = tuple[str, date, str | None, float | None, float | None, float | None,
 """ticker, date, src, ind_invsr_krw, frgnr_invsr_krw, orgn_krw, (fill_kind.kind, .evidence)."""
 
 
+FLOW_DETAIL_COLUMNS = (
+    "fnnc_invt_krw", "invtrt_krw", "insrnc_krw", "etc_fnnc_krw", "bank_krw", "natn_krw",
+    "etc_corp_krw", "natfor_krw",
+)
+FLOW_KIS_ABSENT = ("etc_fnnc_krw", "natn_krw", "natfor_krw")
+
+
 def flow_table(
     rows: list[FlowRow],
     *,
@@ -599,6 +664,20 @@ def flow_table(
                 pension if pension is not None else [None] * len(rows), money
             ),
             "samo_fund_krw": _decimal(samo if samo is not None else [None] * len(rows), money),
+            # 투자자 세부 주체(N-104) - 기관 순매수의 1/10 · 2/10 … 로 짓는다. KIS 행에는 기타금융 ·
+            # 국가 · 지자체 · 기타외국인 열이 없다(원장 KIS 대응표의 무대응 NULL).
+            **{
+                column: _decimal(
+                    [
+                        None
+                        if r[5] is None or (r[2] == "kis" and column in FLOW_KIS_ABSENT)
+                        else r[5] * (n + 1) // 10
+                        for r in rows
+                    ],
+                    money,
+                )
+                for n, column in enumerate(FLOW_DETAIL_COLUMNS)
+            },
             "fill_kind": _fill_kind([r[6] for r in rows]),
             "available_date": pa.array([r[1] for r in rows], type=pa.date32()),
             "available_basis": pa.array(["default"] * len(rows), type=pa.string()),
@@ -634,7 +713,7 @@ def short_table(rows: list[ShortRow]) -> pa.Table:
 
 
 CreditRow = tuple[str, date, float | None, tuple[str, str]]
-"""ticker, date, whol_loan_rmnd_stcn_shr, (fill_kind.kind, .evidence)."""
+"""ticker, date, whol_loan_rmnd_stcn_shr, (fill_kind.kind, .evidence). 대주잔고는 융자의 1/10."""
 
 
 def credit_table(rows: list[CreditRow]) -> pa.Table:
@@ -643,6 +722,10 @@ def credit_table(rows: list[CreditRow]) -> pa.Table:
             "date": pa.array([r[1] for r in rows], type=pa.date32()),
             "ticker": pa.array([r[0] for r in rows], type=pa.string()),
             "whol_loan_rmnd_stcn_shr": _decimal([r[2] for r in rows], pa.decimal128(10, 0)),
+            # 대주잔고(N-104) - 손 픽스처는 융자잔고의 1/10 로 짓는다(값이 없으면 같이 없다)
+            "whol_stln_rmnd_stcn_shr": _decimal(
+                [None if r[2] is None else r[2] // 10 for r in rows], pa.decimal128(10, 0)
+            ),
             "amt_basis": pa.array(["unknown"] * len(rows), type=pa.string()),
             "fill_kind": _fill_kind([r[3] for r in rows]),
             "available_date": pa.array([r[1] for r in rows], type=pa.date32()),
@@ -685,7 +768,7 @@ def import_ledger_module(name: str) -> ModuleType:
 LEDGER_MACROS = (
     "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus",
     "v_holder_annual", "v_dividend_annual", "v_dividend_dps", "v_shares_annual",
-    "v_treasury_annual",
+    "v_treasury_annual", "v_audit_annual", "v_market_index", "v_consensus_profit",
 )
 
 
@@ -1181,6 +1264,36 @@ WB_HOLDER_ROWS: list[HolderRow] = [
 ]
 
 
+# ── N-104 손 픽스처 ─────────────────────────────────────────────────────────────
+# 시장 - 035420 은 01-08 에 코스닥에서 코스피로 옮긴다. ETF 는 시장 칸이 비어 있다.
+WB_MARKET_MOVE = WB_SPLIT_DATE
+WB_MARKET = {"005930": "KOSPI", "005935": "KOSPI", "000660": "KOSPI", "036220": "KOSDAQ",
+             "069500": None}
+# 036220 은 재상장 구간이 관리종목이고, 01-09 에 상장폐지 신호가 켜진다
+WB_DELIST_SIGNAL = ("036220", date(2024, 1, 9))
+# 지수 종가 - 코스피는 01-09 행이 빠졌다(그날과 다음 날 수익률이 빈 값)
+WB_KOSPI_GAP = date(2024, 1, 9)
+WB_INDEX_CLOSES = {
+    "코스피": [(d, 2_000.0 + 10 * i) for i, d in enumerate(WB_SESSIONS) if d != WB_KOSPI_GAP],
+    "코스닥": [(d, 800.0 - 4 * i) for i, d in enumerate(WB_SESSIONS)],
+}
+# 감사의견 - 005930 2023 사업보고서는 당기 적정(전기 한정 줄은 보지 않는다), 000660 2022 는 당기
+# 한정, 036220 2023 은 당기 의견을 분류하지 못해 빈 값이다.
+WB_AUDIT_ROWS: list[AuditRow] = [
+    ("C05930", "2023", "제55기(당기)", "R05930FY", date(2024, 1, 4), "적정"),
+    ("C05930", "2023", "제54기(전기)", "R05930FY", date(2024, 1, 4), "한정"),
+    ("C00660", "2022", "제75기(당기)", "R00660FY22", date(2023, 3, 10), "한정"),
+    ("C36220", "2023", "제10기(당기)", "R36220FY", date(2024, 1, 9), None),
+]
+# 정기보고서 지연일 - 접수번호 → (정정 여부, 지연일). 000660 1분기 정정본은 읽지 않는다.
+WB_DISCLOSURE_DELAY: dict[str, tuple[bool, int]] = {
+    "R05930Q1_22": (False, -2), "R05930Q2_22": (False, -1), "R05930Q3_22": (False, -1),
+    "R05930FY22": (False, -16), "R05930Q1": (False, 0), "R05930Q2": (False, 0),
+    "R05930Q3": (False, 0), "R05930FY": (False, -86), "R00660Q1C": (True, 99),
+    "R00660Q2": (False, 0), "R36220FY": (False, 3),
+}
+
+
 def wb_close(ticker: str, session: date) -> float:
     """손계산 가능한 종가: base + 500 × 세션 index, 000660 은 분할일부터 절반, 035420 은 층 이동
     (`WB_INCONSISTENT`)부터 `WB_LEVEL_SHIFT` 배."""
@@ -1206,7 +1319,7 @@ WB_LEVEL_SHIFT_BASE = WB_LEVEL_SHIFT * wb_close("035420", WB_HALT_DATE)
 WB_WISE_FIELDS = (
     *(
         f"wise.consensus_{metric}{suffix}"
-        for metric in ("op", "ni")
+        for metric in ("op", "ni", "revenue", "eps", "bps", "roe", "per", "pbr", "recommendation")
         for suffix in ("", "_1w_ago", "_1m_ago", "_3m_ago")
     ),
     "wise.fy0_op_estimate",
@@ -1228,7 +1341,10 @@ WB_WISE_KNOWLEDGE = {
     date(2024, 1, 6): date(2024, 1, 5),
     date(2024, 1, 8): date(2024, 1, 5),
 }
-WB_WISE_MATRIX_BASE = {"121500": 1000.0, "122710": 500.0}
+WB_WISE_MATRIX_BASE = {"121500": 1000.0, "122710": 500.0,
+                       # N-104 - 매출액 · EPS · BPS · ROE · PER · PBR · 투자의견 점수
+                       "121000": 3000.0, "312000": 50.0, "314000": 400.0, "211500": 12.0,
+                       "382000": 8.0, "382400": 2.0, "610100": 4.0}
 WB_WISE_TARGET_OFFSET = {"202312": 0.0, "202412": 100.0}
 WB_WISE_LOOKBACKS = {"1": "current", "2": "1w", "3": "1m", "4": "3m", "5": "1y"}
 WB_WISE_LOOKBACK_OFFSET = {"current": 0.0, "1w": -1.0, "1m": -2.0, "3m": -3.0, "1y": -4.0}
@@ -1358,7 +1474,7 @@ def wise_ratio_table() -> pa.Table:
 # 축, 신용잔고는 실입수 기준 3세션, 나머지는 1세션). 어댑터는 이 표를 정본으로 읽고, 표가 없을
 # 때만 원천 상수로 폴백한다. 원장 선언과 같은지는 `tests/contract/test_equity_fallback_lag.py` 가
 # 본다(이슈 #246).
-WB_PROFILE_LAG_THREE = ("credit.margin_balance",)
+WB_PROFILE_LAG_THREE = ("credit.margin_balance", "credit.stock_loan_balance")
 # 사업보고서 뷰(`v_holder_annual` · `v_dividend_annual` · `v_shares_annual` ·
 # `v_treasury_annual`)에서 여는 필드 — 접수일 다음 세션부터 쓴다
 WB_REPORT_FIELDS = (
@@ -1371,6 +1487,8 @@ WB_REPORT_FIELDS = (
     "financial.shares_issued",
     "financial.shares_treasury",
     "financial.shares_distributed",
+    "event.largest_holder_max_stake",
+    "event.audit_non_clean",
 )
 WB_PROFILE_LAG_ZERO = (
     "price.close",
@@ -1380,6 +1498,29 @@ WB_PROFILE_LAG_ZERO = (
     "price.volume",
     "price.trading_value",
     "price.adj_close",
+    "price.adj_high",
+    "price.adj_low",
+)
+# N-104 - 시장 지수(`market_index=True` 루트에서만 원천이 선다)와 나머지 새 필드
+WB_INDEX_FIELDS = (
+    "benchmark.own_market_return",
+    "benchmark.kospi_close",
+    "benchmark.kosdaq_close",
+)
+WB_N104_FIELDS = (
+    "universe.listing_age_days",
+    "universe.is_kospi",
+    "universe.is_admin",
+    "universe.has_delist_signal",
+    *(
+        f"flow.{key}_net_buy"
+        for key in ("financial_investment", "investment_trust", "insurance", "other_financial",
+                    "bank", "government", "other_corporation", "other_foreign")
+    ),
+    "credit.stock_loan_balance",
+    "event.disclosure_delay_days",
+    "consensus.forward_op",
+    "consensus.forward_ni",
 )
 WB_PROFILE_FIELDS = (
     *WB_PROFILE_LAG_ZERO,
@@ -1415,12 +1556,16 @@ WB_PROFILE_FIELDS = (
     "event.insider_net_buy",
     *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
+    *WB_INDEX_FIELDS,
+    *WB_N104_FIELDS,
 )
 WB_PROFILE_ROWS = [
     (
         field_id,
-        0 if field_id in WB_PROFILE_LAG_ZERO else 3 if field_id in WB_PROFILE_LAG_THREE else 1,
-        "session_close" if field_id in WB_PROFILE_LAG_ZERO else "next_session_open",
+        0 if field_id in (*WB_PROFILE_LAG_ZERO, *WB_INDEX_FIELDS)
+        else 3 if field_id in WB_PROFILE_LAG_THREE else 1,
+        "session_close" if field_id in (*WB_PROFILE_LAG_ZERO, *WB_INDEX_FIELDS)
+        else "next_session_open",
     )
     for field_id in WB_PROFILE_FIELDS
 ]
@@ -1438,6 +1583,7 @@ def build_workbench_root(
     profile_rows: Sequence[tuple[str, int | None, str]] | None = None,
     extra_policy_rows: list[PolicyRow] | None = None,
     wise: bool = True,
+    market_index: bool = False,
 ) -> Path:
     """워크벤치 어댑터 손 픽스처 equity_root 를 만든다.
 
@@ -1458,11 +1604,13 @@ def build_workbench_root(
     `profile_rows` 를 주면 `dataset_profile` 을 그 행으로 쓴다(기본 `WB_PROFILE_ROWS`). 일부 필드의
     행만 빠진 대장을 만들 때 쓴다.
 
-    `wise=False` 면 WISE 3표(원장 S26, #608)가 없는 옛 판 루트다.
+    `wise=False` 면 WISE 3표(원장 S26, #608)가 없는 옛 판 루트다. `market_index=True` 면
+    코스피 · 코스닥 `index_daily` 를 더한다(N-104) - 기본은 지수 표가 없는 루트다.
     """
     prices: list[PriceRow] = []
     universe: list[UniverseRow] = []
-    for ticker, _seq, first, last, _reason in WB_SPANS:
+    state: list[UniverseState] = []
+    for ticker, seq, first, last, _reason in WB_SPANS:
         for session in WB_SESSIONS:
             if not first <= session <= last:
                 continue
@@ -1480,6 +1628,17 @@ def build_workbench_root(
             universe.append(
                 (ticker, session, WB_SEC_TYPES[ticker], "suspended" if halted else "listed")
             )
+            market = (
+                ("KOSDAQ" if session < WB_MARKET_MOVE else "KOSPI")
+                if ticker == "035420"
+                else WB_MARKET[ticker]
+            )
+            state.append((
+                market,
+                ticker == "036220" and seq == 2,
+                (ticker, session) == WB_DELIST_SIGNAL,
+                (session - first).days,
+            ))
     price_basis: list[str] | None = None
     if evening_session is not None:
         # 저녁 잠정 행 — 키움 종가·거래량만 있고 OHL 은 NULL 이다(`sql/price_daily.sql:76-110`).
@@ -1511,7 +1670,9 @@ def build_workbench_root(
         ),
         year_column="date",
     )
-    write_equity_table(root, "universe_daily", universe_table(universe), year_column="date")
+    write_equity_table(
+        root, "universe_daily", universe_table(universe, state), year_column="date"
+    )
     write_equity_table(
         root,
         "universe_policy",
@@ -1569,16 +1730,26 @@ def build_workbench_root(
     # 전방 조정가 표(S23) — price_daily·adj_factor·security_span 이 먼저 있어야 한다
     write_equity_table(root, "price_adj_daily", price_adj_table(root), year_column="date")
     write_equity_table(root, "fin_std", fin_std_table(WB_FIN_ROWS), year_column="period_end")
+    filed = {str(r["rcept_no"]): (str(r["corp_code"]), r["available_date"]) for r in WB_FIN_ROWS}
     write_equity_table(
         root,
         "disclosure_version",
         disclosure_version_table(
             [
-                (rcept, WB_CORRECTION if rcept == "R05930FY" else None)
+                (
+                    rcept,
+                    WB_CORRECTION if rcept == "R05930FY" else None,
+                    filed[rcept][0],
+                    cast(date, filed[rcept][1]),
+                    *WB_DISCLOSURE_DELAY[rcept],
+                )
                 for rcept in sorted(set(WB_FIN_RCEPT.values()))
             ]
         ),
     )
+    write_equity_table(root, "audit_opinion", audit_table(WB_AUDIT_ROWS))
+    if market_index:
+        write_equity_table(root, "index_daily", index_table(WB_INDEX_CLOSES), year_column="date")
     write_equity_table(
         root,
         "consensus_daily",

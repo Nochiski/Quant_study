@@ -502,6 +502,39 @@ FIELDS: tuple[FieldProfile, ...] = (
         coverage_axis="grid_session", axis_columns=_FAXIS),
 )
 
+# N-104 - 기관 세부 주체 다섯과 국가 · 기타법인 · 기타외국인 순매수. 키움 행은 열세 주체를 다 주고, KIS 행
+# (폐지 종목 과거)은 기타금융 · 국가 · 기타외국인 대응 칸이 없어(`KIS_MAPPING` 의 None) 그 셀은 0 이 아니라
+# NULL 이다. 고르는 규칙은 다른 순매수 필드와 같다(키움 우선 한 행).
+_FLOW_DETAIL: tuple[tuple[str, str, str], ...] = (
+    ("flow.financial_investment_net_buy", "fnnc_invt_krw", "금융투자"),
+    ("flow.investment_trust_net_buy", "invtrt_krw", "투신"),
+    ("flow.insurance_net_buy", "insrnc_krw", "보험"),
+    ("flow.other_financial_net_buy", "etc_fnnc_krw", "기타금융"),
+    ("flow.bank_net_buy", "bank_krw", "은행"),
+    ("flow.government_net_buy", "natn_krw", "국가 · 지자체"),
+    ("flow.other_corporation_net_buy", "etc_corp_krw", "기타법인"),
+    ("flow.other_foreign_net_buy", "natfor_krw", "기타외국인"),
+)
+
+
+def _flow_detail_field(field_id: str, column: str, name: str) -> FieldProfile:
+    kis = dict(KIS_MAPPING)[column]
+    source = (f"키움 {column} ∪ KIS {kis}" if kis is not None
+              else f"키움 {column} 만 - KIS 행에는 대응 칸이 없어 NULL 이다")
+    return FieldProfile(
+        field_id=field_id, columns=(column,), label=f"{name} 순매수(대금)", unit="KRW",
+        value_type="amount", frequency="session", recommended_lag_sessions=1,
+        recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
+        disclosure_basis=_FLOW_DISCLOSURE,
+        evidence=f"flow_daily.{column} ← {source}. 원 단위(stage ×1e6 완료 - 재환산 금지). "
+                 + _FLOW_SRC_NOTE,
+        coverage_axis="grid_session", scope="internal", axis_columns=_FAXIS)
+
+
+FIELDS_FLOW_DETAIL: tuple[FieldProfile, ...] = tuple(
+    _flow_detail_field(*row) for row in _FLOW_DETAIL)
+
+
 
 # ── 선언 ─────────────────────────────────────────────────────────────────────
 
@@ -567,7 +600,7 @@ FLOW_DAILY = register(EquityTable(
     # EG21 = 최신 구간 행수 완결성(09-19 감사 DEFECT-C06). 격자 행수는 구조적이라
     # 여기서 잡는 것은 '날짜 파티션이 통째로/반쯤 빈' 경우다 — 셀 값 축은 EG3 의 fill_kind.
     extra_gates=(eg1_ledger, eg3_flow_daily, eg21_recent_grid),
-    field_profiles=FIELDS,
+    field_profiles=(*FIELDS, *FIELDS_FLOW_DETAIL),
 ))
 
 TABLES: tuple[EquityTable, ...] = (FLOW_DAILY,)

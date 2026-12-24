@@ -539,6 +539,41 @@ FIELDS_UNIVERSE: tuple[FieldProfile, ...] = (
         evidence="창 미달 구간은 NULL(0 으로 채우지 않는다). 같은 날 순위는 adv20_rank_pct"
                  "(cume_dist)이고 universe_policy 의 liquid 임계가 그 축을 쓴다.",
         coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    # N-104 - 화면 어댑터는 범주 필드를 읽지 않아 위 범주 선언 둘(관리 · 상폐 신호)과 시장 구분을 0/1 숫자로,
+    # 상장 경과일을 일 수로 낸다. 범주 선언은 그대로 둔다. 랙은 격자 축 랙(1)으로 같다.
+    FieldProfile(
+        field_id="universe.listing_age_days", columns=("listing_age_days",), label="상장 경과일",
+        unit="일", value_type="count", frequency="session", recommended_lag_sessions=1,
+        recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="상장일은 미리 알려진다. 같은 격자 행의 상태 칸과 랙을 맞춰 1 세션 뒤부터 쓴다",
+        evidence="universe_daily.listing_age_days - 상장일부터 그날까지의 달력일 수. 재상장 구간은 "
+                 "새 상장일부터 다시 센다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    FieldProfile(
+        field_id="universe.is_kospi", columns=("market",), label="코스피 소속(0/1)",
+        unit="0/1", value_type="count", frequency="session", recommended_lag_sessions=1,
+        recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="KRX 일별 마스터 - 게시 시각 미측정",
+        evidence="universe_daily.market = 'KOSPI' 이면 1, 'KOSDAQ' 이면 0, 시장 칸이 빈 행(ETF)은 "
+                 "NULL. 코스닥에서 코스피로 옮긴 날부터 1 이다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    FieldProfile(
+        field_id="universe.is_admin", columns=("admin_state",), label="관리종목(0/1)",
+        unit="0/1", value_type="count", frequency="session", recommended_lag_sessions=1,
+        recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 / KOSPI 는 지정 공시 창(derived)",
+        evidence="universe_daily.admin_state 참 / 거짓을 1 / 0 으로 낸 값. 시장 비대칭과 소비 "
+                 "규약은 universe.admin_state 선언과 같다(시장 간에 직접 비교하지 않는다).",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    FieldProfile(
+        field_id="universe.has_delist_signal", columns=("signal_delist",),
+        label="상장폐지 신호(0/1)", unit="0/1", value_type="count", frequency="session",
+        recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
+        requires_confirmation=False,
+        disclosure_basis="거래소·DART 공시 접수일(stg_disclosure.rcept_dt)",
+        evidence="universe_daily.signal_delist 참 / 거짓을 1 / 0 으로 낸 값(universe.delist_signal 과 "
+                 "같은 칸).",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
 )
 
 

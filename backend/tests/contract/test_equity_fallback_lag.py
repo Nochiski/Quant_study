@@ -43,7 +43,7 @@ def _ledger_lags() -> dict[str, int]:
 
 
 def test_폴백_랙이_원장_선언과_같다(tmp_path: Path) -> None:
-    root = build_workbench_root(tmp_path / "equity", profile=False)
+    root = build_workbench_root(tmp_path / "equity", profile=False, market_index=True)
     served = {item.field_id: item for item in EquityDuckdbAdapter(root).list_fields()}
     assert set(served) == set(FIELD_BY_ID), "손 픽스처가 선언표의 필드를 다 내지 않는다"
     assert all("fallback" in item.available_date_basis for item in served.values())
@@ -76,7 +76,7 @@ def test_폴백_루트의_패널도_원장_랙만큼_앞선_행을_본다(tmp_pa
     `list_fields` 대조만으로는 패널이 다른 랙 계산을 쓰게 바뀌어도 초록이다. 폴백 루트에서
     필드 override(시가총액 1)·원천 상수(신용잔고 3)·랙 0(종가)이 셀 시점에 그대로 드러나는지 본다.
     """
-    root = build_workbench_root(tmp_path / "equity", profile=False)
+    root = build_workbench_root(tmp_path / "equity", profile=False, market_index=True)
     as_of = date(2024, 1, 9)
     panel = EquityDuckdbAdapter(root).load_panel(
         ResearchPanelQuery(
@@ -112,7 +112,7 @@ def _fallback_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_root_without_dataset_profile_warns_once_at_boot(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    root = build_workbench_root(tmp_path / "equity", profile=False)
+    root = build_workbench_root(tmp_path / "equity", profile=False, market_index=True)
 
     with caplog.at_level("WARNING"):
         adapter = EquityDuckdbAdapter(root)

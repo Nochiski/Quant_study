@@ -40,9 +40,9 @@ _EVENTS = (
 def _connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE price_adj_daily (ticker VARCHAR, date DATE, adj_close DOUBLE, "
-                "available_date DATE)")
-    con.executemany("INSERT INTO price_adj_daily VALUES (?, ?, ?, ?)",
-                    [(t, d, 100.0 + i, d) for t in dict.fromkeys(e[0] for e in _EVENTS)
+                "adj_high DOUBLE, adj_low DOUBLE, available_date DATE)")
+    con.executemany("INSERT INTO price_adj_daily VALUES (?, ?, ?, ?, ?, ?)",
+                    [(t, d, 100.0 + i, 101.0 + i, 99.0 + i, d) for t in dict.fromkeys(e[0] for e in _EVENTS)
                      for i, d in enumerate(_DAYS)])
     con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, "
                 "available_date DATE, factor_ok BOOLEAN, factor_source VARCHAR, "
@@ -58,12 +58,15 @@ def _connect() -> duckdb.DuckDBPyConnection:
 
 def _gaps(con: duckdb.DuckDBPyConnection, as_of: date = _LAST) -> dict[str, list[date]]:
     mask = views.MASK_COLUMNS["v_adj_close"]  # 선언한 가림 표시 열을 뷰가 실제로 낸다
-    rows = con.execute(f"SELECT ticker, date, adj_close, {mask} FROM v_adj_close(?) "
-                       "ORDER BY ticker, date", [as_of]).fetchall()
-    for ticker, d, adj, gap in rows:
+    rows = con.execute(f"SELECT ticker, date, adj_close, {mask}, adj_high, adj_low "
+                       "FROM v_adj_close(?) ORDER BY ticker, date", [as_of]).fetchall()
+    for ticker, d, adj, gap, high, low in rows:
         # 가린 행만 결측이고, 나머지 행은 표 값 그대로다
         assert (adj is None) == gap and (gap or adj == 100.0 + _DAYS.index(d)), (ticker, d)
-    return {e[0]: [d for t, d, _, gap in rows if t == e[0] and gap] for e in _EVENTS}
+        # N-104: 고가 · 저가도 종가와 같은 행을 가린다
+        i = _DAYS.index(d)
+        assert (high, low) == ((None, None) if gap else (101.0 + i, 99.0 + i)), (ticker, d)
+    return {e[0]: [d for t, d, _, gap, _, _ in rows if t == e[0] and gap] for e in _EVENTS}
 
 
 def test_늦은_계수와_계수를_못_낸_기준가_재설정의_적용일_행만_가린다() -> None:

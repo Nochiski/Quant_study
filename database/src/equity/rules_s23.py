@@ -480,9 +480,10 @@ eg3_price_adj_daily.gate_name = "EG3_price_adj_daily"       # type: ignore[attr-
 # 커버율도 자기 컬럼(`adj_close`)에서 직접 잰다(옛 선언은 매크로가 빌드 세션에 없어서
 # `price_daily.close` 를 대리 분모로 썼다). 랙 0 세션: 값이 (ticker, date) 의 순수 함수이고
 # 행의 `available_date` 가 항상 date 라 세션 랙을 더할 근거가 없다(DESIGN §5·§11 ①).
-# `adj_open`·`adj_high`·`adj_low`·`adj_volume_shr` 는 **선언하지 않는다** — FIELD_MAP §2 어휘에도
-# FACTORS 정본 54 의 재료에도 없다(M02 는 원주가 `price.high` 를 쓴다). 선언하면 소비도 없는
-# 행이 `dataset_profile` 에 늘고 §3 집계를 다시 세야 한다.
+# `adj_open`·`adj_volume_shr` 는 **선언하지 않는다** - FIELD_MAP §2 어휘에도 FACTORS 정본 54 의
+# 재료에도 없다. `adj_high`·`adj_low` 는 N-104 에 내부 스코프로 선언한다 - 여러 날 고가 · 저가를 견주는
+# 팩터(52주 최고가 근접도, 호가 스프레드 추정)가 원주가로는 분할 · 병합 전후에 틀린다. 종가와 같은 행을
+# 가리므로 워크벤치는 아직 열지 않는다 - 가림 경계를 필드마다 잇는 평가기 때문(N-104, #349 리뷰 P3-3).
 FIELDS: tuple[FieldProfile, ...] = (
     FieldProfile(
         field_id="price.adj_close", columns=("adj_close",), label="조정 종가(전방 조정)",
@@ -504,6 +505,16 @@ FIELDS: tuple[FieldProfile, ...] = (
                  "(n_unadjusted_events 는 보유 수량 축 미해결로 뜻 그대로). KRX 원장 행만 싣는다 — "
                  "e1.15.0 의 저녁 잠정 T 행은 e1.33.0 에서 걷었다(장 마감 판 T 행은 fi 층이 얹는다).",
         coverage_axis="grid_session", axis_columns=("ticker", "date")),
+    *(FieldProfile(
+        field_id=f"price.adj_{side}", columns=(f"adj_{side}",), label=f"조정 {name}(전방 조정)",
+        unit="KRW", value_type="price", frequency="session", recommended_lag_sessions=0,
+        recommended_lag_days=0, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="조정 종가와 같다 - 산출 available_date 는 항상 date 다",
+        evidence=f"price_adj_daily.adj_{side} - 조정 종가와 같은 누적 계수(같은 구간 · fold 규칙)를 "
+                 f"원주가 {name}에 곱한 값. 카탈로그 뷰 v_adj_close 가 조정 공백 적용일 행을 조정 종가와 "
+                 "함께 가린다. 원천이 고가 · 저가를 주지 않은 날은 NULL 이다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=("ticker", "date"))
+      for side, name in (("high", "고가"), ("low", "저가"))),
 )
 
 

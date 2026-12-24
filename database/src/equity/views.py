@@ -6,7 +6,9 @@ S06 이 내는 4개: `v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_firm_mktcap`
 `v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가) + N-93 2개:
 `v_holder_annual` · `v_dividend_annual`(사업보고서 표의 그날 최근 보고서 한 줄) + N-94 2개:
 `v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감) + N-97 1개: `v_dividend_dps`
-(주당 배당을 그날 주식 기준으로 — 분할 · 병합마다 한 줄). 본문은 하나의
+(주당 배당을 그날 주식 기준으로 - 분할 · 병합마다 한 줄) + N-104 3개: `v_audit_annual`(사업보고서
+감사의견 비적정) · `v_market_index`(코스피 · 코스닥을 종목 격자에) · `v_consensus_profit`(컨센서스 영업이익 ·
+순이익을 WISE 로 잇기). 본문은 하나의
 템플릿이고 읽는 자리(`{price_daily}` 등)만 두 방식으로 채운다 —
   카탈로그: `render_macros(equity_root)` 가 커밋된 테이블의 MANIFEST 파티션 경로(**절대경로**,
             P1c)를 `read_parquet([...])` 로 넣어 `catalog.write_catalog` 에 준다.
@@ -108,6 +110,9 @@ SIGNATURES: dict[str, str] = {
     "v_dividend_dps": "v_dividend_dps(as_of)",                      # N-97 주당 배당, 그날 주식 기준
     "v_shares_annual": "v_shares_annual(as_of)",                    # N-94 사업보고서 주식 총수
     "v_treasury_annual": "v_treasury_annual(as_of)",                # N-94 사업보고서 자사주 증감
+    "v_audit_annual": "v_audit_annual(as_of)",                      # N-104 사업보고서 감사의견
+    "v_market_index": "v_market_index(as_of)",                      # N-104 지수를 종목 격자에
+    "v_consensus_profit": "v_consensus_profit(as_of)",              # N-104 영업이익 · 순이익 잇기
 }
 MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_cum_adj": ("price_daily", "adj_factor", "trading_calendar"),
@@ -129,6 +134,9 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
                        "adj_factor", "trading_calendar"),
     "v_shares_annual": ("shares_outstanding", "corp_ticker", "price_daily"),
     "v_treasury_annual": ("treasury_stock", "shares_outstanding", "corp_ticker", "price_daily"),
+    "v_audit_annual": ("audit_opinion",),
+    "v_market_index": ("index_daily", "universe_daily"),
+    "v_consensus_profit": ("consensus_daily", "consensus_matrix"),
 }
 # 매크로가 다른 매크로를 부르는 경우 — 같은 카탈로그(또는 같은 세션)에 함께 있어야 한다.
 MACRO_DEPENDS: dict[str, tuple[str, ...]] = {
@@ -283,6 +291,7 @@ def kind_class_sql(column: str) -> str:
 _ANNUAL_FRONTIER = (
     "QUALIFY bsns_year = max(bsns_year) OVER (PARTITION BY corp_code ORDER BY available_date "
     "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)")
+# 지분율 합 칸과 함께 보통주 줄 가운데 가장 큰 한 줄(최대주주 쪽 한 명 기준, N-104)도 낸다 - 빈 값 규칙은 같다.
 _HOLDER_ANNUAL = f"""
 WITH r AS (
     SELECT o.corp_code, o.bsns_year, o.rcept_no, o.stlm_dt, o.available_date, o.trmend_rate_pct,
@@ -295,6 +304,7 @@ rep AS (
     SELECT corp_code, bsns_year, available_date,
            max(rcept_no) AS rcept_no, max(stlm_dt) AS stlm_dt, max(n_rcept_year) AS n_rcept_year,
            sum(trmend_rate_pct) FILTER (WHERE kind = 'common') AS common_sum,
+           max(trmend_rate_pct) FILTER (WHERE kind = 'common') AS common_max,
            count(*) FILTER (WHERE kind = 'unknown' AND trmend_rate_pct <> 0) AS n_unknown
     FROM r
     GROUP BY corp_code, bsns_year, available_date
@@ -303,6 +313,8 @@ rep AS (
 SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
        CASE WHEN n_rcept_year > 1 OR n_unknown > 0 THEN NULL
             ELSE CAST(common_sum AS DOUBLE) END                      AS largest_holder_stake_pct,
+       CASE WHEN n_rcept_year > 1 OR n_unknown > 0 THEN NULL
+            ELSE CAST(common_max AS DOUBLE) END                      AS largest_holder_max_stake_pct,
        CASE WHEN n_rcept_year > 1 THEN 'multi_rcept'
             WHEN n_unknown > 0 THEN 'unknown_kind'
             WHEN common_sum IS NULL THEN 'no_common_row' END          AS stake_blank_reason
@@ -714,6 +726,124 @@ QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
                            ORDER BY eff_date DESC NULLS LAST) = 1
 """
 
+# 사업보고서 감사의견의 비적정 여부(N-104). 표 `audit_opinion` 은 한 보고서가 당기 · 전기 · 전전기 줄을
+# 함께 싣는다(11-27 사본 사업보고서 25,653개 중 24,219개가 세 줄). 당기 줄만 읽는다 - 기수 이름에
+# '당기'가 있고 '전기'가 없는 줄, 그런 줄이 없으면 줄이 하나뿐이고 기수 이름에 '전기'가 없는 보고서의
+# 그 줄. 당기 줄 가운데 하나라도 한정 · 부적정 · 의견거절이면 1, 모두 적정이면 0, 그 밖(분류를 못 한 값 ·
+# 당기 줄을 못 고른 보고서)은 빈 값이다. 보고서마다 행을 내고 옛 연도 보고서는 `_ANNUAL_FRONTIER` 로
+# 버린다 - 빈 값인 보고서도 행이 있어 앞 해 값으로 돌아가지 않는다. 표 grain 에 접수번호가 없어 같은
+# 사업연도 두 보고서의 같은 기수 줄은 한쪽만 남을 수 있으므로, 그 보고서 공개일까지 같은 사업연도에
+# 접수번호가 둘 이상 보였으면 빈 값이다. `v_holder_annual` 규칙 2 와 달리 뒤에 올 보고서는 세지 않는다 -
+# 첫 보고서는 두 번째가 공개되기 전까지 자기 값을 낸다(11-27 사본 접수번호 둘 140 묶음 중 134 가 결산기
+# 변경으로 결산일이 다른 두 보고서이고, 공개일 차이 중앙값 183일).
+AUDIT_NON_CLEAN_CLASSES: tuple[str, ...] = ("한정", "부적정", "의견거절")
+_AUDIT_NON_CLEAN = ", ".join(f"'{c}'" for c in AUDIT_NON_CLEAN_CLASSES)
+_AUDIT_ANNUAL = f"""
+WITH r AS (
+    SELECT a.corp_code, a.bsns_year, a.rcept_no, a.stlm_dt, a.available_date,
+           a.adt_opinion_class AS cls, a.bsns_year_label AS label,
+           (coalesce(a.bsns_year_label, '') LIKE '%당기%'
+            AND coalesce(a.bsns_year_label, '') NOT LIKE '%전기%')            AS is_current,
+           count(*) OVER (PARTITION BY a.corp_code, a.rcept_no)              AS n_rows
+    FROM {{audit_opinion}} a
+    WHERE a.reprt_code = '11011' AND a.available_date IS NOT NULL
+),
+c AS (
+    SELECT *, is_current OR (n_rows = 1 AND coalesce(label, '') NOT LIKE '%전기%') AS picked
+    FROM r
+),
+rep AS (
+    SELECT corp_code, bsns_year, rcept_no, available_date, max(stlm_dt) AS stlm_dt,
+           count(*) OVER (PARTITION BY corp_code, bsns_year ORDER BY available_date
+                          RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS n_rcept_year,
+           count(*) FILTER (WHERE picked)                                   AS n_pick,
+           count(*) FILTER (WHERE picked AND cls IN ({_AUDIT_NON_CLEAN}))   AS n_non_clean,
+           count(*) FILTER (WHERE picked AND cls = '적정')                   AS n_clean
+    FROM c
+    GROUP BY corp_code, bsns_year, rcept_no, available_date
+    {_ANNUAL_FRONTIER}
+)
+SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date,
+       CASE WHEN n_rcept_year > 1 THEN NULL WHEN n_non_clean > 0 THEN 1
+            WHEN n_pick > 0 AND n_clean = n_pick THEN 0 END                AS audit_non_clean,
+       CASE WHEN n_rcept_year > 1 THEN 'multi_rcept'
+            WHEN n_non_clean > 0 OR (n_pick > 0 AND n_clean = n_pick) THEN NULL
+            WHEN n_pick = 0 THEN 'no_current_row' ELSE 'unknown_opinion' END AS audit_blank_reason
+FROM rep
+WHERE available_date <= as_of
+"""
+# 시장 지수를 종목 격자에 퍼뜨린다(N-104, GAP-09 의 종목 주소 원안 대신). 코스피 · 코스닥 지수 종가와
+# 그 지수 안에서 잰 일간 수익률(그 지수의 직전 행 종가 대비)을 그날 `universe_daily` 행마다 붙인다.
+# 자기 시장 수익률은 그날 행의 시장(KOSPI · KOSDAQ)으로 고른다 - 수익률을 지수 안에서 먼저 재므로
+# 시장을 옮긴 날에도 끊기지 않는다. 시장 칸이 빈 행(ETF)은 자기 시장 수익률이 빈 값이고 두 종가는
+# 붙는다. 한 지수의 그날 행이 없으면 그날과 다음 날 수익률이 빈 값이다(이어 붙이지 않는다). 날짜 축은
+# 종목 격자의 날짜라 두 지수가 함께 빠진 날도 같다.
+# 지수 행은 가격류라 그날 장 마감 값이다 - as_of 는 행 절단으로만 작용한다.
+_MARKET_INDEX = """
+WITH ix AS (
+    SELECT date,
+           CAST(max(close_idx) FILTER (WHERE index_name = '코스피') AS DOUBLE) AS kospi_close,
+           CAST(max(close_idx) FILTER (WHERE index_name = '코스닥') AS DOUBLE) AS kosdaq_close
+    FROM {index_daily}
+    WHERE ((index_class = 'KOSPI' AND index_name = '코스피')
+           OR (index_class = 'KOSDAQ' AND index_name = '코스닥'))
+      AND date <= as_of
+    GROUP BY date
+),
+d AS (
+    SELECT DISTINCT u.date, ix.kospi_close, ix.kosdaq_close
+    FROM {universe_daily} u LEFT JOIN ix ON ix.date = u.date
+    WHERE u.date <= as_of
+),
+r AS (
+    SELECT date, kospi_close, kosdaq_close,
+           kospi_close / lag(kospi_close) OVER (ORDER BY date) - 1   AS kospi_return,
+           kosdaq_close / lag(kosdaq_close) OVER (ORDER BY date) - 1 AS kosdaq_return
+    FROM d
+)
+SELECT u.ticker, u.date,
+       CASE u.market WHEN 'KOSPI' THEN r.kospi_return WHEN 'KOSDAQ' THEN r.kosdaq_return END
+                                                                       AS own_market_return,
+       r.kospi_close, r.kosdaq_close, u.date AS available_date
+FROM {universe_daily} u JOIN r ON r.date = u.date
+WHERE u.date <= as_of
+"""
+# 컨센서스 영업이익 · 순이익을 2026-09 부터 WISE 매트릭스로 잇는다(N-104, 주인 승인 12-22). v3 미러
+# (`consensus_daily`, 2026-08-31 에서 멈춤)와 같은 모양 - (종목, 관측 달, 대상 결산기, 계정)마다 그 달
+# 먼저 알 수 있던 한 행 - 으로 WISE 매트릭스(c1050001, 비교 시점 'current', 가장 가까운 결산기
+# `fy_rank = 1`)를 싣는다. 관측 달은 WISE 수집분의 지식 세션(`available_date`) 달이라 장 전 수집분은
+# 앞 달 관측이 되고, 같은 달 v3 행이 먼저 알려졌으면 v3 행이 남는다. 그 달 첫 행이 빈 값이면 그
+# 빈 행과 그 달 첫 값 있는 행을 함께 두어, 값이 들어오기 전까지는 옛 달 값을 잇지 않고 빈 값이다
+# (as_of 를 어디로 잡아도 같은 날의 값이 같다). 한 지식 세션에 수집분이 둘이면 값 있는 쪽, 둘 다 값이
+# 있으면 늦게 받은 쪽이 남아 한 세션에 행은 하나다. 이은 달의 값 차이는 원천이
+# 바뀐 차이다(11-27 사본, 같은 종목 · 결산기 v3 8월 → WISE 9월 첫 값 |변화| 중앙값 영업이익 2.2% ·
+# 순이익 3.8%, 원천이 같은 7월 → 8월은 1.3% · 1.3%).
+_CONSENSUS_PROFIT = """
+WITH u AS (
+    SELECT ticker, obs_month, target_period, metric, src, obs_date, est_mean, available_date,
+           CAST(NULL AS TIMESTAMP) AS fetched
+    FROM {consensus_daily}
+    WHERE metric IN ('op', 'ni') AND available_date <= as_of
+    UNION ALL
+    SELECT ticker, CAST(date_trunc('month', available_date) AS DATE), target_period,
+           CASE acc_cd WHEN '121500' THEN 'op' ELSE 'ni' END, 'wise_matrix',
+           coalesce(base_date, fetched_date), CAST(value AS DECIMAL(20, 4)), available_date,
+           CAST(fetched_date AS TIMESTAMP)
+    FROM {consensus_matrix}
+    WHERE acc_cd IN ('121500', '122710') AND lookback = 'current' AND fy_rank = 1
+      AND available_date <= as_of
+)
+SELECT ticker, obs_month, target_period, metric, src, obs_date, est_mean, available_date
+FROM u
+QUALIFY row_number() OVER (PARTITION BY ticker, obs_month, target_period, metric
+                           ORDER BY available_date, (est_mean IS NULL), src, fetched DESC,
+                                    obs_date) = 1
+     OR (est_mean IS NOT NULL
+         AND row_number() OVER (PARTITION BY ticker, obs_month, target_period, metric,
+                                             est_mean IS NULL
+                                ORDER BY available_date, src, fetched DESC, obs_date) = 1)
+"""
+
 TEMPLATES: dict[str, str] = {
     # S25 — 종목별 `snapshot_date <= as_of` 최신 스냅샷 한 행 + 경과일(캘린더일). 주 1회 축이라
     # 세션 랙 대신 경과일로 묵은 정도를 알린다. 스냅샷 전 날짜(2026-09-18 이전)는 0행 — 채우지 않는다.
@@ -1084,6 +1214,8 @@ LEFT JOIN (SELECT rcept_no, first_correction_dt FROM {disclosure_version}) d
     #      로 MASKED, #298)이고 evidence 는 둔다 — 잔고 이상 격리 셀(`sql/credit_daily.sql`
     #      balance_over_shares)과 같은 어휘다(`FILL_KINDS` 를 늘리지 않는다). 값이 원래 없던 셀은
     #      사유를 그대로 둔다. 가림 여부는 `bonus_window` 가 나른다.
+    #   ③ 대주 잔고 주식수(`whol_stln_rmnd_stcn_shr`, N-104)도 같은 원천 · 같은 주식수 단위라 같은 창에서
+    #      가린다. 결측 사유 칸은 행 하나라 두 잔고가 함께 쓴다.
     "v_credit_balance": """
 WITH cal AS (
     SELECT date, row_number() OVER (ORDER BY date) AS i FROM {trading_calendar}
@@ -1094,8 +1226,8 @@ win AS (
     WHERE e.event_type = 'bonus'
 ),
 bal AS (
-    SELECT r.ticker, r.date, r.whol_loan_rmnd_stcn_shr, r.fill_kind, r.available_date,
-           r.available_basis,
+    SELECT r.ticker, r.date, r.whol_loan_rmnd_stcn_shr, r.whol_stln_rmnd_stcn_shr, r.fill_kind,
+           r.available_date, r.available_basis,
            EXISTS (SELECT 1 FROM win w
                    WHERE w.ticker = r.ticker AND w.available_date < r.date
                      AND c.i BETWEEN w.first_i AND w.first_i + {bonus_window} - 1) AS bonus_window
@@ -1104,6 +1236,7 @@ bal AS (
 )
 SELECT ticker, date,
        CASE WHEN NOT bonus_window THEN whol_loan_rmnd_stcn_shr END  AS whol_loan_rmnd_stcn_shr,
+       CASE WHEN NOT bonus_window THEN whol_stln_rmnd_stcn_shr END  AS whol_stln_rmnd_stcn_shr,
        CASE WHEN bonus_window AND fill_kind.kind = 'measured'
             THEN struct_pack(kind := 'empty_response', evidence := fill_kind.evidence)
             ELSE fill_kind END                                    AS fill_kind,
@@ -1149,10 +1282,13 @@ HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx
     # 셀은 적용일 as_of 에 랙 0 으로 그 행을 읽는 셀뿐이다(기본 12-1 모멘텀은 랙 21 이라 무관).
     # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다.
     # 같은 날 여러 사건이 있어도 미해결 사건 하나면 가리며, 가격 행을 중복시키지 않는다.
+    # 같은 표의 조정 고가 · 저가(N-104)도 같은 행에서 함께 가린다 - 그 행의 원주가 고가 · 저가도 사건 뒤 척도다.
     "v_adj_close": """
 SELECT a.ticker, a.date,
        CASE WHEN g.ticker IS NULL THEN a.adj_close END AS adj_close,
        g.ticker IS NOT NULL                             AS adj_gap,
+       CASE WHEN g.ticker IS NULL THEN a.adj_high END  AS adj_high,
+       CASE WHEN g.ticker IS NULL THEN a.adj_low END   AS adj_low,
        a.available_date
 FROM {price_adj_daily} a
 LEFT JOIN (
@@ -1171,6 +1307,9 @@ WHERE a.date <= as_of
     "v_dividend_dps": _DIVIDEND_DPS,
     "v_shares_annual": _SHARES_ANNUAL,
     "v_treasury_annual": _TREASURY_ANNUAL,
+    "v_audit_annual": _AUDIT_ANNUAL,
+    "v_market_index": _MARKET_INDEX,
+    "v_consensus_profit": _CONSENSUS_PROFIT,
 }
 
 
@@ -1250,7 +1389,7 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
     return made
 
 
-__all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
+__all__ = ["AUDIT_NON_CLEAN_CLASSES", "BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
            "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
            "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
            "QUARTER_GAP_MAX_DAYS",

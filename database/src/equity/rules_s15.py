@@ -347,7 +347,12 @@ FIELDS_HOLDER: tuple[FieldProfile, ...] = (
         recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
         requires_confirmation=False, disclosure_basis=_HOLDER_DISCLOSURE,
         evidence="equity 내부 스코프. FACTORS 정본 E01 의 정본 재료(비율 축). 롤링 2년 창은 "
-                 "event.insider_net_buy 와 같다.",
+                 "event.insider_net_buy 와 같다. 한 법인 · 하루 여러 보고가 같은 주식을 함께 "
+                 "보고한 것인지 판정을 마친 뒤 화면에 연다(N-104). 11-27 사본: 변동이 0 이 아니고 "
+                 "(법인, 공개일, 변동 수량, 보유 수량)이 같은데 보고자가 둘 이상인 묶음 777 중 "
+                 "735 는 임원 여러 명이 같은 수량을 각자 받은 것(자사주 상여 등)이라 겹침이 "
+                 "아니고, 같은 주식을 함께 보고했다고 볼 만한 것은 임원이 아닌 주주가 낀 42 묶음"
+                 "(24 법인)이다.",
         coverage_axis="table_rows", scope="internal", row_filter="src = 'elestock'"),
     FieldProfile(
         field_id="event.major_holder_stake", columns=("rate_pct",),
@@ -355,7 +360,12 @@ FIELDS_HOLDER: tuple[FieldProfile, ...] = (
         recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
         requires_confirmation=False, disclosure_basis=_HOLDER_DISCLOSURE,
         evidence="equity 내부 스코프(레지스트리 42 밖). FACTORS 정본 E02 의 재료 — 경영권 분쟁·"
-                 "행동주의·기관 대량 진입의 PIT 이벤트 스트림(DATA_CATALOG CA-10). 롤링 2년.",
+                 "행동주의·기관 대량 진입의 PIT 이벤트 스트림(DATA_CATALOG CA-10). 롤링 2년. "
+                 "한 법인에 보고자가 여럿이고 공동보유 · 매도 · 매수 양쪽이 같은 주식을 함께 "
+                 "보고해(11-27 사본: 보고일마다 보고자별 마지막 지분율 - 같은 날이면 마지막 "
+                 "접수번호 - 의 합이 100% 를 넘는 날 525 / 23,661) "
+                 "보고자 합으로 접으면 두 번 센다 - 접는 규칙이 정해질 때까지 화면에 내지 "
+                 "않는다(N-104).",
         coverage_axis="table_rows", scope="internal", row_filter="src = 'majorstock'"),
 )
 
@@ -412,6 +422,18 @@ FIELDS_OWNERSHIP: tuple[FieldProfile, ...] = (
                  "E04(실질 유통비율)의 분자다(1 − 최대주주 − 자사주비율). n_source_rows > 1 인 "
                  "행은 원장 여러 행이 한 grain 으로 접힌 것이라 건수 집계에 그대로 쓰면 안 된다.",
         coverage_axis="table_rows", scope="internal"),
+    # N-104 - 같은 줄들의 합이 아니라 가장 큰 한 줄. 줄 고르기 · 빈 값 규칙은 카탈로그 뷰
+    # `v_holder_annual` 이 합과 함께 정한다.
+    FieldProfile(
+        field_id="event.largest_holder_max_stake", columns=("trmend_rate_pct",),
+        label="최대주주 쪽 한 명 기준 최대 기말 지분율", unit="%", value_type="ratio",
+        frequency="report", recommended_lag_sessions=1, recommended_lag_days=1,
+        point_in_time=True, requires_confirmation=False,
+        disclosure_basis="정기보고서 접수일(rcept_dt) - 내용일은 결산기준일 stlm_dt",
+        evidence="v_holder_annual.largest_holder_max_stake_pct ← 그날 최근 사업보고서(11011)의 "
+                 "ownership_snapshot.trmend_rate_pct 보통주 줄 가운데 최댓값. 종류를 못 읽는 줄에 "
+                 "지분이 남았거나 같은 해 보고서를 두 번 낸 해는 합과 같이 빈 값이다.",
+        coverage_axis="table_rows", scope="internal"),
 )
 
 
@@ -456,6 +478,20 @@ FIELDS_AUDIT: tuple[FieldProfile, ...] = (
         evidence="equity 내부 스코프(레지스트리 42 밖). adt_opinion_class ∈ {적정, 한정, "
                  "의견거절, 부적정, other} — FACTORS 정본 E08(비적정 감사의견)의 재료이자 "
                  "상장폐지 선행 신호다.",
+        coverage_axis="table_rows", scope="internal"),
+    # N-104 - 화면 어댑터는 범주 필드를 읽지 않아 비적정 여부를 0/1 로 낸다.
+    # 위 범주 선언은 그대로다.
+    FieldProfile(
+        field_id="event.audit_non_clean", columns=("adt_opinion_class",),
+        label="비적정 감사의견(0/1, 최근 사업보고서)", unit="0/1", value_type="count",
+        frequency="report", recommended_lag_sessions=1, recommended_lag_days=1,
+        point_in_time=True, requires_confirmation=False,
+        disclosure_basis="사업보고서 접수일(rcept_dt) - 내용일은 결산기준일 stlm_dt",
+        evidence="v_audit_annual.audit_non_clean ← 그날 최근 사업보고서(11011)의 당기 줄 "
+                 "adt_opinion_class. 하나라도 한정 · 부적정 · 의견거절이면 1, 모두 적정이면 0, "
+                 "비적정 없이 분류를 못 한 값(other · NULL)이 섞이거나 당기 줄을 못 고르거나 "
+                 "그 보고서 공개일까지 같은 해 접수번호가 둘 보였으면 NULL(빈 값 사유 "
+                 "audit_blank_reason).",
         coverage_axis="table_rows", scope="internal"),
 )
 

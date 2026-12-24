@@ -31,15 +31,15 @@ def _connect(events: list[tuple[str, str, date, date]],
                 "effective_date DATE, available_date DATE)")
     con.executemany("INSERT INTO corp_event VALUES (?, ?, ?, ?)", events)
     con.execute("CREATE TEMP TABLE credit_daily (date DATE, ticker VARCHAR, "
-                "whol_loan_rmnd_stcn_shr DECIMAL(10,0), "
+                "whol_loan_rmnd_stcn_shr DECIMAL(10,0), whol_stln_rmnd_stcn_shr DECIMAL(10,0), "
                 "fill_kind STRUCT(kind VARCHAR, evidence VARCHAR), available_date DATE, "
                 "available_basis VARCHAR)")
     rows = []
     for ticker in sorted({e[0] for e in events} | {key[0] for key in cells}):
         for i, d in enumerate(_SESSIONS):
             value, kind = cells.get((ticker, d), (1_000 + i, "measured"))
-            rows.append((d, ticker, value, kind, d))
-    con.executemany("INSERT INTO credit_daily SELECT ?, ?, ?, "
+            rows.append((d, ticker, value, value, kind, d))
+    con.executemany("INSERT INTO credit_daily SELECT ?, ?, ?, ?, "
                     "struct_pack(kind := ?, evidence := 'unit_ok'), ?, 'default'", rows)
     made = views.install_temp_macros(
         con, {"credit_daily": "credit_daily", "corp_event": "corp_event",
@@ -72,6 +72,17 @@ def test_권리락일부터_창_길이만큼_잔고를_가리고_창_밖은_값�
         assert rows[d][:3] == (None, "empty_response", "unit_ok"), d
     for i in (_EX - 1, _EX + _K):
         assert rows[_SESSIONS[i]] == (1_000 + i, "measured", "unit_ok", False), i
+
+
+def test_대주잔고도_융자잔고와_같은_창을_가린다() -> None:
+    """N-104: 무상증자 창의 대주잔고도 주수 기준이 바뀐 값이라 같은 세션을 비운다."""
+    con = _connect([("A", "bonus", _SESSIONS[_EX], _SESSIONS[0])], {})
+    stln = dict(con.execute(
+        "SELECT date, whol_stln_rmnd_stcn_shr FROM v_credit_balance(?) WHERE ticker = 'A'",
+        [_LAST]).fetchall())
+    window = set(_SESSIONS[_EX:_EX + _K])
+    assert [d for d, v in stln.items() if v is None] == sorted(window)
+    assert all(stln[d] == 1_000 + i for i, d in enumerate(_SESSIONS) if d not in window)
 
 
 def test_공시_전_세션은_가리지_않는다() -> None:

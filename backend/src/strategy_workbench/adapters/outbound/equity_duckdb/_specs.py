@@ -37,7 +37,7 @@ DESIGN §4-4·§4-5) 어댑터가 `corp_ticker` 로 전개하며, **한 법인�
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from strategy_workbench.domain.equity.facade.research_data import (
@@ -47,7 +47,7 @@ from strategy_workbench.domain.equity.facade.research_data import (
 
 PRICE_TABLE = "price_daily"
 CALENDAR_TABLE = "trading_calendar"
-# 시장 지수 종가. security 축이 아니라 결과 옆 참고선만 읽는다(GAP-09).
+# 시장 지수 종가. 결과 옆 참고선(GAP-09)과, 종목 격자에 퍼뜨린 시장 지수 필드의 원천(N-104)이다.
 INDEX_TABLE = "index_daily"
 SPAN_TABLE = "security_span"
 UNIVERSE_TABLE = "universe_daily"
@@ -91,6 +91,12 @@ SHARES_ANNUAL_MACRO = "v_shares_annual"
 TREASURY_ANNUAL_MACRO = "v_treasury_annual"
 # 원장이 접지 못한 사건(#369) — 필드 원천이 아니라 백테스트 사건 피드가 읽는다
 UNFOLDED_MACRO = "v_unfolded_event"
+# N-104 - 사업보고서 감사의견 비적정 · 코스피 · 코스닥 지수를 종목 격자에 · 컨센서스 영업이익 ·
+# 순이익을 WISE 로 잇기. 판정 규칙은 원장 뷰가 정하고 어댑터는 열만 고른다.
+AUDIT_TABLE = "audit_opinion"
+AUDIT_ANNUAL_MACRO = "v_audit_annual"
+MARKET_INDEX_MACRO = "v_market_index"
+CONSENSUS_PROFIT_MACRO = "v_consensus_profit"
 
 REQUIRED_TABLES = (CALENDAR_TABLE, SPAN_TABLE, UNIVERSE_TABLE, POLICY_TABLE, PRICE_TABLE)
 
@@ -263,9 +269,33 @@ _WISE_LAG_BASIS = (
 # WISE 판(수집분)이 통째로 빠진 세션에 직전 판을 잇는 한도. 운영 fi 의 추정치 유예 상한
 # (`FI_COVERAGE_GRACE_MAX` 5 거래일, N-47)과 같은 크기 — 그보다 오래 끊기면 값이 아니라 수집 장애다.
 _WISE_SNAPSHOT_CARRY_SESSIONS = 5
+_INDEX_LAG_BASIS = (
+    "index_daily.available_date = date - 지수 종가는 장 마감 확정값이라 그날 쓴다 → "
+    "dataset_profile(S19) 선언과 같은 0 세션"
+)
+_UNIVERSE_LAG_BASIS = (
+    "universe_daily.available_date = date (basis default) - KRX 일별 마스터 · 공시 신호의 게시 "
+    "시각을 모른다 → dataset_profile(S19) 선언과 같은 1 세션"
+)
+
 # WISE 컨센서스 매트릭스(c1050001 T4)의 계정 코드와 비교 시점(lookback)
 _WISE_MATRIX_ACCOUNTS = {"op": "121500", "ni": "122710"}
 _WISE_MATRIX_LOOKBACKS = ("current", "1w", "1m", "3m")
+# 같은 매트릭스의 나머지 계정(N-104) - 지표 → (계정 코드, 이름, 단위, 값 타입, 단위 문구).
+# 올해 결산 추정(`wise_annual_fy0`)은 영업이익 · 순이익만 읽으므로 위 표와 나눠 둔다.
+_WISE_MATRIX_MORE: dict[str, tuple[str, str, str, FieldValueType, str]] = {
+    "revenue": ("121000", "매출액", "억원", FieldValueType.AMOUNT, "억원"),
+    "eps": ("312000", "EPS", "KRW", FieldValueType.AMOUNT, "원"),
+    "bps": ("314000", "BPS", "KRW", FieldValueType.AMOUNT, "원"),
+    "roe": ("211500", "ROE", "pct", FieldValueType.RATIO, "퍼센트"),
+    "per": ("382000", "PER", "배", FieldValueType.RATIO, "배"),
+    "pbr": ("382400", "PBR", "배", FieldValueType.RATIO, "배"),
+    "recommendation": ("610100", "투자의견 점수", "score", FieldValueType.RATIO, "점, 실측 2 ~ 5"),
+}
+_WISE_MATRIX_CODES = {
+    **_WISE_MATRIX_ACCOUNTS,
+    **{metric: row[0] for metric, row in _WISE_MATRIX_MORE.items()},
+}
 # WISE cF4002 연간 비율(PER·PBR·현금배당수익률)의 계정 코드
 _WISE_RATIO_ACCOUNTS = {"per": "382100", "pbr": "382500", "dividend_yield": "431800"}
 
@@ -292,7 +322,7 @@ def _wise_matrix_source(metric: str, lookback: str) -> SourceSpec:
         content_expr="coalesce(base_date, fetched_date)",
         reduce=Reduce.NONE,
         row_filter=(
-            f"acc_cd = '{_WISE_MATRIX_ACCOUNTS[metric]}' AND lookback = '{lookback}' "
+            f"acc_cd = '{_WISE_MATRIX_CODES[metric]}' AND lookback = '{lookback}' "
             "AND fy_rank = 1"
         ),
         # fy_rank = 1 은 수집분당 한 행이다 — 같은 지식 세션이면 늦게 받은 수집분
@@ -335,7 +365,7 @@ def _wise_ratio_source(name: str) -> SourceSpec:
     )
 
 
-SOURCE_SPECS: tuple[SourceSpec, ...] = (
+_BASE_SOURCES: tuple[SourceSpec, ...] = (
     SourceSpec(
         name="price",
         dataset_id=PRICE_TABLE,
@@ -706,6 +736,122 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         carry_sessions=_WISE_SNAPSHOT_CARRY_SESSIONS,
     ),
     *(_wise_ratio_source(name) for name in _WISE_RATIO_ACCOUNTS),
+    *(
+        _wise_matrix_source(metric, lookback)
+        for metric in _WISE_MATRIX_MORE
+        for lookback in _WISE_MATRIX_LOOKBACKS
+    ),
+    # ── N-104 ─────────────────────────────────────────────────────────────────
+    SourceSpec(
+        name="market_index",
+        dataset_id=INDEX_TABLE,
+        # 지수 행을 그날 종목 격자에 붙이고 자기 시장 수익률을 고르는 일은 원장 뷰가 한다.
+        relation=MARKET_INDEX_MACRO,
+        is_macro=True,
+        mode=SourceMode.GRID,
+        axis=SourceAxis.TICKER,
+        key_column="ticker",
+        available_expr="available_date",
+        content_expr="date",
+        reduce=Reduce.NONE,
+        row_filter=None,
+        pick_order=None,
+        lag_sessions=0,
+        lag_basis=_INDEX_LAG_BASIS,
+        requires=(INDEX_TABLE, UNIVERSE_TABLE, MARKET_INDEX_MACRO),
+        frequency=FieldFrequency.DAILY,
+    ),
+    SourceSpec(
+        name="universe",
+        dataset_id=UNIVERSE_TABLE,
+        relation=UNIVERSE_TABLE,
+        is_macro=False,
+        mode=SourceMode.GRID,
+        axis=SourceAxis.TICKER,
+        key_column="ticker",
+        available_expr="available_date",
+        content_expr="date",
+        reduce=Reduce.NONE,
+        row_filter=None,
+        pick_order=None,
+        lag_sessions=1,
+        lag_basis=_UNIVERSE_LAG_BASIS,
+        requires=(UNIVERSE_TABLE,),
+        frequency=FieldFrequency.DAILY,
+    ),
+    SourceSpec(
+        name="audit_annual",
+        dataset_id=AUDIT_TABLE,
+        relation=AUDIT_ANNUAL_MACRO,
+        is_macro=True,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.CORP,
+        key_column="corp_code",
+        available_expr="available_date",
+        content_expr="coalesce(stlm_dt, available_date)",
+        reduce=Reduce.PICK,
+        row_filter=None,
+        pick_order="bsns_year DESC",
+        lag_sessions=1,
+        lag_basis=_DART_LAG_BASIS,
+        requires=(AUDIT_TABLE, CORP_TICKER_TABLE, AUDIT_ANNUAL_MACRO),
+        frequency=FieldFrequency.ANNUAL,
+    ),
+    SourceSpec(
+        name="disclosure_delay",
+        dataset_id=DISCLOSURE_TABLE,
+        relation=DISCLOSURE_TABLE,
+        is_macro=False,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.CORP,
+        key_column="corp_code",
+        available_expr="available_date",
+        content_expr="rcept_dt",
+        reduce=Reduce.PICK,
+        # 원본 보고서만 - 정정은 과거 보고서의 지연을 바꾸지 않는다(원장 선언 그대로).
+        row_filter="NOT is_correction",
+        # 같은 날 원본이 둘이면(드물다) 더 늦은 쪽을 보수적으로 고른다.
+        pick_order="delay_days DESC NULLS LAST, rcept_no DESC",
+        lag_sessions=1,
+        lag_basis=_DART_LAG_BASIS,
+        requires=(DISCLOSURE_TABLE, CORP_TICKER_TABLE),
+        frequency=FieldFrequency.QUARTERLY,
+    ),
+    *(
+        SourceSpec(
+            name=f"consensus_profit_{metric}",
+            dataset_id=CONSENSUS_TABLE,
+            # v3 미러가 멈춘 뒤 달을 WISE 매트릭스로 이은 뷰다. FY1 고르기는 v_consensus 와 같다.
+            relation=CONSENSUS_PROFIT_MACRO,
+            is_macro=True,
+            mode=SourceMode.LATEST,
+            axis=SourceAxis.TICKER,
+            key_column="ticker",
+            available_expr="available_date",
+            content_expr="obs_date",
+            reduce=Reduce.PICK,
+            row_filter=f"metric = '{metric}' AND target_period >= strftime(obs_month, '%Y%m')",
+            pick_order="target_period ASC, obs_month DESC",
+            lag_sessions=1,
+            lag_basis=_CONSENSUS_LAG_BASIS,
+            requires=(CONSENSUS_TABLE, CONSENSUS_MATRIX_TABLE, CONSENSUS_PROFIT_MACRO),
+            frequency=FieldFrequency.MONTHLY,
+        )
+        for metric in ("op", "ni")
+    ),
+)
+
+# 같은 원장 뷰에서 새 열 하나만 읽는 원천(N-104). 옛 카탈로그에 새 열이 없으면 그 원천만 빠져야
+# 하므로 기존 원천에 필드를 더하지 않고 이름만 다른 원천을 둔다 - 원천 이름 → 같은 설정을 빌릴 원천.
+# 가림 표시를 둔 원천의 뷰에는 두지 않는다 - 평가기가 가린 칸 경계를 필드마다 따로 이어, 같은 행을
+# 가리는 두 필드를 시점을 달리해 섞으면 층 이동을 건너도 결측이 되지 않는다(#349 리뷰 P3-3).
+_SIBLING_SOURCES = {
+    "holder_annual_max": "holder_annual",
+}
+_BASE_BY_NAME = {spec.name: spec for spec in _BASE_SOURCES}
+SOURCE_SPECS: tuple[SourceSpec, ...] = (
+    *_BASE_SOURCES,
+    *(replace(_BASE_BY_NAME[base], name=name) for name, base in _SIBLING_SOURCES.items()),
 )
 
 # ── 필드 ──────────────────────────────────────────────────────────────────────
@@ -749,32 +895,49 @@ _WISE_DISCLOSURE = (
 )
 _WISE_METRIC_NAMES = {"op": "영업이익", "ni": "순이익"}
 _WISE_LOOKBACK_NAMES = {"1w": "1주 전", "1m": "1개월 전", "3m": "3개월 전"}
+# 비교 시점 0 을 빈 값으로 읽는 계정. 이미 연 영업이익 · 순이익의 같은 0 은 기존 값을 바꾸므로
+# 따로 정한다(N-104 리뷰).
+_WISE_ZERO_IS_BLANK = frozenset({"revenue"})
 
 
 def _wise_matrix_field(metric: str, lookback: str) -> FieldSpec:
-    name = _WISE_METRIC_NAMES[metric]
+    if metric in _WISE_MATRIX_MORE:
+        _, name, unit, value_type, unit_text = _WISE_MATRIX_MORE[metric]
+    else:
+        name, unit, value_type, unit_text = (
+            _WISE_METRIC_NAMES[metric], "억원", FieldValueType.AMOUNT, "억원"
+        )
+    expr, zero_note, zero_evidence = "value", "", ""
     if lookback == "current":
         field_id, when, extra = f"wise.consensus_{metric}", "", ""
     else:
         when = _WISE_LOOKBACK_NAMES[lookback]
         field_id = f"wise.consensus_{metric}_{lookback}_ago"
         extra = f"WISE 가 그날 함께 준 {when} 시점 값이고 우리 이력을 늦춰 만든 값이 아닙니다. "
+        if metric in _WISE_ZERO_IS_BLANK:
+            # WISE 는 그 비교 시점에 컨센서스가 없으면 0 을 준다 - 매출 컨센서스가 0 일 수는 없다.
+            # 행은 두고 값만 비워, 같은 판이 서는 세션에 앞 판 값을 잇지 않는다(N-104 리뷰).
+            expr = "NULLIF(value, 0)"
+            zero_note = f"{when} 시점에 컨센서스가 없던 종목은 0 이 아니라 빈 값입니다. "
+            zero_evidence = ", 0 → NULL(그 시점 컨센서스 없음)"
     return FieldSpec(
         field_id=field_id,
         source=f"wise_matrix_{metric}_{lookback}",
-        expr="value",
-        label=f"WISE 컨센서스 {name}{f'({when})' if when else ''}(가장 가까운 결산기, 억원)",
-        unit="억원",
-        value_type=FieldValueType.AMOUNT,
+        expr=expr,
+        label=f"WISE 컨센서스 {name}{f'({when})' if when else ''}(가장 가까운 결산기, {unit_text})",
+        unit=unit,
+        value_type=value_type,
         description=(
-            f"그날 수집 달 이후로 끝나는 가장 가까운 결산기의 {name} 컨센서스(억원)입니다. "
+            f"그날 수집 달 이후로 끝나는 가장 가까운 결산기의 {name} 컨센서스({unit_text})입니다. "
             + extra
+            + zero_note
             + _WISE_SINCE
         ),
         disclosure_basis=_WISE_DISCLOSURE,
         evidence=(
-            f"consensus_matrix.value (acc_cd='{_WISE_MATRIX_ACCOUNTS[metric]}', "
+            f"consensus_matrix.value (acc_cd='{_WISE_MATRIX_CODES[metric]}', "
             f"lookback='{lookback}', fy_rank = 1 — 수집 달 이후 가장 가까운 기, c1050001 T4)"
+            + zero_evidence
         ),
     )
 
@@ -799,6 +962,227 @@ def _wise_ratio_field(name: str, label: str, unit: str, meaning: str) -> FieldSp
         # 컨센서스가 아니라 확정 실적 기준 비율이다
         group="재무",
     )
+
+
+# ── N-104 - 원장에 있던 값을 여는 필드 ────────────────────────────────────────
+# 투자자 세부 주체(flow_daily) - 필드 이름 끝말, 원장 열, 화면 이름, KIS 대응 없음.
+# KIS 행에는 기타금융 · 국가 · 지자체 · 기타외국인 열이 없다(원장 S08 KIS 대응표).
+_FLOW_DETAIL: tuple[tuple[str, str, str, bool], ...] = (
+    ("financial_investment", "fnnc_invt_krw", "금융투자", False),
+    ("investment_trust", "invtrt_krw", "투신", False),
+    ("insurance", "insrnc_krw", "보험", False),
+    ("other_financial", "etc_fnnc_krw", "기타금융", True),
+    ("bank", "bank_krw", "은행", False),
+    ("government", "natn_krw", "국가 · 지자체", True),
+    ("other_corporation", "etc_corp_krw", "기타법인", False),
+    ("other_foreign", "natfor_krw", "기타외국인", True),
+)
+_FLOW_KIS_BLANK = "키움 원천이 없는 날 다른 원천으로 채운 행에는 이 주체가 없어 빈 값입니다. "
+_FLOW_DISCLOSURE = "원장 날짜(공표 시각 미제공, basis default)"
+
+_INDEX_DISCLOSURE = "지수 종가 확정 시점(장 마감)"
+_UNIVERSE_DISCLOSURE = "KRX 일별 마스터 · 공시 신호(게시 시각 미측정)"
+
+
+def _universe_field(
+    field_id: str, expr: str, label: str, unit: str, description: str, evidence: str
+) -> FieldSpec:
+    return FieldSpec(
+        field_id=field_id,
+        source="universe",
+        expr=expr,
+        label=label,
+        unit=unit,
+        value_type=FieldValueType.COUNT,
+        description=description,
+        disclosure_basis=_UNIVERSE_DISCLOSURE,
+        evidence=evidence,
+    )
+
+
+_N104_FIELDS: tuple[FieldSpec, ...] = (
+    FieldSpec(
+        field_id="benchmark.own_market_return",
+        source="market_index",
+        expr="own_market_return",
+        label="자기 시장 지수 일간 수익률",
+        unit="ratio",
+        value_type=FieldValueType.RATIO,
+        description=(
+            "그날 이 종목이 속한 시장(코스피 · 코스닥) 지수의 전일 대비 수익률입니다(0.01 은 1%). "
+            "지수 안에서 먼저 재므로 시장을 옮긴 날에도 끊기지 않습니다. 시장 구분이 없는 ETF, "
+            "지수 값이 빠진 날과 그다음 날은 빈 값입니다."
+        ),
+        disclosure_basis=_INDEX_DISCLOSURE,
+        evidence=(
+            "equity.duckdb v_market_index(as_of).own_market_return ← index_daily.close_idx"
+            "(코스피 · 코스닥)를 그 지수의 직전 행 종가로 나눈 값 − 1, 그날 universe_daily.market "
+            "으로 고른다"
+        ),
+    ),
+    *(
+        FieldSpec(
+            field_id=f"benchmark.{key}_close",
+            source="market_index",
+            expr=f"{key}_close",
+            label=f"{name} 지수 종가",
+            unit="pt",
+            value_type=FieldValueType.PRICE,
+            description=(
+                f"{name} 지수 종가(포인트)입니다. 그날 모든 종목에 같은 값이 붙어 시장 국면 조건에 "
+                "씁니다. 지수 값이 빠진 날은 빈 값입니다."
+            ),
+            disclosure_basis=_INDEX_DISCLOSURE,
+            evidence=(
+                f"equity.duckdb v_market_index(as_of).{key}_close ← index_daily.close_idx"
+                f"(index_name='{name}')를 그날 universe_daily 행마다 붙인 값"
+            ),
+        )
+        for key, name in (("kospi", "코스피"), ("kosdaq", "코스닥"))
+    ),
+    _universe_field(
+        "universe.listing_age_days",
+        "listing_age_days",
+        "상장 경과일",
+        "days",
+        "상장일부터 그날까지의 달력일 수입니다. 재상장한 종목은 새 상장일부터 다시 셉니다. 상장 "
+        "마스터에 상장일이 없는 종목은 원장에 처음 나온 날부터 세어 실제보다 작을 수 있습니다. 갓 "
+        "상장한 종목을 거를 때 씁니다.",
+        "universe_daily.listing_age_days = date − 상장일(KRX 상장 마스터)",
+    ),
+    _universe_field(
+        "universe.is_kospi",
+        "CASE market WHEN 'KOSPI' THEN 1 WHEN 'KOSDAQ' THEN 0 END",
+        "코스피 소속(0/1)",
+        "flag",
+        "그날 코스피 소속이면 1, 코스닥이면 0 입니다. 코스닥에서 코스피로 옮긴 날의 행부터 "
+        "1 이고(랙 1 이라 다음 세션부터 보입니다), 시장 구분이 없는 ETF 는 빈 값입니다.",
+        "universe_daily.market = 'KOSPI' → 1, 'KOSDAQ' → 0, NULL(ETF) → NULL",
+    ),
+    _universe_field(
+        "universe.is_admin",
+        "CASE WHEN admin_state_basis IN ('measured', 'convention') "
+        "THEN CAST(admin_state AS INTEGER) END",
+        "관리종목(0/1)",
+        "flag",
+        "그날 관리종목이면 1, 아니면 0 입니다. 잰 값만 냅니다 - 코스닥은 2011-05-02 부터 소속부로, "
+        "코스피는 2026-09-01 부터 종목 마스터로 잰 값이 있고 그 전 코스피는 빈 값입니다. 2026-09 "
+        "전 코스닥은 투자주의환기종목도 1 입니다. ETF 는 2026-09 전에는 0 이고 그 뒤는 종목 "
+        "마스터로 잰 값입니다.",
+        "universe_daily.admin_state 를 admin_state_basis 가 measured(KOSDAQ 소속부 · 종목 마스터 "
+        "is_admin_issue) · convention(ETF 거짓)인 행에서만 참 → 1, 거짓 → 0. "
+        "derived_kospi_window · unknown 은 NULL",
+    ),
+    _universe_field(
+        "universe.has_delist_signal",
+        "CAST(signal_delist AS INTEGER)",
+        "상장폐지 신호(0/1)",
+        "flag",
+        "그날 제목에 상장폐지가 든 공시가 접수됐으면 1, 아니면 0 입니다. 공시가 난 거래일에만 "
+        "켜지는 신호이고 상태가 아닙니다. 해외 증권시장 상장폐지 결정 같은 공시도 잡습니다.",
+        "universe_daily.signal_delist ← stg_disclosure.report_nm LIKE '%상장폐지%' 를 접수일 이후 "
+        "첫 세션에 둔 값",
+    ),
+    *(
+        FieldSpec(
+            field_id=f"flow.{key}_net_buy",
+            source="flow",
+            expr=column,
+            label=f"{name} 순매수(대금)",
+            unit="KRW",
+            value_type=FieldValueType.AMOUNT,
+            description=(
+                f"투자자 구분 가운데 {name}의 순매수 대금(원)입니다. "
+                + (_FLOW_KIS_BLANK if kis_blank else "")
+                + _BLANK_NOT_ZERO
+            ),
+            disclosure_basis=_FLOW_DISCLOSURE,
+            evidence=(
+                f"flow_daily.{column} ← 키움 ka10060"
+                + (" (KIS 행은 무대응 NULL)" if kis_blank else " ∪ KIS 투자자별 매매")
+                + ", 같은 셀에 둘 다 있으면 키움"
+            ),
+        )
+        for key, column, name, kis_blank in _FLOW_DETAIL
+    ),
+    FieldSpec(
+        field_id="event.largest_holder_max_stake",
+        source="holder_annual_max",
+        expr="largest_holder_max_stake_pct",
+        label="최대주주 쪽 한 명 최대 지분율(최근 사업보고서, %)",
+        unit="pct",
+        value_type=FieldValueType.RATIO,
+        description=(
+            "최근 사업보고서의 최대주주 · 특수관계인 줄 가운데 가장 큰 한 명의 보통주 기말 "
+            "지분율(퍼센트)입니다. 빈 값 규칙은 지분율 합과 같습니다. " + _REPORT_LATEST
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence=(
+            "v_holder_annual.largest_holder_max_stake_pct ← ownership_snapshot.trmend_rate_pct "
+            "보통주 줄의 max, reprt_code='11011', 빈 값 사유는 stake_blank_reason"
+        ),
+    ),
+    FieldSpec(
+        field_id="event.audit_non_clean",
+        source="audit_annual",
+        expr="audit_non_clean",
+        label="감사의견 비적정(최근 사업보고서, 0/1)",
+        unit="flag",
+        value_type=FieldValueType.COUNT,
+        description=(
+            "최근 사업보고서의 당기 감사의견이 한정 · 부적정 · 의견거절이면 1, 적정이면 0 입니다. "
+            "비적정 의견 없이 분류할 수 없는 의견이 섞였거나, 그 보고서가 공개될 때까지 "
+            "같은 해 보고서가 둘 보였으면 빈 값입니다. " + _REPORT_LATEST
+        ),
+        disclosure_basis=_REPORT_DISCLOSURE,
+        evidence=(
+            "v_audit_annual.audit_non_clean ← audit_opinion.adt_opinion_class 당기 줄"
+            "(bsns_year_label), reprt_code='11011', 빈 값 사유는 audit_blank_reason"
+        ),
+    ),
+    FieldSpec(
+        field_id="event.disclosure_delay_days",
+        source="disclosure_delay",
+        expr="delay_days",
+        label="정기보고서 제출 지연일(최근 원본)",
+        unit="days",
+        value_type=FieldValueType.COUNT,
+        description=(
+            "그날까지 공개된 정기보고서 원본 가운데 가장 늦게 공개된 것(같은 날 여럿이면 차이가 "
+            "큰 것)의 법정 기한 대비 제출일 차이(일)입니다. 기한은 휴장일 보정이 없어, 기한이 "
+            "휴장일이면 다음 거래일 제출도 양수(대부분 +1 ~ +3)로 보입니다. 음수는 기한 전 "
+            "제출이고 정정 보고서는 보지 않습니다."
+        ),
+        disclosure_basis="DART 정기보고서 접수일(rcept_dt)",
+        evidence=(
+            "disclosure_version.delay_days = rcept_dt − legal_deadline(사업 90일 · 반기 / 분기 "
+            "45일), NOT is_correction, 법인→티커는 corp_ticker"
+        ),
+    ),
+    *(
+        FieldSpec(
+            field_id=f"consensus.forward_{metric}",
+            source=f"consensus_profit_{metric}",
+            expr="est_mean",
+            label=f"선행 {name}(FY1 컨센서스 평균)",
+            unit="억원",
+            value_type=FieldValueType.AMOUNT,
+            description=(
+                f"가장 가까운 다음 회계연도(FY1)의 {name} 컨센서스 평균(억원)입니다. "
+                "2026년 4월부터 값이 있고, 9월부터는 WISE 값으로 잇습니다. 원천이 바뀐 9월에는 "
+                "값이 평소보다 크게 움직일 수 있습니다."
+            ),
+            disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
+            evidence=(
+                f"equity.duckdb v_consensus_profit(as_of) ← consensus_daily(metric='{metric}') ∪ "
+                f"consensus_matrix(acc_cd='{_WISE_MATRIX_ACCOUNTS[metric]}', lookback='current', "
+                "fy_rank = 1), 같은 달은 먼저 알 수 있던 한 행(그 행이 빈 값이면 "
+                "첫 값 있는 행도)"
+            ),
+        )
+        for metric, name in (("op", "영업이익"), ("ni", "순이익"))
+    ),
+)
 
 
 FIELD_SPECS: tuple[FieldSpec, ...] = (
@@ -831,7 +1215,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         disclosure_basis="정규장 종가 확정 시점",
         evidence="price_daily.open ← stg_price_daily ∪ stg_etf_price_daily (원주가 무수정)",
     ),
-    # 고가 · 저가는 원주가다. 분할 반영 고가 · 저가는 원장 선언(S23)이 아직 없다.
+    # 고가 · 저가는 원주가다. 분할 반영 고가 · 저가는 원장 뷰(`v_adj_close`)에 있으나, 수정
+    # 종가와 같은 행을 가리는 원천이라 평가기를 원천 단위로 바꾸기 전에는 열지 않는다
+    # (N-104, #349 리뷰 P3-3).
     FieldSpec(
         field_id="price.high",
         source="price",
@@ -1551,6 +1937,10 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         "pct",
         "현금배당수익률(퍼센트)",
     ),
+    *(_wise_matrix_field(metric, lookback)
+      for metric in _WISE_MATRIX_MORE
+      for lookback in _WISE_MATRIX_LOOKBACKS),
+    *_N104_FIELDS,
 )
 
 # 아래 필드의 사용자 대면 사유 문장 — compile 진단과 질의 거절이 싣는다(#316). 원장
@@ -1637,6 +2027,15 @@ def _reject_unread_declarations(
     ]
     if unread:
         raise ValueError(f"masked_expr needs exactly one field — sources={unread}")
+    # 같은 뷰를 읽는 원천을 이름만 달리해 더 두면 필드 하나 규칙을 우회한다(N-104 리뷰).
+    unread = [
+        spec.name
+        for spec in source_specs
+        if spec.masked_expr is not None
+        and len({other.name for other in source_specs if other.relation == spec.relation}) != 1
+    ]
+    if unread:
+        raise ValueError(f"masked_expr needs its own relation — sources={unread}")
     unread = [spec.name for spec in source_specs if spec.omitted_is_zero and spec.kind_expr is None]
     if unread:
         raise ValueError(f"omitted_is_zero needs a kind_expr — sources={unread}")

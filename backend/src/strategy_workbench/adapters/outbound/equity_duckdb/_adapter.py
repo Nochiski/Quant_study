@@ -87,6 +87,7 @@ from strategy_workbench.application.backtest_run.facade.ports import (
     BacktestDataset,
     BacktestDataUnavailableError,
     CorporateActionRecord,
+    DelistingRecord,
     InvalidBarRecord,
     MarketBarRecord,
     MarketIndexCloses,
@@ -334,6 +335,8 @@ class _Span:
     span_seq: int
     first_date: date
     last_date: date
+    # 구간이 끝난 까닭(`security_span.end_reason`). 자료 끝까지 이어지는 구간은 None 이다.
+    end_reason: str | None
 
 
 @dataclass(frozen=True)
@@ -1779,8 +1782,8 @@ class EquityDuckdbAdapter:
             records.sort(key=lambda bar: (bar.session, bar.security_id))
         actions.sort(key=lambda action: (action.session, action.security_id, action.detail))
         # 창 안 마지막 bar 뒤에 오는 사건(정지 중 감자·병합 뒤 상폐)은 엔진이 정산할 세션이 없어
-        # run 전체를 죽인다(`CorporateActionWithoutBar`, engine/loop.py). 그 포지션은 이미 마지막
-        # 체결가에 동결된 상태이므로 사건을 빼고 경고로 남긴다.
+        # run 전체를 죽인다(`CorporateActionWithoutBar`, engine/loop.py). 그래서 사건을 빼고 경고로
+        # 남긴다.
         last_bar: dict[str, date] = {}
         for bar in bars:  # session 오름차순이라 마지막 대입이 마지막 bar
             last_bar[bar.security_id] = bar.session
@@ -1800,6 +1803,13 @@ class EquityDuckdbAdapter:
             )
             for security_id, key in parsed.items()
             if spans[key].first_date <= query.end and spans[key].last_date >= query.start
+        )
+        # 관측이 비어 끝난 구간(`coverage_gap`·`data_gap`)은 폐지가 아니라 싣지 않는다.
+        delistings = tuple(
+            DelistingRecord(security_id, spans[key].last_date)
+            for security_id, key in sorted(parsed.items())
+            if spans[key].end_reason == "delisted"
+            and query.start <= spans[key].last_date < query.end
         )
         warnings: list[DataWarning] = []
         if n_reference:
@@ -1840,7 +1850,7 @@ class EquityDuckdbAdapter:
                     code="equity.corporate_action_without_bar_dropped",
                     message=(
                         "창 안에서 사건 세션이나 그 뒤에 거래된 bar가 없는 기업 행동을 뺐다"
-                        "(포지션은 마지막 체결가에 동결된다) — "
+                        "(그 사건은 보유 수량에 반영되지 않는다) — "
                         f"dropped={len(unsettleable)} "
                         + ", ".join(
                             f"{a.security_id}@{a.session}:{a.action_type}"
@@ -1858,6 +1868,7 @@ class EquityDuckdbAdapter:
             bars=tuple(bars),
             memberships=memberships,
             corporate_actions=tuple(actions),
+            delistings=delistings,
             benchmark_security_id=query.benchmark_security_id,
             warnings=tuple(warnings),
             invalid_bars=tuple(invalid_bars),
@@ -1946,7 +1957,8 @@ class EquityDuckdbAdapter:
         con = _open(None)
         try:
             rows = con.execute(
-                f"SELECT ticker, span_seq, first_date, last_date FROM {self._source(SPAN_TABLE)} "
+                "SELECT ticker, span_seq, first_date, last_date, end_reason "
+                f"FROM {self._source(SPAN_TABLE)} "
                 f"WHERE ticker IN (SELECT {_KEYS_SQL}) ORDER BY ticker, span_seq",
                 [_keys_param(tickers)],
             ).fetchall()
@@ -1958,8 +1970,9 @@ class EquityDuckdbAdapter:
                 _as_int(span_seq, "span_seq"),
                 _as_date(first, "first_date"),
                 _as_date(last, "last_date"),
+                None if end_reason is None else str(end_reason),
             )
-            for ticker, span_seq, first, last in rows
+            for ticker, span_seq, first, last, end_reason in rows
         )
 
     @staticmethod

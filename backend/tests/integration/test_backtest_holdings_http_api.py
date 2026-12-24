@@ -61,7 +61,8 @@ def test_holdings_views_agree_with_the_engine_ledger_and_carry_names(client: Tes
         assert len(holdings["holdings"]) == trade_session["holding_count"]
         assert len(holdings["closed"]) == trade_session["closed_count"]
         totals = holdings["totals"]
-        assert totals["buy_count"] + totals["sell_count"] == trade_session["fill_count"]
+        counted = totals["buy_count"] + totals["sell_count"] + totals["settled_count"]
+        assert counted == trade_session["fill_count"]
 
     first = data["securities"][0]
     trades = client.get(

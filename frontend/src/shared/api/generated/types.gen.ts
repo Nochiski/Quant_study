@@ -2336,6 +2336,10 @@ export type ClosedHolding = {
    */
   realized_pnl: number | null;
   security: SecurityLabel;
+  /**
+   * Settled Amount
+   */
+  settled_amount: number | null;
 };
 
 /**
@@ -4952,7 +4956,7 @@ export type HttpValidationError = {
  * 한 세션에서 한 종목의 보유가 어떻게 바뀌었나.
  */
 export type HoldingChange =
-  "opened" | "added" | "reduced" | "held" | "sold" | "removed";
+  "opened" | "added" | "reduced" | "held" | "sold" | "delisted" | "removed";
 
 /**
  * HoldingPeriod
@@ -6724,6 +6728,10 @@ export type RawFill = {
    */
   cap_volume?: number | null;
   /**
+   * Delisting
+   */
+  delisting?: boolean;
+  /**
    * Fee
    */
   fee: number;
@@ -8128,6 +8136,10 @@ export type SectorParentBody = {
  */
 export type SecurityFillRow = {
   /**
+   * Delisting
+   */
+  delisting: boolean;
+  /**
    * Fee
    */
   fee: number;
@@ -8454,6 +8466,14 @@ export type SessionTradeTotals = {
    * Sell Notional
    */
   sell_notional: number;
+  /**
+   * Settled Count
+   */
+  settled_count: number;
+  /**
+   * Settled Notional
+   */
+  settled_notional: number;
   /**
    * Taxes
    */

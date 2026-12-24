@@ -9,6 +9,7 @@ import pytest
 
 from strategy_workbench.application.backtest_run.facade.ports import (
     CorporateActionRecord,
+    DelistingRecord,
     UniverseMembershipRecord,
 )
 from strategy_workbench.domain.backtest.facade.runs import ExecutionCore
@@ -78,10 +79,10 @@ def test_split_during_boundary_halt_settles_once_at_actual_resumption(
 
 
 @pytest.mark.parametrize("core", CORES)
-def test_listing_end_across_boundary_retains_unrecovered_asset_without_cash(
+def test_listing_end_across_boundary_settles_once_and_funds_the_next_target(
     core: ExecutionCore,
 ) -> None:
-    """01-10 이후 B가 목표여도 상장 종료 A의 회수금을 만들지 않는 한계를 드러낸다."""
+    """01-09 에 상장이 끝난 A 는 01-10 에 정산되고, 01-11 에 그 현금으로 B 를 산다(N-108)."""
     observations = account_observations(
         SESSIONS,
         tuple(((A, 2.0), (B, 1.0)) if index < 3 else ((A, 1.0), (B, 2.0)) for index in range(7)),
@@ -104,6 +105,7 @@ def test_listing_end_across_boundary_retains_unrecovered_asset_without_cash(
             UniverseMembershipRecord(A, SESSIONS[0], SESSIONS[2]),
             UniverseMembershipRecord(B, SESSIONS[0], SESSIONS[-1]),
         ),
+        delistings=(DelistingRecord(A, SESSIONS[2]),),
         benchmark_security_id=A,
     )
     run = run_account_scenario(scenario, core)
@@ -115,23 +117,19 @@ def test_listing_end_across_boundary_retains_unrecovered_asset_without_cash(
     artifacts = run.result.artifacts
     assert [snapshot.session for snapshot in artifacts.snapshots] == list(SESSIONS)
     assert [
-        (fill.session, fill.security_id, fill.side, fill.quantity) for fill in artifacts.fills
+        (fill.session, fill.security_id, fill.side, fill.quantity, fill.delisting)
+        for fill in artifacts.fills
     ] == [
-        (SESSIONS[2], A, "buy", "10"),
+        (SESSIONS[2], A, "buy", "10", False),
+        (SESSIONS[3], A, "sell", "10", True),
+        (SESSIONS[4], B, "buy", "10", False),
     ]
-    # 초기 현금은 매수로 전부 소진되며 잔존 1000원은 현금화된 회수금이 아니다.
-    assert [snapshot.cash for snapshot in artifacts.snapshots] == [1000, 1000, 0, 0, 0, 0, 0]
+    assert [snapshot.cash for snapshot in artifacts.snapshots] == [1000, 1000, 0, 1000, 0, 0, 0]
     assert [snapshot.equity for snapshot in artifacts.snapshots] == [1000] * 7
-    assert [
-        (
-            position.session,
-            position.security_id,
-            position.quantity,
-            position.market_price,
-            position.market_value,
-        )
-        for position in artifacts.positions
-    ] == [(session, A, "10", 100, 1000) for session in SESSIONS[2:]]
+    assert [(position.session, position.security_id) for position in artifacts.positions] == [
+        (SESSIONS[2], A),
+        *((session, B) for session in SESSIONS[4:]),
+    ]
     assert artifacts.costs == ()
     assert "benchmark.delisted_sessions_frozen" in {
         warning.code for warning in run.result.manifest.warnings

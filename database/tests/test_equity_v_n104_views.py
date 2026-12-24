@@ -221,3 +221,11 @@ def test_한_지식_세션에_WISE_수집분이_둘이면_늦게_받은_쪽이_�
     want = [("T", _SEP, "202612", "op", "wise_matrix", 21.0)]
     assert _profit([], [early, late], fetched={0: saturday, 1: monday}) == want
     assert _profit([], [late, early], fetched={0: monday, 1: saturday}) == want
+
+
+def test_그_달_WISE_값이_모두_비면_옛_달_값을_잇지_않고_빈_값이_남는다() -> None:
+    daily = [("T", _AUG, "202612", "op", date(2026, 8, 20), 10.0, date(2026, 8, 21))]
+    matrix = [("T", "202612", "121500", "current", 1, date(2026, 9, 2), None, date(2026, 9, 2)),
+              ("T", "202612", "121500", "current", 1, date(2026, 9, 9), None, date(2026, 9, 9))]
+    assert _profit(daily, matrix) == [("T", _AUG, "202612", "op", "v3", 10.0),
+                                      ("T", _SEP, "202612", "op", "wise_matrix", None)]

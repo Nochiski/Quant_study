@@ -732,8 +732,10 @@ QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
 # 그 줄. 당기 줄 가운데 하나라도 한정 · 부적정 · 의견거절이면 1, 모두 적정이면 0, 그 밖(분류를 못 한 값 ·
 # 당기 줄을 못 고른 보고서)은 빈 값이다. 보고서마다 행을 내고 옛 연도 보고서는 `_ANNUAL_FRONTIER` 로
 # 버린다 - 빈 값인 보고서도 행이 있어 앞 해 값으로 돌아가지 않는다. 표 grain 에 접수번호가 없어 같은
-# 사업연도 두 보고서의 같은 기수 줄은 한쪽만 남으므로, 사업연도에 접수번호가 둘 이상이면 빈 값이다
-# (`v_holder_annual` 규칙 2 와 같다).
+# 사업연도 두 보고서의 같은 기수 줄은 한쪽만 남을 수 있으므로, 그 보고서 공개일까지 같은 사업연도에
+# 접수번호가 둘 이상 보였으면 빈 값이다. `v_holder_annual` 규칙 2 와 달리 뒤에 올 보고서는 세지 않는다 -
+# 첫 보고서는 두 번째가 공개되기 전까지 자기 값을 낸다(11-27 사본 접수번호 둘 140 묶음 중 134 가 결산기
+# 변경으로 결산일이 다른 두 보고서이고, 공개일 차이 중앙값 183일).
 AUDIT_NON_CLEAN_CLASSES: tuple[str, ...] = ("한정", "부적정", "의견거절")
 _AUDIT_NON_CLEAN = ", ".join(f"'{c}'" for c in AUDIT_NON_CLEAN_CLASSES)
 _AUDIT_ANNUAL = f"""
@@ -742,8 +744,7 @@ WITH r AS (
            a.adt_opinion_class AS cls, a.bsns_year_label AS label,
            (coalesce(a.bsns_year_label, '') LIKE '%당기%'
             AND coalesce(a.bsns_year_label, '') NOT LIKE '%전기%')            AS is_current,
-           count(*) OVER (PARTITION BY a.corp_code, a.rcept_no)              AS n_rows,
-           count(DISTINCT a.rcept_no) OVER (PARTITION BY a.corp_code, a.bsns_year) AS n_rcept_year
+           count(*) OVER (PARTITION BY a.corp_code, a.rcept_no)              AS n_rows
     FROM {{audit_opinion}} a
     WHERE a.reprt_code = '11011' AND a.available_date IS NOT NULL
 ),
@@ -753,7 +754,8 @@ c AS (
 ),
 rep AS (
     SELECT corp_code, bsns_year, rcept_no, available_date, max(stlm_dt) AS stlm_dt,
-           max(n_rcept_year)                                                AS n_rcept_year,
+           count(*) OVER (PARTITION BY corp_code, bsns_year ORDER BY available_date
+                          RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS n_rcept_year,
            count(*) FILTER (WHERE picked)                                   AS n_pick,
            count(*) FILTER (WHERE picked AND cls IN ({_AUDIT_NON_CLEAN}))   AS n_non_clean,
            count(*) FILTER (WHERE picked AND cls = '적정')                   AS n_clean
@@ -812,8 +814,8 @@ WHERE u.date <= as_of
 # `fy_rank = 1`)를 싣는다. 관측 달은 WISE 수집분의 지식 세션(`available_date`) 달이라 장 전 수집분은
 # 앞 달 관측이 되고, 같은 달 v3 행이 먼저 알려졌으면 v3 행이 남는다. 그 달 첫 행이 빈 값이면 그
 # 빈 행과 그 달 첫 값 있는 행을 함께 두어, 값이 들어오기 전까지는 옛 달 값을 잇지 않고 빈 값이다
-# (as_of 를 어디로 잡아도 같은 날의 값이 같다). 한 지식 세션에 WISE 수집분이 둘이면 늦게 받은 쪽이
-# 남는다. 이은 달의 값 차이는 원천이
+# (as_of 를 어디로 잡아도 같은 날의 값이 같다). 한 지식 세션에 수집분이 둘이면 값 있는 쪽, 둘 다 값이
+# 있으면 늦게 받은 쪽이 남아 한 세션에 행은 하나다. 이은 달의 값 차이는 원천이
 # 바뀐 차이다(11-27 사본, 같은 종목 · 결산기 v3 8월 → WISE 9월 첫 값 |변화| 중앙값 영업이익 2.2% ·
 # 순이익 3.8%, 원천이 같은 7월 → 8월은 1.3% · 1.3%).
 _CONSENSUS_PROFIT = """
@@ -834,7 +836,8 @@ WITH u AS (
 SELECT ticker, obs_month, target_period, metric, src, obs_date, est_mean, available_date
 FROM u
 QUALIFY row_number() OVER (PARTITION BY ticker, obs_month, target_period, metric
-                           ORDER BY available_date, src, fetched DESC, obs_date) = 1
+                           ORDER BY available_date, (est_mean IS NULL), src, fetched DESC,
+                                    obs_date) = 1
      OR (est_mean IS NOT NULL
          AND row_number() OVER (PARTITION BY ticker, obs_month, target_period, metric,
                                              est_mean IS NULL

@@ -63,14 +63,15 @@ def test_분류를_못_한_의견과_당기_줄이_없는_보고서는_빈_값�
                    ("C", "2022", 1, None)]
 
 
-def test_같은_사업연도에_접수번호가_둘이면_빈_값이고_분기_보고서는_세지_않는다() -> None:
+def test_같은_사업연도_두_번째_보고서부터_빈_값이고_첫_보고서는_그_전까지_값을_낸다() -> None:
     got = _audit([
         *_three("A", "2022", date(2023, 3, 10), "적정", rcept="r1"),
         *_three("A", "2022", date(2023, 5, 2), "한정", rcept="r2"),
         ("B", "2022", "11013", "제10기(당기)", "rq", date(2022, 5, 10), "한정"),
         *_three("B", "2022", date(2023, 3, 10), "적정"),
     ])
-    assert got == [("A", "2022", None, "multi_rcept"), ("A", "2022", None, "multi_rcept"),
+    # 분기 보고서는 세지 않는다. 첫 보고서의 값은 뒤에 올 보고서로 바뀌지 않는다
+    assert got == [("A", "2022", 0, None), ("A", "2022", None, "multi_rcept"),
                    ("B", "2022", 0, None)]
 
 
@@ -236,3 +237,13 @@ def test_그_달_WISE_값이_모두_비면_옛_달_값을_잇지_않고_빈_값�
               ("T", "202612", "121500", "current", 1, date(2026, 9, 9), None, date(2026, 9, 9))]
     assert _profit(daily, matrix) == [("T", _AUG, "202612", "op", "v3", 10.0),
                                       ("T", _SEP, "202612", "op", "wise_matrix", None)]
+
+
+def test_한_지식_세션에_빈_수집분과_값_있는_수집분이_있으면_값_있는_한_행만_남는다() -> None:
+    day = date(2026, 9, 2)
+    valued = ("T", "202612", "121500", "current", 1, day, 110.0, day)
+    blank = ("T", "202612", "121500", "current", 1, day, None, day)
+    want = [("T", _SEP, "202612", "op", "wise_matrix", 110.0)]
+    # 늦게 받은 쪽이 빈 값이어도 같은 세션의 값 있는 행 하나만 남는다(어댑터가 고를 동률이 없다)
+    assert _profit([], [valued, blank], fetched={0: day, 1: date(2026, 9, 3)}) == want
+    assert _profit([], [blank, valued], fetched={0: date(2026, 9, 3), 1: day}) == want

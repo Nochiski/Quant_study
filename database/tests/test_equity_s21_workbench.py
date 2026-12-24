@@ -138,6 +138,25 @@ ALL_FIELDS = (
     "event.largest_holder_stake", "event.treasury_acquired", "event.treasury_disposed",
     "event.treasury_retired", "financial.shares_issued", "financial.shares_treasury",
     "financial.shares_distributed", "event.dividend_total", "event.dividend_payout",
+    # 원장에 있던 값 열기 2(N-104) - 시장 지수 · 종목 상태 · 수급 8주체 · 대주 · 감사의견 · 지연일 · WISE · 컨센서스
+    "benchmark.kosdaq_close", "benchmark.kospi_close", "benchmark.own_market_return",
+    "consensus.forward_ni", "consensus.forward_op", "credit.stock_loan_balance",
+    "event.audit_non_clean", "event.disclosure_delay_days", "event.largest_holder_max_stake",
+    "flow.bank_net_buy", "flow.financial_investment_net_buy", "flow.government_net_buy",
+    "flow.insurance_net_buy", "flow.investment_trust_net_buy", "flow.other_corporation_net_buy",
+    "flow.other_financial_net_buy", "flow.other_foreign_net_buy", "price.adj_high", "price.adj_low",
+    "universe.has_delist_signal", "universe.is_admin", "universe.is_kospi",
+    "universe.listing_age_days", "wise.consensus_bps", "wise.consensus_bps_1m_ago",
+    "wise.consensus_bps_1w_ago", "wise.consensus_bps_3m_ago", "wise.consensus_eps",
+    "wise.consensus_eps_1m_ago", "wise.consensus_eps_1w_ago", "wise.consensus_eps_3m_ago",
+    "wise.consensus_pbr", "wise.consensus_pbr_1m_ago", "wise.consensus_pbr_1w_ago",
+    "wise.consensus_pbr_3m_ago", "wise.consensus_per", "wise.consensus_per_1m_ago",
+    "wise.consensus_per_1w_ago", "wise.consensus_per_3m_ago", "wise.consensus_recommendation",
+    "wise.consensus_recommendation_1m_ago", "wise.consensus_recommendation_1w_ago",
+    "wise.consensus_recommendation_3m_ago", "wise.consensus_revenue",
+    "wise.consensus_revenue_1m_ago", "wise.consensus_revenue_1w_ago",
+    "wise.consensus_revenue_3m_ago", "wise.consensus_roe", "wise.consensus_roe_1m_ago",
+    "wise.consensus_roe_1w_ago", "wise.consensus_roe_3m_ago",
 )
 SPLIT = date(2018, 5, 4)
 HALT_LAST = date(2018, 5, 3)

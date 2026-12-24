@@ -323,7 +323,8 @@ scp database/src/equity/baseline_locked.json kael-server:~/quant-ledger/data/equ
 | `fin_std.rcept_lag_p99_days` | 1826 | 접수 지연 허용 범위 상한(EG7-P04 격리 경계). 지연은 기간 말일 → 정정 사슬의 원본 접수일(링크가 확인된 정정만, 그 밖은 자기 접수일 — e1.32.0 연구 DB S1-c) | `fin_std` |
 | `fin_std.unit_scale_log10_min` | 2.0 | 단위 의심 격리 문턱 — 자산총계가 앞뒤 4칸 이동중앙값에서 10^이 값 배 이상 벗어나면 `unit_scale_suspect`(EG7-P10, e1.32.0 S1-c) | `fin_std` |
 | `fin_std.unit_scale_min_rows` | 3 | 단위 의심 판정에 필요한 창 행 수(자기 포함) 하한 — 2행 시계열은 판정하지 않는다(EG7-P10, e1.32.0 S1-c) | `fin_std` |
-| `fin_std.borrow_other_fin_interest_ratio_min` | 0.01 | 차입금 합계 - '기타금융부채' 줄만 있는 행은 이자 지급이 부채총계의 이 비율을 넘으면 0 을 비운다(N-116, e1.45.0) | `fin_std` |
+| `fin_std.borrow_interest_liab_ratio_min` | 0.01 | 차입금 합계 - 빚 줄이 없는 행은 이자 지급이 부채총계의 이 비율을 넘고 '기타금융부채' 줄이 있거나 리스로 설명되지 않으면 0 을 비운다(N-116, e1.45.0) | `fin_std` |
+| `fin_std.borrow_lease_interest_ratio_max` | 0.1 | 차입금 합계 - 이자 지급이 리스부채의 이 비율 이하면 리스 이자로 본다(N-116, e1.45.0) | `fin_std` |
 | `fin_std.borrow_zero_residual_ratio_max` | 0.1 | 차입금 합계 - 빚 줄 없이 차입 현금흐름이 있는 행은 기초 + 유입 - 유출이 (기초 + 유입)의 이 비율 이하일 때만 0(N-116, e1.45.0) | `fin_std` |
 | `ownership_snapshot.pct_min` / `pct_max` | 0 / 100 | 지분율 범위(EG7-P07) | `ownership_snapshot` |
 | `dividend_event.cash_total_unit_krw` | 1,000,000 | 현금배당 총액 단위(백만원) | `dividend_event` |

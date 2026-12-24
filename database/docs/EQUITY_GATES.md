@@ -851,7 +851,8 @@ WHERE g.${VALUE_COL} = 0
 | `fin_std.rcept_lag_p99_days` | EG7-P04 | 4 | `원본 접수일 − period_end` **범위 상한**(이름은 p99 로 등재됐지만 값은 백분위가 아니다 — §9 S12 참조. 원본 접수일 축은 e1.32.0 S1-c). seed 1826 |
 | `fin_std.unit_scale_log10_min` | EG7-P10 | 4 | 단위 의심 문턱 — 이동중앙값 대비 log10 편차. 2.0(100배, 10-27 서버 실측 25/25 · 오탐 0) |
 | `fin_std.unit_scale_min_rows` | EG7-P10 | 4 | 단위 의심 판정의 창 행 수 하한(자기 포함). 3 — 2행 시계열은 판정하지 않는다(사각지대) |
-| `fin_std.borrow_other_fin_interest_ratio_min` | §18 차입금 합계 | 4 | '기타금융부채' 줄만 있는 행의 이자 지급 / 부채총계 문턱. 넘으면 합계 0 을 비운다. 0.01(N-116, 12-24 사본 실측) |
+| `fin_std.borrow_interest_liab_ratio_min` | §18 차입금 합계 | 4 | 빚 줄이 없는 행의 이자 지급 / 부채총계 문턱. '기타금융부채' 줄과 함께이거나 리스로 설명되지 않으면 넘을 때 합계 0 을 비운다. 0.01(N-116, 12-24 사본 실측) |
+| `fin_std.borrow_lease_interest_ratio_max` | §18 차입금 합계 | 4 | 이자 지급 / 리스부채 상한 - 이하면 리스 이자로 본다. 0.1(N-116) |
 | `fin_std.borrow_zero_residual_ratio_max` | §18 차입금 합계 | 4 | 빚 줄 없이 차입 현금흐름이 있는 행의 (기초 + 유입 - 유출) / (기초 + 유입) 상한. 이하면 0. 0.1(N-116) |
 | `fin_std.period_end_lag_max_days` | `period_end` 후보 선택 | 4 | 후보 판정 상한. seed 200 |
 | `fin_std.quarter_months`·`half_months`·`three_quarter_months` | `period_end` 후보 식 · `doc_acode` 11013 의 1Q/3Q 분해 | 4 | 3·6·9 — 회계 달력의 정의이고 SQL 리터럴 금지 규약의 통로(`universe_daily.adv_window_td` 와 같은 취급) |
@@ -2961,6 +2962,7 @@ metrics 는 그대로 실린다(묶음 지표는 판정 밖).
 | `n_income_tax_identity_gap_gt_1pct` | 기록 | 세전이익 - 법인세비용 - 순이익이 1% 넘게 어긋난 행 |
 | `n_cf_generic_borrow_only` | 기록 | 차입 유입 · 상환 네 칸이 다 비었는데 단기 · 장기 구분 없는 '차입금의 차입 · 상환' 줄이 있는 행 |
 | `n_cf_cb_only` | 기록 | 사채 발행 · 상환 두 칸이 다 비었는데 전환사채 유입 · 상환 줄이 있는 행 |
+| `n_none_in_bs_other_fin_ge_10pct` | 기록 | 차입금 합계가 0(`none_in_bs`)인데 '기타금융부채' 줄 합이 부채총계의 10% 이상인 행 - 이자 · 차입 현금흐름 증거가 없어 0 으로 두었지만 빚이 숨었을 수 있다 |
 | `n_lt_current_line_unpicked` | 기록 | 유동성장기 상환 이름 줄(`LT_CURRENT_REPAID_NMS`)이 있는데 `lt_current_repaid_ytd` 가 빈 행 - 같은 행에 그 이름 줄이 둘 이상이고 값이 갈렸다 |
 
 `EG8_fin_std` 의 `COVERAGE_METRICS` 에 새 34칸과 `borrowings_parts_sum` 을 더했다. 직전 판 기록에 없는 칸은 판정 축이 없어 e1.45.0 첫 판은 기록만 한다. 판 대 판 비교의 예상 변경 선언은 `docs/equity_diff/expect_e1_45_fin_std.json` 이다(새 칸은 직전 판에 없어 비교 밖).

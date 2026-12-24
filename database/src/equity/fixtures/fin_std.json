@@ -210,8 +210,8 @@
   "note": ""},
 
  {"case": "N116-borrowings-parts-sum",
-  "key": {"rcept_no": "20190401004781"}, "column": "borrowings_parts_sum", "expect": "14633717000000.0000",
+  "key": {"rcept_no": "20190401004781"}, "column": "borrowings_parts_sum", "expect": "14667103000000.0000",
   "expect_source": "hand", "fixture_class": "positive",
-  "source": "hand - 단기차입금 13,586,660 + 장기차입금 85,085 + 사채 961,972 = 14,633,717(백만원). 유동성장기차입금 · 전환사채 줄은 없다",
+  "source": "hand - 단기차입금 13,586,660 + 유동성장기부채 33,386(표준계정코드 미사용) + 장기차입금 85,085 + 사채 961,972 = 14,667,103(백만원). 유동성장기차입금 · 유동성사채 · 전환사채 줄은 없다(12-25 3차 검토: 첫 판은 유동성장기부채 줄을 빼 14,633,717 이었다)",
   "note": "borrowings_parts_basis = parts"}
 ]

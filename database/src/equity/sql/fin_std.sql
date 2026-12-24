@@ -131,12 +131,12 @@ WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family, ban
         ('retained_earnings', 'c_nm', 'nm', ['이익잉여금(결손금)', '이익잉여금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('nci_equity', 'a_concept', 'concept', ['NoncontrollingInterests'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('nci_equity', 'c_nm', 'nm', ['비지배지분'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
-        ('borrowings_st', 'a_concept', 'concept', ['ShorttermBorrowings', 'ShortTermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['유동성장기차입금', '기타지급채무']),
+        ('borrowings_st', 'a_concept', 'concept', ['ShorttermBorrowings', 'ShortTermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['유동성장기차입금', '기타지급채무', '유동성장기부채', '유동성장기채무']),
         ('borrowings_st', 'c_nm', 'nm', ['단기차입금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
-        ('borrowings_lt', 'a_concept', 'concept', ['LongTermBorrowingsGross', 'LongtermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['단기차입금', '전환사채', '비유동부채']),
+        ('borrowings_lt', 'a_concept', 'concept', ['LongTermBorrowingsGross', 'LongtermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['단기차입금', '전환사채', '비유동부채', '유동성장기부채', '유동성장기채무']),
         ('borrowings_lt', 'c_nm', 'nm', ['장기차입금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('borrowings_lt_current', 'a_concept', 'concept', ['CurrentPortionOfLongtermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['단기차입금', '전환사채', '사채', '기타유동부채']),
-        ('borrowings_lt_current', 'c_nm', 'nm', ['유동성장기차입금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('borrowings_lt_current', 'c_nm', 'nm', ['유동성장기차입금', '유동성장기부채', '유동성장기채무'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('bonds', 'a_concept', 'concept', ['BondsIssued'], ['BS'], 'pick', NULL, NULL, 'stock', ['전환사채', '유동성전환사채']),
         ('bonds', 'c_nm', 'nm', ['사채'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('convertible_bonds', 'a_concept', 'concept', ['ConvertibleBonds', 'CurrentPortionOfConvertibleBonds'], ['BS'], 'pick', NULL, NULL, 'stock', ['사채', '유동성사채', '유동성장기사채', '유동성장기부채', '유동성리스부채']),
@@ -938,15 +938,19 @@ wide AS (
 borrow_line AS (
     -- 차입금 합계(N-116)의 재료 - 재무상태표 줄 하나마다 다섯 구성 칸 중 몇 칸의 토큰(계정 ID · 이름)에 걸리는가.
     -- `hit` 과 같은 금지 이름(`ban_nms`)을 건다. 줄 키는 (계정 ID, 원문 이름, 금액)이다 - `fin` 에 순번이 없다.
+    -- `bundle_nm` = 빚을 묶어 적는 줄 - 금융부채 · 금융채무 묶음과 회생채무 · 정리채무 · 유동화채무 · 금융상품부채
+    -- (법원 회생 · 자산유동화로 바뀐 차입금, 차입 낱말이 없어 `borrow_nm` 에 걸리지 않는다).
     -- `borrow_nm` = 이름으로 본 차입 · 사채 줄. 전환사채 · 신주인수권부사채의 차감 · 가산 조정 줄(전환권조정 · 상환할증금 ·
     -- 신주인수권조정)도 넣는다 - 구성 칸은 액면을 싣고 조정 줄은 빠져 합이 부채총계를 넘는다(e1.45.0 실측 61행).
     SELECT f.corp_code, f.bsns_year, f.reprt_code, f.fs_div, f.rp,
            (f.account_nm_norm LIKE '%차입%' OR f.account_nm_norm LIKE '%사채%'
             OR f.account_nm_norm LIKE '%전환권조정%' OR f.account_nm_norm LIKE '%상환할증금%'
             OR f.account_nm_norm LIKE '%신주인수권조정%')            AS borrow_nm,
-           ((f.account_nm_norm LIKE '%금융부채%' OR f.account_nm_norm LIKE '%금융채무%')
-            AND NOT regexp_matches(f.account_nm_norm,
-                                   '기타|비금융|파생|당기손익|공정가치|단기매매|매입채무|미지급|비지배|리스|보증'))
+           (((f.account_nm_norm LIKE '%금융부채%' OR f.account_nm_norm LIKE '%금융채무%')
+             AND NOT regexp_matches(f.account_nm_norm,
+                                    '기타|비금융|파생|당기손익|공정가치|단기매매|매입채무|미지급|비지배|리스|보증'))
+            OR (regexp_matches(f.account_nm_norm, '회생채무|정리채무|유동화채무|금융상품부채')
+                AND NOT regexp_matches(f.account_nm_norm, '파생|당기손익|공정가치|단기매매')))
                                                                  AS bundle_nm,
            ((f.account_nm_norm LIKE '%기타%금융부채%' OR f.account_nm_norm LIKE '%기타%금융채무%')
             AND NOT regexp_matches(f.account_nm_norm, '비금융|매입채무|미지급'))
@@ -967,11 +971,14 @@ borrow_bs AS (
     -- 「차입 · 사채 줄」은 OR 두 갈래다: ① 구성 칸 토큰에 걸린 줄 ② `borrow_nm`(목록에 없는 변형까지 넓게 본다 -
     -- capex 0 규칙과 같은 판단). 재무상태표 줄이 있어도 금액이 다 비었으면 그룹이 없어 `no_bs_statement` 다. 금액이 0 이 아닌 줄만 증거다. ②에만 걸린 줄(차입부채 ·
     -- 유동성사채 · 사채할인발행차금 등)이 있으면 합이 다섯 칸으로 닫히지 않는다. 두 칸 이상의 토큰에 걸린 줄의
-    -- 금액은 `shared_amts` 로 모은다 - 두 칸이 그 줄을 함께 골랐으면 합이 그 줄을 두 번 센다.
+    -- 금액은 `shared_amts` 로 모은다 - 두 칸이 그 줄을 함께 골랐으면 합이 그 줄을 두 번 센다. 한 칸 이상의 토큰에 걸린
+    -- 줄의 금액은 `matched_amts` 다 - 어느 칸도 그 금액을 고르지 않았으면(같은 이름 줄이 유동 · 비유동 두 곳, 높은 tier 가
+    -- 다른 줄을 고름) 그 줄이 합에서 조용히 빠진다.
     SELECT corp_code, bsns_year, reprt_code, fs_div, rp,
            coalesce(bool_or(amt <> 0 AND (n_metric > 0 OR borrow_nm)), FALSE)      AS has_borrow,
            coalesce(bool_or(amt <> 0 AND n_metric = 0 AND borrow_nm), FALSE)       AS has_unmapped,
            list(amt) FILTER (WHERE n_metric >= 2 AND amt <> 0)   AS shared_amts,
+           list(amt) FILTER (WHERE n_metric >= 1 AND amt <> 0)   AS matched_amts,
            coalesce(bool_or(amt <> 0 AND bundle_nm), FALSE)      AS has_bundle,
            coalesce(bool_or(amt <> 0 AND other_fin_nm), FALSE)   AS has_other_fin
     FROM borrow_line
@@ -999,13 +1006,16 @@ borrow_pre AS (
     -- 없으면 NULL(`no_bs_statement`).
     -- 빚을 품을 수 있는 묶음 줄(금융부채 · 단기금융부채 · 상각후원가측정금융부채 등)이 있으면 0 도 합도 내지 않는다 -
     -- 큰 회사가 차입금을 이 줄에 묶어 적어 합이 0 이나 일부만 되었다(e1.45.0 재검). '기타금융부채' 류는 보증금 ·
-    -- 미지급금이 대부분이라 혼자서는 비우지 않고, 차입 현금흐름이나 부채총계의 `borrow_other_fin_interest_ratio_min`(1%)
-    -- 를 넘는 이자 지급이 함께 있을 때만 0 을 비운다.
+    -- 미지급금이 대부분이라 혼자서는 비우지 않고, 차입 현금흐름이나 부채총계의 `borrow_interest_liab_ratio_min`(1%)
+    -- 를 넘는 이자 지급이 함께 있을 때만 0 을 비운다. 칸의 토큰에 걸린 줄을 어느 칸도 고르지 않았으면(`matched_amts`)
+    -- 합이 닫히지 않아 비운다.
     SELECT w.corp_code, w.bsns_year, w.reprt_code, w.fs_div, w.rp,
            coalesce(c.flow_in, 0)                                AS flow_in,
            coalesce(c.flow_out, 0)                               AS flow_out,
            CASE WHEN b.corp_code IS NULL THEN 'no_bs_statement'
                 WHEN b.has_unmapped OR b.has_bundle OR coalesce(w.borrowings_parts_ambiguous, FALSE) THEN 'unmapped'
+                WHEN NOT coalesce(list_has_all([w.borrowings_st, w.borrowings_lt, w.borrowings_lt_current, w.bonds,
+                                                w.convertible_bonds], b.matched_amts), TRUE) THEN 'unmapped'
                 WHEN coalesce(list_contains(b.shared_amts, w.borrowings_st), FALSE)::INTEGER
                      + coalesce(list_contains(b.shared_amts, w.borrowings_lt), FALSE)::INTEGER
                      + coalesce(list_contains(b.shared_amts, w.borrowings_lt_current), FALSE)::INTEGER
@@ -1018,7 +1028,11 @@ borrow_pre AS (
                 WHEN b.has_other_fin
                      AND (c.corp_code IS NOT NULL
                           OR abs(coalesce(w.interest_paid_ytd, 0))
-                             > k.borrow_other_fin_interest_ratio_min * abs(w.total_liab)) THEN 'unmapped'
+                             > k.borrow_interest_liab_ratio_min * abs(w.total_liab)) THEN 'unmapped'
+                -- 빚 줄이 없는데 이자를 부채총계의 1% 넘게 냈고 리스부채로 설명되지 않으면(리스부채 대비 10% 초과) 0 이 아니다
+                WHEN abs(coalesce(w.interest_paid_ytd, 0)) > k.borrow_interest_liab_ratio_min * abs(w.total_liab)
+                     AND abs(coalesce(w.interest_paid_ytd, 0))
+                         > k.borrow_lease_interest_ratio_max * abs(coalesce(w.lease_liab, 0)) THEN 'unmapped'
                 ELSE 'none_in_bs' END                            AS basis,
            CASE WHEN coalesce(w.borrowings_st, w.borrowings_lt, w.borrowings_lt_current, w.bonds,
                               w.convertible_bonds) IS NOT NULL
@@ -1036,9 +1050,10 @@ borrow_pre AS (
 ),
 borrow_open AS (
     -- 사업보고서 기말의 믿을 만한 차입금 잔액 - `parts` 합, 또는 차입 현금흐름도 없는 `none_in_bs` 의 0. 같은 기말에
-    -- 값이 갈리면 모른다(NULL).
+    -- 값이 갈리면 모른다(NULL). `avail_dt` = 그 판의 공개일 - 쓰는 행의 공개일보다 늦으면 그때 몰랐던 잔액이라 쓰지 않는다.
     SELECT k.corp_code, k.fs_div, k.period_end,
-           CASE WHEN count(DISTINCT coalesce(v.bal, -1)) = 1 THEN max(v.bal) END AS bal
+           CASE WHEN count(DISTINCT coalesce(v.bal, -1)) = 1 THEN max(v.bal) END AS bal,
+           max(k.avail_dt)                                       AS avail_dt
     FROM kept k
     JOIN (SELECT p.*, CASE WHEN p.basis = 'parts' THEN p.parts_sum
                            WHEN p.basis = 'none_in_bs' AND p.flow_in = 0 AND p.flow_out = 0 THEN 0 END AS bal
@@ -1050,7 +1065,7 @@ borrow_open AS (
 ),
 borrow_sum AS (
     -- 빚 줄이 없는데 차입 현금흐름이 있으면(`none_in_bs` 후보) 기초 잔액(회계연도 시작 전날이 기말인 사업보고서의
-    -- 잔액)에 유입을 더하고 유출을 뺀 값이 0 근처(기초 + 유입의 `borrow_zero_residual_ratio_max` = 10% 안)일 때만
+    -- 잔액, 이 행보다 늦게 공개된 판이면 쓰지 않는다)에 유입을 더하고 유출을 뺀 값이 0 근처(기초 + 유입의 `borrow_zero_residual_ratio_max` = 10% 안)일 때만
     -- 0 을 둔다. 기초를 모르거나 남는
     -- 빚이 있으면 `unmapped` 다 - 빌린 돈이 기말에 남았는데 재무상태표에 차입 이름 줄이 없는 것이다.
     SELECT p.corp_code, p.bsns_year, p.reprt_code, p.fs_div, p.rp,
@@ -1066,6 +1081,7 @@ borrow_sum AS (
     LEFT JOIN borrow_open o
       ON o.corp_code = p.corp_code AND o.fs_div = p.fs_div
      AND o.period_end = CAST(kp.period_start - INTERVAL 1 DAY AS DATE)
+     AND o.avail_dt <= kp.avail_dt
     CROSS JOIN _const k
 ),
 basis_prev AS (

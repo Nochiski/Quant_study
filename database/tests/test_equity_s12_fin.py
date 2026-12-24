@@ -403,8 +403,8 @@ def test_격리_어휘와_상수_선언() -> None:
     assert FIN_STD.consts == ("period_end_lag_max_days", "rcept_lag_p99_days",
                               "quarter_months", "half_months",
                               "three_quarter_months", "unit_scale_log10_min",
-                              "unit_scale_min_rows", "borrow_other_fin_interest_ratio_min",
-                              "borrow_zero_residual_ratio_max")
+                              "unit_scale_min_rows", "borrow_interest_liab_ratio_min",
+                              "borrow_lease_interest_ratio_max", "borrow_zero_residual_ratio_max")
     assert FIN_STD.inputs == ("stg_fin", "stg_doc_meta", "stg_disclosure",
                               "disclosure_version", "corp")
 
@@ -2695,15 +2695,16 @@ def test_차입금_상환은_원본_부호_그대로_싣는다(make_stage_tree, 
     assert _num(row["st_borrow_repaid_ytd"]) == Decimal(-30)
 
 
-def _two_years(make_stage_tree, tmp_path: Path, prev: list[_TagLine], cur: list[_TagLine]) -> dict[str, object]:
-    """법인 00000085 의 2022 · 2023 사업보고서. 2023 산출 행을 돌려준다."""
-    rc22, rc23 = "20230330000085", "20240329000085"
+def _two_years(make_stage_tree, tmp_path: Path, prev: list[_TagLine], cur: list[_TagLine],
+               prev_filed: date = date(2023, 3, 30)) -> dict[str, object]:
+    """법인 00000085 의 2022 · 2023 사업보고서(2022 판 접수일 `prev_filed`). 2023 산출 행을 돌려준다."""
+    rc22, rc23 = f"{prev_filed:%Y%m%d}000085", "20240329000085"
     fin = [_fin_row("00000085", y, "11011", rc, sj=sj, account_id=aid, account_nm=nm, amount=amount,
                     ord_=i + 1, account_std=std)
            for y, rc, lines in (("2022", rc22, prev), ("2023", rc23, cur))
            for i, (sj, aid, nm, amount, std) in enumerate(lines)]
     r = _hand_build(make_stage_tree, tmp_path, [("00000085", "12")],
-                    [(rc22, "00000085", "2022", "11011", date(2023, 3, 30), date(2022, 12, 31), "11011"),
+                    [(rc22, "00000085", "2022", "11011", prev_filed, date(2022, 12, 31), "11011"),
                      (rc23, "00000085", "2023", "11011", date(2024, 3, 29), date(2023, 12, 31), "11011")],
                     fin, (rc23, "period_end_basis", "document"))
     assert r.ok and r.out_dir is not None, [(g.name, g.status.value, g.detail) for g in r.gates]
@@ -2719,6 +2720,46 @@ def test_빚_줄_없이_상환만_있으면_기초_잔액과_견줘_0_을_정한
     row = _two_years(make_stage_tree, tmp_path,
                      [_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 100.0)],
                      [_ASSETS, _cf("dart_RepaymentsOfShortTermBorrowings", "단기차입금의 상환", repaid)])
+    assert row["borrowings_parts_sum"] == (None if total is None else Decimal(total))
+    assert row["borrowings_parts_basis"] == basis
+
+
+def test_기초_잔액은_이_행보다_늦게_공개된_판이면_쓰지_않는다(make_stage_tree, tmp_path: Path) -> None:
+    """2022 사업보고서의 고른 판이 2023 사업보고서보다 늦게 나왔다 - 그 잔액으로 0 을 정하면 그때 몰랐던 자료를 쓴다."""
+    row = _two_years(make_stage_tree, tmp_path,
+                     [_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 100.0)],
+                     [_ASSETS, _cf("dart_RepaymentsOfShortTermBorrowings", "단기차입금의 상환", -100.0)],
+                     prev_filed=date(2024, 4, 15))
+    assert row["borrowings_parts_sum"] is None
+    assert row["borrowings_parts_basis"] == "unmapped"
+
+
+_LIAB = _bs("ifrs-full_Liabilities", "부채총계", 1000.0)
+
+
+@pytest.mark.parametrize("lines, total, basis", [
+    # 이름에 '차입' 이 없는 유동성장기부채 줄(표준계정코드 미사용)도 유동성장기 칸이다
+    ([_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 100.0),
+      _bs(_NONSTD, "유동성장기부채", 80.0, False)], 180, "parts"),
+    # 유동성장기차입금 줄과 함께 있으면 한쪽이 다른 쪽을 품는지 가를 수 없다
+    ([_ASSETS, _bs("ifrs-full_CurrentPortionOfLongtermBorrowings", "유동성장기차입금", 100.0),
+      _bs(_NONSTD, "유동성장기부채", 80.0, False)], None, "unmapped"),
+    # 칸의 토큰에 걸린 줄을 어느 칸도 고르지 않았다(높은 tier 가 다른 전환사채 줄을 골랐다)
+    ([_ASSETS, _bs("ifrs-full_ConvertibleBonds", "전환사채", 100.0),
+      _bs(_NONSTD, "전환사채", 50.0, False)], None, "unmapped"),
+    # 회생채무 · 금융상품부채는 차입 낱말이 없어도 빚을 묶은 줄이다
+    ([_ASSETS, _bs(_NONSTD, "비유동성회생채무", 300.0, False)], None, "unmapped"),
+    ([_ASSETS, _bs(_NONSTD, "당기금융상품부채", 300.0, False)], None, "unmapped"),
+    # 빚 줄이 없는데 이자를 부채총계의 1% 넘게 냈고 리스로 설명되지 않는다
+    ([_ASSETS, _LIAB, _cf("ifrs-full_InterestPaidClassifiedAsOperatingActivities", "이자의 지급", -50.0)],
+     None, "unmapped"),
+    # 같은 이자라도 리스부채가 크면(이자 / 리스 10% 이하) 리스 이자로 보고 0 이다
+    ([_ASSETS, _LIAB, _bs("ifrs-full_NoncurrentLeaseLiabilities", "리스부채", 600.0),
+      _cf("ifrs-full_InterestPaidClassifiedAsOperatingActivities", "이자의 지급", -50.0)], 0, "none_in_bs"),
+], ids=["유동성장기부채", "유동성장기_두_줄", "고르지_않은_줄", "회생채무", "금융상품부채", "이자_큼", "리스_이자"])
+def test_차입금_합계에서_조용히_빠지는_빚_줄은_없다(make_stage_tree, tmp_path: Path, lines: list[_TagLine],
+                                              total: int | None, basis: str) -> None:
+    _r, row = _tag_build(make_stage_tree, tmp_path, lines)
     assert row["borrowings_parts_sum"] == (None if total is None else Decimal(total))
     assert row["borrowings_parts_basis"] == basis
 

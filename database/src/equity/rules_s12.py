@@ -219,12 +219,14 @@ EXTRA_ACCOUNTS: dict[str, dict[str, object]] = {
         # `ban_nm` 은 다른 구성 칸의 이름인데 이 칸의 ID 가 붙은 줄이다 - 받으면 한 줄이 두 칸에 들어가 합계가 부푼다.
         "borrowings_st": {"concept": ["ShorttermBorrowings", "ShortTermBorrowings"],
                           "nm": ["단기차입금"], "sj": ["BS"],
-                          "ban_nm": ["유동성장기차입금", "기타지급채무"]},
+                          "ban_nm": ["유동성장기차입금", "기타지급채무", "유동성장기부채", "유동성장기채무"]},
         "borrowings_lt": {"concept": ["LongTermBorrowingsGross", "LongtermBorrowings"],
                           "nm": ["장기차입금"], "sj": ["BS"],
-                          "ban_nm": ["단기차입금", "전환사채", "비유동부채"]},
+                          "ban_nm": ["단기차입금", "전환사채", "비유동부채", "유동성장기부채", "유동성장기채무"]},
+        # '유동성장기부채' · '유동성장기채무'(1년 안에 갚을 장기 빚)도 받는다 - 상환 칸 `lt_current_repaid_ytd` 와 같은 뜻이다.
+        # 유동성사채를 품을 수 있지만 이름으로 가를 수 없다. '유동성장기차입금' 줄과 함께 있으면 값이 갈려 합을 비운다.
         "borrowings_lt_current": {"concept": ["CurrentPortionOfLongtermBorrowings"],
-                                  "nm": ["유동성장기차입금"], "sj": ["BS"],
+                                  "nm": ["유동성장기차입금", "유동성장기부채", "유동성장기채무"], "sj": ["BS"],
                                   "ban_nm": ["단기차입금", "전환사채", "사채", "기타유동부채"]},
         "bonds": {"concept": ["BondsIssued"], "nm": ["사채"], "sj": ["BS"],
                   "ban_nm": ["전환사채", "유동성전환사채"]},
@@ -606,6 +608,8 @@ _INFERRED_RECENT_DAYS_DEFAULT = 30
 # 대차 항등식 어긋남 기록(`n_bs_identity_gap_gt_1pct`)의 상대 폭 — 지표 이름이 못박은 값이고 판정에 쓰지 않는
 # 기록형이라 baseline 에 등재하지 않는다(`_INFERRED_RECENT_DAYS_DEFAULT` 와 같은 취급).
 _BS_IDENTITY_GAP_RATIO = 0.01
+# `n_none_in_bs_other_fin_ge_10pct` 의 상대 크기 - 기록형이라 baseline 에 등재하지 않는다(위와 같은 취급).
+_OTHER_FIN_LARGE_RATIO = 0.10
 
 
 def _inferred_recent(ctx: EquityGateContext) -> dict[str, object]:
@@ -733,7 +737,9 @@ def _borrow_flow_lines(ctx: EquityGateContext) -> dict[str, object]:
 
     `n_cf_generic_borrow_only` = 단기 · 장기 유입 · 상환 네 칸이 다 비었는데 구분 없는 '차입금의 차입 · 상환' 줄이 있는 행,
     `n_cf_cb_only` = 사채 발행 · 상환 두 칸이 다 비었는데 전환사채 유입 · 상환 줄이 있는 행,
-    `n_lt_current_line_unpicked` = 유동성장기 상환 이름 줄이 있는데 `lt_current_repaid_ytd` 가 빈 행(두 줄의 값이 갈린 모호).
+    `n_lt_current_line_unpicked` = 유동성장기 상환 이름 줄이 있는데 `lt_current_repaid_ytd` 가 빈 행(두 줄의 값이 갈린 모호),
+    `n_none_in_bs_other_fin_ge_10pct` = 차입금 합계가 0(`none_in_bs`)인데 '기타금융부채' 줄 합이 부채총계의 10% 이상인 행
+    (이자 · 차입 현금흐름 증거가 없어 0 으로 둔 것 - 빚이 숨었을 수 있다).
     """
     v = ctx.out_view
     concept = f"regexp_replace(account_id, '{CONCEPT_PREFIX_PATTERN}', '')"
@@ -742,6 +748,20 @@ def _borrow_flow_lines(ctx: EquityGateContext) -> dict[str, object]:
     cb = (f"({concept} IN ({_vocab_sql(_CB_FLOW_CONCEPTS)}) "
           f"OR account_nm_norm IN ({_vocab_sql(_CB_FLOW_NMS)}))")
     cur = f"account_nm_norm IN ({_vocab_sql(LT_CURRENT_REPAID_NMS)})"
+    other_fin = ("((account_nm_norm LIKE '%기타%금융부채%' OR account_nm_norm LIKE '%기타%금융채무%') "
+                 "AND NOT regexp_matches(account_nm_norm, '비금융|매입채무|미지급'))")
+    big = ctx.con.execute(f"""
+        WITH f AS (
+            SELECT corp_code, bsns_year, fs_div, rcept_no, sum(abs(thstrm_amount)) AS oth
+            FROM stg_fin
+            WHERE sj_div = 'BS' AND thstrm_amount IS NOT NULL AND {other_fin}
+            GROUP BY corp_code, bsns_year, fs_div, rcept_no)
+        SELECT count(*)
+        FROM "{ctx.out_view}" o
+        JOIN f ON f.corp_code = o.corp_code AND f.bsns_year = o.bsns_year
+              AND f.fs_div = o.fs_div AND f.rcept_no = o.rcept_no
+        WHERE o.borrowings_parts_basis = 'none_in_bs'
+          AND f.oth >= {_OTHER_FIN_LARGE_RATIO} * abs(o.total_liab)""").fetchone()
     row = ctx.con.execute(f"""
         WITH g AS (
             SELECT corp_code, bsns_year, fs_div, rcept_no,
@@ -763,7 +783,8 @@ def _borrow_flow_lines(ctx: EquityGateContext) -> dict[str, object]:
     if row is None:
         raise RuntimeError(f"gate query returned no row - table={ctx.rule.name} metric=borrow_flow_lines")
     return {"n_cf_generic_borrow_only": int(str(row[0])), "n_cf_cb_only": int(str(row[1])),
-            "n_lt_current_line_unpicked": int(str(row[2]))}
+            "n_lt_current_line_unpicked": int(str(row[2])),
+            "n_none_in_bs_other_fin_ge_10pct": int(str(big[0])) if big is not None else 0}
 
 
 def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
@@ -1461,8 +1482,8 @@ FIELDS_FIN: tuple[FieldProfile, ...] = (
          "equity 내부 스코프(N-116).", scope="internal"),
     _fin("financial.borrowings_lt", "borrowings_lt", "장기차입금", "KRW", "amount",
          "equity 내부 스코프(N-116).", scope="internal"),
-    _fin("financial.borrowings_lt_current", "borrowings_lt_current", "유동성장기차입금", "KRW", "amount",
-         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.borrowings_lt_current", "borrowings_lt_current", "유동성장기차입금 · 유동성장기부채", "KRW", "amount",
+         "equity 내부 스코프(N-116). '유동성장기부채' 줄은 유동성사채를 품을 수 있다.", scope="internal"),
     _fin("financial.bonds", "bonds", "사채", "KRW", "amount",
          "equity 내부 스코프(N-116).", scope="internal"),
     _fin("financial.convertible_bonds", "convertible_bonds", "전환사채", "KRW", "amount",
@@ -1581,7 +1602,8 @@ FIN_STD = register(EquityTable(
     reject_reasons=REJECT_REASONS,
     consts=("period_end_lag_max_days", "rcept_lag_p99_days", "quarter_months",
             "half_months", "three_quarter_months", "unit_scale_log10_min", "unit_scale_min_rows",
-            "borrow_other_fin_interest_ratio_min", "borrow_zero_residual_ratio_max"),
+            "borrow_interest_liab_ratio_min", "borrow_lease_interest_ratio_max",
+            "borrow_zero_residual_ratio_max"),
     extra_gates=(eg3_fin_std, eg8_fin_std_coverage, eg6_fin_std),
     field_profiles=FIELDS_FIN,
     declarations=install_declarations,

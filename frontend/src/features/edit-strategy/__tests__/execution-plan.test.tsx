@@ -74,6 +74,7 @@ const catalogField = (
   recommended_lag_sessions: 0,
   description: label,
   disclosure_basis: "test",
+  group: "가격",
   evidence: "test",
   coverage: {
     starts_on: "2000-01-01",

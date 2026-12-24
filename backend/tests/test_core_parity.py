@@ -1107,6 +1107,7 @@ def test_promoted_rust_makes_no_per_session_ffi(
     assert calls["configure_router"] == 1
     assert calls["configure_run"] == 1
     assert calls["load_corporate_actions"] == 1
+    assert calls["load_delistings"] == 1
     assert calls["finish"] == 1
     # Rust가 세션 루프를 소유하므로 공개 메서드는 적재·콜백·종료·조회뿐이다. 블랙리스트가
     # 아니라 전체 집합을 고정한다 — 사라진 메서드의 재노출과 새 메서드 추가를 함께 잡는다.
@@ -1122,6 +1123,7 @@ def test_promoted_rust_makes_no_per_session_ffi(
         "history_window",
         "lifecycle_state",
         "load_corporate_actions",
+        "load_delistings",
         "load_feed",
         "load_target_tape",
         "poison",

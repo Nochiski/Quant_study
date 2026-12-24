@@ -276,11 +276,18 @@ def test_ecos_periods_end_on_the_last_day_of_the_day_month_or_quarter(ledger: Le
     (KTB3, None),                                  # 단위 칸이 비었다
     ("999Y999/D/1", "연%"),                         # 선언이 없다 — 아는 단위여도 통과시키지 않는다
     ("999Y999/D/1", None),
+    ("511Y002/M/FME/99988", "2020=100"),            # 단위 칸이 원래 빈 계열에 단위가 왔다
 ])
 def test_ecos_stops_on_a_unit_that_is_not_the_declared_one(ledger: Ledger, tmp_path: Path, series: str,
                                                            unit: str | None) -> None:
     ledger.series(ecos.TABLE, series, [_ecos(series, "20261119", "3.1", unit)])
     assert "unit_violations" in _failed(ledger.build(ECOS, tmp_path))["G3"]
+
+
+def test_ecos_takes_the_one_series_whose_unit_cell_is_blank(ledger: Ledger, tmp_path: Path) -> None:
+    """소비자심리지수는 원천이 단위 칸을 비워 준다 — 빈 단위도 선언한 것이다."""
+    ledger.series(ecos.TABLE, "511Y002/M/FME/99988", [_ecos("511Y002/M/FME/99988", "202611", "99.0", None)])
+    assert _rows(ledger.build(ECOS, tmp_path), "SELECT unit_name FROM t") == [(None,)]
 
 
 def test_ecos_stops_on_a_period_it_cannot_read(ledger: Ledger, tmp_path: Path) -> None:
@@ -296,8 +303,9 @@ def test_ecos_keeps_the_value_before_and_after_a_revision(ledger: Ledger, tmp_pa
     assert _rows(r, "SELECT CAST(value AS DOUBLE) FROM t ORDER BY fetched_at_utc") == [(3.1,), (3.2,)]
 
 
-def test_declared_units_name_series_the_collector_really_fetches() -> None:
-    assert set(rules_macro.ECOS_UNITS) <= {i.series for i in ecos.ITEMS}
+def test_every_series_the_collector_fetches_has_a_declared_unit() -> None:
+    """빠진 항목이 하나라도 있으면 서버에서 한국은행 표 전체가 서지 않는다."""
+    assert set(rules_macro.ECOS_UNITS) == {i.series for i in ecos.ITEMS}
 
 
 # ── 해외 ──────────────────────────────────────────────────────────────────────

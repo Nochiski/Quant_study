@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from daily import kis_daily, runlog
+from shared_kis import kis_token
 
 # api.py 는 import 시점에 KRX 키를 요구한다(api.py:35). 실제 자격증명 대신 가짜 .env 를 물린다.
 _FAKE_ENV = ("KRX_API_KEY=krx\nKRX_ID=id\nKRX_PW=pw\n"
@@ -483,3 +484,41 @@ def test_token_cache_is_written_owner_only(api_mod, tmp_path):
     api_mod._write_token_cache(str(path), {"token": "t2", "issued_at": 1})
     assert oct(os.stat(path).st_mode & 0o777) == "0o600"
     assert path.read_text(encoding="utf-8").count("t2") == 1
+
+
+# ── `call` 의 판정별 결과 계약 — `call_body` 를 나눈 뒤에도 신용잔고 수집이 보는 결과가 같아야 한다(N-90) ──
+
+_ROW = {"a": "1"}
+_BODY = {"rt_cd": "0", "msg_cd": "MCA00000"}
+
+
+@pytest.mark.parametrize(("script", "want"), [
+    ([_BODY | {"output": [_ROW]}], ("ok", "MCA00000", (_ROW,), 1, 0.0)),
+    ([_BODY | {"output": _ROW}], ("ok", "MCA00000/out_is_object", (_ROW,), 1, 0.0)),
+    ([_BODY | {"output": [_ROW, "x"]}], ("ok", "MCA00000/non_dict_rows_1", (_ROW,), 1, 0.0)),
+    ([_BODY | {"output": []}], ("empty", "MCA00000", (), 1, 0.0)),
+    ([_BODY | {"output1": [_ROW]}], ("empty", "MCA00000", (), 1, 0.0)),
+    ([_BODY | {"output": "점검"}], ("empty", "MCA00000/out_is_str", (), 1, 0.0)),
+    ([_kis_error("EGW00123")], ("token", "EGW00123", (), 2, 0.0)),
+    ([_kis_error("EGW00123"), _BODY | {"output": [_ROW]}], ("ok", "MCA00000", (_ROW,), 2, 0.0)),
+    ([_kis_error("OPSQ2001")], ("error", "OPSQ2001", (), 1, 0.0)),
+    ([_kis_error("OPSQ0008")], ("error", "OPSQ0008", (), 3, 4.0)),
+    ([_kis_error("OPSQ0008"), _BODY | {"output": [_ROW]}], ("ok", "MCA00000", (_ROW,), 2, 1.0)),
+    ([_kis_error("EGW00201")], ("quota", "EGW00201", (), 3, 0.0)),
+    ([["목록"]], ("error", "resp_list", (), 1, 0.0)),
+    ([ConnectionError("끊김")], ("retry", "exc", (), 5, 0.0)),
+    ([kis_token.TokenError("발급 실패")], ("token", "TokenError", (), 5, 0.0)),
+])
+def test_call_result_for_every_verdict(api_mod, monkeypatch, script, want):
+    """대본의 마지막 응답은 되풀이된다."""
+    left = list(script)
+
+    def kis(_url, _tr, _params):
+        got = left.pop(0) if len(left) > 1 else left[0]
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    monkeypatch.setattr(api_mod, "kis", kis)
+    out = kis_daily.call("/u", "TR", {}, "output", "시험")
+    assert (out.verdict, out.code, out.rows, out.n_calls, out.transient_wait_s) == want

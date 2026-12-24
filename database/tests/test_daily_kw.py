@@ -896,3 +896,152 @@ def test_call_tr_counts_non_json_response_as_error_instead_of_raising(monkeypatc
     out = kw_daily.call_tr(types.SimpleNamespace(kiwoom=timeout), spec, "005930", "20260923")
     assert out.status is kw_daily.CallStatus.ERROR and "transport" in out.detail
 
+
+
+# ── (j) 공매도 매일 받기 기록 `kw_daily_call` (N-109) ─────────────────────────────
+# 저녁 직행 · 06:00 보강이 공매도(ka10014) 줄을 원장에 넣은 **다음에** 종목마다 "물어봤고 무엇이 왔다"를 한 줄 남긴다.
+# 나중에 0 과 빈칸을 가르는 근거라 실패한 종목도 남긴다. 줄이 들어가지 않은 실행(관문 · 토큰 · dry-run)은 남기지 않는다.
+CALL_LOG = "kw_daily_call"
+CALL_TICKERS = ("000000", "000001", "000002", "000003")     # 줄 있음 · 성공 0줄 · 종목 없음 · 오류
+
+
+def _prepare_call_log(home, monkeypatch, *, token_ticker=None):
+    """4종목 원장 + 가짜 `api.kiwoom`. 공매도는 종목마다 다른 답, 수급(ka10060)은 모두 정상이다.
+
+    받은 시각은 실행마다 1초씩 늘려 같은 날 두 번 받기를 가를 수 있게 한다."""
+    monkeypatch.setenv("QL_HOME", str(home))
+    _write_calendar(home)
+    monkeypatch.setattr(kw_daily, "RATE_PER_SEC", 10_000.0)
+    seconds = iter(range(60))
+    monkeypatch.setattr(kw_daily, "_now_utc", lambda: f"2026-09-08T09:00:{next(seconds):02d}")
+    assert _many_db(home, len(CALL_TICKERS)) == CALL_TICKERS
+    calls: list[tuple[str, str]] = []
+
+    def kiwoom(api_id, url, body, cont=None, next_key=None):
+        tk = body["stk_cd"]
+        calls.append((api_id, tk))
+        if tk == token_ticker:
+            return {"return_code": 3, "return_msg": "[8005:토큰이 유효하지 않습니다]"}, {}
+        if api_id == "ka10060":
+            return {"return_code": 0, "return_msg": "정상",
+                    "invsr_trde": [{"dt": D, "ind_invsr": "1", "frgnr_invsr": "2"}]}, {}
+        if tk == "000001":
+            return {"return_code": 0, "return_msg": "정상", "shrts_trnsn": []}, {}
+        if tk == "000002":
+            return {"return_code": 3, "return_msg": "[1901:종목정보가 없습니다]"}, {}
+        if tk == "000003":
+            return {"return_code": 3, "return_msg": "[9999:서버 오류]"}, {}
+        rows = [{"dt": d, "close_pric": "-1", "shrts_qty": "7", "ovr_shrts_qty": "7"} for d in (D, D_PREV, D_OLD)]
+        return {"return_code": 0, "return_msg": "정상", "shrts_trnsn": rows}, {}
+
+    module = types.ModuleType("api")
+    module.kiwoom = kiwoom
+    monkeypatch.setitem(sys.modules, "api", module)
+    return calls
+
+
+def _call_log(home):
+    """기록 줄(받은 시각 빼고). 표가 없으면 빈 리스트."""
+    if CALL_LOG not in _tables(home):
+        return []
+    con = sqlite3.connect(home / "data" / "raw" / "kiwoom.db")
+    try:
+        return con.execute(f'SELECT src_api, ticker, req_end, status, n_rows, cap, first_dt, last_dt, code '
+                           f'FROM "{CALL_LOG}" ORDER BY collected_at, ticker').fetchall()
+    finally:
+        con.close()
+
+
+def _ledger_snapshot(home):
+    """기록 표를 뺀 원장 본 표 전부(`_kw_incoming_*` · 기록 표 제외)."""
+    con = sqlite3.connect(home / "data" / "raw" / "kiwoom.db")
+    try:
+        names = sorted(r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                       if not r[0].startswith("_kw_incoming_") and r[0] != CALL_LOG)
+        return {n: con.execute(f'SELECT * FROM "{n}" ORDER BY 1, 2').fetchall() for n in names}
+    finally:
+        con.close()
+
+
+EXPECTED_CALL_LOG = [
+    ("ka10014", "000000", D, "ok", 3, 372, D_OLD, D, None),
+    ("ka10014", "000001", D, "empty", 0, 372, None, None, None),
+    ("ka10014", "000002", D, "nodata", 0, 372, None, None, "1901"),
+    ("ka10014", "000003", D, "error", 0, 372, None, None, "9999"),
+]
+
+
+def test_evening_commit_logs_every_short_selling_call_after_the_rows(tmp_path, monkeypatch):
+    calls = _prepare_call_log(tmp_path, monkeypatch)
+    con = sqlite3.connect(tmp_path / "data" / "raw" / "kiwoom.db")
+    con.execute("CREATE TABLE ingest_shard (src_api TEXT, ticker TEXT, status TEXT)")   # 백필 재개 상태
+    con.execute("INSERT INTO ingest_shard VALUES ('ka10014', '000000', 'done')")
+    con.commit()
+    con.close()
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"]) == 0
+    assert _call_log(tmp_path) == EXPECTED_CALL_LOG            # 수급(ka10060)은 적지 않는다
+    assert len(calls) == 2 * len(CALL_TICKERS)                 # 부르는 횟수는 그대로
+    con = sqlite3.connect(tmp_path / "data" / "raw" / "kiwoom.db")
+    try:
+        logged = con.execute(f'SELECT DISTINCT collected_at FROM "{CALL_LOG}"').fetchall()
+        rows = con.execute("SELECT DISTINCT collected_at FROM ka10014_short_selling").fetchall()
+        shard = con.execute("SELECT * FROM ingest_shard").fetchall()
+    finally:
+        con.close()
+    assert logged == rows and len(logged) == 1                 # 그 응답으로 넣은 공매도 줄과 같은 시각
+    assert shard == [("ka10014", "000000", "done")]            # ingest_shard 는 읽지도 쓰지도 않는다
+
+
+def test_second_fetch_on_the_same_day_adds_another_set_of_rows(tmp_path, monkeypatch):
+    _prepare_call_log(tmp_path, monkeypatch)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10014", "--commit"]) == 0
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10014", "--commit"]) == 0
+    assert _call_log(tmp_path) == EXPECTED_CALL_LOG * 2
+
+
+def test_no_call_log_when_the_short_selling_gate_blocks_the_rows(tmp_path, monkeypatch):
+    # 먼저 적으면 관문에 걸려 줄이 안 들어간 날, 실제 공매도가 있던 종목까지 0 으로 읽힌다
+    _prepare_call_log(tmp_path, monkeypatch)
+    _ledger_history(tmp_path, "ka10014_short_selling", _HIST, CALL_TICKERS)   # 평균 4종목 → 오늘 1종목
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"]) == 2
+    assert _call_log(tmp_path) == []
+
+
+def test_no_call_log_when_the_token_fails_midway(tmp_path, monkeypatch):
+    _prepare_call_log(tmp_path, monkeypatch, token_ticker="000002")
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10014", "--commit"]) == 2
+    assert _call_log(tmp_path) == []
+
+
+def test_no_call_log_on_dry_run(tmp_path, monkeypatch):
+    _prepare_call_log(tmp_path, monkeypatch)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit", "--dry-run"]) == 0
+    assert _call_log(tmp_path) == []
+
+
+def test_call_log_write_failure_keeps_rows_and_exit_code(tmp_path, monkeypatch, capsys):
+    # 같은 가짜 응답으로 한 번은 정상, 한 번은 기록 표가 망가진 원장에서 돌려 원장 본 표와 종료코드를 견준다
+    good, bad = tmp_path / "good", tmp_path / "bad"
+    _prepare_call_log(good, monkeypatch)
+    rc_good = kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"])
+    _prepare_call_log(bad, monkeypatch)
+    con = sqlite3.connect(bad / "data" / "raw" / "kiwoom.db")
+    con.execute(f'CREATE TABLE "{CALL_LOG}" (x TEXT)')         # 열이 맞지 않아 INSERT 가 실패한다
+    con.commit()
+    con.close()
+    capsys.readouterr()
+    rc_bad = kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"])
+    assert rc_bad == rc_good == 0
+    assert _ledger_snapshot(bad) == _ledger_snapshot(good)
+    assert _count(bad, "ka10014_short_selling") == 3
+    assert "commit=1" in _run_detail(bad, "kiwoom_fetch")
+    assert "기록 쓰기 실패" in capsys.readouterr().err
+
+
+def test_cover_refetch_logs_the_short_selling_calls(tmp_path, monkeypatch):
+    calls = _cover_setup(tmp_path, monkeypatch, 100, d_10060=100, d_10014=40, hist_10014=80)
+    assert kw_daily.main(["--cover", "--date", D, "--tr", COVER_TRS]) == 0
+    assert len(calls) == 100
+    rows = _call_log(tmp_path)
+    assert sorted(r[1] for r in rows) == [f"{i:06d}" for i in range(100)]
+    assert {(r[0], r[2], r[3], r[4], r[6], r[7]) for r in rows} == {("ka10014", D, "ok", 2, D_PREV, D)}

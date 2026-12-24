@@ -809,3 +809,44 @@ def test_dart_docs_는_그날_잠정실적_원문도_대상으로_센다(tmp_pat
     assert docs.status is lh.Status.FAIL
     assert docs.value == {"target": 1, "never_tried": 1, "failed": 0}
     con.close()
+
+
+# ── 키움 공매도 매일 받기 기록 수 = 요청 수 (N-109, warn) ─────────────────────────
+def _call_log(kw_db, req_end, tickers, *, stamps=("2026-09-08T12:05:00",)):
+    con = sqlite3.connect(kw_db)
+    con.execute("CREATE TABLE IF NOT EXISTS kw_daily_call (src_api TEXT, ticker TEXT, req_end TEXT, "
+                "collected_at TEXT, status TEXT)")
+    con.executemany("INSERT INTO kw_daily_call VALUES ('ka10014', ?, ?, ?, 'ok')",
+                    [(t, req_end, s) for s in stamps for t in tickers])
+    con.commit(); con.close()
+
+
+def test_kiwoom_call_log_matches_requested_universe(tmp_path):
+    kw = _kw(tmp_path)
+    # 같은 날 두 번 받으면 줄은 둘이지만 종목은 하나로 센다
+    _call_log(kw, D, [f"{i:06d}" for i in range(2563)], stamps=("2026-09-08T12:05:00", "2026-09-08T21:00:00"))
+    c = _by(lh.run(D, _paths(tmp_path, kiwoom=kw)))["kiwoom.ka10014.call_log"]
+    assert c.level is lh.Level.WARN and c.status is lh.Status.PASS
+    assert c.value == {"n": 2563, "requested": 2563}
+
+
+def test_kiwoom_call_log_short_of_requested_warns(tmp_path):
+    kw = _kw(tmp_path)
+    _call_log(kw, D, [f"{i:06d}" for i in range(2500)])
+    _call_log(kw, DP, [f"{i:06d}" for i in range(2563)])      # 다른 날 기록은 세지 않는다
+    rep = lh.run(D, _paths(tmp_path, kiwoom=kw))
+    c = _by(rep)["kiwoom.ka10014.call_log"]
+    assert c.level is lh.Level.WARN and c.status is lh.Status.FAIL
+    assert c.value == {"n": 2500, "requested": 2563}
+
+
+def test_kiwoom_call_log_skips_before_the_first_record_and_on_holidays(tmp_path):
+    # 표가 아직 없는 첫날 - 거짓 경고 없이 SKIP(필수 검사가 아니라 실패로 바뀌지 않는다)
+    first = _by(lh.run(D, _paths(tmp_path, kiwoom=_kw(tmp_path))))["kiwoom.ka10014.call_log"]
+    assert first.status is lh.Status.SKIP
+    # 휴장일 - 저녁 수집이 돌지 않아 기록이 0 이다
+    sub = tmp_path / "hol"; sub.mkdir()
+    kw = _kw(sub)
+    _call_log(kw, DP, ["000000"])
+    hol = _by(lh.run(D, _paths(sub, kiwoom=kw, holidays=(D,))))["kiwoom.ka10014.call_log"]
+    assert hol.status is lh.Status.SKIP

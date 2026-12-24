@@ -399,6 +399,24 @@ def check_kiwoom(con: sqlite3.Connection, krx: sqlite3.Connection | None, d: str
     return out
 
 
+def check_kiwoom_call_log(con: sqlite3.Connection, d: str, n_req: int, trading_day: bool) -> list[Check]:
+    """공매도 매일 받기 기록(N-109) - D 를 요청일로 적은 종목 수 = 요청 유니버스 크기(warn).
+
+    같은 날 두 번 받으면 줄이 둘이라 종목으로 센다. 표가 아직 없는 첫날 · 휴장일 · 유니버스 크기 미상은 SKIP 이다."""
+    from daily.kw_daily import CALL_LOG_TABLE  # 기록 표 이름의 정본은 수집기다
+    name, expected = "kiwoom.ka10014.call_log", "D 기록 종목 수 = 요청 유니버스 크기"
+    if not _has_table(con, CALL_LOG_TABLE):
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, f"{CALL_LOG_TABLE} 표 없음 - 첫 기록 전")]
+    if not trading_day:
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, "휴장일 - 저녁 수집이 돌지 않는다")]
+    if n_req <= 0:
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, "요청 유니버스 크기 미상")]
+    n = _count(con, f"SELECT COUNT(DISTINCT ticker) FROM {CALL_LOG_TABLE} WHERE src_api='ka10014' AND req_end=?", (d,))
+    return [Check(name, Level.WARN, Status.PASS if n == n_req else Status.FAIL, {"n": n, "requested": n_req}, expected,
+                  "" if n == n_req else f"공매도 기록 {n}종목 · 요청 {n_req}종목 - 저녁 직행 · 06:00 보강이 공매도를 "
+                                        f"원장에 넣지 못했거나 기록 쓰기가 실패했다(kw_daily 로그의 경고를 본다)")]
+
+
 # ── KIS (A §6-3) ───────────────────────────────────────────────────────────
 def check_kis(con: sqlite3.Connection, d_prev: str, d_prev3: str, d_minus40: str, n_req: int,
               prev_pairs: int | None) -> list[Check]:
@@ -679,6 +697,7 @@ def run(d: str, paths: Paths, *, today: dt.date | None = None,
             checks += check_krx(krx, d, d_prev, cal)
         if kw is not None and "kiwoom" not in skip:
             checks += check_kiwoom(kw, krx, d, d_prev, n_req)
+            checks += check_kiwoom_call_log(kw, d, n_req, cal.is_trading_day(dd))
         if kis is not None and "kis" not in skip:
             checks += check_kis(kis, d_prev2, d_prev3, d_minus40, n_req, prev_pairs)
         if dart is not None and "dart" not in skip:

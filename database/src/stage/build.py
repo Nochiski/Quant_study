@@ -323,7 +323,7 @@ def _output_columns(rule: TableRule) -> list[str]:
             cols.append(c.name)
         if c.nonempty_flag:
             cols.append(c.nonempty_flag)
-    cols.extend(e.name for e in rule.extras)
+    cols.extend(e.name for e in rule.extras if e.name not in cols)
     return cols
 
 
@@ -775,7 +775,9 @@ def build_table(rule: TableRule, snap: Snapshot, stage_root: Path, build_id: str
             con.execute(f"CREATE OR REPLACE TEMP VIEW src_all AS {union}")
         _create_stage_views(con, rule, src_cols, tmp_root, avail_sel, avail_join,
                             year_lo, year_hi, content_lo, content_hi)
-        n_src = _count(con, "SELECT count(*) FROM src_all")
+        # 열 하나를 실제로 읽어 센다 — `count(*)` 만 물으면 duckdb 1.5.5 가 원장에 `SELECT ROWID` 를 보내
+        # WITHOUT ROWID 표(macro.db)에서 실패한다. coalesce 라 NULL 행도 세어 값은 `count(*)` 와 같다
+        n_src = _count(con, f"SELECT count(coalesce({_q(src_cols[0])}, '')) FROM src_all")
         n_reject = _count(con, "SELECT count(*) FROM stage_rej")
         n_dedup_same_day = _count(con, "SELECT count(*) FROM stage_all WHERE rn = 1 AND rn_day > 1")
         n_dedup = _count(con, "SELECT count(*) FROM stage_all WHERE rn > 1") + n_dedup_same_day

@@ -12,6 +12,7 @@ from . import (
     rules_kis,
     rules_kiwoom,
     rules_krx,
+    rules_macro,
     rules_wics,
     rules_wise,
 )
@@ -25,10 +26,11 @@ LEDGER_FILES: dict[str, str] = {"krx": "krx.db", "kiwoom": "kiwoom.db", "kis": "
 # 단독 빌드(`python -m stage --table …`)할 때만 뜬다. postclose.db = 15:41 장 마감 직후 수집 원장(컷오버
 # PR-1·T-4). 연구 판은 이 원장 표를 쓰지 않고, 첫 수집 전에는 파일이 없어 연구 세트에 넣으면 연구 체인
 # 스냅샷이 멈춘다(`make_snapshot` 은 없는 원장에서 예외).
-SOLO_LEDGER_FILES: dict[str, str] = {"postclose": "postclose.db"}
+# macro.db = 매크로 수집 원장(N-78) — 같은 까닭이고 표는 `scripts/macro_stage.sh` 가 짓는다(N-100).
+SOLO_LEDGER_FILES: dict[str, str] = {"postclose": "postclose.db", "macro": "macro.db"}
 
 _MODULES = (rules_krx, rules_kiwoom, rules_kis, rules_dart, rules_dart_events, rules_wise, rules_wics,
-            rules_doc)
+            rules_doc, rules_macro)
 RULES: dict[str, TableRule] = {t.name: t for m in _MODULES for t in m.TABLES}
 
 

@@ -13,6 +13,7 @@ from strategy_workbench.domain.equity.facade.research_data import (
     FieldValueType,
     SecurityRef,
     canonical_revision,
+    field_group,
 )
 
 
@@ -110,6 +111,7 @@ def build_demo_fixture() -> MockEquityFixture:
             ),
             disclosure_basis="정규장 종가 확정 시점",
             evidence="KRX 일별매매정보 종가 필드",
+            group=field_group("price.close"),
             coverage=full_coverage,
         ),
         DatasetFieldProfile(
@@ -128,6 +130,7 @@ def build_demo_fixture() -> MockEquityFixture:
             ),
             disclosure_basis="원주가 세션 확정 + 사건 계수 공개",
             evidence="KRX 일별매매정보 종가 × mock 분할 사건 계수",
+            group=field_group("price.adj_close"),
             coverage=masked_coverage,
         ),
         DatasetFieldProfile(
@@ -142,6 +145,7 @@ def build_demo_fixture() -> MockEquityFixture:
             description="당일 값이지만 기본 연구 랙은 1 session이다.",
             disclosure_basis="종가와 상장주식수 결합",
             evidence="KRX 일별매매정보·종목기본정보",
+            group=field_group("price.market_cap"),
             coverage=full_coverage,
         ),
         # 아이디어 4(거래대금 상위 20%)의 유니버스 조건 필드(P2-08). 단위·값 타입은 실데이터
@@ -158,6 +162,7 @@ def build_demo_fixture() -> MockEquityFixture:
             description="정규장 거래대금.",
             disclosure_basis="정규장 종가 확정 시점",
             evidence="KRX 일별매매정보 거래대금 필드",
+            group=field_group("price.trading_value"),
             coverage=full_coverage,
         ),
         DatasetFieldProfile(
@@ -173,6 +178,7 @@ def build_demo_fixture() -> MockEquityFixture:
             description="공시 접수일 이후에만 보인다.",
             disclosure_basis="DART 접수일 기준 사용 가능",
             evidence="DART 재무제표 자본총계 표준계정",
+            group=field_group("financial.book_equity"),
             coverage=FieldCoverageCapability(
                 starts_on=sessions[0],
                 ends_on=sessions[-1],
@@ -205,6 +211,7 @@ def build_demo_fixture() -> MockEquityFixture:
             ),
             disclosure_basis="DART 정기보고서 접수일 기준 사용 가능",
             evidence="DART 재무제표 당기순이익 표준계정의 분기 축 4행 합",
+            group=field_group("financial.net_income"),
             coverage=FieldCoverageCapability(
                 starts_on=sessions[0],
                 ends_on=sessions[-1],
@@ -230,6 +237,7 @@ def build_demo_fixture() -> MockEquityFixture:
             description="관측점의 최초 수집 판본과 이후 revision을 보존한다.",
             disclosure_basis="수집 시스템 최초 관측일",
             evidence="컨센서스 원천 판본·수집시각 로그",
+            group=field_group("consensus.forward_eps"),
             coverage=FieldCoverageCapability(
                 starts_on=sessions[0],
                 ends_on=sessions[-1],
@@ -256,6 +264,7 @@ def build_demo_fixture() -> MockEquityFixture:
             description="실제 0, 결측, 미수집을 구분한다.",
             disclosure_basis="거래일별 투자자 매매 집계",
             evidence="KRX 투자자별 거래실적",
+            group=field_group("flow.foreign_net_buy"),
             coverage=FieldCoverageCapability(
                 starts_on=sessions[0],
                 ends_on=sessions[-1],
@@ -314,7 +323,7 @@ def build_demo_fixture() -> MockEquityFixture:
         _factor_field_profile(
             field_id="short.short_sale_volume",
             dataset_id="short_daily",
-            label="공매도 거래량(키움)",
+            label="공매도 거래량",
             unit="shares",
             value_type=FieldValueType.COUNT,
             recommended_lag_sessions=1,
@@ -650,5 +659,6 @@ def _factor_field_profile(
         description="Deterministic mock subset for the replaceable Equity DB adapter.",
         disclosure_basis="Mock PIT availability contract",
         evidence="M3 factor research fixture",
+        group=field_group(field_id),
         coverage=coverage,
     )

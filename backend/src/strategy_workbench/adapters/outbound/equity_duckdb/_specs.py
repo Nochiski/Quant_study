@@ -81,10 +81,13 @@ ADJ_TABLE = "price_adj_daily"
 CONSENSUS_MACRO = "v_consensus"
 FIN_MACRO = "v_fin_latest"
 CREDIT_MACRO = "v_credit_balance"
+SHORT_MACRO = "v_short_merged"
 ADJ_MACRO = "v_adj_close"
 # 정기보고서 표의 그날 최근 사업보고서 한 줄(N-93) — 줄 고르기 규칙은 원장 뷰가 정한다
 HOLDER_ANNUAL_MACRO = "v_holder_annual"
 DIVIDEND_ANNUAL_MACRO = "v_dividend_annual"
+# 주당 배당의 그날 주식 기준 판(N-97 ⑧) — 보고서 줄 + 공개일 뒤 보통주 주식 수가 바뀐 날마다 한 줄
+DIVIDEND_DPS_MACRO = "v_dividend_dps"
 SHARES_ANNUAL_MACRO = "v_shares_annual"
 TREASURY_ANNUAL_MACRO = "v_treasury_annual"
 # 원장이 접지 못한 사건(#369) — 필드 원천이 아니라 백테스트 사건 피드가 읽는다
@@ -129,8 +132,7 @@ class SourceSpec:
 
     `date_expr` 는 격자 날짜 열이 `date` 가 아닌 표의 날짜 식이다(WISE 매트릭스·연간은 지식 세션
     `available_date`, #608). 어댑터가 관계식을 감싸 그 값을 `date` 로 붙이므로 격자 질의와 커버율이
-    같은 열 이름을 읽는다. 이런 표는 원장 격자 표와 달리 수집을 늦게 시작해, 커버 시작은 캘린더
-    시작이 아니라 첫 공개일을 잰다(`_adapter._starts_on`). GRID·비매크로 원천만 쓴다.
+    같은 열 이름을 읽는다. GRID·비매크로 원천만 쓴다.
 
     `carry_sessions` 는 날짜 식 격자에서 어떤 세션에 그 세션 판(수집분)이 **통째로** 없을 때
     이만큼 세션 안의 가장 최근 판을 그 세션 판으로 쓰는 한도다(WISE — 수집 시각이 바뀐 날,
@@ -204,6 +206,8 @@ class FieldSpec:
     # 행은 원천의 `available_expr` 로 고르고, 이 날이 컷오프보다 늦으면 그 셀은 그때까지 결측이다.
     # 재무 TTM 은 창 안 분기가 정정 재제출로 행보다 늦게 접수되면 그날 완성된다(#238).
     available_expr: str | None = None
+    # 필드 고르기 화면의 묶음(N-102). id 앞머리의 묶음(`field_group`)과 다른 필드만 적는다.
+    group: str | None = None
 
 
 # 재무 TTM 의 공개일 열(v_fin_latest, #238) — 창 안 네 분기값 공개일의 max. 흐름 필드가 행 대신
@@ -455,26 +459,6 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         frequency=FieldFrequency.DAILY,
     ),
     SourceSpec(
-        name="dividend",
-        dataset_id=DIVIDEND_TABLE,
-        relation=DIVIDEND_TABLE,
-        is_macro=False,
-        mode=SourceMode.LATEST,
-        axis=SourceAxis.CORP,
-        key_column="corp_code",
-        available_expr="available_date",
-        content_expr="coalesce(stlm_dt, available_date)",
-        reduce=Reduce.PICK,
-        row_filter=None,
-        # 종류(stock_knd) 축을 접는다 — 값이 있는 행 우선, 최신 사업연도, 동률은 stock_knd 사전순
-        # (한글 정렬상 '보통주' 가 '우선주' 앞). 고른 한 값이 그 법인의 전 종류주 티커로 나간다.
-        pick_order="(dps_krw IS NULL), bsns_year DESC, reprt_code DESC, stock_knd",
-        lag_sessions=1,
-        lag_basis=_DART_LAG_BASIS,
-        requires=(DIVIDEND_TABLE, CORP_TICKER_TABLE),
-        frequency=FieldFrequency.ANNUAL,
-    ),
-    SourceSpec(
         name="buyback",
         dataset_id=EVENT_TABLE,
         relation=EVENT_TABLE,
@@ -530,6 +514,24 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         lag_sessions=1,
         lag_basis=_DART_LAG_BASIS,
         requires=(DIVIDEND_TABLE, CORP_TICKER_TABLE, DIVIDEND_ANNUAL_MACRO),
+        frequency=FieldFrequency.ANNUAL,
+    ),
+    SourceSpec(
+        name="dividend_dps",
+        dataset_id=DIVIDEND_TABLE,
+        relation=DIVIDEND_DPS_MACRO,
+        is_macro=True,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.CORP,
+        key_column="corp_code",
+        available_expr="available_date",
+        content_expr="coalesce(stlm_dt, available_date)",
+        reduce=Reduce.PICK,
+        row_filter=None,
+        pick_order="bsns_year DESC",
+        lag_sessions=1,
+        lag_basis=_DART_LAG_BASIS,
+        requires=(DIVIDEND_TABLE, CORP_TICKER_TABLE, DIVIDEND_DPS_MACRO),
         frequency=FieldFrequency.ANNUAL,
     ),
     SourceSpec(
@@ -596,10 +598,13 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         kind_expr="fill_kind['kind']",
     ),
     SourceSpec(
-        name="short_kiwoom",
+        # 폐지 종목의 키움 빈칸을 KIS 로 채운 값을 원장 뷰에서 읽는다(N-105). 어느 원천을 쓰는지는
+        # 뷰가 정한다. 카탈로그에 뷰가 없으면 이 원천이 빠진다 — 표로 돌아가면 폐지 종목이 조용히
+        # 빈다.
+        name="short",
         dataset_id=SHORT_TABLE,
-        relation=SHORT_TABLE,
-        is_macro=False,
+        relation=SHORT_MACRO,
+        is_macro=True,
         mode=SourceMode.GRID,
         axis=SourceAxis.TICKER,
         key_column="ticker",
@@ -610,17 +615,17 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         pick_order=None,  # grain (date, ticker) — 격자 셀당 1행
         lag_sessions=1,
         lag_basis=_GRID_LAG_BASIS,
-        requires=(SHORT_TABLE,),
+        requires=(SHORT_TABLE, SHORT_MACRO),
         frequency=FieldFrequency.DAILY,
-        kind_expr="fill_kind_short_kiwoom['kind']",
+        kind_expr="fill_kind_short['kind']",
         # 키움 공매도 샤드가 그 종목·그날을 처리하고 행을 뺐으면 그날 공매도가 없었다(FX-3-001)
         omitted_is_zero=True,
     ),
     SourceSpec(
-        name="lending_kiwoom",
+        name="lending",
         dataset_id=SHORT_TABLE,
-        relation=SHORT_TABLE,
-        is_macro=False,
+        relation=SHORT_MACRO,
+        is_macro=True,
         mode=SourceMode.GRID,
         axis=SourceAxis.TICKER,
         key_column="ticker",
@@ -631,9 +636,9 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         pick_order=None,
         lag_sessions=1,
         lag_basis=_GRID_LAG_BASIS,
-        requires=(SHORT_TABLE,),
+        requires=(SHORT_TABLE, SHORT_MACRO),
         frequency=FieldFrequency.DAILY,
-        kind_expr="fill_kind_lending_kiwoom['kind']",
+        kind_expr="fill_kind_lending['kind']",
     ),
     SourceSpec(
         name="credit",
@@ -795,6 +800,8 @@ def _wise_ratio_field(name: str, label: str, unit: str, meaning: str) -> FieldSp
             f"fin_ratio_wise.value (accode='{_WISE_RATIO_ACCOUNTS[name]}', 추정이 아닌 12월기 중 "
             "가장 늦은 기, cF4002)"
         ),
+        # 컨센서스가 아니라 확정 실적 기준 비율이다
+        group="재무",
     )
 
 
@@ -1240,56 +1247,57 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         evidence="flow_daily.samo_fund_krw ← 키움 samo_fund_krw ∪ KIS pe_fund_ntby_tr_pbmn_krw",
     ),
     # ── short_daily (FIELD_MAP §2 short.*) ───────────────────────────────────
-    # 원천은 키움(ka10014) 하나로 고정한다 — 표는 두 원천을 나란히 두고, 키움이 커버가
-    # 넓다(절단본 18,265 대 KIS 3,891). 폴백 병합은 원천을 섞으므로 하지 않는다(DESIGN §4-3).
+    # 표는 키움 · KIS 를 나란히 두고, 뷰가 키움을 먼저 쓰되 키움이 주지 않는 폐지 종목만 KIS 로
+    # 채운다(N-105, DESIGN §4-3). 두 원천이 함께 값을 가진 칸은 없다.
     FieldSpec(
         field_id="short.short_sale_volume",
-        source="short_kiwoom",
-        expr="short_volume_kiwoom_shr",
-        label="공매도 거래량(키움)",
+        source="short",
+        expr="short_volume_shr",
+        label="공매도 거래량",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "공매도 거래량(주)입니다. 키움 원천만 사용합니다. 원천이 뺀 날은 0이고, 수집하지 못한"
-            " 날은 빈 값입니다."
+            "공매도 거래량(주)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 "
+            "한국투자증권 값을 씁니다. 공매도가 없던 날은 0이고, 수집하지 못한 날은 빈 값입니다."
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
-        evidence="키움 ka10014; 결측 사유는 fill_kind_short_kiwoom",
+        evidence="v_short_merged.short_volume_shr ← 키움 ka10014, 폐지 종목은 KIS(N-105)",
     ),
     FieldSpec(
         field_id="short.short_sale_value",
-        source="short_kiwoom",
-        expr="short_value_kiwoom_krw",
-        label="공매도 거래대금(키움)",
+        source="short",
+        expr="short_value_krw",
+        label="공매도 거래대금",
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
         description=(
-            "공매도 거래대금(원)입니다. 한 원천(키움)만 써서 시계열에 원천이 섞이지 않습니다. "
-            "원천이 뺀 날은 공매도가 없던 날이라 0 이고, 수집하지 못한 날은 빈 값입니다."
+            "공매도 거래대금(원)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 "
+            "한국투자증권 값을 씁니다. 공매도가 없던 날은 0이고, 수집하지 못한 날은 빈 값입니다."
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
-            "short_daily.short_value_kiwoom_krw ← stg_short_daily_kiwoom.shrts_trde_prica_krw "
-            "(unit_scale=1e3), 결측 사유는 fill_kind_short_kiwoom"
+            "v_short_merged.short_value_krw ← stg_short_daily_kiwoom.shrts_trde_prica_krw"
+            "(unit_scale=1e3), 폐지 종목은 stg_short_daily_kis.ssts_tr_pbmn_krw(N-105)"
         ),
     ),
     # GAP-04 종결(S09-2)로 원천이 키움(ka20068)이다. 단위는 원장 항등식으로 주 단위를
-    # 확정했고(금액축 ÷ 잔고 = 종가), 폴백 병합은 하지 않는다. KIS 축은 별도 열이다.
+    # 확정했고(금액축 ÷ 잔고 = 종가), 폐지 종목은 뷰가 KIS 로 채운다(N-105).
     FieldSpec(
         field_id="short.borrowed_quantity",
-        source="lending_kiwoom",
-        expr="lending_balance_kiwoom_shr",
-        label="대차잔고(주식수, 키움)",
+        source="lending",
+        expr="lending_balance_shr",
+        label="대차잔고(주식수)",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "대차잔고(주)입니다. 한 원천(키움)만 쓰고, 원천이 준 음수 잔고도 그대로 둡니다. "
+            "대차잔고(주)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 한국투자증권 "
+            "값을 씁니다. 원천이 준 음수 잔고도 그대로 둡니다. "
             + _BLANK_NOT_ZERO
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
-            "short_daily.lending_balance_kiwoom_shr ← stg_lending_daily.rmnd, 결측 "
-            "사유는 fill_kind_lending_kiwoom(금액축 lending_balance_kiwoom_krw 는 내부 스코프)"
+            "v_short_merged.lending_balance_shr ← stg_lending_daily.rmnd, 폐지 종목은 "
+            "stg_loan_daily_kis.rmnd_stcn_shr(N-105)"
         ),
     ),
     # ── credit_daily (FIELD_MAP §2 credit.*) ─────────────────────────────────
@@ -1318,23 +1326,28 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         ),
     ),
     # ── 사건 (FIELD_MAP §2 event.*) ──────────────────────────────────────────
-    # 연 1회(reprt_code='11011') 값이고 종류(stock_knd) 축을 접는다. 락일이 없어 TR·배당
-    # 재투자 팩터의 재료가 아니다(DESIGN §4-5 5·§11).
+    # 연 1회(reprt_code='11011') 값이고 줄 고르기는 원장 뷰 `v_dividend_annual` 이 한다(N-97).
+    # 락일이 없어 TR·배당 재투자 팩터의 재료가 아니다(DESIGN §4-5 5·§11).
     FieldSpec(
         field_id="event.dividend_per_share",
-        source="dividend",
+        source="dividend_dps",
         expr="dps_krw",
         label="주당 현금배당금(최근 사업보고서)",
         unit="KRW",
         # 주당 금액이다. 원장 dataset_profile 의 value_type='amount' 와 같다(#230).
         value_type=FieldValueType.AMOUNT,
         description=(
-            "최근 사업보고서의 주당 현금배당금(원)입니다. 배당락일·기준일이 없어 보고서 "
-            "접수일부터 보이므로 배당 재투자 계산에는 쓸 수 없습니다. 우선주도 보통주 배당금을 "
-            "받습니다."
+            "그날 주식 수로 맞춘 보통주 주당 현금배당금입니다(분할 날 포함). 무배당 · 우선주만 "
+            "배당한 해는 0, 총액 · 성향 · 수익률만 있거나 음수 · 종가 초과면 빈 값입니다. "
+            "재투자엔 못 쓰고 우선주도 같습니다. " + _REPORT_LATEST
         ),
         disclosure_basis="DART 사업보고서 접수일(결산일 + 3~8개월)",
-        evidence="dividend_event.dps_krw ← stg_dividend(se wide 전개), 법인→티커는 corp_ticker",
+        evidence=(
+            "v_dividend_dps.dps_krw ← v_dividend_annual.dps_krw(dividend_event.dps_krw 보통주 줄 → "
+            "법인 줄 '-' → 못 읽는 이름 줄 → 총액 ÷ 보통주 유통주식수와 맞는 우선주 줄, "
+            "reprt_code='11011') ÷ 결산일 뒤 adj_factor 보통주 share_factor(factor_ok) 누적, "
+            "빈 값 사유는 dps_blank_reason"
+        ),
     ),
     # 사업보고서 확정치(treasury_stock)와는 축도 시점도 다르다. 창·감쇠는 팩터층 몫이다.
     FieldSpec(

@@ -9,7 +9,7 @@
 -- `_reject/reject_reason=<r>/` 로 가른다. 사유는 둘뿐이다: 캘린더 첫 세션 이전이면 `pre_calendar`,
 -- 그 밖(유니버스에 없는 티커·구간 밖 날짜·ETF·backfill_end 이후)은 전부 `off_grid`.
 --
--- **원천을 합치지 않는다**(사용자 확정 09-06): 같은 사실의 두 원천(키움·KIS 공매도, 키움·KIS 대차)은
+-- **표에서는 원천을 합치지 않는다**(사용자 확정 09-06 — 소비자용 합침은 뷰 `v_short_merged`, N-105): 같은 사실의 두 원천(키움·KIS 공매도, 키움·KIS 대차)은
 -- 접미사 `_kiwoom`·`_kis` 로 나란히 살고, 어느 쪽을 믿을지는 소비자가 고른다. src 를 PK 에 넣는 대신
 -- 컬럼을 벌리는 이유는 두 원천의 커버 구간이 갈라져 있어서다(절단본: KIS 는 폐지 3종, 키움은 존속 8종,
 -- 겹침 0행) — src 축을 두면 격자 행이 원천 수만큼 불어나고 EG1 좌변이 count(DISTINCT (date,ticker))
@@ -31,6 +31,12 @@
 --     샤드 status='done' ∧ 요청창 → src_omitted(shard_done)   / 'empty' → empty_response(shard_empty)
 --     유닛 status='ok'   ∧ 창     → src_omitted(unit_ok)      / 'empty' → empty_response(unit_empty)
 --     로그 없음                    → not_collected(none)
+-- **키움 공매도만 증거가 하나 더 있다**(N-95): 매일 받기(`daily/kw_daily.py`)는 샤드를 남기지 않아 샤드 창은
+-- 백필이 끝난 날에서 멈춘다. ka10014 한 콜은 그 종목의 공매도 줄을 최근 것부터 `cap` 줄까지 과거로 함께
+-- 주므로, 샤드 창 밖에서 처음 들어온 뒤 날짜 줄 r 이 있으면 r 을 실은 응답이 그날도 덮었다 →
+-- src_omitted(later_row). 단 r 부터 r 의 수집일까지 줄이 `cap` 이상이면 응답이 그 앞에서 끊겼을 수 있어
+-- 증거로 쓰지 않는다. 뒤 줄이 없는 셀(최신 구간 · 그 뒤로 공매도가 없던 종목)은 요청이 성공했는지 알 수
+-- 없어 not_collected 로 남는다. 뒤 날짜 줄이 들어오면 그때 0 으로 바뀐다.
 -- `evidence` 는 원장 행 유무와 무관하게 로그 축이 말하는 것을 그대로 싣는다 — `measured` 인데 로그가
 -- empty 인 모순은 EG3_short_daily 가 기록한다. DESIGN §4-3 의 「KRX 가격 행 존재일」 조건은 격자가
 -- 이미 보장한다(격자 ⊆ security_span ⊆ 상장 존재일) — 위반 건수는 EG3 기록형
@@ -46,7 +52,8 @@ grid AS (
     WHERE status IN ('listed', 'suspended') AND sec_type <> 'etf'
 ),
 kw AS (
-    SELECT ticker, date, shrts_qty_shr, shrts_trde_prica_krw, trde_wght_pct, shrts_avg_pric
+    SELECT ticker, date, shrts_qty_shr, shrts_trde_prica_krw, trde_wght_pct, shrts_avg_pric,
+           observed_date
     FROM stg_short_daily_kiwoom
     QUALIFY row_number() OVER (
         PARTITION BY ticker, date
@@ -87,6 +94,21 @@ shard AS (
     FROM stg_shards_kiwoom
     WHERE src_api = 'ka10014'
     GROUP BY ticker
+),
+kw_seq AS (
+    -- 키움 공매도 줄에 종목 안 순번을 붙인다. 샤드 창 안 줄도 센다 — 빼면 받다 만 샤드에서 응답이 끊긴
+    -- 자리를 못 본다
+    SELECT ticker, date, observed_date,
+           row_number() OVER (PARTITION BY ticker ORDER BY date) AS rn
+    FROM kw
+),
+kw_reach AS (
+    -- 그 줄을 처음 실은 응답이 줄보다 더 과거까지 닿았나: 줄 ~ 수집일의 줄 수가 상한보다 적다
+    SELECT r.ticker, r.date,
+           o.rn - r.rn + 1 < (SELECT max(cap) FROM stg_shards_kiwoom WHERE src_api = 'ka10014')
+               AS reaches_back
+    FROM kw_seq r
+    ASOF JOIN kw_seq o ON o.ticker = r.ticker AND r.observed_date >= o.date
 ),
 shard_lend AS (
     -- 같은 규약의 대차 샤드(ka20068). `shard` 와 한 CTE 로 묶어 `src_api` 로 가르지 않는 이유는
@@ -132,6 +154,7 @@ joined AS (
            lk.rmnd, lk.remn_amt_krw,
            (lk.ticker IS NOT NULL) AS lk_row,
            CASE WHEN c.date BETWEEN sh.req_start AND sh.req_end THEN sh.prio END AS kw_prio,
+           coalesce(kr.reaches_back, false) AS kw_later_row,
            us.prio AS ks_prio,
            ul.prio AS ln_prio,
            CASE WHEN c.date BETWEEN sl.req_start AND sl.req_end THEN sl.prio END AS lk_prio
@@ -141,6 +164,7 @@ joined AS (
     LEFT JOIN ln ON ln.ticker = c.ticker AND ln.date = c.date
     LEFT JOIN lk ON lk.ticker = c.ticker AND lk.date = c.date
     LEFT JOIN shard sh ON sh.ticker = c.ticker
+    ASOF LEFT JOIN kw_reach kr ON kr.ticker = c.ticker AND c.date < kr.date
     LEFT JOIN shard_lend sl ON sl.ticker = c.ticker
     LEFT JOIN unit_day us ON us.dataset = 'short' AND us.ticker = c.ticker AND us.date = c.date
     LEFT JOIN unit_day ul ON ul.dataset = 'loan' AND ul.ticker = c.ticker AND ul.date = c.date
@@ -169,9 +193,11 @@ SELECT
         kind := CASE WHEN kw_row THEN 'measured'
                      WHEN kw_prio = 2 THEN 'src_omitted'
                      WHEN kw_prio = 1 THEN 'empty_response'
+                     WHEN kw_later_row THEN 'src_omitted'
                      ELSE 'not_collected' END,
         evidence := CASE WHEN kw_prio = 2 THEN 'shard_done'
                          WHEN kw_prio = 1 THEN 'shard_empty'
+                         WHEN NOT kw_row AND kw_later_row THEN 'later_row'
                          ELSE 'none' END)                   AS fill_kind_short_kiwoom,
     struct_pack(
         kind := CASE WHEN ks_row THEN 'measured'

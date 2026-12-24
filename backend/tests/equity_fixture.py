@@ -612,9 +612,9 @@ ShortRow = tuple[
 """ticker, date, short_volume_kiwoom_shr, short_value_kiwoom_krw, lending_balance_kiwoom_shr,
 fill_kind_short_kiwoom, fill_kind_lending_kiwoom — 결측 사유가 원천마다 하나다(S09).
 
-대차 축은 S09-2(2026-09-08)에 KIS → 키움(ka20068)으로 옮겼다. 어댑터가 읽는 컬럼만 담는
-합성표라 KIS 축(`lending_balance_kis_shr`·`fill_kind_loan_kis`)은 여기 없다 — 실물
-`short_daily` 에는 둘 다 있다."""
+KIS 축은 전부 `not_collected` 다 — 폐지 종목을 KIS 로 채우는 규칙은 원장
+`tests/test_equity_v_short_merged.py` 와 절단본을 읽는 `tests/test_equity_s21_workbench.py` 가
+본다."""
 
 
 def short_table(rows: list[ShortRow]) -> pa.Table:
@@ -627,6 +627,11 @@ def short_table(rows: list[ShortRow]) -> pa.Table:
             "lending_balance_kiwoom_shr": _decimal([r[4] for r in rows], pa.decimal128(12, 0)),
             "fill_kind_short_kiwoom": _fill_kind([r[5] for r in rows]),
             "fill_kind_lending_kiwoom": _fill_kind([r[6] for r in rows]),
+            "short_volume_kis_shr": _decimal([None] * len(rows), pa.decimal128(10, 0)),
+            "short_value_kis_krw": _decimal([None] * len(rows), pa.decimal128(15, 0)),
+            "lending_balance_kis_shr": _decimal([None] * len(rows), pa.decimal128(12, 0)),
+            "fill_kind_short_kis": _fill_kind([("not_collected", "none")] * len(rows)),
+            "fill_kind_loan_kis": _fill_kind([("not_collected", "none")] * len(rows)),
             "available_date": pa.array([r[1] for r in rows], type=pa.date32()),
             "available_basis": pa.array(["default"] * len(rows), type=pa.string()),
         }
@@ -684,7 +689,8 @@ def import_ledger_module(name: str) -> ModuleType:
 # 바인딩한다). 다른 매크로를 부르는 매크로는 그 뒤에 둔다(`v_adj_close` → `v_unfolded_event`).
 LEDGER_MACROS = (
     "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus",
-    "v_holder_annual", "v_dividend_annual", "v_shares_annual", "v_treasury_annual",
+    "v_holder_annual", "v_dividend_annual", "v_dividend_dps", "v_shares_annual",
+    "v_treasury_annual", "v_short_merged",
 )
 
 
@@ -987,15 +993,27 @@ WB_DIVIDEND_ROWS: list[DividendRow] = [
     ("C05930", "2023", "11011", "-", None, date(2023, 12, 31), date(2024, 1, 9)),
     ("C00660", "2022", "11011", "보통주", 1_200, date(2022, 12, 31), date(2023, 3, 8)),
     # 2024 사업연도 — 법인 줄('-')이 없는 보고서다. 배당성향은 앞 해 값이 아니라 빈 값이다.
-    ("C05930", "2024", "11011", "보통주", 450, date(2024, 12, 31), date(2024, 1, 11)),
+    # 주당 배당(90,000)이 공개일 종가(75,500)보다 커 주당 배당도 빈 값이다(N-97 규칙 7).
+    ("C05930", "2024", "11011", "보통주", 90_000, date(2024, 12, 31), date(2024, 1, 11)),
+    # N-97 — 늦게 낸 2021 사업보고서(01-05)와 2024 3분기 보고서(01-10)의 분기 배당은 그날 최근
+    # 사업보고서의 주당 배당(361 · 400)을 덮지 않는다.
+    ("C05930", "2021", "11011", "보통주", 999, date(2021, 12, 31), date(2024, 1, 5)),
+    ("C05930", "2024", "11014", "보통주", 100, date(2024, 9, 30), date(2024, 1, 10)),
     # 036220 — 2022 는 법인 줄 총액이 비었고 주당 배당도 없어 총액 0, 2023 은 주당 배당(100)만 적고
     # 총액을 비워 빈 값이다(규칙 9).
     ("C36220", "2022", "11011", "보통주", None, date(2022, 12, 31), date(2024, 1, 4)),
     ("C36220", "2022", "11011", "-", None, date(2022, 12, 31), date(2024, 1, 4)),
     ("C36220", "2023", "11011", "보통주", 100, date(2023, 12, 31), date(2024, 1, 9)),
     ("C36220", "2023", "11011", "-", None, date(2023, 12, 31), date(2024, 1, 9)),
+    # N-97 — 2023 은 보통주 줄이 둘이라 큰 값(120)이다. 2024(01-11)는 종류를 못 읽는 이름뿐이라
+    # 중간 배당 합(50)에 나머지 줄의 최댓값(70)을 더한다.
+    ("C36220", "2023", "11011", "보통주(소액주주)", 120, date(2023, 12, 31), date(2024, 1, 9)),
+    ("C36220", "2024", "11011", "중간배당", 50, date(2024, 12, 31), date(2024, 1, 11)),
+    ("C36220", "2024", "11011", "기말배당", 70, date(2024, 12, 31), date(2024, 1, 11)),
     # 000660 2023 — 총액이 그날 시가총액보다 커 단위 오류로 빈 값이다(규칙 11)
     ("C00660", "2023", "11011", "-", None, date(2023, 12, 31), date(2024, 1, 9)),
+    # N-97 — 2023 은 우선주에만 주당 배당을 적었다. 보통주는 배당이 없던 해라 0 이다.
+    ("C00660", "2023", "11011", "우선주", 300, date(2023, 12, 31), date(2024, 1, 9)),
 ]
 # 현금배당금총액·성향은 법인 축이라 원장이 `-` 줄에만 싣는다. 보통주 줄의 값(111 · 1.0)은 그 규칙을
 # 가르는 미끼다. 000660 의 2022 보고서에는 `-` 줄이 없어 성향이 빈 값이다.

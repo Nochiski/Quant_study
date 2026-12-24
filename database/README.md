@@ -35,6 +35,7 @@ equity      parquet 29표 + equity.duckdb   data/equity/                ← EQUI
 | `scripts/` | 서버 크론·러너: `daily_evening.sh`(18:05)·`daily_ledger.sh`(06:00)·`daily_build.sh`(08:10)·`postclose_chain.sh`(15:41 장 마감 체인 — 아래 "장 마감 체인")·`weekend_supplement.sh`(주말 보강판 — 08:10 체인 끝 훅, 아래 "주말 보강판")·`watchdog.sh`·`daily_wise.sh`(마스터만), 빌드 체인 `build_chain.sh`·`build_evening.sh`·`build_morning.sh`, 운영 `backup_raw.sh`·`gc.sh`·`rotate_logs.sh`·`daily_report.py`·`notify.sh`·`deploy.sh`(아래 "운영 (P6)"), `doc_prepass_daily.sh`·`sync_calendar.sh`, `run_stage.sh`·`run_stage_all.sh`, `run_equity.sh`·`equity_rebuild_all.sh`·`equity_gate_all.sh`, `replay.sh`·`replay_tool.py`(격리 재생 — 운영 루트에 쓰지 않고 출력 루트에 equity→catalog→contract→fi→model 을 다시 지어 표별 해시를 남기고 `--compare` 로 대조, `--stage-at D` 는 그날 인계 이력의 stage 판), `check_baseline_lock.py`, `fetch_equity_local.sh`(운영자 rsync 용), **`ledger_sync.ps1`·`.sh`·`register_daily_sync.ps1`**(협업자 SFTP 동기화 — `LEDGER_SYNC.md`), `run_survey*.sh` |
 | `src/daily/` | 일일 증분 러너(`kw_daily.py`·`kis_daily.py`·`dart_daily.py`)와 공용 모듈(거래일 `calendar.py`, 요청 유니버스 `universe.py`, 실행 기록 `runlog.py`, 원장 건전성 `ledger_health.py`) |
 | `src/macro/` | 매크로 원장 수집(N-78) — ECOS · KRX 파생 · KIS 해외 → 별도 원장 `data/raw/macro.db`. 실행은 `scripts/macro_collect.sh`(아래 "매크로 원장 수집") |
+| `src/kis_extra/` | 과거를 다시 받을 수 없는 KIS 자료(N-90) — 선물 · 옵션 투자자별, 종목 마스터 파일(지수 편입 · 신용 · 대주) → 별도 원장 `data/raw/kis_extra.db`. 실행은 `scripts/kis_extra.sh`(아래 "다시 받을 수 없는 KIS 자료") |
 | `tests/` | stage·equity 테스트 |
 | `survey/`, `survey_out/v2/` | 원장 전 테이블·컬럼 어휘 전수 측정과 결과. stage (p,s)·부호·결측 규칙의 실측 근거. 재생성은 서버에서 `scripts/run_survey_v2.sh` |
 | `eval/table_schema/` | 자유 서식 표 스키마 추론 골든셋 100표 (라벨링 대기) |
@@ -69,6 +70,7 @@ equity      parquet 29표 + equity.duckdb   data/equity/                ← EQUI
 | `DART_DESIGN.md` | DART 수집기 확정 설계 (08-24) |
 | `WICS_PROBE.md` | WICS API 프로브 원문 |
 | `plans/2026-11-20-macro-stage1.md` | 매크로 1단계 수집 계획(N-78) — ECOS · KRX 파생 · KIS 해외 → 별도 원장 `macro.db`. 배포 12-11 · 백필 진행 중 · 크론은 관문 대기 |
+| `plans/2026-12-22-kis-extra-daily.md` | 과거를 다시 받을 수 없는 KIS 자료 매일 받기 계획(N-90) → 별도 원장 `kis_extra.db`. 배포 · 크론 승인 전 |
 
 ### stage · 문서층
 
@@ -311,7 +313,7 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 
 ### 매크로 원장 수집 — `scripts/macro_collect.sh` (N-78 · 크론 등록 전)
 
-한국 금리 · 환율 · 경기 지표(ECOS 31항목), 국내 선물옵션(KRX 파생 3종), 해외 지수 · 금리 · 원자재 · 환율(KIS 25코드)을 별도 원장
+한국 금리 · 환율 · 경기 지표(ECOS 32항목), 국내 선물옵션(KRX 파생 3종), 해외 지수 · 금리 · 원자재 · 환율(KIS 25코드)을 별도 원장
 `data/raw/macro.db` 에 쌓는다. 계획 · 표 설명 · 관문은 `docs/plans/2026-11-20-macro-stage1.md`, 규칙의 정본은 `src/macro/` 모듈 머리 주석이다.
 **크론에 없다** — 서버 반영(키 · 배포 · 백필 · 크론 · 백업 대상)은 계획의 관문 G1~G6 마다 따로 승인받는다. 등록할 줄과 순서는 계획 §11.
 
@@ -335,6 +337,27 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 - KRX 파생의 오래된 날(4일 넘음) 빈 응답이 연속 20건이면 멈춘다(rc 5) — 한도 초과 · 점검 때의 빈 본문이거나 구간이 자료 시작보다
   이른 것이다. 뒤쪽이면 `--from` 을 자료가 시작하는 날로 준다.
 - KIS 값은 KIS 고객 이용약관 제5조 ③ 때문에 발송물 · 공유물에 싣지 않는다.
+
+### 다시 받을 수 없는 KIS 자료 — `scripts/kis_extra.sh` (N-90 · 크론 등록 전)
+
+선물 · 콜 · 풋 투자자별 매매(조회 7콜)와 종목 마스터 파일 2개(키 없는 공개 파일 — 지수 편입 · 신용 가능 · 대주 가능)를 별도 원장
+`data/raw/kis_extra.db` 에 쌓는다. 하루 놓치면 그날 것을 다시 받을 수 없다. 받는 시각 · 크론 줄 · 관문은
+`docs/plans/2026-12-22-kis-extra-daily.md`, 규칙의 정본은 `src/kis_extra/` 모듈 머리 주석이다.
+
+- 실행: `scripts/kis_extra.sh [--init | --master | --observe | --rebuild-master]`. 인자 없이 다시 돌리면 그날 못 받은 조회만 부른다(마스터
+  파일은 매번 받고, 같은 파일이면 받은 시각만 남는다). 원장 파일은 배포 뒤 `--init` 으로 한 번만 만든다 — 매일 실행은 파일이 없거나 0바이트면
+  새로 만들지 않고 실패한다.
+- 락: 자기 락 `/tmp/quant_ledger_kis_extra.lock` 만 비대기로 잡는다(쥐고 있으면 rc 3). 원장 락은 쓰지 않는다. 4분을 넘기면 끊는다(rc 124).
+- 종료코드 → 알림: 0 · 3 은 남기지 않고 5(못 받은 것이 있다) · 124 · 그 밖은 warn 이다. **6 만 crit 이다** — `--master`(08:30) 실행이
+  확인한 직전 거래일에 빠진 것이 있거나 원장 · 달력을 쓸 수 없다는 뜻이고, 알림 한 줄에 무엇이 왜 빠졌는지 적힌다. 단위별 기록은 `ingest_log` 다(부르기 전에
+  `started`, 끝나면 결과).
+- 선물 · 옵션 조회가 `shape` 로 실패하면 응답 모양이 바뀐 것이다. 본문은 `kis_deriv_response` 에 그대로 남아 있어 코드를 고친 뒤 다시 풀 수
+  있다.
+- 마스터 파일이 `shape` 로 실패하면 칸이 밀렸거나 일부만 온 것이다. 원본은 `kis_master_file` 에 남는다. 공식 예제의 칸 너비와 견줘
+  `src/kis_extra/master.py` 를 고친 뒤 `--rebuild-master` 로 표를 다시 만든다(외부 호출 없음).
+- 이 자료에 없는 것: 대주 한도 수량, 코스피 중형 · 코스피200 중소형 · MSCI Korea 구성, ETF 안의 종목별 비중. **대주 가능은 한국투자가 빌려주는
+  목록일 뿐 시장 전체의 공매도 가능 여부가 아니다.**
+- 선물 · 옵션 값은 KIS 고객 이용약관 제5조 ③ 때문에 발송물 · 공유물에 싣지 않는다. 마스터 파일에서 읽은 값도 같게 다룬다.
 
 ### WISE 같은 날 재실행 — `src/backfill_wise.py` (A-03 · 10-07, 06:00 체인으로 N-53 · 10-16)
 
@@ -413,13 +436,13 @@ DART 완료 판정은 plan 의 전 유닛(정기 7종·주요사항 15종·지�
 
 ### 원장 백업 — `scripts/backup_raw.sh`
 
-- 위치: `~/backups/quant-ledger/<YYYYMMDD>/{krx,kiwoom,kis,dart,wisereport,wiseindex,daily_run,postclose,macro}.db` (`QL_BACKUP_ROOT` 로 변경). 한 세트 19 GB(09-19 실측. `data/raw` 전체는 46 GB 지만 `documents/` 27 GB 는 백업 대상이 아니다).
+- 위치: `~/backups/quant-ledger/<YYYYMMDD>/{krx,kiwoom,kis,dart,wisereport,wiseindex,daily_run,postclose,macro,kis_extra}.db` (`QL_BACKUP_ROOT` 로 변경). 한 세트 19 GB(09-19 실측. `data/raw` 전체는 46 GB 지만 `documents/` 27 GB 는 백업 대상이 아니다).
 - 방식: `sqlite3 .backup` **온라인 백업만**(DB 당 `timeout 25m`, 외부 쓰기가 계속되면 재시작만 반복하므로). 원장이 18 GB 라 `cp`·`rsync`·하드링크는 금지고, 원장 락도 잡지
   않는다(18 GB 를 뜨는 동안 수집 체인이 막힌다). 03:30 은 어느 체인과도 겹치지 않는다.
 - 판정: DB 별로 격리해 하나가 실패해도 나머지를 끝까지 뜨고, 실패 목록을 모아 crit 한 번. 사본마다
   `PRAGMA integrity_check` 가 `ok` 여야 하며 실패한 사본은 지운다. 성공한 사본은 `journal_mode=DELETE` 로
   바꿔 WAL 잔재(`-wal`·`-shm`)를 남기지 않는다.
-- `macro.db`(N-84)는 맨 뒤에 뜬다. 한 번도 없던 곳에서는 건너뛰고(실패 아님), 이전 세트에 있는데 원본이 사라졌거나 0바이트면 실패다.
+- `macro.db`(N-84) · `kis_extra.db`(N-90)는 맨 뒤에 뜬다. 한 번도 없던 곳에서는 건너뛰고(실패 아님), 이전 세트에 있는데 원본이 사라졌거나 0바이트면 실패다.
 - 보관: **주 1회(토요일 03:30), 최신 1세트만**(사용자 결정 9, 09-14 — `backup_raw.sh:19 KEEP_SETS=1`). 이번 백업이 성공하면 이전 세트를 지운다(다음 주가 덮어쓰는 셈). 실패한 주는 이전 세트를 남긴다. 순간 최대 2세트 ≈38 GB. 09-19 실측 소요 8.1분, 보관 1세트 19 GB.
 - 중단 조건: 백업 대상 파일시스템 여유 < 60 GB 면 뜨기 전에 crit 후 중단.
 
@@ -611,7 +634,7 @@ daily_insight 크론 줄의 리다이렉트 대상과 같게 둔다. 연구 리�
 quant-ledger 는 API 키·텔레그램 토큰을 **자기 파일 하나**에서만 읽는다. 옛 시스템(kael-system-v3) 폴더의 비밀 파일로 넘어가는 경로는 없다.
 
 - 경로 = 환경변수 `QL_ENV`. 크론 진입점(`daily_ledger`·`daily_build`·`daily_evening`·`build_evening`·`watchdog`·`backup_raw`·`gc`·`wics_weekly`·`postclose_chain`)과
-  손으로 단독 실행하는 `model_daily.sh`·`daily_wise.sh`·`dart_company_gap.sh`·`macro_collect.sh` 가 `cd` 직후 `export QL_ENV="$HOME/quant-ledger/.env"` 로 **고정**한다(바깥 값을 물려받지 않는다). 크론 줄은 그대로다.
+  손으로 단독 실행하는 `model_daily.sh`·`daily_wise.sh`·`dart_company_gap.sh`·`macro_collect.sh`·`kis_extra.sh` 가 `cd` 직후 `export QL_ENV="$HOME/quant-ledger/.env"` 로 **고정**한다(바깥 값을 물려받지 않는다). 크론 줄은 그대로다.
   그 밖의 손 명령(`python -m daily.dart_daily`·`python -m deliver`·`daily_dart.sh` 등)은 앞에 `QL_ENV="$HOME/quant-ledger/.env"` 를 붙인다.
 - 읽는 곳: `src/api.py`(import 시점) · `src/deliver/telegram.py`(`--env-file` > `QL_ENV`) · `scripts/notify.sh`(텔레그램으로 보낼 때만 — 기록만 하는 호출은 파일 없이 돈다).
   경로가 비었거나 가리킨 파일이 없으면 셋 다 실패한다 — `import api`·`telegram.env_path` 는 FileNotFoundError, `python -m deliver` 는 설정 오류 rc 2, notify 텔레그램 분기는 rc 2.

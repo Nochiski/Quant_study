@@ -999,8 +999,8 @@ borrow_pre AS (
     -- 없으면 NULL(`no_bs_statement`).
     -- 빚을 품을 수 있는 묶음 줄(금융부채 · 단기금융부채 · 상각후원가측정금융부채 등)이 있으면 0 도 합도 내지 않는다 -
     -- 큰 회사가 차입금을 이 줄에 묶어 적어 합이 0 이나 일부만 되었다(e1.45.0 재검). '기타금융부채' 류는 보증금 ·
-    -- 미지급금이 대부분이라 혼자서는 비우지 않고, 차입 현금흐름이나 부채총계 1% 를 넘는 이자 지급이 함께 있을 때만
-    -- 0 을 비운다.
+    -- 미지급금이 대부분이라 혼자서는 비우지 않고, 차입 현금흐름이나 부채총계의 `borrow_other_fin_interest_ratio_min`(1%)
+    -- 를 넘는 이자 지급이 함께 있을 때만 0 을 비운다.
     SELECT w.corp_code, w.bsns_year, w.reprt_code, w.fs_div, w.rp,
            coalesce(c.flow_in, 0)                                AS flow_in,
            coalesce(c.flow_out, 0)                               AS flow_out,
@@ -1017,7 +1017,8 @@ borrow_pre AS (
                 WHEN b.has_borrow THEN 'unmapped'
                 WHEN b.has_other_fin
                      AND (c.corp_code IS NOT NULL
-                          OR abs(coalesce(w.interest_paid_ytd, 0)) > 0.01 * abs(w.total_liab)) THEN 'unmapped'
+                          OR abs(coalesce(w.interest_paid_ytd, 0))
+                             > k.borrow_other_fin_interest_ratio_min * abs(w.total_liab)) THEN 'unmapped'
                 ELSE 'none_in_bs' END                            AS basis,
            CASE WHEN coalesce(w.borrowings_st, w.borrowings_lt, w.borrowings_lt_current, w.bonds,
                               w.convertible_bonds) IS NOT NULL
@@ -1031,6 +1032,7 @@ borrow_pre AS (
     LEFT JOIN borrow_cf c
       ON c.corp_code = w.corp_code AND c.bsns_year = w.bsns_year
      AND c.reprt_code = w.reprt_code AND c.fs_div = w.fs_div AND c.rp = w.rp
+    CROSS JOIN _const k
 ),
 borrow_open AS (
     -- 사업보고서 기말의 믿을 만한 차입금 잔액 - `parts` 합, 또는 차입 현금흐름도 없는 `none_in_bs` 의 0. 같은 기말에
@@ -1048,19 +1050,23 @@ borrow_open AS (
 ),
 borrow_sum AS (
     -- 빚 줄이 없는데 차입 현금흐름이 있으면(`none_in_bs` 후보) 기초 잔액(회계연도 시작 전날이 기말인 사업보고서의
-    -- 잔액)에 유입을 더하고 유출을 뺀 값이 0 근처(기초 + 유입의 10% 안)일 때만 0 을 둔다. 기초를 모르거나 남는
+    -- 잔액)에 유입을 더하고 유출을 뺀 값이 0 근처(기초 + 유입의 `borrow_zero_residual_ratio_max` = 10% 안)일 때만
+    -- 0 을 둔다. 기초를 모르거나 남는
     -- 빚이 있으면 `unmapped` 다 - 빌린 돈이 기말에 남았는데 재무상태표에 차입 이름 줄이 없는 것이다.
     SELECT p.corp_code, p.bsns_year, p.reprt_code, p.fs_div, p.rp,
            CASE WHEN p.basis <> 'none_in_bs' OR (p.flow_in = 0 AND p.flow_out = 0) THEN p.basis
-                WHEN o.bal IS NOT NULL AND o.bal + p.flow_in - p.flow_out <= 0.1 * (o.bal + p.flow_in) THEN 'none_in_bs'
+                WHEN o.bal IS NOT NULL
+                     AND o.bal + p.flow_in - p.flow_out <= k.borrow_zero_residual_ratio_max * (o.bal + p.flow_in)
+                     THEN 'none_in_bs'
                 ELSE 'unmapped' END                              AS basis
     FROM borrow_pre p
-    LEFT JOIN kept k
-      ON k.corp_code = p.corp_code AND k.bsns_year = p.bsns_year
-     AND k.reprt_code = p.reprt_code AND k.fs_div = p.fs_div AND k.rp = p.rp
+    LEFT JOIN kept kp
+      ON kp.corp_code = p.corp_code AND kp.bsns_year = p.bsns_year
+     AND kp.reprt_code = p.reprt_code AND kp.fs_div = p.fs_div AND kp.rp = p.rp
     LEFT JOIN borrow_open o
       ON o.corp_code = p.corp_code AND o.fs_div = p.fs_div
-     AND o.period_end = CAST(k.period_start - INTERVAL 1 DAY AS DATE)
+     AND o.period_end = CAST(kp.period_start - INTERVAL 1 DAY AS DATE)
+    CROSS JOIN _const k
 ),
 basis_prev AS (
     -- 직전 회계연도(`bsns_year` − 1) 의 같은 `report_code`·`fs_div` 행이 어떤 매출 기준으로

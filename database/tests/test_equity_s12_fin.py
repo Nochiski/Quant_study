@@ -403,7 +403,8 @@ def test_격리_어휘와_상수_선언() -> None:
     assert FIN_STD.consts == ("period_end_lag_max_days", "rcept_lag_p99_days",
                               "quarter_months", "half_months",
                               "three_quarter_months", "unit_scale_log10_min",
-                              "unit_scale_min_rows")
+                              "unit_scale_min_rows", "borrow_other_fin_interest_ratio_min",
+                              "borrow_zero_residual_ratio_max")
     assert FIN_STD.inputs == ("stg_fin", "stg_doc_meta", "stg_disclosure",
                               "disclosure_version", "corp")
 

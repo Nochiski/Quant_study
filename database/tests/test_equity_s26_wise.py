@@ -206,3 +206,50 @@ def test_eg3_rejects_a_pit_rule_that_pulls_past_the_calendar_end(tmp_path: Path)
     r = _build(_variant(tmp_path, rules_s26.CONSENSUS_ANNUAL, sql), tmp_path / "equity", fixtures="consensus_annual")
     gate = next(g for g in r.gates if g.name == "EG3_consensus_annual")
     assert gate.status is GateStatus.FAIL and gate.metrics["n_available_recompute_mismatch"] == N_ROWS["consensus_annual"]
+
+
+# (종목, 비교 시점, 계정, 원천 값, 기대 값) - 비교 시점 묶음 = (종목, 수집일, 결산기, 비교 시점)
+_REV, _OP, _NI, _EPS = "121000", "121500", "122710", "312000"
+_ZERO_CASES = (
+    # 그때 컨센서스가 없던 묶음 - 매출 0 이면 매출 · 영업이익 · 순이익 0 은 빈 값
+    ("A00001", "3m", _REV, "0", None), ("A00001", "3m", _OP, "0", None), ("A00001", "3m", _NI, "0", None),
+    ("A00001", "3m", _EPS, "0", Decimal(0)),                 # 다른 계정은 건드리지 않는다
+    # 매출이 0 이어도 0 이 아닌 값은 그대로
+    ("A00002", "1m", _REV, "0", None), ("A00002", "1m", _OP, "5", Decimal(5)), ("A00002", "1m", _NI, "0", None),
+    # 매출이 있으면 영업이익 0 은 반올림된 진짜 값일 수 있어 둔다
+    ("A00003", "1w", _REV, "100", Decimal(100)), ("A00003", "1w", _OP, "0", Decimal(0)),
+    ("A00003", "1w", _NI, "0", Decimal(0)),
+    # 매출 칸이 없는 회사(금융 등)는 영업이익과 순이익이 함께 0 일 때만 빈 값
+    ("A00004", "3m", _REV, "NULL", None), ("A00004", "3m", _OP, "0", None), ("A00004", "3m", _NI, "0", None),
+    ("A00005", "3m", _REV, "NULL", None), ("A00005", "3m", _OP, "0", Decimal(0)), ("A00005", "3m", _NI, "3", Decimal(3)),
+    # 현재 시점과 1년 전은 그대로
+    ("A00006", "current", _REV, "0", Decimal(0)), ("A00006", "current", _OP, "0", Decimal(0)),
+    ("A00006", "1y", _REV, "0", Decimal(0)), ("A00006", "1y", _OP, "0", Decimal(0)),
+    # 묶음은 (종목, 수집일, 결산기, 비교 시점)마다 따로다 - 같은 종목의 현재 시점 · 다른 결산기 · 다른 수집일 매출은
+    # 3개월 전 202612 묶음의 "그때 추정 없음" 판정에 섞이지 않는다
+    ("A00007", "current", _REV, "100", Decimal(100)),
+    ("A00007", "3m", _REV, "0", None), ("A00007", "3m", _OP, "0", None),
+    ("A00007", "3m", _REV, "100", Decimal(100), "2026-10-15", "202712"),
+    ("A00007", "3m", _OP, "0", Decimal(0), "2026-10-15", "202712"),
+    ("A00007", "3m", _REV, "100", Decimal(100), "2026-10-16", "202612"),
+    ("A00007", "3m", _OP, "0", Decimal(0), "2026-10-16", "202612"),
+)
+
+
+def test_matrix_blanks_lookback_zero_when_that_point_had_no_consensus() -> None:
+    """비교 시점(1w · 1m · 3m)에 컨센서스가 없으면 WISE 는 0 을 준다 - 매출 0 은 "그때 추정 없음"이다(N-114).
+    행은 남기고 값만 비운다(행을 지우면 5세션 이어 쓰기가 옛 수집분 값을 잇는다)."""
+    con = duckdb.connect()
+    con.execute("CREATE TEMP TABLE trading_calendar AS SELECT DATE '2026-10-15' AS date")
+    idx = {"current": "1", "1w": "2", "1m": "3", "3m": "4", "1y": "5"}
+    cases = [(*c, "2026-10-15", "202612")[:7] for c in _ZERO_CASES]
+    rows = ", ".join(
+        f"('{t}', DATE '{fd}', '{tp}', '{acc}', '{idx[lb]}', '{lb}', '', NULL, {v}, NULL::TIMESTAMP)"
+        for t, lb, acc, v, _, fd, tp in cases)
+    con.execute("CREATE TEMP TABLE stg_consensus_matrix AS SELECT * FROM (VALUES " + rows + ") t(ticker, fetched_date, "
+                "target_period, acc_cd, lookback_idx, lookback, acc_nm, base_date, value, fetched_at_utc)")
+    got = con.execute(f"SELECT ticker, CAST(fetched_date AS VARCHAR), target_period, lookback, acc_cd, value FROM "
+                      f"({rules_s26.CONSENSUS_MATRIX.sql_path.read_text(encoding='utf-8')}) "
+                      "ORDER BY ALL").fetchall()
+    assert got == sorted((t, fd, tp, lb, acc, want) for t, lb, acc, _, want, fd, tp in cases)
+    con.close()

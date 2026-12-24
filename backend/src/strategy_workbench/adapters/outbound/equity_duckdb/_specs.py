@@ -1371,13 +1371,20 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec(
         field_id="event.insider_net_buy",
         source="insider",
-        expr="sum(qty_change_shr)",
+        # 한 보고서(rcept_no)에 보고자 여럿이 함께 실리면 DART 는 보고자마다 같은 변동을 준다 - 같은
+        # 주식이라 (보고서, 변동)을 한 번만 센다. 다른 보고서의 같은 수(임원 각자 받은 자사주 상여
+        # 등)는 저마다의 주식이라 더한다(N-115).
+        expr=(
+            "list_sum(list_transform(list_distinct(list({'r': rcept_no, 'c': qty_change_shr})), "
+            "lambda x: x.c))"
+        ),
         label="임원·주요주주 지분 증감(최근 보고, 주식수)",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
             "임원·주요주주 지분 증감(주, 최근 보고)입니다. 원천이 최근 2년치만 줘서 그 전 기간은 "
-            "비어 있습니다. 같은 날 여러 보고는 합하고 다음 보고 전까지 값이 이어집니다."
+            "비어 있습니다. 같은 날 여러 보고는 합하고 다음 보고 전까지 값이 이어집니다. "
+            "한 보고서에 보고자 여럿이 함께 실린 같은 주식은 한 번만 셉니다."
         ),
         disclosure_basis="DART 소유보고 접수일(rcept_dt)",
         evidence="holder_daily.qty_change_shr (src='elestock'), 법인→티커는 corp_ticker",

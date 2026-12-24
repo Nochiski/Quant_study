@@ -66,7 +66,9 @@ FAILED=""; REJECTED=""
 for t in $TABLES; do
   L=$(left)
   if [ "$L" -le 0 ]; then FAILED="$FAILED $t(시간)"; continue; fi
-  OUT=$(timeout -k 10 "$L" .venv/bin/python -m stage --table "$t" --snapshot-id "$SNAP" --basis evening --memory-limit 4GB \
+  MEM=4GB
+  [ "$t" != stg_macro_opt_daily ] || MEM=2GB   # 985만 행 — 4GB 상한이면 실제로 4.6GB, 2GB 면 2.9GB 를 쓰고 값은 같다
+  OUT=$(timeout -k 10 "$L" .venv/bin/python -m stage --table "$t" --snapshot-id "$SNAP" --basis evening --memory-limit "$MEM" \
     --stage-root "$ROOT/stage" --snapshot-root "$ROOT/snapshots" 2>&1)
   RC=$?
   echo "$OUT"

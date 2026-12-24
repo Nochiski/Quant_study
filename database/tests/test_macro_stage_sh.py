@@ -123,6 +123,16 @@ def test_builds_the_six_tables_away_from_the_research_roots_and_keeps_one_snapsh
     assert sorted(p.name for p in (root / "data").iterdir()) == ["macro_db", "raw"]
 
 
+def test_only_the_option_table_is_built_with_a_lower_memory_limit(root: Path) -> None:
+    """옵션 표는 4GB 상한이면 실제로 4.6GB 까지 쓴다 — 저녁에 다른 작업과 겹치면 서버 메모리가 모자란다."""
+    _ledger(root)
+    _exe(root / ".venv/bin/python", f'echo "$*" >> args.txt\nexec "{sys.executable}" "$@"\n')
+    assert _run(root).rc == 0
+    args = (root / "args.txt").read_text(encoding="utf-8")
+    limit = dict(re.findall(r"--table (\S+) .*--memory-limit (\S+)", args))
+    assert limit == {t: "2GB" if t == "stg_macro_opt_daily" else "4GB" for t in SIX}
+
+
 def test_one_failing_table_keeps_its_old_build_and_the_others_move_on(root: Path) -> None:
     _ledger(root)
     assert _run(root).rc == 0

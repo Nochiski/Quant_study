@@ -226,6 +226,9 @@ def _matrix_field(metric: str, lookback: str) -> FieldProfile:
         when = _LOOKBACK_NAMES[lookback]
         field_id, label = f"wise.consensus_{metric}_{lookback}_ago", f"WISE 컨센서스 {name}(FY1, {when})"
         extra = f"WISE 가 그 수집일에 함께 준 {when} 시점 값이고 우리 이력을 늦춰 만든 값이 아니다. "
+        if metric == "revenue":
+            # N-104 리뷰 - 비교 시점 0 은 그 시점 컨센서스가 없다는 뜻(같은 행 EPS · BPS 가 NULL)
+            extra += "0 은 그 시점 컨센서스가 없다는 뜻이라 워크벤치는 빈 값으로 읽는다. "
     return FieldProfile(
         field_id=field_id, columns=("value",), label=label, unit=unit, value_type=value_type,
         frequency="session", recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,

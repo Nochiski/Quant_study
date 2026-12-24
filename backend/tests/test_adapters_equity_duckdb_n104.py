@@ -31,7 +31,9 @@ from tests.equity_fixture import (
     WB_N104_FIELDS,
     WB_SESSIONS,
     WB_SPLIT_DATE,
+    WB_WISE_ZERO,
     build_workbench_root,
+    wb_wise_matrix_value,
 )
 
 pytest.importorskip("duckdb", reason="backend optional extra `equity` (uv sync --extra equity)")
@@ -132,9 +134,20 @@ def test_종목_상태는_0_1_과_일_수로_내고_격자_랙을_따른다(cell
     assert (etf[0], etf[2]) == (None, CellKind.MISSING)
     # 036220 재상장 구간은 관리종목, 01-09 공시 신호는 다음 세션 셀에만 선다
     assert cells[(date(2024, 1, 9), "036220:2", "universe.is_admin")][0] == 1
-    assert cells[(date(2024, 1, 9), "005930:1", "universe.is_admin")][0] == 0
     signal = [cells[(d, "036220:2", "universe.has_delist_signal")][0] for d in WB_SESSIONS[-3:]]
     assert signal == [1, 0, 0]
+
+
+def test_관리종목은_잰_값만_0_1_로_내고_공시_창_추정은_빈_값이다(cells: Cells) -> None:
+    day = date(2024, 1, 9)  # 01-08 행(랙 1)
+    admin = "universe.is_admin"
+    assert cells[(day, "036220:2", admin)][0] == 1  # 코스닥 소속부로 잰 값
+    assert cells[(day, "000660:1", admin)][0] == 0  # 코스피지만 마스터로 잰 값
+    assert cells[(day, "069500:1", admin)][0] == 0  # ETF 는 관례상 거짓
+    # 코스피의 공시 창 추정은 0 이 아니라 빈 값이다 - 035420 은 코스닥(잰 값)에서 옮긴 뒤 빈다
+    assert cells[(day, "005930:1", admin)][::2] == (None, CellKind.MISSING)
+    assert cells[(WB_SPLIT_DATE, "035420:1", admin)][0] == 0
+    assert cells[(day, "035420:1", admin)][::2] == (None, CellKind.MISSING)
 
 
 def test_투자자_세부_주체는_KIS_행에_없으면_0_이_아니라_결측이다(cells: Cells) -> None:
@@ -219,3 +232,40 @@ def test_새_열이_없는_옛_카탈로그는_새_필드만_빼고_같은_뷰�
     served = {p.field_id for p in EquityDuckdbAdapter(root).list_fields()}
     assert kept in served
     assert not served & dropped
+
+
+def test_WISE_매출_비교_시점_0_은_그때_컨센서스가_없다는_뜻이라_빈_값이다(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    acc, _, fetched = WB_WISE_ZERO  # 01-04 수집분(01-04 지식, 랙 1 이라 01-05 세션)
+    fields = (
+        "wise.consensus_revenue",
+        "wise.consensus_revenue_1w_ago",
+        "wise.consensus_revenue_3m_ago",
+    )
+    result = adapter.load_raw_observations(
+        RawObservationQuery("KRX", "krx.all", date(2024, 1, 5), date(2024, 1, 8), fields, 0)
+    )
+    got = {
+        (o.as_of, f.field_id): (f.value, f.available_date, f.kind)
+        for o in result.observations
+        if o.security_id == "005930:1"
+        for f in o.fields
+    }
+    seen = date(2024, 1, 5)
+    # 행은 그대로 두고 값만 빈다 - 앞 판(01-02 지식) 값을 잇지 않는다
+    assert got[(seen, "wise.consensus_revenue_3m_ago")] == (
+        None,
+        date(2024, 1, 4),
+        CellKind.MISSING,
+    )
+    assert got[(seen, "wise.consensus_revenue")][0] == wb_wise_matrix_value(
+        acc, "202412", "current", fetched
+    )
+    assert got[(seen, "wise.consensus_revenue_1w_ago")][0] == wb_wise_matrix_value(
+        acc, "202412", "1w", fetched
+    )
+    # 다음 판(01-08 수집)은 값이 있다
+    assert got[(date(2024, 1, 8), "wise.consensus_revenue_3m_ago")][0] == wb_wise_matrix_value(
+        acc, "202412", "3m", date(2024, 1, 8)
+    )

@@ -246,8 +246,9 @@ PolicyRow = tuple[str, str, int, str]
 """universe_id, policy, rule_seq, predicate."""
 
 
-UniverseState = tuple[str | None, bool, bool, int]
-"""market, admin_state, signal_delist, listing_age_days - 종목 상태 필드(N-104)가 읽는 열."""
+UniverseState = tuple[str | None, bool, bool, int, str]
+"""market, admin_state, signal_delist, listing_age_days, admin_state_basis - 종목 상태
+필드(N-104)가 읽는 열."""
 
 
 def universe_table(
@@ -264,6 +265,7 @@ def universe_table(
         columns["admin_state"] = pa.array([s[1] for s in state], type=pa.bool_())
         columns["signal_delist"] = pa.array([s[2] for s in state], type=pa.bool_())
         columns["listing_age_days"] = pa.array([s[3] for s in state], type=pa.int64())
+        columns["admin_state_basis"] = pa.array([s[4] for s in state], type=pa.string())
         columns["available_date"] = pa.array([r[1] for r in rows], type=pa.date32())
     return pa.table(columns)
 
@@ -1049,10 +1051,13 @@ WB_CONSENSUS_ROWS: list[ConsensusRow] = [
      3_000_000, None, None, True),
     ("000660", date(2023, 12, 1), "202412", "eps", "wise", date(2023, 12, 27),
      1_200, 1_000, 1_500, False),
+    # 1월 관측에 남은 끝난 결산기(202312) 영업이익 - 고르지 않아 그 달 WISE 첫 행이 이어진다
+    ("005930", date(2024, 1, 1), "202312", "op", "v3", date(2024, 1, 5),
+     999, None, None, True),
 ]
 WB_CONSENSUS_AVAILABLE = [
     date(2023, 12, 29), date(2023, 12, 29), date(2024, 1, 5), date(2024, 1, 5),
-    date(2023, 12, 27),
+    date(2023, 12, 27), date(2024, 1, 5),
 ]
 WB_OPINION_ROWS: list[OpinionRow] = [
     # 같은 (ticker, obs_date) 에 v3·wise 공존 — 잰 판본(wise)이 이긴다
@@ -1270,6 +1275,19 @@ WB_MARKET_MOVE = WB_SPLIT_DATE
 WB_MARKET = {"005930": "KOSPI", "005935": "KOSPI", "000660": "KOSPI", "036220": "KOSDAQ",
              "069500": None}
 # 036220 은 재상장 구간이 관리종목이고, 01-09 에 상장폐지 신호가 켜진다
+# 관리종목 근거 - 코스닥은 소속부로 잰 값(measured), 코스피는 공시 창 추정(derived_kospi_window)
+# 이지만 000660 은 마스터로 잰 값이다(원장 2026-09-01 ~ 처럼). ETF 는 관례상 거짓(convention).
+WB_ADMIN_MEASURED_KOSPI = "000660"
+
+
+def wb_admin_basis(ticker: str, market: str | None) -> str:
+    if market is None:
+        return "convention"
+    if market == "KOSDAQ" or ticker == WB_ADMIN_MEASURED_KOSPI:
+        return "measured"
+    return "derived_kospi_window"
+
+
 WB_DELIST_SIGNAL = ("036220", date(2024, 1, 9))
 # 지수 종가 - 코스피는 01-09 행이 빠졌다(그날과 다음 날 수익률이 빈 값)
 WB_KOSPI_GAP = date(2024, 1, 9)
@@ -1282,6 +1300,8 @@ WB_INDEX_CLOSES = {
 WB_AUDIT_ROWS: list[AuditRow] = [
     ("C05930", "2023", "제55기(당기)", "R05930FY", date(2024, 1, 4), "적정"),
     ("C05930", "2023", "제54기(전기)", "R05930FY", date(2024, 1, 4), "한정"),
+    # 기수 이름에 당기와 전기가 함께 든 줄은 당기 줄이 아니다
+    ("C05930", "2023", "제55기(당기) 및 제54기(전기)", "R05930FY", date(2024, 1, 4), "한정"),
     ("C00660", "2022", "제75기(당기)", "R00660FY22", date(2023, 3, 10), "한정"),
     ("C36220", "2023", "제10기(당기)", "R36220FY", date(2024, 1, 9), None),
 ]
@@ -1350,6 +1370,8 @@ WB_WISE_MATRIX_BASE = {"121500": 1000.0, "122710": 500.0,
 WB_WISE_TARGET_OFFSET = {"202312": 0.0, "202412": 100.0}
 WB_WISE_LOOKBACKS = {"1": "current", "2": "1w", "3": "1m", "4": "3m", "5": "1y"}
 WB_WISE_LOOKBACK_OFFSET = {"current": 0.0, "1w": -1.0, "1m": -2.0, "3m": -3.0, "1y": -4.0}
+# WISE 는 그 비교 시점에 컨센서스가 없으면 0 을 준다 - 01-04 수집분 매출 3개월 전 값(N-104 리뷰)
+WB_WISE_ZERO = ("121000", "3m", date(2024, 1, 4))
 
 
 def wb_wise_matrix_value(acc_cd: str, target: str, lookback: str, fetched: date) -> float:
@@ -1411,7 +1433,12 @@ def wise_matrix_table() -> pa.Table:
                 [date.fromordinal(r[0].toordinal() - 1) for r in rows], pa.date32()
             ),
             "value": _decimal(
-                [wb_wise_matrix_value(r[2], r[1], WB_WISE_LOOKBACKS[r[3]], r[0]) for r in rows],
+                [
+                    0.0
+                    if (r[2], WB_WISE_LOOKBACKS[r[3]], r[0]) == WB_WISE_ZERO
+                    else wb_wise_matrix_value(r[2], r[1], WB_WISE_LOOKBACKS[r[3]], r[0])
+                    for r in rows
+                ],
                 pa.decimal128(24, 6),
             ),
             "fy_rank": pa.array([_wise_fy_rank(r[0], r[1]) for r in rows], pa.int64()),
@@ -1637,6 +1664,7 @@ def build_workbench_root(
                 ticker == "036220" and seq == 2,
                 (ticker, session) == WB_DELIST_SIGNAL,
                 (session - first).days,
+                wb_admin_basis(ticker, market),
             ))
     price_basis: list[str] | None = None
     if evening_session is not None:

@@ -349,8 +349,8 @@ FIELDS_HOLDER: tuple[FieldProfile, ...] = (
         evidence="equity 내부 스코프. FACTORS 정본 E01 의 정본 재료(비율 축). 롤링 2년 창은 "
                  "event.insider_net_buy 와 같다. 한 법인 · 하루 여러 보고를 한 값으로 접는 규칙은 "
                  "아직 없다(N-104) - 지배회사와 그 모회사처럼 둘 이상이 같은 주식을 각자 보고한다"
-                 "(11-27 사본: 같은 날 다른 보고자가 변동 · 보유 수량까지 같은 묶음 774개 · 255개 "
-                 "법인). 보고를 더하면 그 주식을 두 번 센다.",
+                 "(11-27 사본: (법인, 공개일, 변동 수량, 보유 수량)이 같고 보고자가 둘 이상인 묶음 "
+                 "797개 · 268개 법인, 보유 0 포함). 보고를 더하면 그 주식을 두 번 센다.",
         coverage_axis="table_rows", scope="internal", row_filter="src = 'elestock'"),
     FieldProfile(
         field_id="event.major_holder_stake", columns=("rate_pct",),
@@ -360,7 +360,8 @@ FIELDS_HOLDER: tuple[FieldProfile, ...] = (
         evidence="equity 내부 스코프(레지스트리 42 밖). FACTORS 정본 E02 의 재료 — 경영권 분쟁·"
                  "행동주의·기관 대량 진입의 PIT 이벤트 스트림(DATA_CATALOG CA-10). 롤링 2년. "
                  "한 법인에 보고자가 여럿이고 공동보유 · 매도 · 매수 양쪽이 같은 주식을 함께 "
-                 "보고해(11-27 사본: 보고자별 최신 지분율 합이 100% 를 넘는 날 525 / 23,661) "
+                 "보고해(11-27 사본: 보고일마다 보고자별 마지막 지분율 - 같은 날이면 마지막 "
+                 "접수번호 - 의 합이 100% 를 넘는 날 525 / 23,661) "
                  "보고자 합으로 접으면 두 번 센다 - 접는 규칙이 정해질 때까지 화면에 내지 "
                  "않는다(N-104).",
         coverage_axis="table_rows", scope="internal", row_filter="src = 'majorstock'"),

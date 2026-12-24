@@ -895,6 +895,9 @@ _WISE_DISCLOSURE = (
 )
 _WISE_METRIC_NAMES = {"op": "영업이익", "ni": "순이익"}
 _WISE_LOOKBACK_NAMES = {"1w": "1주 전", "1m": "1개월 전", "3m": "3개월 전"}
+# 비교 시점 0 을 빈 값으로 읽는 계정. 이미 연 영업이익 · 순이익의 같은 0 은 기존 값을 바꾸므로
+# 따로 정한다(N-104 리뷰).
+_WISE_ZERO_IS_BLANK = frozenset({"revenue"})
 
 
 def _wise_matrix_field(metric: str, lookback: str) -> FieldSpec:
@@ -904,28 +907,37 @@ def _wise_matrix_field(metric: str, lookback: str) -> FieldSpec:
         name, unit, value_type, unit_text = (
             _WISE_METRIC_NAMES[metric], "억원", FieldValueType.AMOUNT, "억원"
         )
+    expr, zero_note, zero_evidence = "value", "", ""
     if lookback == "current":
         field_id, when, extra = f"wise.consensus_{metric}", "", ""
     else:
         when = _WISE_LOOKBACK_NAMES[lookback]
         field_id = f"wise.consensus_{metric}_{lookback}_ago"
         extra = f"WISE 가 그날 함께 준 {when} 시점 값이고 우리 이력을 늦춰 만든 값이 아닙니다. "
+        if metric in _WISE_ZERO_IS_BLANK:
+            # WISE 는 그 비교 시점에 컨센서스가 없으면 0 을 준다 - 매출 컨센서스가 0 일 수는 없다.
+            # 행은 두고 값만 비워, 같은 판이 서는 세션에 앞 판 값을 잇지 않는다(N-104 리뷰).
+            expr = "NULLIF(value, 0)"
+            zero_note = f"{when} 시점에 컨센서스가 없던 종목은 0 이 아니라 빈 값입니다. "
+            zero_evidence = ", 0 → NULL(그 시점 컨센서스 없음)"
     return FieldSpec(
         field_id=field_id,
         source=f"wise_matrix_{metric}_{lookback}",
-        expr="value",
+        expr=expr,
         label=f"WISE 컨센서스 {name}{f'({when})' if when else ''}(가장 가까운 결산기, {unit_text})",
         unit=unit,
         value_type=value_type,
         description=(
             f"그날 수집 달 이후로 끝나는 가장 가까운 결산기의 {name} 컨센서스({unit_text})입니다. "
             + extra
+            + zero_note
             + _WISE_SINCE
         ),
         disclosure_basis=_WISE_DISCLOSURE,
         evidence=(
             f"consensus_matrix.value (acc_cd='{_WISE_MATRIX_CODES[metric]}', "
             f"lookback='{lookback}', fy_rank = 1 — 수집 달 이후 가장 가까운 기, c1050001 T4)"
+            + zero_evidence
         ),
     )
 
@@ -1049,14 +1061,17 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
     ),
     _universe_field(
         "universe.is_admin",
-        "CAST(admin_state AS INTEGER)",
+        "CASE WHEN admin_state_basis IN ('measured', 'convention') "
+        "THEN CAST(admin_state AS INTEGER) END",
         "관리종목(0/1)",
         "flag",
-        "그날 관리종목이면 1, 아니면 0 이고 판정할 근거가 없는 날은 빈 값입니다. 코스피는 지정 "
-        "공시로 기간을 추정해 코스닥보다 덜 정확하므로, 두 시장의 관리종목 비율을 직접 견주지 "
-        "마세요.",
-        "universe_daily.admin_state(KOSDAQ 소속부 스냅샷 / KOSPI 지정 공시 창, 근거는 "
-        "admin_state_basis) 참 → 1, 거짓 → 0",
+        "그날 관리종목이면 1, 아니면 0 입니다. 잰 값만 냅니다 - 코스닥은 2011-05-02 부터 소속부로, "
+        "코스피는 2026-09-01 부터 종목 마스터로 잰 값이 있고 그 전 코스피는 빈 값입니다. 2026-09 "
+        "전 코스닥은 투자주의환기종목도 1 입니다. ETF 는 2026-09 전에는 0 이고 그 뒤는 종목 "
+        "마스터로 잰 값입니다.",
+        "universe_daily.admin_state 를 admin_state_basis 가 measured(KOSDAQ 소속부 · 종목 마스터 "
+        "is_admin_issue) · convention(ETF 거짓)인 행에서만 참 → 1, 거짓 → 0. "
+        "derived_kospi_window · unknown 은 NULL",
     ),
     _universe_field(
         "universe.has_delist_signal",

@@ -561,9 +561,13 @@ FIELDS_UNIVERSE: tuple[FieldProfile, ...] = (
         field_id="universe.is_admin", columns=("admin_state",), label="관리종목(0/1)",
         unit="0/1", value_type="count", frequency="session", recommended_lag_sessions=1,
         recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
-        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 / KOSPI 는 지정 공시 창(derived)",
-        evidence="universe_daily.admin_state 참 / 거짓을 1 / 0 으로 낸 값. 시장 비대칭과 소비 "
-                 "규약은 universe.admin_state 선언과 같다(시장 간에 직접 비교하지 않는다).",
+        disclosure_basis="잰 값만 - KOSDAQ 소속부 일별 스냅샷(2011-05-02 ~) · 종목 마스터 "
+                         "is_admin_issue(2026-09-01 ~)",
+        evidence="universe_daily.admin_state 를 admin_state_basis 가 measured · convention(ETF 거짓)인 "
+                 "행에서만 1 / 0 으로 낸 값. derived_kospi_window(관리종목 지정 우려 · 예고 · 해소 "
+                 "공시로 켜는 창, 지정 공시는 원천에 없다 - V2 G-04) · unknown 은 NULL 이라 코스피는 "
+                 "2026-09-01 전이 빈 값이다. 2026-09-01 전 코스닥은 소속부 투자주의환기종목도 참이다"
+                 "(N-104 ②). 커버율은 행 수로 세어 빈 값 구간을 덜어 내지 않는다.",
         coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
     FieldProfile(
         field_id="universe.has_delist_signal", columns=("signal_delist",),

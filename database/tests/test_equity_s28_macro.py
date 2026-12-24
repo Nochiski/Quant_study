@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import hashlib
+import importlib.util
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -506,7 +507,7 @@ def test_the_view_has_every_open_series_and_no_blocked_one(led: Ledger) -> None:
 
 
 def test_fed_funds_opens_only_from_its_first_reliable_day(led: Ledger) -> None:
-    """2022-04-04 값부터(공개 04-05) 연다 — 그 앞은 비거나 틀린 값이라, 표에는 있어도 뷰에 이어지지 않는다."""
+    """공개일 2022-04-05(첫 신호일 04-06)의 값부터 연다 — 그 앞은 비거나 틀린 값이라, 표에는 있어도 뷰에 이어지지 않는다."""
     for period, value in (("20220331", 1.1), ("20220401", 1.2), ("20220404", 1.3), ("20220405", 1.4)):
         led.got("fed_funds", period, value, "2026-12-23 21:00", backfill=True)
     got = seen(led, sessions("2022-04-01", "2022-04-06"), "fed_funds")
@@ -520,6 +521,18 @@ def test_an_old_fed_funds_value_does_not_fill_the_opening_day(led: Ledger) -> No
     cal = sessions("2022-04-04", "2022-04-08")
     assert set(seen(led, cal, "fed_funds").values()) == {None}
     assert set(seen(led, cal, "wti").values()) == {1.2}
+
+
+def test_the_view_stands_when_no_series_opens_late(led: Ledger, monkeypatch: pytest.MonkeyPatch) -> None:
+    """뷰 본문은 모듈을 읽을 때 만들어진다 — 바꾼 선언으로 모듈 사본을 새로 읽는다."""
+    monkeypatch.setattr(rules_s28, "OPEN_SERIES", tuple(dataclasses.replace(s, open_from=None) for s in OPEN_SERIES))
+    spec = importlib.util.spec_from_file_location("equity._views_copy", views.__file__)
+    assert spec is not None and spec.loader is not None
+    copy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(copy)
+    monkeypatch.setattr(views, "install_temp_macros", copy.install_temp_macros)
+    led.got("fed_funds", "20220331", 1.1, "2026-12-23 21:00", backfill=True)
+    assert seen(led, sessions("2022-04-01", "2022-04-01"), "fed_funds") == {D(2022, 4, 1): 1.1}
 
 
 # ── 원천이 준 하루짜리 틀린 값 ─────────────────────────────────────────────────────────────────
@@ -569,9 +582,10 @@ def test_a_value_corrected_by_the_source_enters_the_day_it_arrives(led: Ledger, 
 
 
 def test_the_wrong_values_are_the_six_confirmed_days() -> None:
-    assert [(w.series_id, w.day) for w in WRONG_VALUES] == [
-        ("us30y", "2013-07-03"), ("us10y", "2013-02-13"), ("us1y", "2011-08-08"), ("us1y", "2018-05-07"),
-        ("jp10y", "2012-08-09"), ("jp10y", "2019-05-08")]
+    # 표시는 실제 자료와 맞춰 본 것이다. 값을 저장소에 둘 수 없어 한 번 더 적어 오타를 막는다
+    assert [(w.series_id, w.day, w.mark) for w in WRONG_VALUES] == [
+        ("us30y", "2013-07-03", "834"), ("us10y", "2013-02-13", "317"), ("us1y", "2011-08-08", "08c"),
+        ("us1y", "2018-05-07", "a94"), ("jp10y", "2012-08-09", "7c9"), ("jp10y", "2019-05-08", "77a")]
     assert mark("jp10y", "2019-05-08", 0.0) == WRONG_VALUES[-1].mark       # 빈 값을 0 으로 준 날
 
 
@@ -708,6 +722,20 @@ def test_a_dropped_wrong_value_is_counted_as_a_reject(do_build: Build) -> None:
                  days=LONG)
     assert _gate(r, "EG1").status is GateStatus.PASS
     assert _gate(r, "EG7").metrics["reject_by_reason"] == {"wrong_at_source": 1}
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+@pytest.mark.parametrize(("close", "found", "detail"), [
+    (9, [], "알릴 것 없음"),
+    (3.05, ["us1y 2026-11-04"], "warn: wrong_value_unmatched=['us1y 2026-11-04']")])      # 표시가 틀렸거나 원천이 고쳤다
+def test_a_declared_day_with_another_value_raises_an_alert(do_build: Build, close: float, found: list[str],
+                                                           detail: str) -> None:
+    r = do_build(_sql(f"UPDATE stg_macro_kis_ovs SET close = {close} WHERE series = 'I/Y0203' AND date = DATE '2026-11-04'"),
+                 days=LONG)
+    g = _gate(r, "EG_macro_alert")
+    assert r.ok
+    assert (g.metrics["wrong_value_unmatched"], g.metrics["n_wrong_value_unmatched"]) == (found, len(found))
+    assert g.detail == detail
 
 
 def test_crude_oil_may_close_below_zero(do_build: Build) -> None:

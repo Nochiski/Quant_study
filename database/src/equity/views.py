@@ -728,7 +728,7 @@ QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
 _MACRO_SERIES = f"""
 WITH ev AS (
     SELECT series_id, freq, date, available_date, value FROM {{macro_series}}
-    WHERE {" AND ".join(f"NOT (series_id = '{s.series_id}' AND date < DATE '{s.open_from}')"
+    WHERE true {" ".join(f"AND NOT (series_id = '{s.series_id}' AND date < DATE '{s.open_from}')"
                         for s in rules_s28.OPEN_SERIES if s.open_from)}
     QUALIFY row_number() OVER (PARTITION BY series_id, available_date ORDER BY date DESC) = 1
 ),

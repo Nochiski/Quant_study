@@ -33,6 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import cast
 
 import duckdb
 from stage.gates import GateResult, GateStatus
@@ -88,7 +89,9 @@ class Series:
     legs: tuple[str, str] | None = None
     freq: str = "D"
     start: str | None = None             # 원천에서 확인한 가장 이른 달(YYYY-MM). None = 미확인
-    open_from: str | None = None         # 뷰가 내는 가장 이른 기간 끝(YYYY-MM-DD). None = 처음부터
+    # 뷰가 내는 가장 이른 기간 끝(YYYY-MM-DD). None = 처음부터. 바꾸면 시작일 시험 둘 · N-101 · `EQUITY_DESIGN.md` · 화면 설명을
+    # 함께 고친다. 표의 행은 그대로라 규칙 판본은 올리지 않는다
+    open_from: str | None = None
     access: Access = Access.OPEN
     limits: tuple[float, float] | None = None    # 값의 범위(끝값 포함)
     jump: str | None = None              # 하루 변화 한도 묶음(`JUMP_LIMITS`)
@@ -206,7 +209,7 @@ SERIES: tuple[Series, ...] = (
     _ovs("eurusd", "달러/유로", "환율", "X/FX@EUR", C, "fx"),
     _ovs("usdcny", "위안/달러", "환율", "X/FX@CNY", C, "fx"),
     # 2010-01 ~ 2022-04-04 에 뷰가 비는 거래일이 300일이고, 2013년과 2016-12 ~ 2017-11 에는 정책금리와 다른 값이 섞여 있다.
-    # 2022-04-04 값(공개 04-05)부터는 비거나 틀린 날이 없어 신호일 2022-04-05 부터 연다
+    # 공개일 2022-04-05(기간 끝 04-04, 첫 신호일 04-06)부터는 비거나 틀린 날이 없어 거기서 연다
     _ovs("fed_funds", "미국 연방기금금리", "%", "I/Y0204", C, "rate", sticky=True, open_from="2022-04-04"),
     _ovs("usdkrw_ovs", "원/달러(해외 마감)", "원", "X/FX@KRW", C, "fx", access=Access.CHECK_ONLY),
     _ovs("es_fut", "E-mini S&P500 선물", "pt", "N/EDNH", C, "equity", access=Access.CHECK_ONLY),
@@ -229,15 +232,15 @@ class WrongValue:
 
 
 # 확인한 날만 손으로 적는다. 튀는 모양으로 자동으로 거르지 않는다 — 하루 크게 움직인 진짜 값이 있다(us30y 2020-03-09, us1y 2023-03-15).
-# 약관 때문에 값은 적지 않고 해시 앞 세 자리만 둔다: 한 표시에 값 수십 개가 걸려 되짚을 수 없고, 고친 값이 우연히 같을
-# 확률은 1/4096 이다. 목록을 바꾸면 규칙 판본도 올린다 — 그러지 않으면 '사라진 행' 검사가 새 판본을 막는다.
+# 약관 때문에 값은 적지 않고 해시 앞 세 자리만 둔다: 한 표시에 그럴듯한 범위에서 값 16 ~ 26개가 걸린다. 까닭에도 값의
+# 크기를 적지 않는다 — 앞뒤 날 금리는 공개돼 있어 값이 하나로 좁혀진다. 고친 값이 우연히 같은 표시일 확률은 1/4096 이다. 목록을 바꾸면 규칙 판본도 올린다 — 그러지 않으면 '사라진 행' 검사가 새 판본을 막는다.
 WRONG_VALUES: tuple[WrongValue, ...] = (
-    WrongValue("us30y", "2013-07-03", "834", "앞뒤 날과 그날 시가 · 고가 · 저가의 10분의 1"),
-    WrongValue("us10y", "2013-02-13", "317", "앞뒤 날보다 0.2%p 넘게 높다"),
-    WrongValue("us1y", "2011-08-08", "08c", "앞뒤 날의 다섯 배가 넘는다"),
-    WrongValue("us1y", "2018-05-07", "a94", "앞뒤 날보다 0.5%p 낮다"),
-    WrongValue("jp10y", "2012-08-09", "7c9", "앞뒤 날보다 0.4%p 넘게 높다"),
-    WrongValue("jp10y", "2019-05-08", "77a", "빈 값을 0 으로 줬다"),
+    WrongValue("us30y", "2013-07-03", "834", "앞뒤 날과 동떨어진 하루짜리 값"),
+    WrongValue("us10y", "2013-02-13", "317", "앞뒤 날과 동떨어진 하루짜리 값"),
+    WrongValue("us1y", "2011-08-08", "08c", "앞뒤 날과 동떨어진 하루짜리 값"),
+    WrongValue("us1y", "2018-05-07", "a94", "앞뒤 날과 동떨어진 하루짜리 값"),
+    WrongValue("jp10y", "2012-08-09", "7c9", "앞뒤 날과 동떨어진 하루짜리 값"),
+    WrongValue("jp10y", "2019-05-08", "77a", "빈 칸을 0 으로 줬다"),
 )
 
 # 마지막 공개일에서 이만큼(달력일) 지나면 뷰가 값을 비운다 — 연휴는 넘기고 고장은 숨기지 않는 크기
@@ -479,6 +482,10 @@ def eg_macro_alert(ctx: EquityGateContext) -> GateResult:
         "starts_late": """
             SELECT d.series_id FROM _macro_series d JOIN (SELECT series_id, min(date) AS first FROM _m_now GROUP BY 1)
             USING (series_id) WHERE strftime(first, '%Y-%m') > d.start_month ORDER BY 1""",
+        # 틀린 값으로 선언한 날에 다른 값이 들어 있다 — 표시가 틀렸거나 원천이 고쳤다. 고친 것이면 목록에서 그 줄을 지운다
+        "wrong_value_unmatched": f"""
+            SELECT DISTINCT series_id || ' ' || date FROM {_q(ctx.out_view)} SEMI JOIN _macro_wrong USING (series_id, date)
+            ORDER BY 1""",
         "session_without_krx": """
             SELECT CAST(date AS VARCHAR) FROM _m_recent
             WHERE date NOT IN (SELECT date FROM stg_macro_drv_index_daily) ORDER BY 1""",
@@ -516,6 +523,7 @@ def eg_macro_alert(ctx: EquityGateContext) -> GateResult:
         metrics[name] = found
         if found:
             warns.append(f"{name}={found[:5]}" + (f" 외 {len(found) - 5}" if len(found) > 5 else ""))
+    metrics["n_wrong_value_unmatched"] = len(cast("list[str]", metrics["wrong_value_unmatched"]))
     if warns:
         return GateResult("EG_macro_alert", GateStatus.PASS, "warn: " + " · ".join(warns), {**metrics, "warn": True})
     return GateResult("EG_macro_alert", GateStatus.PASS, "알릴 것 없음", metrics)

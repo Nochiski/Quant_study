@@ -1,6 +1,6 @@
 use crate::buying_power::BuyingPower;
 use crate::callback::CallbackFrame;
-use crate::driver::{CorporateActionEntry, Queued, RunSettings};
+use crate::driver::{CorporateActionEntry, DelistingEntry, Queued, RunSettings};
 use crate::event_queue::NativeEventQueue;
 use crate::feed::PersistentFeed;
 use crate::persistent_router::{
@@ -241,6 +241,8 @@ pub(crate) struct PersistentEngine {
     pub(crate) run: Option<Arc<RunSettings>>,
     pub(crate) corporate_actions: Vec<CorporateActionEntry>,
     pub(crate) ca_by_session: HashMap<usize, Vec<usize>>,
+    /// 정산 세션 → 그 세션에 정산할 상장폐지. 입력 순서가 적용 순서다.
+    pub(crate) delistings_by_session: HashMap<usize, Vec<DelistingEntry>>,
     pub(crate) debug_panic_on_market: bool,
     /// 선언형 tape. 있으면 `drive()`가 콜백을 Python에 넘기지 않고 Rust에서 결정한다.
     pub(crate) tape: Option<NativeTape>,
@@ -590,6 +592,7 @@ impl PersistentEngine {
             run: None,
             corporate_actions: Vec::new(),
             ca_by_session: HashMap::new(),
+            delistings_by_session: HashMap::new(),
             debug_panic_on_market: false,
             tape: None,
         })
@@ -696,6 +699,32 @@ impl PersistentEngine {
                 .entry(session_index)
                 .or_default()
                 .push(index);
+        }
+        Ok(())
+    }
+
+    /// 정산 세션이 확정된 상장폐지 목록 `(session_index, key, symbol, worthless)`.
+    fn load_delistings(&mut self, delistings: Vec<(usize, String, String, bool)>) -> PyResult<()> {
+        let sessions = self
+            .feed
+            .as_ref()
+            .ok_or_else(|| PyValueError::new_err("persistent feed is not loaded"))?
+            .session_len();
+        self.delistings_by_session.clear();
+        for (session_index, key, symbol, worthless) in delistings {
+            if session_index >= sessions {
+                return Err(PyValueError::new_err(format!(
+                    "delisting session index out of range — index={session_index} sessions={sessions}"
+                )));
+            }
+            self.delistings_by_session
+                .entry(session_index)
+                .or_default()
+                .push(DelistingEntry {
+                    key,
+                    symbol,
+                    worthless,
+                });
         }
         Ok(())
     }

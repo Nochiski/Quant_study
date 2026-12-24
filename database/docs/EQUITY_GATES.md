@@ -2926,3 +2926,21 @@ metrics 는 그대로 실린다(묶음 지표는 판정 밖).
 - **카탈로그**: `v_fin_latest` 는 사업보고서 분기값을 `fin_std.<계정>_q4_derived` 로 읽는다(`annual_ok` ∧
   `q4_derived_available_date` ≤ 컷오프). 사업보고서 행 TTM 은 연간 값 그대로(항등식)이고 `_asof/`·EG5c 대상이 아니다 —
   그림자 빌드 G5 가 옛/새 카탈로그를 따로 견준다.
+
+## 17. 재무 원장 원본 오류 — 기록형 지표 (규칙 e1.38.0, 2026-12-22)
+
+결정은 `DECISIONS.md` N-85, 규칙의 정본은 `sql/fin_std.sql` 의 `hit`·`owners_unproven` 과 `views.py` 의 `short_fy` 다.
+`EG3_fin_std` 에 아래를 기록만 한다 — 판정에 쓰지 않고 기준값 상수도 없다. 비운 값은 산출에 없으므로 `stg_fin` 줄로 다시 센다.
+
+| 지표 | 세는 것 |
+|---|---|
+| `n_net_income_owners_sign_kept_by_nci` | 순이익 · 기본EPS 둘 다와 부호가 반대이지만 비지배 몫으로 `순이익 = 지배 + 비지배` 가 맞아 남긴 지배순이익 행 |
+| `n_net_income_owners_sign_blanked_nci_mismatch` | 부호가 반대이고, 비지배 줄이 있는데 식이 맞지 않아 비운 행 |
+| `n_net_income_owners_sign_blanked_no_nci` | 부호가 반대이고, 비지배 줄이 없어 확인할 수 없으므로 비운 행 |
+| `n_net_income_owners_q4_ytd_sign_kept_by_nci` · `…_q4_ytd_sign_blanked_nci_mismatch` · `…_q4_ytd_sign_blanked_no_nci` | 지배순이익이 남은 사업보고서 행에서 3분기 보고서의 9개월 누계를 같은 세 갈래로 센 것 — 비운 갈래는 4분기 파생만 비었다 |
+| `n_op_profit_eq_revenue` | 영업이익 = 매출(0 제외) — 계정 ID 와 줄 이름이 엇갈린 줄이 다시 들어왔는지 본다 |
+| `n_interest_expense_negative` | 이자비용 < 0 — 값은 고치지 않는다 |
+| `n_annual_not_12_months` | 기간이 365 ± 15일 밖인 사업보고서 — `v_fin_latest` 가 자기 TTM 을 비우는 행 |
+| `n_annual_period_start_missing` | 기간 시작일이 없는 사업보고서 — 짧은지 알 수 없어 TTM 을 그대로 세운다 |
+
+판 대 판 비교의 예상 변경 선언은 `docs/equity_diff/expect_e1_38_fin_std.json` 이다. `v_fin_latest` 는 표가 아니라 그 비교에 나타나지 않는다.

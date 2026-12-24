@@ -70,6 +70,7 @@ const EQUITY_CATALOG = {
       dataset_id: "prices",
       description: "수정주가 종가",
       disclosure_basis: "exchange session",
+      group: "가격",
       evidence: "KRX daily close",
       field_id: "close",
       frequency: "daily",

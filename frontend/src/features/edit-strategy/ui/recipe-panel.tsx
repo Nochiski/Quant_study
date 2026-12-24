@@ -25,6 +25,7 @@ import type { ExecutionPlansState } from "../model/use-execution-plans";
 import { NO_FOCUS } from "../model/use-field-editing";
 import { useRevealSelection } from "../model/use-reveal-selection";
 import type { SourceTransactions } from "../model/use-source-transactions";
+import { FieldPicker } from "./field-picker";
 import { OperatorPalette } from "./operator-palette";
 import { FormFieldsEditor, type FormCatalogs } from "./strategy-form-panel";
 import { TransactionFeedbackNote } from "./transaction-feedback";
@@ -259,28 +260,26 @@ export const RecipePanel = ({
           </p>
         ) : null}
         {draft.fields.map((value, index) => (
-          <label key={index}>
-            {t("recipe.field")} {index + 1}
-            <select
-              className="ui-select"
+          <div key={index} className="recipe__field">
+            <span aria-hidden="true">
+              {t("recipe.field")} {index + 1}
+            </span>
+            <FieldPicker
+              fields={catalogs.equityFields ?? []}
               value={value}
-              onChange={(event) =>
+              ariaLabel={`${t("recipe.field")} ${index + 1}`}
+              optionLabel={(field) => field.label}
+              leading={<option value="">{t("form.field.unselected")}</option>}
+              onChange={(next) =>
                 setPending({
                   ...draft,
                   fields: draft.fields.map((previous, i) =>
-                    i === index ? event.target.value : previous,
+                    i === index ? next : previous,
                   ),
                 })
               }
-            >
-              <option value="">{t("form.field.unselected")}</option>
-              {catalogs.equityFields?.map((field) => (
-                <option key={field.field_id} value={field.field_id}>
-                  {field.label}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         ))}
         <Button
           disabled={draft.fields.some((value) => value === "")}

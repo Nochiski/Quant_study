@@ -12,7 +12,7 @@ use crate::records::{
     to_object, CorporateActionAppliedWire, FillWire, NativeDecision, OrderUpdateWire, OrderWire,
     RecordPayload, RoundingWire, SnapshotWire,
 };
-use crate::session::py_float;
+use crate::session::{py_float, sell_tax, slippage_per_share};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::HashMap;
@@ -68,6 +68,14 @@ pub(crate) struct CorporateActionEntry {
     pub(crate) ratio: String,
     pub(crate) event_ts: String,
     pub(crate) confirmed: bool,
+}
+
+/// 정산 세션이 확정된 상장폐지. `worthless`면 0원으로 정산한다.
+#[derive(Clone, Debug)]
+pub(crate) struct DelistingEntry {
+    pub(crate) key: String,
+    pub(crate) symbol: String,
+    pub(crate) worthless: bool,
 }
 
 /// 전략에 전달할 알림 payload (requirements().events에 선언된 것만 큐에 실린다).
@@ -426,6 +434,14 @@ impl PersistentEngine {
         for index in actions {
             self.apply_corporate_action_entry(session, index)?;
         }
+        // 상장이 끝난 보유도 주문 체결보다 먼저 정산한다 — 돌아온 현금을 이 세션 매수가 쓴다.
+        for entry in self
+            .delistings_by_session
+            .remove(&session)
+            .unwrap_or_default()
+        {
+            self.settle_delisting_entry(session, &entry)?;
+        }
 
         let settings = self.settings_arc()?;
         // 체결 payload가 필요한 주문 메타를 처리 전에 잡아둔다 — 전량 체결된 주문은 ops 적용
@@ -487,6 +503,7 @@ impl PersistentEngine {
                         slippage_per_share: slip,
                         cap_volume,
                         sell_tax,
+                        delisting: false,
                     };
                     let fill = Box::new(fill);
                     self.push(session, PRIORITY_FILL, Queued::Fill(fill.clone()))?;
@@ -587,6 +604,95 @@ impl PersistentEngine {
                 session,
                 PRIORITY_NOTIFY,
                 Queued::Notify(Box::new(NotifyPayload::CorporateAction(index))),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// `loop._settle_delisting`: 보유 전량을 마지막 종가로 현금화한다.
+    fn settle_delisting_entry(&mut self, session: usize, entry: &DelistingEntry) -> PyResult<()> {
+        let held = self.portfolio.held_qty(&entry.key);
+        if held == 0 {
+            return Ok(());
+        }
+        let session_ts = self.feed_ref()?.session_at(session)?.to_string();
+        let remaining_by_id: HashMap<String, i64> = self
+            .orders
+            .iter()
+            .map(|order| (order.order_id.clone(), order.remaining))
+            .collect();
+        for order_id in self.cancel_for_key(&entry.key) {
+            let remaining = remaining_by_id.get(&order_id).copied().unwrap_or(0);
+            let detail = format!(
+                "cancelled by delisting settlement — instrument={} settled_at={session_ts} \
+                 remaining={remaining}",
+                entry.symbol
+            );
+            self.record_update(
+                session,
+                order_id,
+                "cancelled".to_string(),
+                Some(detail),
+                None,
+                None,
+            )?;
+        }
+        let settings = self.settings_arc()?;
+        let instrument_id = self.instrument_id_for_key(&entry.key)?;
+        let side = if held > 0 { "sell" } else { "buy" };
+        let quantity = held.abs();
+        let (price, slip) = if entry.worthless {
+            (0.0, 0.0)
+        } else {
+            let (close, volume, impact_scale) = self
+                .feed_ref()?
+                .last_close_before(session, instrument_id)
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "delisting settlement needs a bar before the settlement session — \
+                         instrument={} settled_at={session_ts}",
+                        entry.symbol
+                    ))
+                })?;
+            let slip =
+                slippage_per_share(&settings.slippage, close, quantity, volume, impact_scale)?;
+            let price = if held > 0 { close - slip } else { close + slip };
+            (price, slip)
+        };
+        let fee = quantity as f64 * price * settings.fee_rate;
+        let tax = sell_tax(side, quantity, price, settings.sell_tax_rate(session));
+        self.portfolio
+            .settle_delisting(&entry.key, side, price, fee)?;
+        let fill = Box::new(FillWire {
+            fill_id: Self::next_id(&mut self.fill_seq, 'F'),
+            order_id: format!("delisting:{}", entry.symbol),
+            instrument_id,
+            quantity,
+            side: side.to_string(),
+            price,
+            fee,
+            slippage_per_share: slip,
+            cap_volume: 0,
+            sell_tax: tax,
+            delisting: true,
+        });
+        self.record(session, RecordPayload::Fill(fill.clone()))?;
+        if tax > 0.0 {
+            self.portfolio.charge(tax)?;
+            self.record(
+                session,
+                RecordPayload::Cost {
+                    kind: "sell_tax".to_string(),
+                    instrument_id: Some(instrument_id),
+                    amount: tax,
+                },
+            )?;
+        }
+        if settings.notify_fill {
+            self.push(
+                session,
+                PRIORITY_NOTIFY,
+                Queued::Notify(Box::new(NotifyPayload::Fill(fill))),
             )?;
         }
         Ok(())

@@ -51,6 +51,7 @@ import {
 } from "../model/use-field-editing";
 import { useRevealSelection, useRevealedOpen } from "../model/use-reveal-selection";
 import type { SourceTransactions } from "../model/use-source-transactions";
+import { FieldPicker } from "./field-picker";
 import { TransactionFeedbackNote } from "./transaction-feedback";
 import "./strategy-form-panel.css";
 
@@ -877,7 +878,11 @@ const FormFieldRow = ({
           {labelBody}
         </span>
       ) : (
-        <label htmlFor={id} title={showIdentifiers ? field.templatePointer : undefined}>
+        <label
+          id={labelId}
+          htmlFor={id}
+          title={showIdentifiers ? field.templatePointer : undefined}
+        >
           {labelBody}
         </label>
       )}
@@ -1010,6 +1015,38 @@ export const FieldControl = (props: ControlProps) => {
           : catalogOptions(control.catalog, catalogs, props.names);
     if (options === null) return <TextualControl {...props} />;
     const known = options.some((option) => option.value === current);
+    const leading = (
+      <>
+        {field.nullable ? (
+          <option value={UNSET}>{t("form.field.unset")}</option>
+        ) : null}
+        {!known && current !== UNSET ? (
+          <option value={current}>
+            {current === "" ? t("form.field.unselected") : current}
+          </option>
+        ) : null}
+      </>
+    );
+    const profiles =
+      control.kind === "catalog"
+        ? catalogProfiles(catalogs, control.catalog)
+        : null;
+    if (control.kind === "catalog" && profiles !== null)
+      return (
+        <FieldPicker
+          fields={profiles}
+          value={current}
+          id={id}
+          ariaLabel={ariaLabel}
+          labelledBy={labelId}
+          describedBy={describedBy}
+          leading={leading}
+          optionLabel={(profile) =>
+            catalogOptionLabel(control.catalog, profile, props.names)
+          }
+          onChange={(value) => onCommit(value === UNSET ? null : value)}
+        />
+      );
     return (
       <select className="ui-select"
         id={id}
@@ -1020,14 +1057,7 @@ export const FieldControl = (props: ControlProps) => {
           onCommit(event.target.value === UNSET ? null : event.target.value)
         }
       >
-        {field.nullable ? (
-          <option value={UNSET}>{t("form.field.unset")}</option>
-        ) : null}
-        {!known && current !== UNSET ? (
-          <option value={current}>
-            {current === "" ? t("form.field.unselected") : current}
-          </option>
-        ) : null}
+        {leading}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -1060,10 +1090,16 @@ const catalogOptions = (
 ): { value: string; label: string }[] | null =>
   catalogProfiles(catalogs, catalog)?.map((profile) => ({
     value: profile.field_id,
-    label:
-      names?.catalog(catalog, profile.field_id) ??
-      `${profile.field_id} · ${profile.label}`,
+    label: catalogOptionLabel(catalog, profile, names),
   })) ?? null;
+
+const catalogOptionLabel = (
+  catalog: Extract<FormControl, { kind: "catalog" }>["catalog"],
+  profile: DatasetFieldProfile,
+  names: SummaryNames | undefined,
+): string =>
+  names?.catalog(catalog, profile.field_id) ??
+  `${profile.field_id} · ${profile.label}`;
 
 const TextualControl = ({
   id,

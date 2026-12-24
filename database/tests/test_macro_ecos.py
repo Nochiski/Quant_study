@@ -1,4 +1,4 @@
-"""macro.ecos — 한국은행 ECOS 31항목 수집(N-78).
+"""macro.ecos — 한국은행 ECOS 32항목 수집(N-78).
 
 HTTP 한 번(`ecos._http_get`)만 `macro_fake.EcosServer` 대역이다 — 이 파일은 네트워크를 쓰지 않는다. 키는 가짜 값이고,
 그 값이 출력 · 기록 어디에도 남지 않는지를 본다(ECOS 는 키가 URL 경로에 들어간다).
@@ -86,9 +86,9 @@ def _everything_written(con: sqlite3.Connection) -> str:
 
 # ── 항목 · 구간 ─────────────────────────────────────────────────────────────────
 
-def test_items_are_31_split_by_cycle_with_unique_series_names() -> None:
-    assert Counter(it.cycle for it in ecos.ITEMS) == {"D": 18, "M": 12, "Q": 1}
-    assert len({it.series for it in ecos.ITEMS}) == len(ecos.ITEMS) == 31
+def test_items_are_32_split_by_cycle_with_unique_series_names() -> None:
+    assert Counter(it.cycle for it in ecos.ITEMS) == {"D": 18, "M": 13, "Q": 1}
+    assert len({it.series for it in ecos.ITEMS}) == len(ecos.ITEMS) == 32
 
 
 @pytest.mark.parametrize(("cycle", "day", "expected"), [
@@ -156,6 +156,19 @@ def test_row_count_short_of_the_total_stores_nothing(con: sqlite3.Connection, se
 
 
 # ── 판본 ───────────────────────────────────────────────────────────────────────
+
+def test_original_and_seasonally_adjusted_industry_output_are_stored_as_two_series(
+        con: sqlite3.Connection, server: EcosServer, now) -> None:
+    """구분 코드 없이 `901Y033/M/A00` 만 부르면 원계열 · 계절조정이 한 응답에 와 같은 달이 두 번 온다(12-23 `shape` 실패)."""
+    server.values["901Y033/M/A00/1"] = {"202609": "101.1", "202610": "102.2"}     # 지어낸 값
+    server.values["901Y033/M/A00/2"] = {"202609": "103.3", "202610": "104.4"}
+    tally = _run(con, now, ["901Y033/*"])
+
+    assert [(r[0], r[3]) for r in _log(con)] == [("901Y033/M/A00/1", "ok"), ("901Y033/M/A00/2", "ok")]
+    assert (tally.ok, tally.failed, tally.n_calls, tally.clean) == (2, 0, 2, True)
+    assert _stored(con, "901Y033/M/A00/1") == [("202609", "101.1", 1), ("202610", "102.2", 1)]
+    assert _stored(con, "901Y033/M/A00/2") == [("202609", "103.3", 1), ("202610", "104.4", 1)]
+
 
 def test_refetching_the_same_values_adds_nothing_and_a_revised_value_adds_one_version(
         con: sqlite3.Connection, server: EcosServer, now) -> None:
@@ -342,5 +355,5 @@ def test_missing_key_fails_without_calling(con: sqlite3.Connection, server: Ecos
 
 def test_plan_counts_items_without_calling(server: EcosServer, now) -> None:
     line = ecos.plan(now(), frm=None, to=None, only=(), backfill=False)
-    assert "항목 31" in line and "D 20261105~20261120" in line and "Q 1960Q1~2026Q4" in line
+    assert "항목 32" in line and "D 20261105~20261120" in line and "Q 1960Q1~2026Q4" in line
     assert server.seen == []

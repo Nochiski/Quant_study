@@ -374,9 +374,14 @@ def test_the_declaration_covers_exactly_what_the_collectors_fetch() -> None:
     from macro import ecos, kis_ovs
     by_source = {src: {s.log_series for s in SERIES if s.source == src and s.kind == "series"} for src in ("ecos", "kis_ovs")}
     assert by_source == {"ecos": {i.series for i in ecos.ITEMS}, "kis_ovs": {c.series for c in kis_ovs.CODES}}
-    assert (len(SERIES), len(BY_ID), len(OPEN_SERIES)) == (68, 68, 60)
+    assert (len(SERIES), len(BY_ID), len(OPEN_SERIES)) == (69, 69, 60)
     assert {s.series_id for s in SERIES if s.access is Access.REVISED} == {
-        "leading_index", "coincident_index", "all_industry_output", "current_account", "m2", "gdp_qoq"}
+        "leading_index", "coincident_index", "all_industry_output", "all_industry_output_nsa", "current_account", "m2",
+        "gdp_qoq"}
+    # 앞뒤 달을 견주는 이름은 계절조정이다 — 원계열은 명절이 든 달마다 크게 흔들린다
+    assert (BY_ID["all_industry_output"].log_series, BY_ID["all_industry_output_nsa"].log_series) == (
+        "901Y033/M/A00/2", "901Y033/M/A00/1")
+    assert [s.series_id for s in SERIES if s.kind == "series" and s.start is None] == []
 
 
 def test_kospi_and_kosdaq_are_not_defined_a_second_time() -> None:
@@ -597,7 +602,7 @@ def _sql(sql: str) -> Edit:
 
 @pytest.mark.parametrize(("edit", "check"), [
     (_sql("DELETE FROM stg_macro_ecos WHERE series = '817Y002/D/010901000'"), "n_declared_series_missing"),
-    (_sql("UPDATE stg_macro_ecos SET value = 41 WHERE series = '817Y002/D/010200000' AND period = '20261104'"),
+    (_sql("UPDATE stg_macro_ecos SET value = 51 WHERE series = '817Y002/D/010200000' AND period = '20261104'"),
      "n_out_of_range"),
     (_sql("UPDATE stg_macro_kis_ovs SET close = 0 WHERE series = 'N/SPX' AND date = DATE '2026-11-04'"), "n_out_of_range"),
     (_sql("UPDATE stg_macro_ecos SET unit_name = '원' WHERE series = '817Y002/D/010200000' AND period = '20261104'"),
@@ -609,6 +614,12 @@ def test_a_broken_ledger_is_refused(do_build: Build, edit: Edit, check: str) -> 
     g = _gate(r, "EG3_macro_series")
     assert not r.ok and g.status is GateStatus.FAIL
     assert [k for k, v in g.metrics.items() if k.startswith("n_") and v] == [check]
+
+
+def test_a_rate_from_a_currency_crisis_is_kept(do_build: Build) -> None:
+    """외환위기 때 단기 금리는 40% 를 넘었다 — 한도에 걸리면 그 하루 때문에 전체 과거가 서지 않는다."""
+    r = do_build(_sql("UPDATE stg_macro_ecos SET value = 45 WHERE series = '817Y002/D/010503000' AND period = '20261104'"))
+    assert r.ok, _gate(r, "EG3_macro_series").detail
 
 
 def test_crude_oil_may_close_below_zero(do_build: Build) -> None:
@@ -755,6 +766,17 @@ def test_the_volatility_alert_starts_below_a_correlation_of_0_7(do_build: Build,
                       f"CASE WHEN dayofyear(date) % 2 = 0 THEN {noise} ELSE -{noise} END"), days=LONG)
     g = _gate(r, "EG_macro_alert")
     assert g.metrics["vkospi_atm_iv_corr"]["corr"] == pytest.approx(corr, abs=0.005)
+    assert g.detail == alert
+
+
+@pytest.mark.parametrize(("noise", "corr", "alert"), [
+    (0.0119, -0.71, "알릴 것 없음"), (0.0126, -0.69, "warn: ktb3y_futures_change_corr")])
+def test_the_bond_futures_alert_starts_above_a_correlation_of_minus_0_7(do_build: Build, noise: float, corr: float,
+                                                                       alert: str) -> None:
+    r = do_build(_sql(f"UPDATE stg_macro_fut_daily SET settle = settle + "
+                      f"CASE WHEN dayofyear(date) % 2 = 0 THEN {noise} ELSE -{noise} END WHERE contract_code = 'B'"), days=LONG)
+    g = _gate(r, "EG_macro_alert")
+    assert g.metrics["ktb3y_futures_change_corr"]["corr"] == pytest.approx(corr, abs=0.005)
     assert g.detail == alert
 
 

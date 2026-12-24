@@ -93,12 +93,12 @@ class Series:
     sticky: bool = False                 # 원래 여러 날 안 움직인다 — '멈춘 계열' 알림에서 뺀다
 
 
-_RATE = (-2.0, 40.0)
+_RATE = (-2.0, 50.0)                   # 외환위기 때 CP 금리가 40% 를 조금 넘었다
 _POSITIVE = (1e-12, float("inf"))
 _IDX, _FUT, _OPT = "idx/drvprod_dd_trd", "drv/fut_bydd_trd", "drv/opt_bydd_trd"
 
 
-def _index(series_id: str, name: str, item: str, jump: str | None, start: str | None = None) -> Series:
+def _index(series_id: str, name: str, item: str, jump: str | None, start: str) -> Series:
     return Series(series_id, name, "pt", K, "krx_drv", _IDX, kind="index", item=item, limits=_POSITIVE, jump=jump,
                   start=start)
 
@@ -107,19 +107,19 @@ def _calc(series_id: str, name: str, unit: str, log_series: str, limits: tuple[f
     return Series(series_id, name, unit, K, "krx_drv", log_series, kind="calc", start="2010-01", limits=limits)
 
 
-def _bok_rate(series_id: str, name: str, code: str, start: str | None, rule: Rule = B, *, stat: str = "817Y002",
+def _bok_rate(series_id: str, name: str, code: str, start: str, rule: Rule = B, *, stat: str = "817Y002",
               sticky: bool = False) -> Series:
     return Series(series_id, name, "%", rule, "ecos", f"{stat}/D/{code}", start=start, limits=_RATE, jump="rate",
                   sticky=sticky)
 
 
-def _bok_stat(series_id: str, name: str, unit: str | None, key: str, days: int, start: str | None, *,
+def _bok_stat(series_id: str, name: str, unit: str | None, key: str, days: int, start: str, *,
               access: Access = Access.OPEN, limits: tuple[float, float] | None = _POSITIVE) -> Series:
     return Series(series_id, name, unit, M(days), "ecos", key, freq=key.split("/")[1], start=start, access=access,
                   limits=limits)
 
 
-def _ovs(series_id: str, name: str, unit: str, key: str, rule: Rule, jump: str, start: str | None = "2010-01", *,
+def _ovs(series_id: str, name: str, unit: str, key: str, rule: Rule, jump: str, start: str = "2010-01", *,
          access: Access = Access.OPEN, sticky: bool = False, limits: tuple[float, float] | None = None) -> Series:
     return Series(series_id, name, unit, rule, "kis_ovs", key, start=start, access=access,
                   limits=limits or (_RATE if unit == "%" else _POSITIVE), jump=jump, sticky=sticky)
@@ -131,16 +131,16 @@ def _spread(series_id: str, name: str, a: str, b: str, rule: Rule, source: str) 
 
 SERIES: tuple[Series, ...] = (
     # ── 거래소 9 ──
-    _index("vkospi", "코스피200 변동성지수", "코스피 200 변동성지수", "volatility"),
-    _index("ktb_fut_index", "국채선물지수", "국채선물지수", None),
-    _index("ktb10_fut_index", "10년 국채선물지수", "10년국채선물지수", None),
-    _index("usd_fut_index", "미국달러선물지수", "미국달러선물지수", "fx"),
-    _index("krx_gold_index", "KRX 금현물지수", "KRX 금현물지수", "commodity"),
+    _index("vkospi", "코스피200 변동성지수", "코스피 200 변동성지수", "volatility", "2010-01"),
+    _index("ktb_fut_index", "국채선물지수", "국채선물지수", None, "2010-01"),
+    _index("ktb10_fut_index", "10년 국채선물지수", "10년국채선물지수", None, "2011-01"),
+    _index("usd_fut_index", "미국달러선물지수", "미국달러선물지수", "fx", "2010-01"),
+    _index("krx_gold_index", "KRX 금현물지수", "KRX 금현물지수", "commodity", "2015-01"),
     _calc("k200_basis_pct", "코스피200 선물 베이시스", "%", _FUT, None),
     _calc("k200_fut_oi", "코스피200 선물 미결제", "계약", _FUT, _POSITIVE),
     _calc("k200_pcr_volume", "코스피200 옵션 풋콜 비율(거래량)", "배", _OPT, _POSITIVE),
     _calc("k200_pcr_oi", "코스피200 옵션 풋콜 비율(미결제)", "배", _OPT, _POSITIVE),
-    # ── 한국은행 31 ──
+    # ── 한국은행 32 ──
     _bok_rate("ktb1y", "국고채 1년", "010190000", "2000-02"),
     _bok_rate("ktb2y", "국고채 2년", "010195000", "2021-03"),
     _bok_rate("ktb3y", "국고채 3년", "010200000", "1998-11"),
@@ -170,11 +170,14 @@ SERIES: tuple[Series, ...] = (
     _bok_stat("consumer_sentiment", "소비자심리지수", "지수", "511Y002/M/FME/99988", 5, "2008-07"),
     _bok_stat("leading_index", "선행지수 순환변동치", "지수", "901Y067/M/I16E", 40, "1970-01", access=Access.REVISED),
     _bok_stat("coincident_index", "동행지수 순환변동치", "지수", "901Y067/M/I16D", 40, "1970-01", access=Access.REVISED),
-    _bok_stat("all_industry_output", "전산업생산지수", "지수", "901Y033/M/A00", 40, "2000-01", access=Access.REVISED),
+    _bok_stat("all_industry_output", "전산업생산지수(계절조정)", "지수", "901Y033/M/A00/2", 40, "2000-01",
+              access=Access.REVISED),
+    _bok_stat("all_industry_output_nsa", "전산업생산지수(원계열)", "지수", "901Y033/M/A00/1", 40, "2000-01",
+              access=Access.REVISED),
     _bok_stat("current_account", "경상수지(계절조정)", None, "301Y017/M/SA000", 50, "1980-01", access=Access.REVISED,
               limits=None),
     _bok_stat("m2", "M2(평잔, 계절조정)", None, "161Y005/M/BBHS00", 55, "2003-10", access=Access.REVISED),
-    _bok_stat("gdp_qoq", "실질 GDP 전기비(계절조정)", "%", "200Y102/Q/10111", 35, None, access=Access.REVISED, limits=None),
+    _bok_stat("gdp_qoq", "실질 GDP 전기비(계절조정)", "%", "200Y102/Q/10111", 35, "1960-06", access=Access.REVISED, limits=None),
     # ── 해외 25 ──
     _ovs("spx", "S&P500", "pt", "N/SPX", U, "equity"),
     _ovs("nasdaq", "나스닥 종합", "pt", "N/COMP", U, "equity"),
@@ -184,7 +187,7 @@ SERIES: tuple[Series, ...] = (
     _ovs("dax", "독일 DAX", "pt", "N/GR#DAX", U, "equity"),
     _ovs("us10y", "미국 국채 10년", "%", "I/Y0202", U, "rate"),
     _ovs("us30y", "미국 국채 30년", "%", "I/Y0201", U, "rate"),
-    _ovs("us1y", "미국 국채 1년", "%", "I/Y0203", U, "rate", None),
+    _ovs("us1y", "미국 국채 1년", "%", "I/Y0203", U, "rate"),
     _ovs("shanghai", "상해종합", "pt", "N/SHANG", A, "equity"),
     _ovs("hangseng", "항셍", "pt", "N/HK#HS", A, "equity"),
     _ovs("nikkei", "니케이225", "pt", "N/JP#NI225", A, "equity"),
@@ -197,8 +200,8 @@ SERIES: tuple[Series, ...] = (
     _ovs("gold", "COMEX 금", "달러", "N/NYGOLD", C, "commodity"),
     _ovs("copper", "LME 구리", "달러", "N/LMECOC", C, "commodity"),
     _ovs("usdjpy", "엔/달러", "환율", "X/FX@JPY", C, "fx"),
-    _ovs("eurusd", "달러/유로", "환율", "X/FX@EUR", C, "fx", None),
-    _ovs("usdcny", "위안/달러", "환율", "X/FX@CNY", C, "fx", None),
+    _ovs("eurusd", "달러/유로", "환율", "X/FX@EUR", C, "fx"),
+    _ovs("usdcny", "위안/달러", "환율", "X/FX@CNY", C, "fx"),
     _ovs("fed_funds", "미국 연방기금금리", "%", "I/Y0204", C, "rate", sticky=True),
     _ovs("usdkrw_ovs", "원/달러(해외 마감)", "원", "X/FX@KRW", C, "fx", access=Access.CHECK_ONLY),
     _ovs("es_fut", "E-mini S&P500 선물", "pt", "N/EDNH", C, "equity", access=Access.CHECK_ONLY),
@@ -217,8 +220,8 @@ RECENT_SESSIONS = 10
 CORR_DAYS = 60
 JUMP_LIMITS: dict[str, float] = {"volatility": 100.0, "equity": 15.0, "fx": 5.0, "commodity": 30.0,   # %
                                  "rate": 1.0}                                                         # %p
-IV_GAP_MAX, IV_CORR_MIN = 15.0, 0.7                 # 조용한 장에서는 정상이어도 0.73 까지 내려간다(2017~2026)
-KTB3_CORR_MAX = -0.8
+IV_GAP_MAX, IV_CORR_MIN = 15.0, 0.7                 # 조용한 장에서는 정상이어도 0.73 까지 내려간다(2010~2026)
+KTB3_CORR_MAX = -0.7                               # 정상이어도 −0.72 까지 약해진다(2010~2026)
 USD_FUT_GAP_PCT, USDKRW_GAP_PCT, BASIS_MAX_PCT = 1.0, 3.0, 3.0
 STUCK_ROWS = 10
 

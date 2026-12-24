@@ -540,9 +540,8 @@ def test_admin_state_basis는_측정축_유무로_갈린다(built: build.BuildRe
 def test_관리종목은_비대칭을_드러내고_미결_조건을_남기지_않는다() -> None:
     """E07(상폐 위험)을 막고 있던 것은 데이터가 아니라 **소비 규약이 안 적힌 것**이었다.
 
-    KOSPI 에는 소속부 필드가 없어 관리종목을 지정 공시 창으로 유도하는데(전부
-    `derived_kospi_window` 73종목 35,118세션) 해제 공시가 3건뿐이라 언제 풀렸는지 못 잰다.
-    그래서 관리종목 비율이 KOSDAQ 32.8%(803/2,445) 대 KOSPI 5.8%(73/1,249)로 기운다.
+    KOSPI 에는 소속부 필드가 없어 2026-09-01 전은 지정 공시 창으로 유도하는데, 원천에 KOSPI
+    지정 공시가 없어(우려 · 예고 · 해소 안내뿐, N-113) 그 구간 KOSPI 는 사실상 전부 거짓이다.
 
     이 층은 편향을 감추지 않고 드러낸다 — 근거는 `admin_state_basis` 가 행마다 이미 나르고,
     남은 것은 **시장 간에 직접 비교하지 않는다**는 소비 규약뿐이라 선언의 `evidence` 에 적었다.
@@ -653,6 +652,23 @@ def _synthetic(tmp_path: Path, make_stage_tree, *, d_end_reason: str) -> build.B
              "has_ticker": True, "report_nm": "기타시장안내(정리매매 개시)"},
             {"rcept_no": "20200116000001", "rcept_dt": TD[8], "ticker": "D00040",
              "has_ticker": True, "report_nm": "주권매매거래정지(회생절차개시신청)"},
+            # 지정이 아닌 안내 - 우선주 우려 예고 · 사유 해소는 관리종목 신호가 아니다(N-113)
+            {"rcept_no": "20200107000001", "rcept_dt": TD[1], "ticker": "D00040",
+             "has_ticker": True,
+             "report_nm": "투자유의안내(가나 1우선주 관리종목지정 우려 예고)"},
+            {"rcept_no": "20200109000001", "rcept_dt": TD[3], "ticker": "D00040",
+             "has_ticker": True, "report_nm": "기타시장안내(관리종목 지정 사유 해소)"},
+            {"rcept_no": "20200110000001", "rcept_dt": TD[4], "ticker": "D00040",
+             "has_ticker": True, "report_nm": "기타시장안내(관리종목 지정 우려)"},
+            # 예고만 든 안내 · 우선주의 사유 추가 우려도 보통주 신호가 아니다(N-113)
+            {"rcept_no": "20200106000002", "rcept_dt": TD[0], "ticker": "D00040",
+             "has_ticker": True, "report_nm": "투자유의안내(관리종목지정 예고)"},
+            {"rcept_no": "20200108000002", "rcept_dt": TD[2], "ticker": "D00040",
+             "has_ticker": True,
+             "report_nm": "기타시장안내(가나 1우선주 관리종목 지정사유 추가 우려)"},
+            # 지정사유 추가 우려는 이미 관리종목이라는 안내라 신호다(N-113)
+            {"rcept_no": "20200114000002", "rcept_dt": TD[6], "ticker": "D00040",
+             "has_ticker": True, "report_nm": "투자유의안내(관리종목지정 사유 추가 우려 예고)"},
             # has_ticker=false 는 무시된다 (K00010 을 다시 정지시키지 않는다)
             {"rcept_no": "20200116000002", "rcept_dt": TD[8], "ticker": "K00010",
              "has_ticker": False, "report_nm": "주권매매거래정지(오염)"}]),
@@ -767,6 +783,17 @@ def test_KOSPI_관리종목은_지정_신호_창_derived(tmp_path: Path, make_st
                                                          False, False, False, True]
     basis = _cell(r.out_dir, "K00010", "admin_state_basis")
     assert basis[:9] == ["derived_kospi_window"] * 9 and basis[9] == "measured"
+
+
+def test_관리종목_지정_우려_예고_해소_안내는_신호도_창도_켜지_않는다(tmp_path: Path,
+                                                         make_stage_tree) -> None:
+    """코스피 '관리종목' 공시는 거의 모두 우려 · 예고 · 사유 해소 안내다(N-113). 지정이 아니므로
+    signal_admin 도 365세션 창도 켜지 않는다 - 켜지면 그 종목이 investable · liquid 에서 빠진다.
+    '지정사유 추가 우려'만은 이미 관리종목이라는 뜻이라 신호다(td7, 창 3세션)."""
+    r = _synthetic(tmp_path, make_stage_tree, d_end_reason="coverage_gap")
+    assert r.ok and r.out_dir is not None
+    assert _cell(r.out_dir, "D00040", "signal_admin") == [False] * 6 + [True] + [False] * 3
+    assert _cell(r.out_dir, "D00040", "admin_state") == [False] * 6 + [True] * 3 + [False]
 
 
 def test_master_행이_있으면_측정값이_우선하고_admin_flag가_채워진다(tmp_path: Path,

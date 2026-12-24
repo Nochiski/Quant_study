@@ -18,6 +18,7 @@ from backtest_engine.types.events import (
     CorporateActionApplied,
     CorporateActionEvent,
     CorporateActionType,
+    DelistingEvent,
     OrderUpdateEvent,
     StrategyEvent,
 )
@@ -47,6 +48,12 @@ from strategy_workbench.domain.analytics.facade.metrics import (
     build_default_metric_registry,
     compute_analytics,
     unavailable_metric_values,
+)
+from strategy_workbench.domain.backtest.facade.delisting import (
+    DelistingSettlement,
+    delisting_settlements,
+    delisting_warnings,
+    unpriced_position_warnings,
 )
 from strategy_workbench.domain.backtest.facade.environment import (
     MAX_IMPACT_FRACTION,
@@ -279,7 +286,7 @@ class BacktestEngineExecutorAdapter:
             ),
             cancelled=cancelled,
         )
-        engine, costs = kernel
+        engine, costs, settlements = kernel
         self._check_cancelled(cancelled)
         progress(0.78, "Calculating professional metrics")
         # 대량 시세·체결은 columnar 테이블로 받고 주문 상태는 원본 이벤트 조회로 보존한다.
@@ -361,6 +368,8 @@ class BacktestEngineExecutorAdapter:
                 environment_hash=environment_hash(environment),
                 strategy_provenance=request.strategy_provenance,
                 warnings=(
+                    # 보유 종목의 정산은 원장 행 경고 수십 줄에 묻히지 않게 맨 앞에 둔다.
+                    *_holding_end_warnings(request.dataset, settlements, artifacts),
                     *request.dataset.warnings,
                     *_benchmark_warnings(request.dataset, run_sessions, benchmark, carried),
                     *_base_rate_warnings(full.base_rate_carried_sessions),
@@ -406,7 +415,7 @@ def _run_kernel(
     core: str,
     tape_strategy: DeclarativeTapeStrategy,
     cancelled: CancellationCheck,
-) -> tuple[BacktestEngine, CostInputs]:
+) -> tuple[BacktestEngine, CostInputs, tuple[DelistingSettlement, ...]]:
     """두 실행 신원이 동일한 피드·비용·기업행동·커널 배관을 재사용한다."""
     universe = UniverseResult(
         memberships=tuple(
@@ -428,6 +437,11 @@ def _run_kernel(
             detail=item.detail,
         )
         for item in dataset.corporate_actions
+    )
+    settlements = delisting_settlements(
+        dataset.sessions,
+        _last_traded(dataset),
+        ((item.security_id, item.last_session) for item in dataset.delistings),
     )
     # 비용 계산(참여 기준 ADV·충격 σ)은 워밍업 행까지 판단일 순서로 읽는다.
     cost_rows = (
@@ -483,12 +497,41 @@ def _run_kernel(
                 session_calendar=dataset.sessions,
             ),
             corporate_actions=corporate_actions,
+            delistings=tuple(
+                DelistingEvent(
+                    ts=datetime.combine(item.session, time(15, 30)),
+                    instrument=_instrument(item.security_id),
+                    worthless=item.worthless,
+                )
+                for item in settlements
+            ),
             universe=universe,
         )
     except EquityWipedOut as error:
         # 커널 예외를 포트 어휘로 옮긴다 — application 은 커널을 import 하지 않는다(#285).
         raise EquityWipedOutError(str(error)) from error
-    return engine, costs
+    return engine, costs, settlements
+
+
+def _last_traded(dataset: BacktestDataset) -> dict[str, date]:
+    """종목별 마지막 bar 세션. bar 의 순서에 기대지 않는다."""
+    last: dict[str, date] = {}
+    for bar in dataset.bars:
+        known = last.get(bar.security_id)
+        if known is None or known < bar.session:
+            last[bar.security_id] = bar.session
+    return last
+
+
+def _holding_end_warnings(
+    dataset: BacktestDataset,
+    settlements: Sequence[DelistingSettlement],
+    artifacts: RawArtifactBundle,
+) -> tuple[DataWarning, ...]:
+    return (
+        *delisting_warnings(settlements, artifacts.fills),
+        *unpriced_position_warnings(artifacts, _last_traded(dataset)),
+    )
 
 
 def _benchmark_values(dataset: BacktestDataset, initial_cash: float) -> dict[date, float]:
@@ -666,8 +709,8 @@ def _benchmark_warnings(
             DataWarning(
                 code="benchmark.delisted_sessions_frozen",
                 message=(
-                    "벤치마크 종목의 상장이 끝난 뒤(상장폐지 등) 세션은 마지막 값에 동결했다 — "
-                    "엔진이 상장 종료 종목의 포지션을 마지막 평가 가격에 두는 규칙과 같다. "
+                    "벤치마크 종목의 상장이 끝난 뒤(상장폐지 등) 세션은 마지막 값에 동결했다. "
+                    "전략 보유는 상장폐지로 끝나면 현금으로 정산하지만 벤치마크는 정산하지 않는다. "
                     "benchmark_return·excess_return은 이 구간을 포함해 계산했지만 이 구간의 "
                     "벤치마크는 거래되지 않은 값이므로 초과수익을 실제 비교로 읽지 않는다. "
                     f"benchmark={benchmark_id} frozen_sessions={len(frozen)} "
@@ -796,6 +839,7 @@ def _artifacts(
             slippage_per_share=slippage_per_share,
             cap_volume=cap_volume,
             sell_tax=fill_tax,
+            delisting=delisting,
         )
         for (
             fill_id,
@@ -809,6 +853,7 @@ def _artifacts(
             slippage_per_share,
             cap_volume,
             fill_tax,
+            delisting,
         ) in tables.fills
     )
     raw_costs = tuple(

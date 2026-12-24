@@ -112,6 +112,7 @@ CONTRACT_PROSE_FIELDS = frozenset(
         "disclosure_basis",
         "lag_basis",
         "available_date_basis",
+        "group",
     }
 )
 
@@ -166,6 +167,8 @@ class DatasetFieldProfile:
     description: str
     disclosure_basis: str
     evidence: str
+    # 필드 고르기 화면이 목록을 나누는 묶음 이름(N-102). 사람용 문장이라 판에 싣지 않는다.
+    group: str
     coverage: FieldCoverageCapability
 
     def __post_init__(self) -> None:
@@ -231,6 +234,25 @@ def describe_universe(universe_id: str, market: str) -> UniverseDefinition:
     return UniverseDefinition(
         universe_id=universe_id, market=market, label=label, description=description
     )
+
+
+# field_id 앞머리 → 필드 고르기 화면의 묶음 이름(N-102). 같은 id 를 두 어댑터(mock·duckdb)가 같은
+# 묶음에 두도록 여기 한 곳에 둔다. 앞머리로 가를 수 없는 필드는 어댑터 선언이 묶음을 직접 적는다.
+_GROUP_BY_PREFIX: dict[str, str] = {
+    "price": "가격",
+    "financial": "재무",
+    "consensus": "컨센서스",
+    "wise": "컨센서스",
+    "flow": "수급",
+    "short": "공매도",
+    "credit": "신용",
+    "event": "사건",
+}
+
+
+def field_group(field_id: str) -> str:
+    """field_id 앞머리로 정한 묶음 이름. 모르는 앞머리는 "기타"다."""
+    return _GROUP_BY_PREFIX.get(field_id.partition(".")[0], "기타")
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,18 @@
+{
+ "_note": [
+  "e1.38.0 — 재무 원장 오류 고치기(docs/plans/2026-12-22-fin-density-stage01.md, DECISIONS N-85). 행 추가 · 삭제와 공개일 변경은 없어야 한다. 허용오차는 0(--tol 0)으로 돌린다.",
+  "기대 행 수는 원장 사본 11-27 판(97,092행)에서 센 것이다. 지배순이익 세 항목의 수(132 · 29 · 17)는 비지배 몫으로 설명되는 행을 남기기 전의 상한이고, 조건도 그 상한 집합이다 — 실제 수는 서버 시험에서 센다. 운영 판에는 그 뒤 접수분이 더 있어 지배순이익 두 항목은 조금 늘 수 있다. D3 항목은 법인으로 묶었으므로 늘지 않는다.",
+  "--gate 는 미설명 값→NULL · 행 삭제 · 공개일 변경만 막는다. 이 판은 미설명 NULL→값 · 값 변경도 0 이어야 하므로 보고서에서 따로 확인한다.",
+  "D1(짧은 회계연도 TTM)은 카탈로그 뷰 v_fin_latest 의 변경이라 이 비교에 나타나지 않는다."
+ ],
+ "expect": [
+  {"column": "net_income_owners", "kind": "value_to_null", "where": "before_net_income_owners <> 0 AND sign(before_net_income_owners) = -sign(net_income) AND sign(before_net_income_owners) = -sign(eps_basic)", "note": "D2 부호가 순이익 · 기본EPS 와 둘 다 반대이고 비지배 몫으로 설명되지 않는 지배순이익을 비운다(상한 132행)"},
+  {"column": "net_income_owners_q4_derived", "kind": "value_to_null", "where": "report_code = '11011' AND before_net_income_owners <> 0 AND sign(before_net_income_owners) = -sign(net_income) AND sign(before_net_income_owners) = -sign(eps_basic)", "note": "D2 위 항목으로 비운 사업보고서 행의 4분기 파생(상한 29행)"},
+  {"column": "net_income_owners_q4_derived", "kind": "value_to_null", "where": "net_income_owners IS NOT NULL AND before_net_income_owners <> before_net_income_owners_q4_derived AND sign(before_net_income_owners - before_net_income_owners_q4_derived) = -sign(net_income - net_income_q4_derived) AND sign(before_net_income_owners - before_net_income_owners_q4_derived) = -sign(eps_basic - eps_basic_q4_derived)", "note": "D2 3분기 보고서의 9개월 누계(연간 - 4분기)가 반대 부호이고 비지배 몫으로 설명되지 않는 사업보고서 행의 4분기 파생(상한 17행 - 3분기 3개월 값도 반대인 5행 · 누계만 반대인 12행)"},
+  {"column": "op_profit", "kind": "value_changed", "where": "corp_code = '00545716' AND before_op_profit = before_revenue AND revenue = before_revenue AND op_profit <> revenue", "note": "D3 '영업수익' 줄에 붙은 영업이익 ID 를 받지 않는다(9행)"},
+  {"column": "op_profit_q4_derived", "kind": "value_changed", "where": "corp_code = '00545716' AND report_code = '11011' AND period_end IN (DATE '2022-12-31', DATE '2023-12-31')", "note": "D3 위 항목의 연간 · 9개월 누계로 만든 4분기 파생(2행)"},
+  {"column": "revenue", "kind": "value_changed", "where": "corp_code = '00137997' AND period_end = DATE '2025-06-30' AND report_code = '11012' AND before_revenue = before_op_profit AND op_profit = before_op_profit", "note": "D3 '영업이익' 줄에 붙은 매출 ID 를 받지 않는다(1행)"},
+  {"column": "revenue_basis", "kind": "value_changed", "where": "corp_code = '00137997' AND period_end = DATE '2025-06-30' AND report_code = '11012'", "note": "D3 위 행의 매출 산출 기준(1행)"},
+  {"column": "revenue_basis_prev", "kind": "value_changed", "where": "corp_code = '00137997' AND period_end = DATE '2026-06-30' AND report_code = '11012'", "note": "D3 다음 해 같은 보고서가 싣는 직전 기준(1행)"}
+ ]
+}

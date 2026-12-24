@@ -73,13 +73,15 @@ const sessionReport = (session: string): SessionHoldingsReport =>
           ],
           closed:
             session === "2024-02-01"
-              ? [{ security: unknown, change: "sold", previous_quantity: "5", realized_pnl: -1200 }]
+              ? [{ security: unknown, change: "sold", previous_quantity: "5", realized_pnl: -1200, settled_amount: null }]
               : [],
           totals: {
             buy_count: 2,
             buy_notional: 900_000,
             sell_count: 0,
             sell_notional: 0,
+            settled_count: 0,
+            settled_notional: 0,
             fees: 135,
             taxes: 0,
             realized_pnl: session === "2024-01-02" ? null : -1_200,
@@ -106,7 +108,7 @@ const securityReport: SecurityTradesReport = {
       quantity_after: null,
       realized_pnl: -1200,
       fills: [
-        { fill_id: "f-1", side: "sell", quantity: "5", price: 9_000, notional: 45_000, fee: 7, sell_tax: 81 },
+        { fill_id: "f-1", side: "sell", quantity: "5", price: 9_000, notional: 45_000, fee: 7, sell_tax: 81, delisting: false },
       ],
     },
   ],
@@ -140,6 +142,25 @@ const renderHoldings = () =>
   );
 
 describe("BacktestHoldings", () => {
+  it("names a delisting settlement and shows its amount, keeping zero apart from no settlement", async () => {
+    const settled = sessionReport("2024-02-01");
+    settled.holdings!.closed = [
+      { security: samsung, change: "delisted", previous_quantity: "10", realized_pnl: -90_000, settled_amount: 0 },
+      { security: unknown, change: "sold", previous_quantity: "5", realized_pnl: -1_200, settled_amount: null },
+    ];
+    settled.holdings!.totals.settled_count = 1;
+    server.use(http.get(`${BASE}/sessions/:session`, () => HttpResponse.json(settled)));
+    renderHoldings();
+
+    const closed = await screen.findByRole("region", { name: "모두 정리한 종목 표" });
+    expect(within(closed).getByRole("columnheader", { name: "정산 금액" })).toBeInTheDocument();
+    const [, delisted, sold] = within(closed).getAllByRole("row");
+    expect(delisted).toHaveTextContent("상장폐지 정산10주₩0");
+    expect(sold).toHaveTextContent("전량 매도5주—");
+    const totals = screen.getByRole("complementary", { name: "이날 체결" });
+    expect(totals).toHaveTextContent("매도0건 · ₩0상장폐지 정산1건 · ₩0");
+  });
+
   it("opens on the latest trading day and reads only the day the user picks", async () => {
     const user = userEvent.setup();
     renderHoldings();
@@ -149,11 +170,13 @@ describe("BacktestHoldings", () => {
     // 이름을 모르는 종목은 id 를 이름 자리에 둔다.
     expect(within(closed).getByText("999999:1")).toBeInTheDocument();
     expect(within(closed).getByText("전량 매도")).toBeInTheDocument();
+    expect(within(closed).queryByRole("columnheader", { name: "정산 금액" })).toBeNull();
     expect(requested).toEqual(["session:2024-02-01"]);
     // 이날 체결 칸은 서버가 낸 당일 손익·실현 손익을 부호와 함께 그대로 보인다.
     const totals = screen.getByRole("complementary", { name: "이날 체결" });
     expect(totals).toHaveTextContent("당일 총손익하락 −₩5,000 (하락 −0.5%)");
     expect(totals).toHaveTextContent("실현 손익하락 −₩1,200");
+    expect(totals).not.toHaveTextContent("상장폐지 정산");
 
     await user.click(screen.getByRole("button", { name: /2024-01-02/ }));
     const table = await screen.findByRole("region", { name: "보유 종목 표" });
@@ -203,6 +226,28 @@ describe("BacktestHoldings", () => {
       "security:005930:1",
       "security:999999:1",
     ]);
+  });
+
+  it.each(["sell", "buy"])("names a %s-side delisting settlement in the fill records", async (side) => {
+    const [session] = securityReport.sessions;
+    const [fill] = session!.fills;
+    server.use(
+      http.get(`${BASE}/securities/:securityId`, () =>
+        HttpResponse.json({
+          ...securityReport,
+          sessions: [{ ...session!, change: "delisted", fills: [{ ...fill!, side, delisting: true }] }],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderHoldings();
+    await user.click(await screen.findByRole("tab", { name: "종목별 매매 내역" }));
+    await user.click(screen.getByRole("button", { name: /999999:1, 정리함, 체결 2건/ }));
+
+    const fills = await screen.findByRole("region", { name: "체결 기록 표" });
+    // 구분 칸과 이날 변화 칸이 같은 말로 읽힌다.
+    expect(within(fills).getAllByText("상장폐지 정산")).toHaveLength(2);
+    expect(within(fills).queryByText(/^매[도수]$/u)).toBeNull();
   });
 
   it("keeps a half-typed date in the field without querying it", async () => {

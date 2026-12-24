@@ -497,14 +497,19 @@ FIELDS_UNIVERSE: tuple[FieldProfile, ...] = (
         field_id="universe.admin_state", columns=("admin_state",), label="관리종목 여부",
         unit="", value_type="category", frequency="session", recommended_lag_sessions=1,
         recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
-        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 / KOSPI 는 지정 공시 창(derived)",
+        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 · 종목 마스터(2026-09-01~) / 그 전 KOSPI "
+                         "는 지정 공시 창(derived)",
         evidence="**시장 비대칭이 남아 있고, 감추지 않고 드러낸다**(GAP-06). 근거는 행마다 "
                  "`admin_state_basis` 가 나른다 — 서버 실측(2026-09-07): KOSDAQ 소속부 스냅샷에서 "
                  "직접 읽은 `measured` 789종목 274,524세션 · KOSDAQ 지정 공시 창 유도 41종목 "
-                 "4,658세션 · **KOSPI 는 전부 `derived_kospi_window` 73종목 35,118세션**이다. "
-                 "KOSPI 에는 소속부 필드가 없어 지정 공시로 유도하는데 **해제 공시가 3건뿐이라 "
-                 "「언제 풀렸는가」를 잴 수 없어** 고정 길이 창으로 근사한다. 그래서 관리종목 "
-                 "비율이 KOSDAQ 32.8%(803/2,445) 대 KOSPI 5.8%(73/1,249)로 기운다. "
+                 "4,658세션 · KOSPI 는 2026-09-01 전이 전부 `derived_kospi_window` 다. "
+                 "KOSPI 에는 소속부 필드가 없어 지정 공시 뒤 고정 길이 창으로 유도하는데 **원천 "
+                 "공시에 KOSPI 지정 공시가 없다** — 유가증권시장본부의 '관리종목' 공시는 모두 "
+                 "지정 우려 · 예고 · 사유 해소 안내다(서버 2026-10-03 162건, pipeline-audit "
+                 "G-04). 이 안내를 신호로 세지 않으므로(N-113) 2026-09-01 전 KOSPI 는 사실상 "
+                 "전부 거짓이고 그 구간의 진짜 KOSPI 관리종목은 거르지 못한다(2026-09-01 측정 "
+                 "관리종목 39종목). 해소 안내로 켜졌던 종목(예: 012170)은 진짜 관리종목이었을 "
+                 "수 있다. "
                  "**소비 규약: 이 값에서 낸 상폐위험 점수를 시장 간에 직접 비교하지 않는다** — "
                  "시장 안에서 순위를 매기거나 `admin_state_basis` 로 거른다(같은 방향의 "
                  "`universe.delist_signal` 도 KOSDAQ 796종목 대 KOSPI 223종목이다). "

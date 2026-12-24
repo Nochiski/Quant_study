@@ -20,7 +20,9 @@
 --   admin_state      = master 행 → is_admin_issue(measured)
 --                    / KOSDAQ ∧ sect_tp 측정 → 소속부 ∈ {관리종목, 투자주의환기종목} (measured)
 --                    / 그 외 상장주(KOSPI 전부·KOSDAQ 소속부 공란 2011-04 이전) → 지정 신호 후
---                      admin_window_td 거래일 창 (derived_kospi_window, 해제 공시 3건뿐이라 미반영)
+--                      admin_window_td 거래일 창 (derived_kospi_window, 해제 공시 3건뿐이라 미반영).
+--                      지정 우려 · 예고 · 사유 해소 안내는 지정 신호가 아니다(N-113) — 코스피는
+--                      원천에 지정 공시가 없어 이 창이 사실상 켜지지 않는다
 --                    / ETF → false (convention: 관리종목 지정 대상 아님) / 그 외 → NULL (unknown)
 --   liquidation_window = 정리매매 개시 신호일부터 구간 끝(= delist_date 직전 거래일)까지.
 --                      master 행이 있으면 is_liquidation 우선.
@@ -105,7 +107,12 @@ sig_day AS (
            bool_or(nm LIKE '%정리매매 개시%')                                   AS signal_liquidation,
            bool_or((nm LIKE '%매매거래정지해제%' AND nm NOT LIKE '%정리매매 개시%')
                    OR nm LIKE '%매매거래정지및정지해제%')                       AS signal_halt_release,
-           bool_or(nm LIKE '%관리종목%' AND nm NOT LIKE '%해제%')              AS signal_admin,
+           -- 지정 공시만 센다(N-113). 거래소의 '관리종목 지정 우려 · 예고 · 사유 해소' 안내는 지정이
+           -- 아니다 - 코스피 '관리종목' 공시는 모두 이런 안내라(서버 162건, 우선주 안내가 보통주에
+           -- 붙는다) 옛 식은 우려만으로 365세션 창을 켰다.
+           bool_or(nm LIKE '%관리종목%' AND nm NOT LIKE '%해제%'
+                   AND nm NOT LIKE '%우려%' AND nm NOT LIKE '%예고%'
+                   AND nm NOT LIKE '%해소%')                                   AS signal_admin,
            bool_or(nm LIKE '%상장폐지%')                                        AS signal_delist
     FROM sig_raw
     GROUP BY ticker, rcept_dt

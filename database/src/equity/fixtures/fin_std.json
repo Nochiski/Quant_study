@@ -171,5 +171,47 @@
   "key": {"rcept_no": "20190401004781"}, "column": "borrowings", "expect": null,
   "expect_source": "hand", "fixture_class": "positive",
   "source": "hand — 삼성전자 2018 BS 에 `ifrs-full_Borrowings` 총계 태그가 없다. 단기·장기·유동성장기를 합산하면 `CurrentPortionOfLongtermBorrowings` 가 겹쳐 이중계상되므로 완전일치만 쓴다(fin_map 규칙 1)",
-  "note": "결측은 결측 — 커버율은 EG3_fin_std.coverage_by_account 가 남긴다"}
+  "note": "결측은 결측 — 커버율은 EG3_fin_std.coverage_by_account 가 남긴다"},
+
+ {"case": "N116-ppe",
+  "key": {"rcept_no": "20190401004781"}, "column": "ppe", "expect": "115416724000000.0000",
+  "expect_source": "hand", "fixture_class": "positive",
+  "source": "hand - 삼성전자 2018 사업보고서(연결) BS `ifrs_PropertyPlantAndEquipment` '유형자산' 115조 4,167억",
+  "note": ""},
+
+ {"case": "N116-intangible-by-name",
+  "key": {"rcept_no": "20190401004781"}, "column": "intangible_assets", "expect": "14891598000000.0000",
+  "expect_source": "hand", "fixture_class": "positive",
+  "source": "hand - 같은 BS 의 '무형자산' 줄. 계정 ID 가 `ifrs_InvestmentProperty` 로 잘못 붙어 ID tier 는 못 잡고 이름 tier 가 잡는다",
+  "note": "N-116 이름 tier"},
+
+ {"case": "N116-receivables-trade",
+  "key": {"rcept_no": "20190401004781"}, "column": "receivables_trade", "expect": "33867733000000.0000",
+  "expect_source": "hand", "fixture_class": "positive",
+  "source": "hand - BS `dart_ShortTermTradeReceivable` '매출채권'(순수 정의). '및기타' 줄이 없어 receivables 는 비어 있다",
+  "note": ""},
+
+ {"case": "N116-sga",
+  "key": {"rcept_no": "20190401004781"}, "column": "sga", "expect": "52490335000000.0000",
+  "expect_source": "hand", "fixture_class": "positive",
+  "source": "hand - IS `dart_TotalSellingGeneralAdministrativeExpenses` '판매비와관리비'",
+  "note": ""},
+
+ {"case": "N116-income-tax",
+  "key": {"rcept_no": "20190401004781"}, "column": "income_tax_expense", "expect": "16815101000000.0000",
+  "expect_source": "hand", "fixture_class": "positive",
+  "source": "hand - IS `ifrs_IncomeTaxExpenseContinuingOperations` '법인세비용'",
+  "note": ""},
+
+ {"case": "N116-interest-paid",
+  "key": {"rcept_no": "20190401004781"}, "column": "interest_paid_ytd", "expect": "548272000000.0000",
+  "expect_source": "hand", "fixture_class": "positive",
+  "source": "hand - CF `ifrs_InterestPaidClassifiedAsOperatingActivities` '이자의 지급'(원본 부호 그대로)",
+  "note": ""},
+
+ {"case": "N116-borrowings-parts-sum",
+  "key": {"rcept_no": "20190401004781"}, "column": "borrowings_parts_sum", "expect": "14633717000000.0000",
+  "expect_source": "hand", "fixture_class": "positive",
+  "source": "hand - 단기차입금 13,586,660 + 장기차입금 85,085 + 사채 961,972 = 14,633,717(백만원). 유동성장기차입금 · 전환사채 줄은 없다",
+  "note": "borrowings_parts_basis = parts"}
 ]

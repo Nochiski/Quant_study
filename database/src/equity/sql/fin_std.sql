@@ -94,6 +94,14 @@ WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family, ban
         ('depreciation', 'c_nm', 'nm', ['감가상각비및상각비', '감가상각비'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
         ('interest_expense', 'a_concept', 'concept', ['InterestExpense'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
         ('interest_expense', 'c_nm', 'nm', ['이자비용'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('income_tax_expense', 'a_concept', 'concept', ['IncomeTaxExpenseContinuingOperations'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', ['법인세수익(비용)', '법인세수익', '법인세이익(비용)', '법인세효익', '법인세이익']),
+        ('income_tax_expense', 'c_nm', 'nm', ['법인세비용', '법인세비용(수익)'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('finance_costs', 'a_concept', 'concept', ['FinanceCosts'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', ['영업외비용']),
+        ('finance_costs', 'c_nm', 'nm', ['금융원가', '금융비용'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('sga', 'a_concept', 'concept', ['TotalSellingGeneralAdministrativeExpenses'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', ['영업비용', 'II.영업비용', '기타비용', '경상연구개발비']),
+        ('sga', 'c_nm', 'nm', ['판매비와관리비'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('eps_diluted', 'a_concept', 'concept', ['DilutedEarningsLossPerShare'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('eps_diluted', 'c_nm', 'nm', ['희석주당이익(손실)', '희석주당이익', '희석주당순이익'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
         ('total_asset', 'a_concept', 'concept', ['Assets'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('total_asset', 'c_nm', 'nm', ['자산총계'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('total_liab', 'a_concept', 'concept', ['Liabilities'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
@@ -114,6 +122,37 @@ WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family, ban
         ('lease_liab', 'b_concept_alt', 'concept', ['LeaseLiabilities'], ['BS'], 'sum', NULL, NULL, 'stock', NULL),
         ('borrowings', 'a_concept', 'concept', ['Borrowings'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('borrowings', 'c_nm', 'nm', ['차입부채'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('ppe', 'a_concept', 'concept', ['PropertyPlantAndEquipment'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('ppe', 'c_nm', 'nm', ['유형자산'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('intangible_assets', 'a_concept', 'concept', ['IntangibleAssetsOtherThanGoodwill'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('intangible_assets', 'b_concept_alt', 'concept', ['IntangibleAssetsAndGoodwill'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('intangible_assets', 'c_nm', 'nm', ['무형자산', '영업권이외의무형자산', '무형자산및영업권'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('retained_earnings', 'a_concept', 'concept', ['RetainedEarnings'], ['BS'], 'pick', NULL, NULL, 'stock', ['자본잉여금', '기타포괄손익누계액']),
+        ('retained_earnings', 'c_nm', 'nm', ['이익잉여금(결손금)', '이익잉여금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('nci_equity', 'a_concept', 'concept', ['NoncontrollingInterests'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('nci_equity', 'c_nm', 'nm', ['비지배지분'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('borrowings_st', 'a_concept', 'concept', ['ShorttermBorrowings', 'ShortTermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['유동성장기차입금', '기타지급채무']),
+        ('borrowings_st', 'c_nm', 'nm', ['단기차입금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('borrowings_lt', 'a_concept', 'concept', ['LongTermBorrowingsGross', 'LongtermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['단기차입금', '전환사채', '비유동부채']),
+        ('borrowings_lt', 'c_nm', 'nm', ['장기차입금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('borrowings_lt_current', 'a_concept', 'concept', ['CurrentPortionOfLongtermBorrowings'], ['BS'], 'pick', NULL, NULL, 'stock', ['단기차입금', '전환사채', '사채', '기타유동부채']),
+        ('borrowings_lt_current', 'c_nm', 'nm', ['유동성장기차입금'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('bonds', 'a_concept', 'concept', ['BondsIssued'], ['BS'], 'pick', NULL, NULL, 'stock', ['전환사채', '유동성전환사채']),
+        ('bonds', 'c_nm', 'nm', ['사채'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('convertible_bonds', 'a_concept', 'concept', ['ConvertibleBonds', 'CurrentPortionOfConvertibleBonds'], ['BS'], 'pick', NULL, NULL, 'stock', ['사채', '유동성사채', '유동성장기사채', '유동성장기부채', '유동성리스부채']),
+        ('convertible_bonds', 'c_nm', 'nm', ['전환사채', '유동성전환사채'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('short_term_instruments', 'a_concept', 'concept', ['ShortTermDepositsNotClassifiedAsCashEquivalents', 'ShorttermDepositsNotClassifiedAsCashEquivalents'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('short_term_instruments', 'c_nm', 'nm', ['단기금융상품'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('investments_associates', 'a_concept', 'concept', ['InvestmentsInAssociates'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('investments_associates', 'c_nm', 'nm', ['관계기업투자', '관계기업및공동기업투자'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('receivables', 'a_concept', 'concept', ['TradeAndOtherCurrentReceivables'], ['BS'], 'pick', NULL, NULL, 'stock', ['매출채권', '3.매출채권', '기타수취채권', '기타채권', '기타유동채권', '단기기타채권', '기타유동수취채권', '기타금융자산', '미수금및기타수취채권', '미수금및기타채권', '기타수채권', '매출채권외수취채권', '유동성기타채권', '미수금및수취채권', '기타단기수취채권', '기타수취채권(유동)', '단기기타수취채권', '유동기타수취채권', '대여금및수취채권', '대여금및수취채권(유동)', '단기대여금및수취채권', '미수금', '리스채권', '유동계약자산']),
+        ('receivables', 'c_nm', 'nm', ['매출채권및기타유동채권', '매출채권및기타채권'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('receivables_trade', 'a_concept', 'concept', ['ShortTermTradeReceivable', 'CurrentTradeReceivables'], ['BS'], 'pick', NULL, NULL, 'stock', ['매출채권및기타유동채권', '매출채권및기타채권']),
+        ('receivables_trade', 'c_nm', 'nm', ['매출채권'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('payables', 'a_concept', 'concept', ['TradeAndOtherCurrentPayables'], ['BS'], 'pick', NULL, NULL, 'stock', ['매입채무', '단기매입채무', '기타지급채무', '기타채무', '기타유동채무', '단기기타채무', '미지급금', '미지급금및기타채무', '단기기타금융부채', '기타금융채무', '매입채무외기타채무', '유동성기타채무', '차입금', '차입금및사채(유동)', '기타유동지급채무', '기타부채', '기타금융부채', '미지급금및기타지급채무', '미지급금및기타부채', '유동성장기부채', '유동화채무', '기타채무(유동)', '기타유동부채']),
+        ('payables', 'c_nm', 'nm', ['매입채무및기타유동채무', '매입채무및기타채무'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('payables_trade', 'a_concept', 'concept', ['ShortTermTradePayables', 'TradeAndOtherCurrentPayablesToTradeSuppliers'], ['BS'], 'pick', NULL, NULL, 'stock', ['매입채무및기타유동채무', '매입채무및기타채무', '기타채무', '기타지급채무', '단기기타채무', '단기차입금', '대행미지급금']),
+        ('payables_trade', 'c_nm', 'nm', ['매입채무'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
         ('cf_operating_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInOperatingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('cf_operating_ytd', 'c_nm', 'nm', ['영업활동현금흐름', '영업활동으로인한현금흐름', '영업활동순현금흐름', '영업활동으로인한순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('cf_investing_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInInvestingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
@@ -122,6 +161,34 @@ WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family, ban
         ('cf_financing_ytd', 'c_nm', 'nm', ['재무활동현금흐름', '재무활동으로인한현금흐름', '재무활동순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('capex_ytd', 'a_concept', 'concept', ['PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'], ['CF'], 'pick', NULL, 'standard', 'cf', NULL),
         ('capex_ytd', 'c_nm', 'nm', ['유형자산의취득', '유형자산취득'], ['CF'], 'pick', NULL, 'standard', 'cf', NULL),
+        ('cf_depreciation_ytd', 'a_concept', 'concept', ['AdjustmentsForDepreciationExpense'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_depreciation_ytd', 'c_nm', 'nm', ['감가상각비', '감가상각비에대한조정'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_amortisation_ytd', 'a_concept', 'concept', ['AdjustmentsForAmortisationExpense'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_amortisation_ytd', 'c_nm', 'nm', ['무형자산상각비', '무형자산상각비에대한조정'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_interest_expense_ytd', 'a_concept', 'concept', ['AdjustmentsForInterestExpenses'], ['CF'], 'pick', NULL, NULL, 'cf', ['이자의지급', '이자지급']),
+        ('cf_interest_expense_ytd', 'c_nm', 'nm', ['이자비용', '이자비용조정'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('interest_paid_ytd', 'a_concept', 'concept', ['InterestPaidClassifiedAsOperatingActivities', 'InterestPaidClassifiedAsFinancingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('interest_paid_ytd', 'c_nm', 'nm', ['이자지급', '이자의지급', '이자지급(영업)', '이자지급(재무)', '이자지급액'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('income_tax_paid_ytd', 'a_concept', 'concept', ['IncomeTaxesPaidRefundClassifiedAsOperatingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('income_tax_paid_ytd', 'c_nm', 'nm', ['법인세납부(환급)', '법인세납부', '법인세의납부'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('capex_intangible_ytd', 'a_concept', 'concept', ['PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('capex_intangible_ytd', 'c_nm', 'nm', ['무형자산의취득'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('ppe_disposal_ytd', 'a_concept', 'concept', ['ProceedsFromSalesOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('ppe_disposal_ytd', 'c_nm', 'nm', ['유형자산의처분'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('lease_paid_ytd', 'a_concept', 'concept', ['PaymentsOfLeaseLiabilitiesClassifiedAsFinancingActivities', 'PaymentsOfFinanceLeaseLiabilitiesClassifiedAsFinancingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('lease_paid_ytd', 'c_nm', 'nm', ['리스부채의상환', '금융리스부채의지급', '리스부채의감소', '리스부채의지급'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('st_borrow_proceeds_ytd', 'a_concept', 'concept', ['ProceedsFromShortTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('st_borrow_proceeds_ytd', 'c_nm', 'nm', ['단기차입금의증가', '단기차입금의차입'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('st_borrow_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfShortTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', ['유동성장기차입금의상환', '유동성장기부채의상환', '재무활동으로인한현금유출액', '기타금융부채의감소']),
+        ('st_borrow_repaid_ytd', 'c_nm', 'nm', ['단기차입금의상환', '단기차입금의감소'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('lt_borrow_proceeds_ytd', 'a_concept', 'concept', ['ProceedsFromLongTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('lt_borrow_proceeds_ytd', 'c_nm', 'nm', ['장기차입금의증가', '장기차입금의차입'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('lt_borrow_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfLongTermBorrowings'], ['CF'], 'pick', NULL, NULL, 'cf', ['유동성장기차입금의상환']),
+        ('lt_borrow_repaid_ytd', 'c_nm', 'nm', ['장기차입금의상환'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('bonds_proceeds_ytd', 'a_concept', 'concept', ['ProceedsFromBonds'], ['CF'], 'pick', NULL, NULL, 'cf', ['전환사채의발행']),
+        ('bonds_proceeds_ytd', 'c_nm', 'nm', ['사채의발행', '사채의증가'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('bonds_repaid_ytd', 'a_concept', 'concept', ['RepaymentsOfBonds'], ['CF'], 'pick', NULL, NULL, 'cf', ['전환사채의상환']),
+        ('bonds_repaid_ytd', 'c_nm', 'nm', ['사채의상환'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
         ('revenue', 'd_insurance_gross', 'concept', ['OperatingIncomeInsurance', 'InvestmentIncome'], ['IS', 'CIS'], 'sum', 'InvestmentIncome', 'insurance_gross', 'flow', NULL),
         ('revenue', 'e_banking_gross', 'concept', ['RevenueFromInterest', 'FeeAndCommissionIncome', 'OperatingIncomeInsurance'], ['IS', 'CIS'], 'sum', 'RevenueFromInterest', 'banking_gross', 'flow', NULL),
         ('capex_ytd', 'd_ppe_parts', 'concept', ['PurchaseOfLand', 'PurchaseOfBuildings', 'PurchaseOfStructure', 'PurchaseOfMachinery', 'PurchaseOfVehicles', 'PurchaseOfOfficeEquipment', 'PurchaseOfConstructionInProgress', 'PurchaseOfOtherPropertyPlantAndEquipment', 'PurchaseOfFixturesAndFittings'], ['CF'], 'sum_abs', NULL, 'ppe_parts', 'cf', NULL),
@@ -566,7 +633,7 @@ kept AS (
     -- 달의 말일로 찾는다(`pe_cand` 와 같은 달력 규약).
     -- 공개일은 원천 `rcept_dt` 가 아니라 stage 보정 공개일 `avail_dt` 를 싣는다(Q-4 병합 — `head` 주석).
     SELECT j.corp_code, j.bsns_year, j.reprt_code, j.fs_div, j.rp, j.period_end, j.report_code,
-           j.avail_dt
+           j.avail_dt, j.period_start
     FROM judged j
     JOIN dup d
       ON d.corp_code = j.corp_code AND d.period_end = j.period_end
@@ -638,6 +705,8 @@ cfprev AS (
     -- `quarter_months` 당긴 달의 말일)이고 보고서 종류가 대응표(`rules_s12.CF_PRIOR_REPORT`)대로다.
     -- 공개일은 두 행 모두 `avail_dt`(Q-4 병합).
     SELECT s.corp_code, s.bsns_year, s.reprt_code, s.fs_div, s.rp, s.report_code, s.avail_dt,
+           s.period_start,
+           p.period_end                                          AS p_period_end,
            p.bsns_year                                           AS p_bsns_year,
            p.reprt_code                                          AS p_reprt_code,
            p.rp                                                  AS p_rp,
@@ -654,6 +723,9 @@ cfprev AS (
 cfq AS (
     SELECT c.corp_code, c.bsns_year, c.reprt_code, c.fs_div, c.rp, s.metric,
            CASE WHEN c.report_code = '11013' THEN s.v
+                -- 사업보고서가 직전 분기 말 뒤에 시작하면(분할 신설 등 2~10개월 회계연도) 그 누계는 9개월 누계를 품지
+                -- 않는다 - 둘의 차는 4분기가 아니므로 비운다(N-116, `v_fin_latest` 의 `cf_prev_ok` 와 같은 조건)
+                WHEN c.report_code = '11011' AND c.period_start > c.p_period_end THEN NULL
                 ELSE s.v - p.v END                               AS v
     FROM cfprev c
     JOIN val s
@@ -717,6 +789,42 @@ wide_acct AS (
            max(a.v) FILTER (WHERE a.metric = 'cf_investing_ytd')     AS cf_investing_ytd,
            max(a.v) FILTER (WHERE a.metric = 'cf_financing_ytd')     AS cf_financing_ytd,
            max(a.v) FILTER (WHERE a.metric = 'capex_ytd')            AS capex_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'income_tax_expense')AS income_tax_expense,
+           max(a.v) FILTER (WHERE a.metric = 'finance_costs')     AS finance_costs,
+           max(a.v) FILTER (WHERE a.metric = 'sga')               AS sga,
+           max(a.v) FILTER (WHERE a.metric = 'eps_diluted')       AS eps_diluted,
+           max(a.v) FILTER (WHERE a.metric = 'ppe')               AS ppe,
+           max(a.v) FILTER (WHERE a.metric = 'intangible_assets') AS intangible_assets,
+           max(a.v) FILTER (WHERE a.metric = 'retained_earnings') AS retained_earnings,
+           max(a.v) FILTER (WHERE a.metric = 'nci_equity')        AS nci_equity,
+           max(a.v) FILTER (WHERE a.metric = 'borrowings_st')     AS borrowings_st,
+           max(a.v) FILTER (WHERE a.metric = 'borrowings_lt')     AS borrowings_lt,
+           max(a.v) FILTER (WHERE a.metric = 'borrowings_lt_current')AS borrowings_lt_current,
+           max(a.v) FILTER (WHERE a.metric = 'bonds')             AS bonds,
+           max(a.v) FILTER (WHERE a.metric = 'convertible_bonds') AS convertible_bonds,
+           max(a.v) FILTER (WHERE a.metric = 'short_term_instruments')AS short_term_instruments,
+           max(a.v) FILTER (WHERE a.metric = 'investments_associates')AS investments_associates,
+           max(a.v) FILTER (WHERE a.metric = 'receivables')       AS receivables,
+           max(a.v) FILTER (WHERE a.metric = 'receivables_trade') AS receivables_trade,
+           max(a.v) FILTER (WHERE a.metric = 'payables')          AS payables,
+           max(a.v) FILTER (WHERE a.metric = 'payables_trade')    AS payables_trade,
+           max(a.v) FILTER (WHERE a.metric = 'cf_depreciation_ytd')AS cf_depreciation_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'cf_amortisation_ytd')AS cf_amortisation_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'cf_interest_expense_ytd')AS cf_interest_expense_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'interest_paid_ytd') AS interest_paid_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'income_tax_paid_ytd')AS income_tax_paid_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'capex_intangible_ytd')AS capex_intangible_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'ppe_disposal_ytd')  AS ppe_disposal_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'lease_paid_ytd')    AS lease_paid_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'st_borrow_proceeds_ytd')AS st_borrow_proceeds_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'st_borrow_repaid_ytd')AS st_borrow_repaid_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'lt_borrow_proceeds_ytd')AS lt_borrow_proceeds_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'lt_borrow_repaid_ytd')AS lt_borrow_repaid_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'bonds_proceeds_ytd')AS bonds_proceeds_ytd,
+           max(a.v) FILTER (WHERE a.metric = 'bonds_repaid_ytd')  AS bonds_repaid_ytd,
+           -- 차입금 구성 칸 중 줄은 있는데 값이 갈려 비운 칸이 있는가(N-116) - 그러면 합을 믿을 수 없다
+           bool_or(a.metric IN ('borrowings_st', 'borrowings_lt', 'borrowings_lt_current', 'bonds', 'convertible_bonds') AND a.v IS NULL)
+                                                                 AS borrowings_parts_ambiguous,
            -- 합산 뒤에는 값만으로 출처를 알 수 없다 — 집계 한 줄(standard)인지 자산별 줄의
            -- 합(ppe_parts)인지를 `revenue_basis` 와 같은 꼴로 싣는다(DQ-8).
            max(a.basis) FILTER (WHERE a.metric = 'capex_ytd' AND a.v IS NOT NULL) AS capex_basis
@@ -825,6 +933,62 @@ wide AS (
       ON u.corp_code = w.corp_code AND u.bsns_year = w.bsns_year
      AND u.reprt_code = w.reprt_code AND u.fs_div = w.fs_div AND u.rp = w.rp AND u.axis = 'own'
 ),
+borrow_line AS (
+    -- 차입금 합계(N-116)의 재료 - 재무상태표 줄 하나마다 다섯 구성 칸 중 몇 칸의 토큰(계정 ID · 이름)에 걸리는가.
+    -- `hit` 과 같은 금지 이름(`ban_nms`)을 건다. 줄 키는 (계정 ID, 원문 이름, 금액)이다 - `fin` 에 순번이 없다.
+    -- `borrow_nm` = 이름으로 본 차입 · 사채 줄. 전환사채 · 신주인수권부사채의 차감 · 가산 조정 줄(전환권조정 · 상환할증금 ·
+    -- 신주인수권조정)도 넣는다 - 구성 칸은 액면을 싣고 조정 줄은 빠져 합이 부채총계를 넘는다(e1.45.0 실측 61행).
+    SELECT f.corp_code, f.bsns_year, f.reprt_code, f.fs_div, f.rp,
+           (f.account_nm_norm LIKE '%차입%' OR f.account_nm_norm LIKE '%사채%'
+            OR f.account_nm_norm LIKE '%전환권조정%' OR f.account_nm_norm LIKE '%상환할증금%'
+            OR f.account_nm_norm LIKE '%신주인수권조정%')            AS borrow_nm,
+           f.thstrm_amount                                       AS amt,
+           count(DISTINCT a.metric)                              AS n_metric
+    FROM fin f
+    LEFT JOIN _acct a
+      ON a.metric IN ('borrowings_st', 'borrowings_lt', 'borrowings_lt_current', 'bonds', 'convertible_bonds')
+     AND ((a.kind = 'concept' AND list_contains(a.tokens, f.concept))
+       OR (a.kind = 'nm' AND list_contains(a.tokens, f.account_nm_norm)))
+     AND list_contains(a.ban_nms, f.account_nm_norm) IS NOT TRUE
+    WHERE f.sj_div = 'BS' AND f.thstrm_amount IS NOT NULL
+    GROUP BY f.corp_code, f.bsns_year, f.reprt_code, f.fs_div, f.rp, f.concept, f.account_nm, f.account_nm_norm,
+             f.thstrm_amount
+),
+borrow_bs AS (
+    -- 「차입 · 사채 줄」은 OR 두 갈래다: ① 구성 칸 토큰에 걸린 줄 ② `borrow_nm`(목록에 없는 변형까지 넓게 본다 -
+    -- capex 0 규칙과 같은 판단). 재무상태표 줄이 있어도 금액이 다 비었으면 그룹이 없어 `no_bs_statement` 다. 금액이 0 이 아닌 줄만 증거다. ②에만 걸린 줄(차입부채 ·
+    -- 유동성사채 · 사채할인발행차금 등)이 있으면 합이 다섯 칸으로 닫히지 않는다. 두 칸 이상의 토큰에 걸린 줄의
+    -- 금액은 `shared_amts` 로 모은다 - 두 칸이 그 줄을 함께 골랐으면 합이 그 줄을 두 번 센다.
+    SELECT corp_code, bsns_year, reprt_code, fs_div, rp,
+           coalesce(bool_or(amt <> 0 AND (n_metric > 0 OR borrow_nm)), FALSE)      AS has_borrow,
+           coalesce(bool_or(amt <> 0 AND n_metric = 0 AND borrow_nm), FALSE)       AS has_unmapped,
+           list(amt) FILTER (WHERE n_metric >= 2 AND amt <> 0)   AS shared_amts
+    FROM borrow_line
+    GROUP BY corp_code, bsns_year, reprt_code, fs_div, rp
+),
+borrow_sum AS (
+    -- 구성 칸이 하나라도 있으면 있는 칸만 더한다(`parts`). 재무상태표에 차입 · 사채 줄이 아예 없으면 빚이 없는
+    -- 것이라 0 이다(`none_in_bs` - 주인 결정 2026-12-22 ①, capex `none_in_cf` 선례). 목록 밖 차입 줄이 있거나 구성
+    -- 칸이 모호해 비었거나 한 줄이 두 칸에 함께 들어갔으면 합을 믿을 수 없어 NULL(`unmapped`), 재무상태표 줄이
+    -- 없으면 NULL(`no_bs_statement`).
+    SELECT w.corp_code, w.bsns_year, w.reprt_code, w.fs_div, w.rp,
+           CASE WHEN b.corp_code IS NULL THEN 'no_bs_statement'
+                WHEN b.has_unmapped OR coalesce(w.borrowings_parts_ambiguous, FALSE) THEN 'unmapped'
+                WHEN coalesce(list_contains(b.shared_amts, w.borrowings_st), FALSE)::INTEGER
+                     + coalesce(list_contains(b.shared_amts, w.borrowings_lt), FALSE)::INTEGER
+                     + coalesce(list_contains(b.shared_amts, w.borrowings_lt_current), FALSE)::INTEGER
+                     + coalesce(list_contains(b.shared_amts, w.bonds), FALSE)::INTEGER
+                     + coalesce(list_contains(b.shared_amts, w.convertible_bonds), FALSE)::INTEGER >= 2
+                     THEN 'unmapped'
+                WHEN coalesce(w.borrowings_st, w.borrowings_lt, w.borrowings_lt_current, w.bonds,
+                              w.convertible_bonds) IS NOT NULL THEN 'parts'
+                WHEN NOT b.has_borrow THEN 'none_in_bs'
+                ELSE 'unmapped' END                              AS basis
+    FROM wide_acct w
+    LEFT JOIN borrow_bs b
+      ON b.corp_code = w.corp_code AND b.bsns_year = w.bsns_year
+     AND b.reprt_code = w.reprt_code AND b.fs_div = w.fs_div AND b.rp = w.rp
+),
 basis_prev AS (
     -- 직전 회계연도(`bsns_year` − 1) 의 같은 `report_code`·`fs_div` 행이 어떤 매출 기준으로
     -- 매출을 냈는가. **팩트를 하나 더 싣는 것**이지 성장률을 판정하는 것이 아니다 — 두 값이
@@ -902,7 +1066,11 @@ q4wide AS (
            max(v) FILTER (WHERE metric = 'net_income_owners')    AS net_income_owners_q4_derived,
            max(v) FILTER (WHERE metric = 'eps_basic')            AS eps_basic_q4_derived,
            max(v) FILTER (WHERE metric = 'depreciation')         AS depreciation_q4_derived,
-           max(v) FILTER (WHERE metric = 'interest_expense')     AS interest_expense_q4_derived
+           max(v) FILTER (WHERE metric = 'interest_expense')     AS interest_expense_q4_derived,
+           max(v) FILTER (WHERE metric = 'income_tax_expense')AS income_tax_expense_q4_derived,
+           max(v) FILTER (WHERE metric = 'finance_costs')     AS finance_costs_q4_derived,
+           max(v) FILTER (WHERE metric = 'sga')               AS sga_q4_derived,
+           max(v) FILTER (WHERE metric = 'eps_diluted')       AS eps_diluted_q4_derived
     FROM q4ok
     GROUP BY corp_code, bsns_year, fs_div, rp
 ),
@@ -911,7 +1079,21 @@ cfqwide AS (
            max(v) FILTER (WHERE metric = 'cf_operating_ytd')     AS cf_operating_q,
            max(v) FILTER (WHERE metric = 'cf_investing_ytd')     AS cf_investing_q,
            max(v) FILTER (WHERE metric = 'cf_financing_ytd')     AS cf_financing_q,
-           max(v) FILTER (WHERE metric = 'capex_ytd')            AS capex_q
+           max(v) FILTER (WHERE metric = 'capex_ytd')            AS capex_q,
+           max(v) FILTER (WHERE metric = 'cf_depreciation_ytd')AS cf_depreciation_q,
+           max(v) FILTER (WHERE metric = 'cf_amortisation_ytd')AS cf_amortisation_q,
+           max(v) FILTER (WHERE metric = 'cf_interest_expense_ytd')AS cf_interest_expense_q,
+           max(v) FILTER (WHERE metric = 'interest_paid_ytd') AS interest_paid_q,
+           max(v) FILTER (WHERE metric = 'income_tax_paid_ytd')AS income_tax_paid_q,
+           max(v) FILTER (WHERE metric = 'capex_intangible_ytd')AS capex_intangible_q,
+           max(v) FILTER (WHERE metric = 'ppe_disposal_ytd')  AS ppe_disposal_q,
+           max(v) FILTER (WHERE metric = 'lease_paid_ytd')    AS lease_paid_q,
+           max(v) FILTER (WHERE metric = 'st_borrow_proceeds_ytd')AS st_borrow_proceeds_q,
+           max(v) FILTER (WHERE metric = 'st_borrow_repaid_ytd')AS st_borrow_repaid_q,
+           max(v) FILTER (WHERE metric = 'lt_borrow_proceeds_ytd')AS lt_borrow_proceeds_q,
+           max(v) FILTER (WHERE metric = 'lt_borrow_repaid_ytd')AS lt_borrow_repaid_q,
+           max(v) FILTER (WHERE metric = 'bonds_proceeds_ytd')AS bonds_proceeds_q,
+           max(v) FILTER (WHERE metric = 'bonds_repaid_ytd')  AS bonds_repaid_q
     FROM cfq
     GROUP BY corp_code, bsns_year, reprt_code, fs_div, rp
 )
@@ -930,21 +1112,40 @@ SELECT
     w.revenue_basis,
     bp.revenue_basis                                            AS revenue_basis_prev,
     w.capex_basis,
+    bs.basis                                                    AS borrowings_parts_basis,
     TRUE                                                        AS restated_unknown,
     w.revenue, w.cost_of_sales, w.gross_profit, w.op_profit, w.pretax_income,
     w.net_income, w.net_income_owners, w.eps_basic, w.depreciation, w.interest_expense,
     w.total_asset, w.total_liab, w.total_equity, w.equity_owners, w.cash, w.inventories,
     w.current_assets, w.current_liab, w.lease_liab, w.borrowings,
     w.cf_operating_ytd, w.cf_investing_ytd, w.cf_financing_ytd, w.capex_ytd,
+    w.income_tax_expense, w.finance_costs, w.sga, w.eps_diluted,
+    w.ppe, w.intangible_assets, w.retained_earnings, w.nci_equity, w.borrowings_st, w.borrowings_lt,
+    w.borrowings_lt_current, w.bonds, w.convertible_bonds, w.short_term_instruments,
+    w.investments_associates, w.receivables, w.receivables_trade, w.payables, w.payables_trade,
+    w.cf_depreciation_ytd, w.cf_amortisation_ytd, w.cf_interest_expense_ytd, w.interest_paid_ytd,
+    w.income_tax_paid_ytd, w.capex_intangible_ytd, w.ppe_disposal_ytd, w.lease_paid_ytd,
+    w.st_borrow_proceeds_ytd, w.st_borrow_repaid_ytd, w.lt_borrow_proceeds_ytd,
+    w.lt_borrow_repaid_ytd, w.bonds_proceeds_ytd, w.bonds_repaid_ytd,
+    CASE bs.basis WHEN 'parts' THEN coalesce(w.borrowings_st, 0) + coalesce(w.borrowings_lt, 0)
+                                    + coalesce(w.borrowings_lt_current, 0) + coalesce(w.bonds, 0)
+                                    + coalesce(w.convertible_bonds, 0)
+                  WHEN 'none_in_bs' THEN 0 END                  AS borrowings_parts_sum,
     q.revenue_q4_derived, q.cost_of_sales_q4_derived, q.gross_profit_q4_derived,
     q.op_profit_q4_derived, q.pretax_income_q4_derived, q.net_income_q4_derived,
     q.net_income_owners_q4_derived, q.eps_basic_q4_derived, q.depreciation_q4_derived,
     q.interest_expense_q4_derived,
+    q.income_tax_expense_q4_derived, q.finance_costs_q4_derived, q.sga_q4_derived,
+    q.eps_diluted_q4_derived,
     CASE WHEN j.reprt_code = '11011' THEN qm.n_rows END          AS q4_derived_n_rows,
     CASE WHEN j.reprt_code = '11011' THEN qm.available_date END  AS q4_derived_available_date,
     qg.basis                                                    AS q4_derived_basis,
     y.corp_code IS NOT NULL                                     AS flow_3m_is_ytd,
     cq.cf_operating_q, cq.cf_investing_q, cq.cf_financing_q, cq.capex_q,
+    cq.cf_depreciation_q, cq.cf_amortisation_q, cq.cf_interest_expense_q, cq.interest_paid_q,
+    cq.income_tax_paid_q, cq.capex_intangible_q, cq.ppe_disposal_q, cq.lease_paid_q,
+    cq.st_borrow_proceeds_q, cq.st_borrow_repaid_q, cq.lt_borrow_proceeds_q, cq.lt_borrow_repaid_q,
+    cq.bonds_proceeds_q, cq.bonds_repaid_q,
     cm.n_rows                                                   AS cf_q_n_rows,
     cm.available_date                                           AS cf_q_available_date,
     j.avail_dt                                                  AS available_date,
@@ -974,6 +1175,9 @@ LEFT JOIN cfqwide cq
 LEFT JOIN cfqmeta cm
   ON cm.corp_code = j.corp_code AND cm.bsns_year = j.bsns_year
  AND cm.reprt_code = j.reprt_code AND cm.fs_div = j.fs_div AND cm.rp = j.rp
+LEFT JOIN borrow_sum bs
+  ON bs.corp_code = j.corp_code AND bs.bsns_year = j.bsns_year
+ AND bs.reprt_code = j.reprt_code AND bs.fs_div = j.fs_div AND bs.rp = j.rp
 LEFT JOIN basis_prev bp
   ON bp.corp_code = j.corp_code
  AND bp.fy = TRY_CAST(j.bsns_year AS INTEGER) - 1

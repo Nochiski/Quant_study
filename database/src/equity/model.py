@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.38.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.45.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -387,6 +387,10 @@ RULES_VERSION = "e1.38.0"                # BuildRecord.rules_version 에 실린�
 #          `순이익 = 지배 + 비지배` 가 맞을 때만 남기고 비운다. 4분기 파생은 연간을 비웠거나 3분기 보고서의 9개월 누계가
 #          같은 식에서 걸리면 비운다. 행 · 열 · 공개일은 그대로다. 산출 변경은 예상 변경 선언
 #          (`docs/equity_diff/expect_e1_38_fin_std.json`) 안이어야 한다. EG3 기록형 지표를 더했다(EQUITY_GATES §17).
+# e1.45.0: `fin_std` 에 재무 33칸과 차입금 구성 합계 · 근거 두 칸을 더한다(N-116, e1.39~e1.44 는 다른 PR 몫이라 건너뛴다).
+#          새 칸은 이미 받아 둔 `stg_fin` 줄에서 꺼내고 전부 내부 스코프다. 기존 칸 값은 그대로이고, 2~10개월짜리 사업보고서
+#          (직전 분기 말 뒤에 시작한 회계연도)는 현금흐름 분기 차분(`*_q`)을 만들지 않는다 - 바뀌는 칸은 예상 변경 선언
+#          (`docs/equity_diff/expect_e1_45_fin_std.json`) 안이어야 한다. EG3 기록형 지표를 더했다(EQUITY_GATES §18).
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -414,6 +418,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.37.0": frozenset({"corp_event"}),
     # 계정 ID 와 줄 이름이 엇갈린 줄 · 믿을 수 없는 지배순이익(N-85) — 카탈로그 `v_fin_latest` 의 변경은 선언 밖이다
     "e1.38.0": frozenset({"fin_std"}),
+    # 재무 33칸 · 차입금 구성 합계(N-116) - 필드 선언이 늘어 dataset_profile 도 바뀐다
+    "e1.45.0": frozenset({"fin_std", "dataset_profile"}),
 }
 
 

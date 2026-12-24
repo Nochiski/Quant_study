@@ -2944,3 +2944,21 @@ metrics 는 그대로 실린다(묶음 지표는 판정 밖).
 | `n_annual_period_start_missing` | 기간 시작일이 없는 사업보고서 — 짧은지 알 수 없어 TTM 을 그대로 세운다 |
 
 판 대 판 비교의 예상 변경 선언은 `docs/equity_diff/expect_e1_38_fin_std.json` 이다. `v_fin_latest` 는 표가 아니라 그 비교에 나타나지 않는다.
+
+## 18. 재무 33칸 · 차입금 구성 합계 (규칙 e1.45.0, 2026-12-25)
+
+결정은 `DECISIONS.md` N-116, 규칙의 정본은 `rules_s12.EXTRA_ACCOUNTS` 와 `sql/fin_std.sql` 의 `borrow_line` · `borrow_sum` · `cfq` 다. `EG3_fin_std` 에 아래를 더한다.
+
+| 지표 | 종류 | 세는 것 |
+|---|---|---|
+| `n_cf_q_short_annual` | 판정(0) | 직전 분기 말 뒤에 시작한 3개월 미만 사업보고서에 현금흐름 `_q` 가 찬 행 - `.sql` 은 직전 보고서 기간 말로 가르고 이 검사는 그 부분집합을 다시 센다 |
+| `n_borrowings_parts_basis_outside_vocab` | 판정(0) | 근거 어휘 밖 |
+| `n_borrowings_parts_basis_conflict` | 판정(0) | 합계가 NULL 인데 근거가 사유가 아니거나 그 반대, `none_in_bs` 인데 0 이 아닌 행 |
+| `n_by_borrowings_parts_basis` · `coverage_borrowings_parts_sum` | 기록 | 근거 분포 · 합계 채움 |
+| `n_negative_by_account` | 기록 | 새 33칸의 음수 행 수 - 잔액 칸의 음수는 원본 오류 신호이고 현금흐름 칸은 회사마다 부호 관례가 갈린다 |
+| `n_income_tax_identity_gap_gt_1pct` | 기록 | 세전이익 - 법인세비용 - 순이익이 1% 넘게 어긋난 행 |
+| `n_cf_generic_borrow_only` | 기록 | 차입 유입 · 상환 네 칸이 다 비었는데 단기 · 장기 구분 없는 '차입금의 차입 · 상환' 줄이 있는 행 |
+| `n_cf_cb_only` | 기록 | 사채 발행 · 상환 두 칸이 다 비었는데 전환사채 유입 · 상환 줄이 있는 행 |
+| `n_lt_repaid_current_line` · `sum_lt_repaid_current_line_abs` | 기록 | '유동성장기차입금의상환' 줄이 따로 있는 행과 그 크기 합(장기 상환 칸 과소 집계의 크기) |
+
+`EG8_fin_std` 의 `COVERAGE_METRICS` 에 새 33칸과 `borrowings_parts_sum` 을 더했다. 직전 판 기록에 없는 칸은 판정 축이 없어 e1.45.0 첫 판은 기록만 한다. 판 대 판 비교의 예상 변경 선언은 `docs/equity_diff/expect_e1_45_fin_std.json` 이다(새 칸은 직전 판에 없어 비교 밖).

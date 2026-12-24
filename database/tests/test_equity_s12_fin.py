@@ -264,7 +264,8 @@ def test_계정_커버율이_기록된다(built: build.BuildResult) -> None:
     assert 0.0 < float(str(cov["borrowings"])) < 0.1
     assert 0.0 < float(str(cov["depreciation"])) < 0.1
     assert 0.0 < float(str(cov["interest_expense"])) < 0.1
-    assert m["n_accounts_declared"] == 24
+    # e1.45.0(N-116) 에 33 계정을 더했다
+    assert m["n_accounts_declared"] == 24 + 33
     assert m["n_group_without_account_std"] == 0
 
 
@@ -305,7 +306,7 @@ def test_절단본_직전_기준은_전부_증언되고_끊긴_구간이_없다(
 # ── 선언 ↔ SQL ↔ fin_map 대조 ─────────────────────────────────────────────────
 
 def test_계정_대응표는_fin_map_에서_유도된다() -> None:
-    assert len(rules_s12.ACCOUNTS) == 24
+    assert len(rules_s12.ACCOUNTS) == 24 + 33          # e1.45.0(N-116) 33 계정
     assert set(FIN_MAP) | set(rules_s12.EXTRA_ACCOUNTS) == set(rules_s12.ACCOUNTS)
     assert set(FIN_MAP) & set(rules_s12.EXTRA_ACCOUNTS) == set()
     assert "gross_profit" in FIN_MAP        # 추가 계정이 아니라 FIELD_MAP 판정만 바뀐다
@@ -345,8 +346,12 @@ def test_판본_어휘는_4C_확장분까지_선언한다() -> None:
 
 def test_파생_컬럼_이름_규약() -> None:
     assert rules_s12.Q4_COLUMNS[0] == "revenue_q4_derived"
-    assert rules_s12.CF_Q_COLUMNS == ("cf_operating_q", "cf_investing_q", "cf_financing_q",
-                                      "capex_q")
+    assert rules_s12.CF_Q_COLUMNS[:4] == ("cf_operating_q", "cf_investing_q", "cf_financing_q",
+                                          "capex_q")
+    # 현금흐름 새 칸(N-116)도 `<칸 앞부분>_q` 를 단다
+    assert len(rules_s12.CF_Q_COLUMNS) == 4 + 14
+    assert {"cf_depreciation_q", "interest_paid_q", "st_borrow_repaid_q", "bonds_repaid_q"} <= set(
+        rules_s12.CF_Q_COLUMNS)
     declared = list(FIN_STD.columns)
     for c in (*rules_s12.ACCOUNTS, *rules_s12.Q4_COLUMNS, *rules_s12.CF_Q_COLUMNS):
         assert c in declared, c
@@ -2559,3 +2564,194 @@ def test_EG3_가_짧은_회계연도_사업보고서와_시작일_없는_사업�
     assert (short["n_annual_not_12_months"], short["n_annual_period_start_missing"]) == (1, 0)
     missing = _eg3_on(tmp_path, r, "CAST(NULL AS DATE) AS period_start").metrics
     assert (missing["n_annual_not_12_months"], missing["n_annual_period_start_missing"]) == (0, 1)
+
+
+# ── 재무 33칸 · 차입금 구성 합계 (N-116) ─────────────────────────────────────
+def test_새_칸은_전부_내부_스코프_필드이고_내보내는_필드는_그대로다() -> None:
+    """엑셀 · 모델이 읽는 `field_map` 스코프 필드는 늘지 않는다 - 새 칸 35개는 내부 스코프다."""
+    by_col = {p.columns[0]: p for p in rules_s12.FIELDS_FIN}
+    new = (*rules_s12.ADDED_ACCOUNTS_N116, "borrowings_parts_sum", "borrowings_parts_basis")
+    assert len(rules_s12.ADDED_ACCOUNTS_N116) == 33
+    assert {c: by_col[c].scope for c in new} == dict.fromkeys(new, "internal")
+    assert sorted(p.field_id for p in rules_s12.FIELDS_FIN if p.scope != "internal") == [
+        "financial.book_equity", "financial.gross_profit", "financial.net_income",
+        "financial.operating_cash_flow", "financial.operating_income", "financial.revenue",
+        "financial.total_assets", "financial.total_liabilities"]
+    # 새 칸은 기존 칸 뒤에 붙는다 - 기존 열의 자리가 그대로다
+    cols = list(FIN_STD.columns)
+    assert cols.index("capex_ytd") < min(cols.index(c) for c in rules_s12.ADDED_ACCOUNTS_N116)
+
+
+def _bs(aid: str, nm: str, amount: float, std: bool = True) -> _TagLine:
+    return ("BS", aid, nm, amount, std)
+
+
+def _cf(aid: str, nm: str, amount: float) -> _TagLine:
+    return ("CF", aid, nm, amount, True)
+
+
+def test_결손금_줄은_이익잉여금_칸에_음수로_들어간다(make_stage_tree, tmp_path: Path) -> None:
+    _r, row = _tag_build(make_stage_tree, tmp_path, [
+        _bs("ifrs-full_Assets", "자산총계", 1000.0),
+        _bs("ifrs-full_RetainedEarnings", "결손금", -500.0)])
+    assert _num(row["retained_earnings"]) == Decimal(-500)
+
+
+def test_법인세수익_비용_이름_줄은_법인세비용으로_받지_않는다(make_stage_tree, tmp_path: Path) -> None:
+    """같은 ID 라도 이름이 '수익(비용)' 이면 부호 뜻이 거꾸로일 수 있다."""
+    _r, row = _tag_build(make_stage_tree, tmp_path, [
+        ("IS", "ifrs-full_IncomeTaxExpenseContinuingOperations", "법인세수익(비용)", -30.0, True)])
+    assert row["income_tax_expense"] is None
+    _r, row = _tag_build(make_stage_tree, tmp_path / "plain", [
+        ("IS", "ifrs-full_IncomeTaxExpenseContinuingOperations", "법인세비용", 30.0, True)])
+    assert _num(row["income_tax_expense"]) == Decimal(30)
+
+
+def test_현금흐름_감가상각은_손익_감가상각_칸을_채우지_않는다(make_stage_tree, tmp_path: Path) -> None:
+    _r, row = _tag_build(make_stage_tree, tmp_path, [
+        _cf("ifrs-full_AdjustmentsForDepreciationExpense", "감가상각비", 25.0)])
+    assert _num(row["cf_depreciation_ytd"]) == Decimal(25)
+    assert row["depreciation"] is None
+
+
+@pytest.mark.parametrize("lines, other, trade", [
+    # '및기타' ID 가 붙었어도 이름이 순수 정의면 순수 칸이다
+    ([_bs("ifrs-full_TradeAndOtherCurrentReceivables", "매출채권", 150.0)], None, 150),
+    # 순수 ID 가 붙었어도 이름이 '및기타' 정의면 및기타 칸이다
+    ([_bs("dart_ShortTermTradeReceivable", "매출채권 및 기타채권", 120.0)], 120, None),
+    # 둘 다 있으면 각자
+    ([_bs("ifrs-full_TradeAndOtherCurrentReceivables", "매출채권 및 기타채권", 150.0),
+      _bs("dart_ShortTermTradeReceivable", "매출채권", 100.0)], 150, 100),
+    # 기타 채권만 적은 줄은 어느 쪽도 아니다
+    ([_bs("ifrs-full_TradeAndOtherCurrentReceivables", "미수금", 40.0)], None, None),
+], ids=["및기타_ID_순수_이름", "순수_ID_및기타_이름", "둘_다", "기타_채권만"])
+def test_매출채권_두_정의는_줄_이름으로_가른다(make_stage_tree, tmp_path: Path,
+                                            lines: list[_TagLine], other: int | None,
+                                            trade: int | None) -> None:
+    _r, row = _tag_build(make_stage_tree, tmp_path, [_bs("ifrs-full_Assets", "자산총계", 1000.0), *lines])
+    assert row["receivables"] == (None if other is None else Decimal(other))
+    assert row["receivables_trade"] == (None if trade is None else Decimal(trade))
+
+
+_ASSETS = _bs("ifrs-full_Assets", "자산총계", 1000.0)
+
+
+@pytest.mark.parametrize("lines, total, basis", [
+    # 재무상태표에 차입 · 사채 줄이 아예 없다 - 빚이 없는 것이라 0
+    ([_ASSETS, _bs("ifrs-full_CashAndCashEquivalents", "현금및현금성자산", 100.0)], 0, "none_in_bs"),
+    # 금액이 0 인 차입 줄만 있어도 0
+    ([_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 0.0)], 0, "parts"),
+    ([_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 100.0),
+      _bs("dart_LongTermBorrowingsGross", "장기차입금", 200.0)], 300, "parts"),
+    # 다섯 칸 밖의 차입 줄(유동성사채)이 있으면 합이 닫히지 않는다
+    ([_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 100.0),
+      _bs("ifrs-full_CurrentPortionOfBonds", "유동성사채", 50.0)], None, "unmapped"),
+    # 같은 tier 에 값이 갈린 구성 칸은 비고 합도 비운다
+    ([_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 100.0),
+      _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 70.0)], None, "unmapped"),
+    # 전환사채 액면과 전환권조정 - 구성 칸은 액면만 실어 합이 부푼다
+    ([_ASSETS, _bs("ifrs-full_ConvertibleBonds", "전환사채", 1000.0),
+      _bs(_NONSTD, "전환권조정", -200.0, False)], None, "unmapped"),
+    # 한 줄이 두 구성 칸에 함께 들어가면(단기 ID 에 장기 이름) 합이 그 줄을 두 번 센다
+    ([_ASSETS, _bs("ifrs-full_ShortTermBorrowings", "장기차입금", 500.0)], None, "unmapped"),
+], ids=["차입_줄_없음", "0원_줄", "구성_합", "목록_밖_줄", "구성_모호", "전환권조정", "한_줄_두_칸"])
+def test_차입금_합계는_줄이_없을_때만_0_이고_닫히지_않으면_비운다(
+        make_stage_tree, tmp_path: Path, lines: list[_TagLine], total: int | None, basis: str) -> None:
+    r, row = _tag_build(make_stage_tree, tmp_path, lines)
+    assert row["borrowings_parts_sum"] == (None if total is None else Decimal(total))
+    assert row["borrowings_parts_basis"] == basis
+    assert _gate(r, "EG3_fin_std").metrics["n_by_borrowings_parts_basis"] == {basis: 1}
+
+
+def test_유동성장기차입금_이름에_단기차입금_ID_가_붙으면_유동성장기_칸만_받는다(make_stage_tree,
+                                                                       tmp_path: Path) -> None:
+    """법인 01180118 의 2024 사업보고서 원천 모양 - 옛 규칙은 한 줄을 단기 · 유동성장기 두 칸에 실어 합이 두 배였다."""
+    _r, row = _tag_build(make_stage_tree, tmp_path, [
+        _ASSETS, _bs("ifrs-full_ShorttermBorrowings", "유동성장기차입금", 292.0)])
+    assert row["borrowings_st"] is None
+    assert _num(row["borrowings_lt_current"]) == Decimal(292)
+    assert _num(row["borrowings_parts_sum"]) == Decimal(292)
+
+
+def test_차입금_상환은_원본_부호_그대로_싣는다(make_stage_tree, tmp_path: Path) -> None:
+    _r, row = _tag_build(make_stage_tree, tmp_path, [
+        _cf("dart_RepaymentsOfShortTermBorrowings", "단기차입금의 상환", -30.0)])
+    assert _num(row["st_borrow_repaid_ytd"]) == Decimal(-30)
+
+
+def test_유동성장기차입금의상환_줄은_장기차입금_상환_칸에_더하지_않는다(make_stage_tree,
+                                                                tmp_path: Path) -> None:
+    r, row = _tag_build(make_stage_tree, tmp_path, [
+        _cf("dart_RepaymentsOfLongTermBorrowings", "장기차입금의 상환", -60.0),
+        _cf("dart_RepaymentsOfLongTermBorrowings", "유동성장기차입금의 상환", -40.0)])
+    assert _num(row["lt_borrow_repaid_ytd"]) == Decimal(-60)
+    m = _gate(r, "EG3_fin_std").metrics
+    assert (m["n_lt_repaid_current_line"], m["sum_lt_repaid_current_line_abs"]) == (1, 40.0)
+
+
+def test_전환사채_발행_줄은_사채_발행_칸에_넣지_않는다(make_stage_tree, tmp_path: Path) -> None:
+    r, row = _tag_build(make_stage_tree, tmp_path, [
+        _cf("dart_ProceedsFromBonds", "전환사채의 발행", 500.0)])
+    assert row["bonds_proceeds_ytd"] is None
+    assert _gate(r, "EG3_fin_std").metrics["n_cf_cb_only"] == 1
+
+
+def _cf_year(make_stage_tree, tmp_path: Path, q3: float, annual: float,
+             annual_start: date = date(2025, 1, 1)) -> dict[str, object]:
+    """2025 회계연도 3분기 보고서(9개월 누계 `q3`)와 사업보고서(누계 `annual`, 기간 시작 `annual_start`)의
+    현금흐름 감가상각 · 영업현금 줄. 사업보고서 산출 행을 돌려준다."""
+    reports = [(rc_no, _FY_CORP, "2025", reprt, filed, pt, ac)
+               for reprt, (rc_no, filed, pt, ac) in _FY_REPORTS.items() if reprt in ("11014", "11011")]
+    fin = [_fin_row(_FY_CORP, "2025", reprt, rcept, sj="CF", account_id=aid, account_nm=nm,
+                    amount=amount, ord_=i + 1)
+           for reprt, rcept, ytd in (("11014", reports[0][0], q3), ("11011", _FY_ANNUAL, annual))
+           for i, (aid, nm, amount) in enumerate((
+               ("ifrs-full_AdjustmentsForDepreciationExpense", "감가상각비", ytd),
+               ("ifrs-full_CashFlowsFromUsedInOperatingActivities", "영업활동현금흐름", 4 * ytd)))]
+    r = _hand_build(make_stage_tree, tmp_path, [(_FY_CORP, "12")], reports, fin,
+                    (reports[0][0], "period_end_basis", "document"),
+                    period_from={_FY_ANNUAL: annual_start})
+    assert r.ok and r.out_dir is not None, [(g.name, g.status.value, g.detail) for g in r.gates]
+    return {str(x["rcept_no"]): x for x in _rows(r.out_dir)}[_FY_ANNUAL]
+
+
+def test_현금흐름_새_칸도_누계와_분기_차분을_함께_싣는다(make_stage_tree, tmp_path: Path) -> None:
+    annual = _cf_year(make_stage_tree, tmp_path, 10.0, 25.0)
+    assert _num(annual["cf_depreciation_ytd"]) == Decimal(25)
+    assert _num(annual["cf_depreciation_q"]) == Decimal(15)
+    assert _num(annual["cf_operating_q"]) == Decimal(60)
+
+
+def test_직전_보고서_기간_말_뒤에_시작한_짧은_사업보고서는_현금흐름_분기_차분을_만들지_않는다(
+        make_stage_tree, tmp_path: Path) -> None:
+    """법인 00125150 의 2020 사업보고서 모양(11-01 ~ 12-31 두 달) - 옛 규칙은 앞 회계연도 3분기 누계를 빼
+    두 달 누계 25 에서 9개월 누계 10 을 뺀 15 를 4분기 값으로 실었다."""
+    annual = _cf_year(make_stage_tree, tmp_path, 10.0, 25.0, annual_start=date(2025, 11, 1))
+    assert _num(annual["cf_depreciation_ytd"]) == Decimal(25)
+    assert annual["cf_depreciation_q"] is None
+    assert annual["cf_operating_q"] is None
+
+
+def test_부정_차입금_합계가_근거와_어긋나면_EG3_가_잡는다(make_stage_tree, tmp_path: Path) -> None:
+    r, _row = _tag_build(make_stage_tree, tmp_path, [
+        _ASSETS, _bs("ifrs-full_ShortTermBorrowings", "단기차입금", 100.0)])
+    assert _eg3_on(tmp_path, r, "CAST(NULL AS DECIMAL(38,4)) AS borrowings_parts_sum").metrics[
+        "n_borrowings_parts_basis_conflict"] == 1
+    assert _eg3_on(tmp_path, r, "'parts_x' AS borrowings_parts_basis").metrics[
+        "n_borrowings_parts_basis_outside_vocab"] == 1
+
+
+def test_직전_판에_없던_새_칸은_커버리지_낙폭_판정에서_빠진다(make_stage_tree, tmp_path: Path) -> None:
+    """e1.45.0 첫 판 - 직전 판의 EG8 기록에는 새 칸이 없다. 새 칸이 다 비어도(이 은행 표본은 새 칸 줄이 없다)
+    판정하지 않는다."""
+    corps, reports, fin = _banking_tree(_BANKING_N)
+    _previous_coverage(tmp_path / "equity", {
+        _BANKING_GROUP: {"n_expected": _BANKING_N, "n_adopted": _BANKING_N,
+                         "metrics": {"revenue": {"n_valid": _BANKING_N, "ratio": 1.0}}}})
+    r = _hand_build(make_stage_tree, tmp_path, corps, reports, fin,
+                    (reports[0][0], "revenue_basis", "banking_gross"))
+    assert r.ok, [(g.name, g.status.value, g.detail) for g in r.gates]
+    g = _gate(r, "EG8_fin_std")
+    assert g.metrics["coverage_compared"] is True
+    assert g.metrics["coverage_fail"] == [] and g.metrics["coverage_warn"] == []
+    assert g.metrics["coverage_by_group"][_BANKING_GROUP]["metrics"]["ppe"] == {"n_valid": 0, "ratio": 0.0}

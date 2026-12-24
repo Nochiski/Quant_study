@@ -133,13 +133,27 @@ Q4_DERIVED_BASIS_VOCAB: tuple[str, ...] = ("ytd_9m", "revenue_basis_mismatch", "
 # 시점값 · cf = 현금흐름 연초누계(`_ytd`, `_q` 파생 대상).
 FLOW_ACCOUNTS: tuple[str, ...] = ("revenue", "cost_of_sales", "gross_profit", "op_profit",
                                   "pretax_income", "net_income", "net_income_owners",
-                                  "eps_basic", "depreciation", "interest_expense")
+                                  "eps_basic", "depreciation", "interest_expense",
+                                  "income_tax_expense", "finance_costs", "sga", "eps_diluted")
 STOCK_ACCOUNTS: tuple[str, ...] = ("total_asset", "total_liab", "total_equity", "equity_owners",
                                    "cash", "inventories", "current_assets", "current_liab",
-                                   "lease_liab", "borrowings")
+                                   "lease_liab", "borrowings",
+                                   "ppe", "intangible_assets", "retained_earnings", "nci_equity",
+                                   "borrowings_st", "borrowings_lt", "borrowings_lt_current",
+                                   "bonds", "convertible_bonds", "short_term_instruments",
+                                   "investments_associates", "receivables", "receivables_trade",
+                                   "payables", "payables_trade")
 CF_ACCOUNTS: tuple[str, ...] = ("cf_operating_ytd", "cf_investing_ytd", "cf_financing_ytd",
-                                "capex_ytd")
+                                "capex_ytd",
+                                "cf_depreciation_ytd", "cf_amortisation_ytd",
+                                "cf_interest_expense_ytd", "interest_paid_ytd",
+                                "income_tax_paid_ytd", "capex_intangible_ytd", "ppe_disposal_ytd",
+                                "lease_paid_ytd", "st_borrow_proceeds_ytd", "st_borrow_repaid_ytd",
+                                "lt_borrow_proceeds_ytd", "lt_borrow_repaid_ytd",
+                                "bonds_proceeds_ytd", "bonds_repaid_ytd")
 ACCOUNTS: tuple[str, ...] = FLOW_ACCOUNTS + STOCK_ACCOUNTS + CF_ACCOUNTS
+# N-116(e1.45.0)에 더한 33 계정. 표 선언은 기존 열 자리를 그대로 두고 이 계정들을 그 뒤에 붙인다.
+ADDED_ACCOUNTS_N116: tuple[str, ...] = (FLOW_ACCOUNTS[10:] + STOCK_ACCOUNTS[10:] + CF_ACCOUNTS[4:])
 
 # DESIGN §4-4 추가 3 — `account_id` 실재를 절단본에서 확인하고 넣었다(§10 P30).
 #   depreciation      CIS `ifrs-full_DepreciationAndAmortisationExpense` 9행 ·
@@ -160,7 +174,146 @@ EXTRA_ACCOUNTS: dict[str, dict[str, object]] = {
     "borrowings": {"concept": ["Borrowings"], "nm": ["차입부채"], "sj": ["BS"], "agg": "pick"},
     "interest_expense": {"concept": ["InterestExpense"], "nm": ["이자비용"], "sj": ["IS", "CIS"],
                          "agg": "pick"},
+    **{m: {**spec, "agg": "pick"} for m, spec in {
+        # ── 칸 33개(N-116, e1.45.0) - 이미 받아 둔 DART 줄에서 더 꺼낸다. 값은 원본 부호 그대로다.
+        # 계정 ID 는 원장에 실제로 적힌 대소문자 그대로 둘 다 적는다(`list_contains` 는 대소문자를 가린다).
+        # `ban_nm` = 계정 ID 가 맞아도 받지 않는 줄 이름(`_MISTAGGED_WITH` 와 같은 자리, ID tier 에만 건다).
+        # 손익(3개월 · 사업보고서 12개월) - `<칸>_q4_derived` 가 따라온다.
+        # 법인세비용: 수익을 앞에 둔 이름('법인세수익(비용)' 등)은 ID 가 붙어도 받지 않는다. 전체 원장에서 그 줄의 부호가
+        # (세전이익 - 순이익)과 같은 비율이 75~80% 로 '법인세비용' 줄(93%)보다 낮다 - 수익을 + 로 적는 회사가 섞여 있다.
+        "income_tax_expense": {"concept": ["IncomeTaxExpenseContinuingOperations"],
+                               "nm": ["법인세비용", "법인세비용(수익)"], "sj": ["IS", "CIS"],
+                               "ban_nm": ["법인세수익(비용)", "법인세수익", "법인세이익(비용)",
+                                          "법인세효익", "법인세이익"]},
+        # 금융원가는 이자비용보다 넓다 - 기존 `interest_expense` 의 대체 태그로 쓰지 않는 규칙은 그대로다.
+        # ID 가 붙어도 이름이 다른 개념(영업외비용 · 영업비용처럼 더 넓은 합계)이면 받지 않는다(아래 칸들도 같다)
+        "finance_costs": {"concept": ["FinanceCosts"], "nm": ["금융원가", "금융비용"],
+                          "sj": ["IS", "CIS"], "ban_nm": ["영업외비용"]},
+        "sga": {"concept": ["TotalSellingGeneralAdministrativeExpenses"], "nm": ["판매비와관리비"],
+                "sj": ["IS", "CIS"], "ban_nm": ["영업비용", "II.영업비용", "기타비용", "경상연구개발비"]},
+        "eps_diluted": {"concept": ["DilutedEarningsLossPerShare"],
+                        "nm": ["희석주당이익(손실)", "희석주당이익", "희석주당순이익"],
+                        "sj": ["IS", "CIS"]},
+        # 재무상태표 잔액
+        "ppe": {"concept": ["PropertyPlantAndEquipment"], "nm": ["유형자산"], "sj": ["BS"]},
+        # 2023 년부터 영업권을 묶은 ID 로 적는 회사가 있다 - 1차 ID 줄이 없을 때만 받는다(b tier)
+        "intangible_assets": {"concept": ["IntangibleAssetsOtherThanGoodwill"],
+                              "concept_alt": ["IntangibleAssetsAndGoodwill"],
+                              "nm": ["무형자산", "영업권이외의무형자산", "무형자산및영업권"],
+                              "sj": ["BS"]},
+        # 이름 '결손금' 단독 줄은 결손을 양수로 적었을 수 있어 이름으로는 받지 않는다(ID 줄은 받는다)
+        "retained_earnings": {"concept": ["RetainedEarnings"],
+                              "nm": ["이익잉여금(결손금)", "이익잉여금"], "sj": ["BS"],
+                              "ban_nm": ["자본잉여금", "기타포괄손익누계액"]},
+        "nci_equity": {"concept": ["NoncontrollingInterests"], "nm": ["비지배지분"], "sj": ["BS"]},
+        # 차입금 구성 다섯 - 장기와 유동성장기를 한 칸에 합치지 않는다(위 `borrowings` 주석의 이중계상).
+        # `ban_nm` 은 다른 구성 칸의 이름인데 이 칸의 ID 가 붙은 줄이다 - 받으면 한 줄이 두 칸에 들어가 합계가 부푼다.
+        "borrowings_st": {"concept": ["ShorttermBorrowings", "ShortTermBorrowings"],
+                          "nm": ["단기차입금"], "sj": ["BS"],
+                          "ban_nm": ["유동성장기차입금", "기타지급채무"]},
+        "borrowings_lt": {"concept": ["LongTermBorrowingsGross", "LongtermBorrowings"],
+                          "nm": ["장기차입금"], "sj": ["BS"],
+                          "ban_nm": ["단기차입금", "전환사채", "비유동부채"]},
+        "borrowings_lt_current": {"concept": ["CurrentPortionOfLongtermBorrowings"],
+                                  "nm": ["유동성장기차입금"], "sj": ["BS"],
+                                  "ban_nm": ["단기차입금", "전환사채", "사채", "기타유동부채"]},
+        "bonds": {"concept": ["BondsIssued"], "nm": ["사채"], "sj": ["BS"],
+                  "ban_nm": ["전환사채", "유동성전환사채"]},
+        "convertible_bonds": {"concept": ["ConvertibleBonds", "CurrentPortionOfConvertibleBonds"],
+                              "nm": ["전환사채", "유동성전환사채"], "sj": ["BS"],
+                              "ban_nm": ["사채", "유동성사채", "유동성장기사채", "유동성장기부채",
+                                         "유동성리스부채"]},
+        # 2023 년에 대소문자만 다른 ID 로 바뀌었다 - 같은 개념이다
+        "short_term_instruments": {"concept": ["ShortTermDepositsNotClassifiedAsCashEquivalents",
+                                               "ShorttermDepositsNotClassifiedAsCashEquivalents"],
+                                   "nm": ["단기금융상품"], "sj": ["BS"]},
+        # 종속기업까지 묶는 ID(InvestmentsInSubsidiariesJointVenturesAndAssociates)는 받지 않는다
+        "investments_associates": {"concept": ["InvestmentsInAssociates"],
+                                   "nm": ["관계기업투자", "관계기업및공동기업투자"], "sj": ["BS"]},
+        # 매출채권 · 매입채무는 **줄 이름으로** 정의를 가른다 - 같은 줄에 붙는 ID 가 2017 년에 바뀌었다.
+        # '및기타' ID 가 붙었어도 이름이 순수 정의면 받지 않고(그 줄은 순수 칸의 이름 tier 가 받는다),
+        # 순수 ID 가 붙었어도 이름이 '및기타' 정의면 받지 않는다. 매출채권을 뺀 기타 채권 · 채무만 적은 줄('기타채권' 등)도
+        # 두 정의 어느 쪽도 아니라 받지 않는다 - 전체 원장에서 20행 넘게 쓰인 이름만 적었다.
+        "receivables": {"concept": ["TradeAndOtherCurrentReceivables"],
+                        "nm": ["매출채권및기타유동채권", "매출채권및기타채권"], "sj": ["BS"],
+                        "ban_nm": ["매출채권", "3.매출채권", "기타수취채권", "기타채권", "기타유동채권",
+                                   "단기기타채권", "기타유동수취채권", "기타금융자산",
+                                   "미수금및기타수취채권", "미수금및기타채권", "기타수채권",
+                                   "매출채권외수취채권", "유동성기타채권", "미수금및수취채권",
+                                   "기타단기수취채권", "기타수취채권(유동)", "단기기타수취채권",
+                                   "유동기타수취채권", "대여금및수취채권", "대여금및수취채권(유동)",
+                                   "단기대여금및수취채권", "미수금", "리스채권", "유동계약자산"]},
+        "receivables_trade": {"concept": ["ShortTermTradeReceivable", "CurrentTradeReceivables"],
+                              "nm": ["매출채권"], "sj": ["BS"],
+                              "ban_nm": ["매출채권및기타유동채권", "매출채권및기타채권"]},
+        "payables": {"concept": ["TradeAndOtherCurrentPayables"],
+                     "nm": ["매입채무및기타유동채무", "매입채무및기타채무"], "sj": ["BS"],
+                     "ban_nm": ["매입채무", "단기매입채무", "기타지급채무", "기타채무", "기타유동채무",
+                                "단기기타채무", "미지급금", "미지급금및기타채무", "단기기타금융부채",
+                                "기타금융채무", "매입채무외기타채무", "유동성기타채무", "차입금",
+                                "차입금및사채(유동)", "기타유동지급채무", "기타부채", "기타금융부채",
+                                "미지급금및기타지급채무", "미지급금및기타부채", "유동성장기부채", "유동화채무",
+                                "기타채무(유동)", "기타유동부채"]},
+        "payables_trade": {"concept": ["ShortTermTradePayables",
+                                       "TradeAndOtherCurrentPayablesToTradeSuppliers"],
+                           "nm": ["매입채무"], "sj": ["BS"],
+                           "ban_nm": ["매입채무및기타유동채무", "매입채무및기타채무", "기타채무",
+                                      "기타지급채무", "단기기타채무", "단기차입금", "대행미지급금"]},
+        # 현금흐름 연초누계 - `<앞부분>_q` 가 따라온다. 손익의 감가상각 · 이자 칸과 기간 뜻이 달라 새 칸이다.
+        "cf_depreciation_ytd": {"concept": ["AdjustmentsForDepreciationExpense"],
+                                "nm": ["감가상각비", "감가상각비에대한조정"], "sj": ["CF"]},
+        "cf_amortisation_ytd": {"concept": ["AdjustmentsForAmortisationExpense"],
+                                "nm": ["무형자산상각비", "무형자산상각비에대한조정"], "sj": ["CF"]},
+        "cf_interest_expense_ytd": {"concept": ["AdjustmentsForInterestExpenses"],
+                                    "nm": ["이자비용", "이자비용조정"], "sj": ["CF"],
+                                    "ban_nm": ["이자의지급", "이자지급"]},
+        "interest_paid_ytd": {"concept": ["InterestPaidClassifiedAsOperatingActivities",
+                                          "InterestPaidClassifiedAsFinancingActivities"],
+                              "nm": ["이자지급", "이자의지급", "이자지급(영업)", "이자지급(재무)",
+                                     "이자지급액"], "sj": ["CF"]},
+        # 이름 '법인세환급(납부)' 줄도 ID 가 붙으면 받는다. 계획은 부호가 거꾸로일 수 있다며 뺐지만, 전체 원장에서 그 줄의
+        # 부호가 법인세비용과 같은 비율이 69% 로 '법인세납부(환급)' 줄(75%)과 같은 관례다. 빼면 2025 채움이 95% 에서 53% 로 준다.
+        "income_tax_paid_ytd": {"concept": ["IncomeTaxesPaidRefundClassifiedAsOperatingActivities"],
+                                "nm": ["법인세납부(환급)", "법인세납부", "법인세의납부"], "sj": ["CF"]},
+        "capex_intangible_ytd": {"concept": ["PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"],
+                                 "nm": ["무형자산의취득"], "sj": ["CF"]},
+        "ppe_disposal_ytd": {"concept": [
+            "ProceedsFromSalesOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"],
+            "nm": ["유형자산의처분"], "sj": ["CF"]},
+        "lease_paid_ytd": {"concept": ["PaymentsOfLeaseLiabilitiesClassifiedAsFinancingActivities",
+                                       "PaymentsOfFinanceLeaseLiabilitiesClassifiedAsFinancingActivities"],
+                           "nm": ["리스부채의상환", "금융리스부채의지급", "리스부채의감소", "리스부채의지급"],
+                           "sj": ["CF"]},
+        # 차입 유입 · 상환 - 단기 · 장기 구분이 없는 '차입금의 차입 · 상환' 일반 줄과 전환사채 줄은 받지 않는다
+        "st_borrow_proceeds_ytd": {"concept": ["ProceedsFromShortTermBorrowings"],
+                                   "nm": ["단기차입금의증가", "단기차입금의차입"], "sj": ["CF"]},
+        "st_borrow_repaid_ytd": {"concept": ["RepaymentsOfShortTermBorrowings"],
+                                 "nm": ["단기차입금의상환", "단기차입금의감소"], "sj": ["CF"],
+                                 "ban_nm": ["유동성장기차입금의상환", "유동성장기부채의상환",
+                                            "재무활동으로인한현금유출액", "기타금융부채의감소"]},
+        "lt_borrow_proceeds_ytd": {"concept": ["ProceedsFromLongTermBorrowings"],
+                                   "nm": ["장기차입금의증가", "장기차입금의차입"], "sj": ["CF"]},
+        # '유동성장기차입금의상환' 줄은 장기 상환 칸에 더하지도 고르지도 않는다 - 같은 ID 가 두 줄에 붙으면 값이 갈려
+        # 칸 전체가 비기 때문이다. 그런 줄이 있는 판의 크기는 EG3 가 센다.
+        "lt_borrow_repaid_ytd": {"concept": ["RepaymentsOfLongTermBorrowings"],
+                                 "nm": ["장기차입금의상환"], "sj": ["CF"],
+                                 "ban_nm": ["유동성장기차입금의상환"]},
+        # 전환사채 발행 금액의 정본은 사건 표 `corp_event` `cb_issue`(공시일 축)다
+        "bonds_proceeds_ytd": {"concept": ["ProceedsFromBonds"], "nm": ["사채의발행", "사채의증가"],
+                               "sj": ["CF"], "ban_nm": ["전환사채의발행"]},
+        "bonds_repaid_ytd": {"concept": ["RepaymentsOfBonds"], "nm": ["사채의상환"], "sj": ["CF"],
+                             "ban_nm": ["전환사채의상환"]},
+    }.items()},
 }
+
+# 차입금 합계(N-116) - 구성 다섯 칸의 합. 잔액 칸이라 `ACCOUNTS` 밖의 파생 열이고 `borrowings_parts_basis` 가 근거를 싣는다.
+BORROWINGS_PARTS: tuple[str, ...] = ("borrowings_st", "borrowings_lt", "borrowings_lt_current",
+                                     "bonds", "convertible_bonds")
+# `parts` = 구성 줄의 합 · `none_in_bs` = 재무상태표에 차입 · 사채 줄이 아예 없어 0 으로 읽은 것(capex `none_in_cf` 선례) ·
+# 값이 없는 사유 둘: `no_bs_statement` = 재무상태표 줄이 없다 · `unmapped` = 목록 밖 차입 줄이 있거나 구성 칸이 모호해 합을 못 믿는다.
+BORROWINGS_PARTS_NULL_REASONS: tuple[str, ...] = ("no_bs_statement", "unmapped")
+BORROWINGS_PARTS_BASIS_VOCAB: tuple[str, ...] = ("parts", "none_in_bs",
+                                                 *BORROWINGS_PARTS_NULL_REASONS)
 
 _FAMILY: dict[str, str] = ({m: "flow" for m in FLOW_ACCOUNTS}
                            | {m: "stock" for m in STOCK_ACCOUNTS}
@@ -230,7 +383,7 @@ def acct_rows() -> tuple[tuple[object, ...], ...]:
     `e_ppe_combined`(fin_map.CAPEX_COMBINED — 유형자산+투자부동산 합산 줄)가 더 붙고 둘 다
     `require` 가 없다. 이름(`nm`·`nm_nonstd`) 토큰은 `norm_nm()` 으로 공백을 뗀 판이다.
     `agg` 어휘는 `pick`·`sum`·`sum_abs` 셋이고 `sum_abs`(크기의 합)는 자산별 합 전용이다.
-    `ban_nms` 는 계정 ID 가 맞아도 받지 않는 줄 이름이다(`_MISTAGGED_WITH`, 없으면 None).
+    `ban_nms` 는 계정 ID 가 맞아도 받지 않는 줄 이름이다(`_MISTAGGED_WITH` 또는 계정의 `ban_nm`, 없으면 None).
     """
     rows: list[tuple[object, ...]] = []
     for metric in ACCOUNTS:
@@ -239,8 +392,11 @@ def acct_rows() -> tuple[tuple[object, ...], ...]:
         agg = str(spec["agg"])
         fam = _FAMILY[metric]
         basis = "standard" if metric in _BASIS_METRICS else None
+        own_ban = spec.get("ban_nm")
         ban_nms = (norm_nm(list(FIN_MAP[_MISTAGGED_WITH[metric]]["nm"]))
-                   if metric in _MISTAGGED_WITH else None)
+                   if metric in _MISTAGGED_WITH
+                   else norm_nm([str(t) for t in own_ban]) if isinstance(own_ban, list)
+                   else None)
         for tier, key, kind in ((TIER_CONCEPT, "concept", "concept"),
                                 (TIER_CONCEPT_ALT, "concept_alt", "concept"),
                                 (TIER_NM, "nm", "nm")):
@@ -543,6 +699,66 @@ def _owners_sign_split(ctx: EquityGateContext) -> dict[str, object]:
     }
 
 
+def _negatives(ctx: EquityGateContext, columns: tuple[str, ...]) -> dict[str, int]:
+    """칸별 음수 행 수(기록형). 잔액 칸의 음수는 원본 오류 신호이고, 현금흐름 칸은 회사마다 부호 관례가 갈린다."""
+    sel = ", ".join(f'count(*) FILTER (WHERE "{c}" < 0)' for c in columns)
+    row = ctx.con.execute(f'SELECT {sel} FROM "{ctx.out_view}"').fetchone()
+    if row is None:
+        return dict.fromkeys(columns, 0)
+    return {c: int(str(n)) for c, n in zip(columns, row, strict=True)}
+
+
+# 차입 유입 · 상환 칸이 받지 않는 현금흐름표 줄(N-116) - 단기 · 장기 구분이 없는 일반 줄과 전환사채 줄
+_GENERIC_BORROW_CONCEPTS = ("ProceedsFromBorrowingsClassifiedAsFinancingActivities",
+                            "RepaymentsOfBorrowingsClassifiedAsFinancingActivities")
+_GENERIC_BORROW_NMS = ("차입금의증가", "차입금의차입", "차입금의상환", "차입금의감소")
+_CB_FLOW_CONCEPTS = ("ProceedsFromConvertibleBonds", "RepaymentsOfConvertibleBonds",
+                     "ProceedsFromIssuingConvertibleBonds")
+_CB_FLOW_NMS = ("전환사채의발행", "전환사채의상환", "전환사채의증가", "전환사채의감소")
+LT_REPAID_CURRENT_NM = "유동성장기차입금의상환"
+
+
+def _borrow_flow_lines(ctx: EquityGateContext) -> dict[str, object]:
+    """받지 않은 차입 줄의 크기(기록형, N-116).
+
+    `n_cf_generic_borrow_only` = 단기 · 장기 유입 · 상환 네 칸이 다 비었는데 구분 없는 '차입금의 차입 · 상환' 줄이 있는 행,
+    `n_cf_cb_only` = 사채 발행 · 상환 두 칸이 다 비었는데 전환사채 유입 · 상환 줄이 있는 행,
+    `n_lt_repaid_current_line` · `sum_lt_repaid_current_line_abs` = '유동성장기차입금의상환' 줄이 따로 있는 행과 그 금액 크기의
+    합(장기차입금 상환 칸에 더하지 않아 생기는 과소 집계의 크기).
+    """
+    v = ctx.out_view
+    concept = f"regexp_replace(account_id, '{CONCEPT_PREFIX_PATTERN}', '')"
+    gen = (f"({concept} IN ({_vocab_sql(_GENERIC_BORROW_CONCEPTS)}) "
+           f"OR account_nm_norm IN ({_vocab_sql(_GENERIC_BORROW_NMS)}))")
+    cb = (f"({concept} IN ({_vocab_sql(_CB_FLOW_CONCEPTS)}) "
+          f"OR account_nm_norm IN ({_vocab_sql(_CB_FLOW_NMS)}))")
+    row = ctx.con.execute(f"""
+        WITH g AS (
+            SELECT corp_code, bsns_year, fs_div, rcept_no,
+                   bool_or({gen}) AS has_gen, bool_or({cb}) AS has_cb,
+                   bool_or(account_nm_norm = '{LT_REPAID_CURRENT_NM}') AS has_cur,
+                   max(abs(thstrm_amount)) FILTER (WHERE account_nm_norm = '{LT_REPAID_CURRENT_NM}') AS cur
+            FROM stg_fin
+            WHERE sj_div = 'CF' AND thstrm_amount IS NOT NULL AND ({gen} OR {cb}
+                  OR account_nm_norm = '{LT_REPAID_CURRENT_NM}')
+            GROUP BY corp_code, bsns_year, fs_div, rcept_no)
+        SELECT count(*) FILTER (WHERE g.has_gen AND o.st_borrow_proceeds_ytd IS NULL
+                                AND o.st_borrow_repaid_ytd IS NULL AND o.lt_borrow_proceeds_ytd IS NULL
+                                AND o.lt_borrow_repaid_ytd IS NULL),
+               count(*) FILTER (WHERE g.has_cb AND o.bonds_proceeds_ytd IS NULL
+                                AND o.bonds_repaid_ytd IS NULL),
+               count(*) FILTER (WHERE g.has_cur),
+               coalesce(sum(g.cur) FILTER (WHERE g.has_cur), 0)
+        FROM "{v}" o
+        JOIN g ON g.corp_code = o.corp_code AND g.bsns_year = o.bsns_year
+              AND g.fs_div = o.fs_div AND g.rcept_no = o.rcept_no""").fetchone()
+    if row is None:
+        raise RuntimeError(f"gate query returned no row - table={ctx.rule.name} metric=borrow_flow_lines")
+    return {"n_cf_generic_borrow_only": int(str(row[0])), "n_cf_cb_only": int(str(row[1])),
+            "n_lt_repaid_current_line": int(str(row[2])),
+            "sum_lt_repaid_current_line_abs": float(str(row[3]))}
+
+
 def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
     """EG3-P01 보강 — 어휘 폐쇄 · 기간 판정 재계산 · 파생 부분합 금지 · 계정 커버율(기록형).
 
@@ -633,6 +849,19 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
                  "AND revenue_q4_derived IS NOT NULL) "
                  "OR (q4_derived_basis = 'negative_revenue' AND ("
                  + " OR ".join(f'"{c}" IS NOT NULL' for c in Q4_COLUMNS) + "))"),
+        # 짧은 사업보고서는 현금흐름 분기 차분을 만들지 않는다(N-116). `.sql` 은 직전 보고서 기간 말 뒤에 시작했는지로
+        # 가르고, 이 검사는 그 부분집합(직전 분기 말 뒤에 시작한 3개월 미만 회계연도)을 다시 센다 - 0 이어야 한다
+        "n_cf_q_short_annual": _n(
+            ctx, f'SELECT count(*) FROM "{v}" WHERE report_code = \'11011\' '
+                 f"AND period_start > last_day(period_end - INTERVAL {q1} MONTH) AND ("
+                 + " OR ".join(f'"{c}" IS NOT NULL' for c in CF_Q_COLUMNS) + ")"),
+        # 차입금 합계(N-116) - 근거 어휘가 닫혀 있고, 값이 없는 행은 사유가, 0 은 `none_in_bs` 가 말해야 한다
+        "n_borrowings_parts_basis_outside_vocab": _outside_vocab(ctx, "borrowings_parts_basis",
+                                                                 BORROWINGS_PARTS_BASIS_VOCAB),
+        "n_borrowings_parts_basis_conflict": _n(
+            ctx, f'SELECT count(*) FROM "{v}" WHERE (borrowings_parts_sum IS NULL) <> '
+                 f"(borrowings_parts_basis IN ({_vocab_sql(BORROWINGS_PARTS_NULL_REASONS)})) "
+                 "OR (borrowings_parts_basis = 'none_in_bs' AND borrowings_parts_sum <> 0)"),
         "n_cf_q_partial": _n(
             ctx, f'SELECT count(*) FROM "{v}" WHERE report_code <> \'11013\' '
                  "AND coalesce(cf_q_n_rows, 0) < 2 AND ("
@@ -741,6 +970,16 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
                  "WHERE revenue_basis_prev IS NOT NULL "
                  "AND revenue_basis_prev <> revenue_basis"),
         "coverage_by_account": _coverage(ctx, ACCOUNTS),
+        # **기록형**(N-116). 새 칸의 음수 행 수 · 차입금 합계 근거 분포 · 법인세 항등식 어긋남 · 받지 않은 차입 줄의 크기
+        "n_negative_by_account": _negatives(ctx, ADDED_ACCOUNTS_N116),
+        "n_by_borrowings_parts_basis": _counts(ctx, "borrowings_parts_basis"),
+        "coverage_borrowings_parts_sum": _coverage(ctx, ("borrowings_parts_sum",)),
+        "n_income_tax_identity_gap_gt_1pct": _n(
+            ctx, f'SELECT count(*) FROM "{v}" WHERE income_tax_expense IS NOT NULL '
+                 "AND pretax_income IS NOT NULL AND net_income IS NOT NULL "
+                 "AND abs(pretax_income - income_tax_expense - net_income) "
+                 f"> {_BS_IDENTITY_GAP_RATIO} * greatest(abs(pretax_income), abs(net_income))"),
+        **_borrow_flow_lines(ctx),
         "coverage_q4_derived": _coverage(ctx, Q4_COLUMNS),
         "coverage_cf_q": _coverage(ctx, CF_Q_COLUMNS),
         "n_q4_complete": _n(ctx, f'SELECT count(*) FROM "{v}" WHERE q4_derived_n_rows = 4'),
@@ -786,7 +1025,9 @@ eg3_fin_std.gate_name = "EG3_fin_std"       # type: ignore[attr-defined]
 # 정본이고, 둘 다 가진 법인은 **banking** 으로 센다(템플릿 축은 매출 tier 보다 거친 축이다 —
 # tier 는 보험이 먼저지만 여기서 갈라 보려는 것은 계정 서식이고 은행 서식이 더 흔하다).
 COVERAGE_METRICS: tuple[str, ...] = ("revenue", "op_profit", "net_income", "total_asset",
-                                     "cf_operating_ytd", "capex_ytd")
+                                     "cf_operating_ytd", "capex_ytd",
+                                     # N-116 의 새 칸 - 직전 판에 없는 칸은 판정 축이 없어 첫 판은 건너뛴다
+                                     *ADDED_ACCOUNTS_N116, "borrowings_parts_sum")
 TEMPLATE_STANDARD = "standard"
 _TEMPLATE_BY_BASIS: dict[str, str] = {"banking_gross": "banking",
                                       "insurance_gross": "insurance"}
@@ -1192,6 +1433,82 @@ FIELDS_FIN: tuple[FieldProfile, ...] = (
          "amount", "equity 내부 스코프.", scope="internal"),
     _fin("financial.capex", "capex_ytd", "유형자산 취득(연초누계)", "KRW", "amount",
          "equity 내부 스코프. FACTORS 정본 Q05(FCF 수익률)의 재료.", scope="internal"),
+    # N-116 재무 33칸 - 전부 equity 내부 스코프다. 엑셀 · 모델이 읽는 칸은 바뀌지 않는다
+    _fin("financial.income_tax_expense", "income_tax_expense", "법인세비용", "KRW", "amount",
+         "equity 내부 스코프(N-116). 법인세수익(비용) 같은 거꾸로 붙은 이름 줄은 부호 뜻이 갈려 받지 않는다.", scope="internal"),
+    _fin("financial.finance_costs", "finance_costs", "금융비용", "KRW", "amount",
+         "equity 내부 스코프(N-116). '영업외비용' 이름 줄은 받지 않는다.", scope="internal"),
+    _fin("financial.sga", "sga", "판매비와관리비", "KRW", "amount",
+         "equity 내부 스코프(N-116). '영업비용' 이름 줄은 판관비보다 넓어 받지 않는다.", scope="internal"),
+    _fin("financial.eps_diluted", "eps_diluted", "희석주당순이익", "KRW", "amount",
+         "equity 내부 스코프(N-116). **주식분할 미조정**(eps_basic 과 같다).", scope="internal", requires_confirmation=True),
+    _fin("financial.ppe", "ppe", "유형자산", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.intangible_assets", "intangible_assets", "무형자산", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.retained_earnings", "retained_earnings", "이익잉여금(결손금)", "KRW", "amount",
+         "equity 내부 스코프(N-116). 결손금 줄은 음수로 싣는다.", scope="internal"),
+    _fin("financial.nci_equity", "nci_equity", "비지배지분", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.borrowings_st", "borrowings_st", "단기차입금", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.borrowings_lt", "borrowings_lt", "장기차입금", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.borrowings_lt_current", "borrowings_lt_current", "유동성장기차입금", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.bonds", "bonds", "사채", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.convertible_bonds", "convertible_bonds", "전환사채", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.short_term_instruments", "short_term_instruments", "단기금융상품", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.investments_associates", "investments_associates", "관계기업투자", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.receivables", "receivables", "매출채권및기타채권", "KRW", "amount",
+         "equity 내부 스코프(N-116). '매출채권' 만 적은 줄은 receivables_trade 로 간다.", scope="internal"),
+    _fin("financial.receivables_trade", "receivables_trade", "매출채권", "KRW", "amount",
+         "equity 내부 스코프(N-116). '및기타' 이름 줄은 receivables 로 간다.", scope="internal"),
+    _fin("financial.payables", "payables", "매입채무및기타채무", "KRW", "amount",
+         "equity 내부 스코프(N-116). '매입채무' 만 적은 줄은 payables_trade 로 간다.", scope="internal"),
+    _fin("financial.payables_trade", "payables_trade", "매입채무", "KRW", "amount",
+         "equity 내부 스코프(N-116). '및기타' 이름 줄은 payables 로 간다.", scope="internal"),
+    _fin("financial.cf_depreciation_ytd", "cf_depreciation_ytd", "현금흐름표 감가상각비(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). 손익 depreciation 칸을 채우지 않는다.", scope="internal"),
+    _fin("financial.cf_amortisation_ytd", "cf_amortisation_ytd", "현금흐름표 무형자산상각비(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.cf_interest_expense_ytd", "cf_interest_expense_ytd", "현금흐름표 이자비용 가산(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). '이자의 지급' 줄은 interest_paid_ytd 다.", scope="internal"),
+    _fin("financial.interest_paid_ytd", "interest_paid_ytd", "이자의 지급(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). 부호는 원장 그대로.", scope="internal"),
+    _fin("financial.income_tax_paid_ytd", "income_tax_paid_ytd", "법인세 납부(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). 부호는 원장 그대로 - 회사마다 관례가 갈린다.", scope="internal"),
+    _fin("financial.capex_intangible_ytd", "capex_intangible_ytd", "무형자산 취득(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.ppe_disposal_ytd", "ppe_disposal_ytd", "유형자산 처분(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.lease_paid_ytd", "lease_paid_ytd", "리스부채 상환(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.st_borrow_proceeds_ytd", "st_borrow_proceeds_ytd", "단기차입금 차입(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.st_borrow_repaid_ytd", "st_borrow_repaid_ytd", "단기차입금 상환(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). 부호는 원장 그대로.", scope="internal"),
+    _fin("financial.lt_borrow_proceeds_ytd", "lt_borrow_proceeds_ytd", "장기차입금 차입(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116).", scope="internal"),
+    _fin("financial.lt_borrow_repaid_ytd", "lt_borrow_repaid_ytd", "장기차입금 상환(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). '유동성장기차입금의상환' 줄은 더하지 않는다(EG3 n_lt_repaid_current_line).", scope="internal"),
+    _fin("financial.bonds_proceeds_ytd", "bonds_proceeds_ytd", "사채 발행(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). 전환사채 발행 줄은 받지 않는다(EG3 n_cf_cb_only).", scope="internal"),
+    _fin("financial.bonds_repaid_ytd", "bonds_repaid_ytd", "사채 상환(연초누계)", "KRW", "amount",
+         "equity 내부 스코프(N-116). 전환사채 상환 줄은 받지 않는다.", scope="internal"),
+    _fin("financial.borrowings_parts_sum", "borrowings_parts_sum", "차입금 구성 합계", "KRW",
+         "amount",
+         "equity 내부 스코프(N-116). 단기차입금 · 장기차입금 · 유동성장기차입금 · 사채 · 전환사채의 "
+         "합. 재무상태표에 차입 줄이 하나도 없을 때만 0 이고, 못 읽은 차입 줄이 있으면 NULL 이다 - "
+         "근거는 borrowings_parts_basis.", scope="internal"),
+    _fin("financial.borrowings_parts_basis", "borrowings_parts_basis", "차입금 구성 합계 근거", "",
+         "category",
+         "fin_std.borrowings_parts_basis ∈ {parts, none_in_bs, no_bs_statement, unmapped}. "
+         "unmapped = 다섯 칸 밖의 차입 줄(유동성사채 등)이 있거나 값이 갈렸다.", scope="internal"),
 )
 
 
@@ -1203,9 +1520,11 @@ FIN_STD = register(EquityTable(
              "bsns_year": "VARCHAR", "rcept_no": "VARCHAR", "rcept_dt": "DATE",
              "period_start": "DATE", "period_end_basis": "VARCHAR", "currency": "VARCHAR",
              "revenue_basis": "VARCHAR", "revenue_basis_prev": "VARCHAR",
-             "capex_basis": "VARCHAR",
+             "capex_basis": "VARCHAR", "borrowings_parts_basis": "VARCHAR",
              "restated_unknown": "BOOLEAN",
-             **{m: _VALUE_COLUMNS[m] for m in ACCOUNTS},
+             **{m: _VALUE_COLUMNS[m] for m in ACCOUNTS if m not in ADDED_ACCOUNTS_N116},
+             **{m: _VALUE_COLUMNS[m] for m in ADDED_ACCOUNTS_N116},
+             "borrowings_parts_sum": "DECIMAL(38,4)",
              **{c: _VALUE_COLUMNS[c] for c in Q4_COLUMNS},
              "q4_derived_n_rows": "BIGINT", "q4_derived_available_date": "DATE",
              "q4_derived_basis": "VARCHAR", "flow_3m_is_ytd": "BOOLEAN",
@@ -1261,7 +1580,8 @@ TABLES: tuple[EquityTable, ...] = (FIN_STD,)
 BASELINE_SEED = Path(__file__).parent / "baseline_seed_s12.json"
 """이 슬라이스가 요구하는 상수의 초기값(절단본 실측). 승인 뒤 `baseline.json` 에 병합한다."""
 
-__all__ = ["ACCOUNTS", "BASELINE_SEED", "CAPEX_BASIS_NULL_REASONS", "CAPEX_BASIS_VOCAB",
+__all__ = ["ACCOUNTS", "ADDED_ACCOUNTS_N116", "BORROWINGS_PARTS",
+           "BORROWINGS_PARTS_BASIS_VOCAB", "BORROWINGS_PARTS_NULL_REASONS", "BASELINE_SEED", "CAPEX_BASIS_NULL_REASONS", "CAPEX_BASIS_VOCAB",
            "CF_ACCOUNTS", "CF_PRIOR_REPORT",
            "CF_Q_COLUMNS", "CONCEPT_PREFIX_PATTERN", "COVERAGE_METRICS", "DOC_QUALIFIED_PRED",
            "GATE_NAME_EG8",

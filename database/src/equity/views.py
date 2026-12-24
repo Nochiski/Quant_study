@@ -724,9 +724,12 @@ QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
 # 막은 계열은 여기서 읽을 수 없다. 공개된 것 가운데 **가장 늦은 기간**을 먼저 고르고 같은 기간 안에서 나중 판본을 고른다 —
 # 공개일 순서만 보면 석 달 전 값의 수정본이 이번 달 값 자리에 들어간다. 그 값의 공개일에서 `STALE_DAYS` 가 지나면 빈 값이다.
 # 그날 장에서 못 쓰는 하루(`Rule.lag_sessions`)는 여기서 더하지 않는다 — 다른 격자처럼 읽는 쪽이 세션 랙으로 더한다.
+# 늦게 여는 계열(`Series.open_from`)은 그 앞 기간의 행을 먼저 뺀다 — 앞 값이 여는 날로 이어지지 않는다.
 _MACRO_SERIES = f"""
 WITH ev AS (
     SELECT series_id, freq, date, available_date, value FROM {{macro_series}}
+    WHERE {" AND ".join(f"NOT (series_id = '{s.series_id}' AND date < DATE '{s.open_from}')"
+                        for s in rules_s28.OPEN_SERIES if s.open_from)}
     QUALIFY row_number() OVER (PARTITION BY series_id, available_date ORDER BY date DESC) = 1
 ),
 cur AS (

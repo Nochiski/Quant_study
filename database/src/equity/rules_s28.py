@@ -5,7 +5,7 @@ grain `(series_id, date, available_date)` · whole. 입력은 매크로 stage 6�
 
 **계열 선언의 정본은 이 파일의 `SERIES` 다** — 이름 · 단위 · 공개 규칙 · 시작일 · 막음 여부. SQL 은 `_macro_series`
 임시 표로만 본다. 화면에 내는 뷰(`views.v_macro_series`)의 열은 `OPEN_SERIES` 에서만 만든다 — **막는 자리는 거기 하나다.**
-막은 계열은 표에는 담지만 뷰에 열이 없다.
+막은 계열은 표에는 담지만 뷰에 열이 없다. 늦게 여는 계열(`Series.open_from`)은 그 앞 기간의 행이 표에만 있다.
 
 **공개일** — `available_date` 는 값이 공개된 한국 날짜이고, 그날 장에서 못 쓰는 만큼은 `Rule.lag_sessions` 로 읽는 쪽이 더한다.
 R = 규칙의 날(기간 끝 + `offset_days`), S = 그 값을 처음 받은 한국 날짜.
@@ -20,6 +20,7 @@ R = 규칙의 날(기간 끝 + `offset_days`), S = 그 값을 처음 받은 한�
 받은 값, 행이 준 판본(`shrunk`), 수집 기록이 없는 판본이 여기서 빠진다. 장중에 받았어도 닫힌 뒤 다시 받아 값이 그대로면 원장에
 새 판본이 안 생기므로, 그 확인 기록으로 살린다. 그 값의 S 는 받은 날이 아니라 시장이 닫힌 한국 날짜다(미국 · 유럽은 다음 날).
 마감 뒤 답이 그 날짜를 빈 값으로 돌려줬으면 장중 값을 버린다.
+원천이 준 하루짜리 틀린 값(`WRONG_VALUES`)도 뺀다(`wrong_at_source`). 그날은 앞 거래일 값이 이어지고, 원천이 고쳐 주면 고친 값이 받은 날에 들어온다.
 마감 뒤 기록을 아직 못 받은 행(`intraday`)은 다음 수집에서 풀리는 날마다 있는 행이라 EG7 격리 비율에 넣지 않고 따로 센다.
 
 테이블 특화 술어(`extra_gates`):
@@ -87,6 +88,7 @@ class Series:
     legs: tuple[str, str] | None = None
     freq: str = "D"
     start: str | None = None             # 원천에서 확인한 가장 이른 달(YYYY-MM). None = 미확인
+    open_from: str | None = None         # 뷰가 내는 가장 이른 기간 끝(YYYY-MM-DD). None = 처음부터
     access: Access = Access.OPEN
     limits: tuple[float, float] | None = None    # 값의 범위(끝값 포함)
     jump: str | None = None              # 하루 변화 한도 묶음(`JUMP_LIMITS`)
@@ -120,8 +122,9 @@ def _bok_stat(series_id: str, name: str, unit: str | None, key: str, days: int, 
 
 
 def _ovs(series_id: str, name: str, unit: str, key: str, rule: Rule, jump: str, start: str = "2010-01", *,
-         access: Access = Access.OPEN, sticky: bool = False, limits: tuple[float, float] | None = None) -> Series:
-    return Series(series_id, name, unit, rule, "kis_ovs", key, start=start, access=access,
+         access: Access = Access.OPEN, sticky: bool = False, limits: tuple[float, float] | None = None,
+         open_from: str | None = None) -> Series:
+    return Series(series_id, name, unit, rule, "kis_ovs", key, start=start, open_from=open_from, access=access,
                   limits=limits or (_RATE if unit == "%" else _POSITIVE), jump=jump, sticky=sticky)
 
 
@@ -202,7 +205,9 @@ SERIES: tuple[Series, ...] = (
     _ovs("usdjpy", "엔/달러", "환율", "X/FX@JPY", C, "fx"),
     _ovs("eurusd", "달러/유로", "환율", "X/FX@EUR", C, "fx"),
     _ovs("usdcny", "위안/달러", "환율", "X/FX@CNY", C, "fx"),
-    _ovs("fed_funds", "미국 연방기금금리", "%", "I/Y0204", C, "rate", sticky=True),
+    # 2010-01 ~ 2022-04-04 에 뷰가 비는 거래일이 300일이고, 2013년과 2016-12 ~ 2017-11 에는 정책금리와 다른 값이 섞여 있다.
+    # 2022-04-04 값(공개 04-05)부터는 비거나 틀린 날이 없어 신호일 2022-04-05 부터 연다
+    _ovs("fed_funds", "미국 연방기금금리", "%", "I/Y0204", C, "rate", sticky=True, open_from="2022-04-04"),
     _ovs("usdkrw_ovs", "원/달러(해외 마감)", "원", "X/FX@KRW", C, "fx", access=Access.CHECK_ONLY),
     _ovs("es_fut", "E-mini S&P500 선물", "pt", "N/EDNH", C, "equity", access=Access.CHECK_ONLY),
     # ── 금리 차 3 ──
@@ -211,6 +216,29 @@ SERIES: tuple[Series, ...] = (
     _spread("us_term_10y1y", "미국 국채 10년 − 1년", "us10y", "us1y", U, "kis_ovs"),
 )
 OPEN_SERIES: tuple[Series, ...] = tuple(s for s in SERIES if s.access is Access.OPEN)
+
+
+@dataclass(frozen=True)
+class WrongValue:
+    """원천이 준 하루짜리 틀린 값. 값까지 같을 때만 뺀다 — 원천이 고쳐 주면 고친 값이 들어온다."""
+
+    series_id: str
+    day: str                             # YYYY-MM-DD
+    mark: str                            # 틀린 값의 표시 — `declare` 의 `_mark`
+    why: str
+
+
+# 확인한 날만 손으로 적는다. 튀는 모양으로 자동으로 거르지 않는다 — 하루 크게 움직인 진짜 값이 있다(us30y 2020-03-09, us1y 2023-03-15).
+# 약관 때문에 값은 적지 않고 해시 앞 세 자리만 둔다: 한 표시에 값 수십 개가 걸려 되짚을 수 없고, 고친 값이 우연히 같을
+# 확률은 1/4096 이다. 목록을 바꾸면 규칙 판본도 올린다 — 그러지 않으면 '사라진 행' 검사가 새 판본을 막는다.
+WRONG_VALUES: tuple[WrongValue, ...] = (
+    WrongValue("us30y", "2013-07-03", "834", "앞뒤 날과 그날 시가 · 고가 · 저가의 10분의 1"),
+    WrongValue("us10y", "2013-02-13", "317", "앞뒤 날보다 0.2%p 넘게 높다"),
+    WrongValue("us1y", "2011-08-08", "08c", "앞뒤 날의 다섯 배가 넘는다"),
+    WrongValue("us1y", "2018-05-07", "a94", "앞뒤 날보다 0.5%p 낮다"),
+    WrongValue("jp10y", "2012-08-09", "7c9", "앞뒤 날보다 0.4%p 넘게 높다"),
+    WrongValue("jp10y", "2019-05-08", "77a", "빈 값을 0 으로 줬다"),
+)
 
 # 마지막 공개일에서 이만큼(달력일) 지나면 뷰가 값을 비운다 — 연휴는 넘기고 고장은 숨기지 않는 크기
 STALE_DAYS: dict[str, int] = {"D": 15, "M": 45, "Q": 120}
@@ -226,7 +254,7 @@ USD_FUT_GAP_PCT, USDKRW_GAP_PCT, BASIS_MAX_PCT = 1.0, 3.0, 3.0
 STUCK_ROWS = 10
 
 VALUE_BASIS: tuple[str, ...] = ("final", "first_seen", "revised_history")
-REJECT_REASONS: tuple[str, ...] = ("not_whole", "not_published", "intraday")
+REJECT_REASONS: tuple[str, ...] = ("not_whole", "not_published", "intraday", "wrong_at_source")
 
 
 def _lit(v: object) -> str:
@@ -239,6 +267,7 @@ def declare(con: duckdb.DuckDBPyConnection, _rule: EquityTable) -> None:
     """`SERIES` 를 `_macro_series` 임시 표로, 환산 식을 임시 매크로로 올린다 — SQL 과 게이트가 같은 것을 본다."""
     for macro in ("_utc(s) AS strptime(s, '%Y-%m-%dT%H:%M:%SZ')", "_day(t) AS CAST(t + INTERVAL 9 HOUR AS DATE)",
                   "_kst_day(s) AS _day(_utc(s))",
+                  "_mark(s, d, v) AS left(md5(s || ' ' || d || ' ' || printf('%.6f', v)), 3)",
                   "_pct(x) AS x * 100", "_diff(a, b) AS round(a - b, 6)"):
         con.execute(f"CREATE OR REPLACE TEMP MACRO {macro}")
     rows = []
@@ -257,6 +286,8 @@ def declare(con: duckdb.DuckDBPyConnection, _rule: EquityTable) -> None:
                CAST(start_month AS VARCHAR) AS start_month
         FROM (VALUES {values}) t(series_id, kind, source, log_series, item, unit, freq, offset_days, close_min, leg_a,
                                  leg_b, value_min, value_max, jump, sticky, start_month)""")
+    wrong = ", ".join(f"({_lit(w.series_id)}, DATE {_lit(w.day)}, {_lit(w.mark)})" for w in WRONG_VALUES)
+    con.execute(f"CREATE OR REPLACE TEMP TABLE _macro_wrong AS FROM (VALUES {wrong}) t(series_id, date, mark)")
 
 
 def _rows(ctx: EquityGateContext, sql: str) -> list[tuple[object, ...]]:
@@ -542,4 +573,4 @@ MACRO_SERIES = register(EquityTable(
 TABLES: tuple[EquityTable, ...] = (MACRO_SERIES,)
 
 __all__ = ["JUMP_LIMITS", "MACRO_SERIES", "OPEN_SERIES", "RECENT_SESSIONS", "REJECT_REASONS", "SERIES", "STALE_DAYS",
-           "TABLES", "Access", "Rule", "Series"]
+           "TABLES", "WRONG_VALUES", "Access", "Rule", "Series", "WrongValue"]

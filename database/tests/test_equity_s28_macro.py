@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -16,7 +17,7 @@ import pytest
 from equity import build, catalog, model, rules_s28, views
 from equity.baseline import Baseline
 from equity.gates import GateResult, GateStatus
-from equity.rules_s28 import OPEN_SERIES, SERIES, Access
+from equity.rules_s28 import OPEN_SERIES, SERIES, WRONG_VALUES, Access, WrongValue
 
 D = dt.date
 _SEEN = "fetched_at_utc VARCHAR, is_backfill BOOLEAN"
@@ -504,6 +505,85 @@ def test_the_view_has_every_open_series_and_no_blocked_one(led: Ledger) -> None:
     assert con.execute("SELECT count(*), count(DISTINCT ticker) FROM v_macro_series(DATE '2026-12-02')").fetchone() == (4, 2)
 
 
+def test_fed_funds_opens_only_from_its_first_reliable_day(led: Ledger) -> None:
+    """2022-04-04 값부터(공개 04-05) 연다 — 그 앞은 비거나 틀린 값이라, 표에는 있어도 뷰에 이어지지 않는다."""
+    for period, value in (("20220331", 1.1), ("20220401", 1.2), ("20220404", 1.3), ("20220405", 1.4)):
+        led.got("fed_funds", period, value, "2026-12-23 21:00", backfill=True)
+    got = seen(led, sessions("2022-04-01", "2022-04-06"), "fed_funds")
+    assert list(got.items()) == [(D(2022, 4, 1), None), (D(2022, 4, 4), None), (D(2022, 4, 5), 1.3), (D(2022, 4, 6), 1.4)]
+    assert len(led.rows("fed_funds")) == 4
+
+
+def test_an_old_fed_funds_value_does_not_fill_the_opening_day(led: Ledger) -> None:
+    led.got("fed_funds", "20220401", 1.2, "2026-12-23 21:00", backfill=True)
+    led.got("wti", "20220401", 1.2, "2026-12-23 21:00", backfill=True)
+    cal = sessions("2022-04-04", "2022-04-08")
+    assert set(seen(led, cal, "fed_funds").values()) == {None}
+    assert set(seen(led, cal, "wti").values()) == {1.2}
+
+
+# ── 원천이 준 하루짜리 틀린 값 ─────────────────────────────────────────────────────────────────
+
+def mark(series_id: str, day: str, value: float) -> str:
+    return hashlib.md5(f"{series_id} {day} {value:.6f}".encode(), usedforsecurity=False).hexdigest()[:3]
+
+
+@pytest.fixture
+def wrong_us1y(monkeypatch: pytest.MonkeyPatch) -> None:
+    """2026-11-04 의 us1y 9.0 을 틀린 값으로 선언한다."""
+    monkeypatch.setattr(rules_s28, "WRONG_VALUES", (
+        WrongValue("us1y", "2026-11-04", mark("us1y", "2026-11-04", 9.0), "지어낸 값"),))
+
+
+def _three_days(led: Ledger, us1y: float) -> None:
+    for day, a, b in (("20261103", 4.0, 3.5), ("20261104", 4.1, us1y), ("20261105", 4.2, 3.6)):
+        led.got("us10y", day, a, "2026-12-23 21:00", backfill=True)
+        led.got("us1y", day, b, "2026-12-23 21:00", backfill=True)
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+def test_a_declared_wrong_value_is_dropped_and_the_day_before_carries_on(led: Ledger) -> None:
+    _three_days(led, 9.0)
+    cal = sessions("2026-11-04", "2026-11-06")
+    assert list(seen(led, cal, "us1y").values()) == [3.5, 3.5, 3.6]
+    assert list(seen(led, cal, "us_term_10y1y").values()) == [0.5, 0.5, 0.6]
+    assert list(seen(led, cal, "us10y").values()) == [4.0, 4.1, 4.2]
+    assert led.rejects("us1y") == ["wrong_at_source"]
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+def test_another_value_on_the_declared_day_is_kept(led: Ledger) -> None:
+    _three_days(led, 3.55)
+    assert list(seen(led, sessions("2026-11-04", "2026-11-06"), "us1y").values()) == [3.5, 3.55, 3.6]
+    assert led.rejects("us1y") == []
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+@pytest.mark.parametrize("backfill", [False, True])
+def test_a_value_corrected_by_the_source_enters_the_day_it_arrives(led: Ledger, backfill: bool) -> None:
+    _three_days(led, 9.0)
+    led.got("us1y", "20261104", 3.55, "2026-12-28 21:00", backfill=backfill)
+    assert (D(2026, 12, 28), 3.55) in led.rows("us1y")
+    assert 9.0 not in dict(led.rows("us1y")).values()
+    assert led.rejects("us1y") == []
+
+
+def test_the_wrong_values_are_the_six_confirmed_days() -> None:
+    assert [(w.series_id, w.day) for w in WRONG_VALUES] == [
+        ("us30y", "2013-07-03"), ("us10y", "2013-02-13"), ("us1y", "2011-08-08"), ("us1y", "2018-05-07"),
+        ("jp10y", "2012-08-09"), ("jp10y", "2019-05-08")]
+    assert mark("jp10y", "2019-05-08", 0.0) == WRONG_VALUES[-1].mark       # 빈 값을 0 으로 준 날
+
+
+@pytest.mark.parametrize(("series_id", "days"), [
+    ("us30y", ("20200306", "20200309", "20200310")), ("us1y", ("20230314", "20230315", "20230316"))])
+def test_a_real_one_day_swing_is_not_filtered(led: Ledger, series_id: str, days: tuple[str, ...]) -> None:
+    """금리가 하루 크게 내렸다 되돌아온 진짜 값 — 튀는 모양만 보고 거르지 않는다."""
+    for day, value in zip(days, (5.0, 2.0, 5.0), strict=True):
+        led.got(series_id, day, value, "2026-12-23 21:00", backfill=True)
+    assert [v for _, v in led.rows(series_id)] == [5.0, 2.0, 5.0]
+
+
 # ── 게이트: 선언한 계열을 모두 갖춘 합성 stage 위 실제 빌드 ───────────────────────────────────────
 
 DAYS = sessions("2026-11-02", "2026-11-13")
@@ -620,6 +700,14 @@ def test_a_rate_from_a_currency_crisis_is_kept(do_build: Build) -> None:
     """외환위기 때 단기 금리는 40% 를 넘었다 — 한도에 걸리면 그 하루 때문에 전체 과거가 서지 않는다."""
     r = do_build(_sql("UPDATE stg_macro_ecos SET value = 45 WHERE series = '817Y002/D/010503000' AND period = '20261104'"))
     assert r.ok, _gate(r, "EG3_macro_series").detail
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+def test_a_dropped_wrong_value_is_counted_as_a_reject(do_build: Build) -> None:
+    r = do_build(_sql("UPDATE stg_macro_kis_ovs SET close = 9 WHERE series = 'I/Y0203' AND date = DATE '2026-11-04'"),
+                 days=LONG)
+    assert _gate(r, "EG1").status is GateStatus.PASS
+    assert _gate(r, "EG7").metrics["reject_by_reason"] == {"wrong_at_source": 1}
 
 
 def test_crude_oil_may_close_below_zero(do_build: Build) -> None:

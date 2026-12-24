@@ -48,7 +48,8 @@ def render(series: tuple[Any, ...]) -> str:
         "    MacroSeries(\n"
         f"        {_lit(s.series_id)}, {_lit(s.name)}, {_lit(s.unit)}, {_lit(s.freq)},\n"
         f"        {s.rule.offset_days}, {s.rule.lag_sessions}, {_lit(s.source)}, {_lit(s.jump)},\n"
-        "    ),\n"
+        + (f"        open_from={_lit(s.open_from)},\n" if s.open_from else "")
+        + "    ),\n"
         for s in series
     )
     return _HEADER + rows + ")\n"

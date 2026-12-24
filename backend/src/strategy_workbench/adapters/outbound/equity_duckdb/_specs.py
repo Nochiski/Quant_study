@@ -874,8 +874,15 @@ _MACRO_REVISED = (
 
 
 # 계열 하나에만 붙는 주의. 값 숫자는 적지 않는다(공개 저장소).
+_MACRO_SATURDAY = (
+    "2017년 무렵부터 토요일 값이 있어, 주말 뒤 보이는 값과 하루 변화는 금요일이 아니라 토요일 "
+    "값 기준입니다."
+)
 _MACRO_NOTES: dict[str, str] = {
     "wti": "2020-04-20 값이 음수라 변화율로 쓰면 그 앞뒤가 뜻이 없습니다.",
+    "usdjpy": _MACRO_SATURDAY,
+    "eurusd": _MACRO_SATURDAY,
+    "usdcny": _MACRO_SATURDAY,
 }
 _MACRO_OVERSEAS = (
     "해외 계열이라 한국과 그 나라 중 한쪽만 쉰 날 앞뒤로는 짝이 하루 어긋날 수 있습니다."
@@ -910,10 +917,23 @@ def _macro_field(series: MacroSeries) -> FieldSpec:
     if daily:
         days = series.pairing_sessions
         label = series.name
-        tail = (
-            f"신호일에 보이는 값은 {days}거래일 전 시장의 값이라, 종목 수익률과 견줄 때는 수익률을 "
-            f"{days}세션 물려야 같은 날끼리 짝이 됩니다."
-        )
+        if series.pairing_is_exact:
+            tail = (
+                f"신호일에 보이는 값은 {days}거래일 전 시장의 값이라, 종목 수익률과 견줄 때는 "
+                f"수익률을 {days}세션 물려야 같은 날끼리 짝이 됩니다."
+            )
+        else:
+            tail = (
+                f"공개를 {series.offset_days}일 늦춰 잡아 신호일에 보이는 값은 대개 {days}거래일 "
+                "전 시장의 값입니다. 주말 · 휴일에 따라 거래일 수가 달라져 종목 수익률과 거래일 "
+                "수로 짝을 맞출 수 없습니다."
+            )
+        if (first := series.first_visible()) is not None:
+            published, signal = first
+            tail += (
+                f" {series.open_from} 값부터 엽니다(공개일 {published.isoformat()}, 첫 신호일 "
+                f"{signal.isoformat()}). 그 앞은 원천이 비거나 틀려 열지 않습니다."
+            )
         if series.source == "kis_ovs":
             tail += " " + _MACRO_OVERSEAS
     else:

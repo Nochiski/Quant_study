@@ -159,6 +159,11 @@ def _macro_beta_graph(series_id: str, change: TimeSeriesOperator) -> FactorGraph
     짝이 된다. 그 세션 수는 원장 계열 선언의 생성물에서 읽는다 — 손으로 적지 않는다.
     """
     series = next(item for item in OPEN_MACRO_SERIES if item.series_id == series_id)
+    if not series.pairing_is_exact:
+        raise ValueError(
+            f"매크로 민감도는 짝 세션이 요일마다 같은 계열만 쓴다 — {series_id} 는 공개를 "
+            f"{series.offset_days}일 늦춰 잡아 주말에 따라 흔들린다"
+        )
     window = _MACRO_BETA_WINDOW
     return FactorGraph(
         nodes=(

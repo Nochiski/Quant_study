@@ -26,14 +26,14 @@ def test_생성물이_원장_OPEN_SERIES_와_같다() -> None:
     ledger = [
         (
             s.series_id, s.name, s.unit, s.freq, s.rule.offset_days, s.rule.lag_sessions,
-            s.source, s.jump,
+            s.source, s.jump, s.open_from,
         )
         for s in _ledger_open_series()
     ]
     generated = [
         (
             s.series_id, s.name, s.unit, s.freq, s.offset_days, s.lag_sessions, s.source,
-            s.jump,
+            s.jump, s.open_from,
         )
         for s in OPEN_MACRO_SERIES
     ]
@@ -50,7 +50,8 @@ def test_여는_계열만_필드가_되고_막은_계열은_없다() -> None:
     opened = {f"macro.{s.series_id}" for s in rules.OPEN_SERIES}
     blocked = {f"macro.{s.series_id}" for s in rules.SERIES if s.access is not rules.Access.OPEN}
 
-    assert (len(opened), len(blocked)) == (60, 8)
+    # 전산업생산지수가 원계열 · 계절조정 둘로 갈라져 막은 계열이 9 다(N-112).
+    assert (len(opened), len(blocked)) == (60, 9)
     assert declared == opened
     assert not declared & blocked
 
@@ -64,13 +65,44 @@ def test_매크로_필드의_랙은_원장_공개_규칙의_세션_랙이다(ser
     assert spec.expr == series.series_id
 
 
-def test_일별_계열의_공개_지연은_하루_이하다() -> None:
-    """`MacroSeries.pairing_sessions` 는 offset 달력일을 "다음 거래일 하나"로 센다(N-111 검토 경 4).
+@pytest.mark.parametrize(
+    "series", [s for s in OPEN_MACRO_SERIES if s.freq == "D"], ids=lambda s: s.series_id
+)
+def test_일별_계열의_짝_세션과_설명이_공개_규칙과_맞다(series: Any) -> None:
+    """공개가 하루 이하인 일별 계열은 어느 요일이든 공개 지연(날 수 + 세션 랙)만큼 전 시장의 값이다.
 
-    offset 이 2 이상인 일별 계열이 오면 짝 맞추기 세션이 틀리므로 그 셈을 먼저 고친다.
+    공개를 며칠 늦춰 잡은 계열(한국은행 기준금리, 달력 6일)은 주말에 따라 거래일 수가 흔들린다.
+    그런 계열의 설명은 "대개 N거래일 전"이라 적고, 같은 날끼리 짝이 된다고 말하지 않는다
+    (#773 머리를 합친 뒤 검토).
     """
-    daily = [(s.series_id, s.offset_days) for s in OPEN_MACRO_SERIES if s.freq == "D"]
-    assert daily and all(offset <= 1 for _, offset in daily), daily
+    description = FIELD_BY_ID[series.field_id].description
+    if series.offset_days <= 1:
+        assert series.pairing_is_exact
+        assert series.pairing_sessions == series.offset_days + series.lag_sessions
+        assert "같은 날끼리 짝이 됩니다" in description
+    else:
+        assert not series.pairing_is_exact
+        assert f"대개 {series.pairing_sessions}거래일 전" in description
+        assert "같은 날끼리 짝이 됩니다" not in description
+
+
+def test_기준금리는_달력_6일_공개라_대개_5거래일_전_값이다() -> None:
+    rate = next(s for s in OPEN_MACRO_SERIES if s.series_id == "bok_base_rate")
+    assert (rate.offset_days, rate.lag_sessions) == (6, 1)
+    assert (rate.pairing_sessions, rate.pairing_is_exact) == (5, False)
+    assert "공개를 6일 늦춰 잡아" in FIELD_BY_ID[rate.field_id].description
+
+
+def test_늦게_여는_계열은_설명에_처음_보이는_날을_적는다() -> None:
+    """연방기금금리는 2022-04-04 값부터 연다 — 공개일 04-05, 첫 신호일 04-06."""
+    description = FIELD_BY_ID["macro.fed_funds"].description
+    assert "2022-04-04 값부터" in description
+    assert "공개일 2022-04-05" in description and "첫 신호일 2022-04-06" in description
+
+
+@pytest.mark.parametrize("series_id", ["usdjpy", "eurusd", "usdcny"])
+def test_토요일_값이_있는_환율은_설명에_적는다(series_id: str) -> None:
+    assert "토요일" in FIELD_BY_ID[f"macro.{series_id}"].description
 
 
 def test_일별_월별이_아닌_계열은_필드가_되지_않고_실패한다() -> None:

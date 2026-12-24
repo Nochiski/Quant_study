@@ -135,3 +135,11 @@ def test_변화율로_쓰는_계열은_음수를_허용하지_않는다(definiti
     series_id = _series_of(graph).series_id
     ledger = next(item for item in rules.OPEN_SERIES if item.series_id == series_id)
     assert ledger.limits is not None and ledger.limits[0] >= 0, (series_id, ledger.limits)
+
+
+def test_짝_세션이_흔들리는_계열로는_민감도_그래프를_만들지_않는다() -> None:
+    """공개를 며칠 늦춰 잡은 계열은 거래일 수로 같은 날끼리 짝을 맞출 수 없다."""
+    from strategy_workbench.domain.factor._registry import _macro_beta_graph
+
+    with pytest.raises(ValueError, match="bok_base_rate"):
+        _macro_beta_graph("bok_base_rate", TimeSeriesOperator.DELTA)

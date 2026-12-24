@@ -106,7 +106,7 @@ OPEN_MACRO_SERIES: tuple[MacroSeries, ...] = (
     ),
     MacroSeries(
         "bok_base_rate", "한국은행 기준금리", "%", "D",
-        0, 1, "ecos", "rate",
+        6, 1, "ecos", "rate",
     ),
     MacroSeries(
         "usdkrw_basic", "원/달러 매매기준율", "원", "D",
@@ -235,6 +235,7 @@ OPEN_MACRO_SERIES: tuple[MacroSeries, ...] = (
     MacroSeries(
         "fed_funds", "미국 연방기금금리", "%", "D",
         1, 1, "kis_ovs", "rate",
+        open_from="2022-04-04",
     ),
     MacroSeries(
         "kr_term_10y3y", "국고채 10년 − 3년", "%p", "D",

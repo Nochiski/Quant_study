@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, fields, is_dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import Enum, StrEnum
 
 from strategy_workbench.domain.canonical.facade.encoding import (
@@ -272,6 +272,7 @@ class MacroSeries:
     lag_sessions: int
     source: str
     jump: str | None
+    open_from: str | None = None  # 이 기간부터 연다 — 그 앞은 원천이 비거나 틀렸다
 
     @property
     def field_id(self) -> str:
@@ -280,8 +281,54 @@ class MacroSeries:
     @property
     def pairing_sessions(self) -> int:
         """이 일별 계열의 값이 신호일 몇 세션 전 시장의 값인가 — 종목 수익률을 이만큼 물려야 같은
-        날끼리 짝이 된다(짝 맞추기). 공개일까지의 달력일은 다음 거래일 하나로 센다."""
-        return self.offset_days + self.lag_sessions
+        날끼리 짝이 된다(짝 맞추기). 주말만 쉬는 달력에서 요일마다 센 값 가운데 가장 흔한 것이다.
+
+        공개가 하루 이하인 계열은 어느 요일이든 `offset_days + lag_sessions` 로 같다. 공개를 며칠
+        늦춰 잡은 계열은 주말에 따라 흔들려(`pairing_is_exact` 거짓) 거래일 수로 짝을 맞출 수 없다.
+        """
+        counts = _weekday_pairings(self.offset_days, self.lag_sessions)
+        return max(set(counts), key=lambda n: (counts.count(n), n))
+
+    @property
+    def pairing_is_exact(self) -> bool:
+        return len(set(_weekday_pairings(self.offset_days, self.lag_sessions))) == 1
+
+    def first_visible(self) -> tuple[date, date] | None:
+        """늦게 여는 계열의 (공개일, 첫 신호일). 주말만 쉬는 달력으로 센다."""
+        if self.open_from is None:
+            return None
+        published = date.fromisoformat(self.open_from) + timedelta(days=self.offset_days)
+        return published, _signal_day(published, self.lag_sessions)
+
+
+# 요일마다 한 번씩(월 ~ 금) — 짝 세션은 휴일이 아니라 공개 규칙의 모양을 본다.
+_WEEK = tuple(date(2024, 1, 1) + timedelta(days=i) for i in range(5))
+
+
+def _signal_day(published: date, lag_sessions: int) -> date:
+    """공개된 날 이후(그날 포함) 첫 평일에 `lag_sessions` 평일을 더한 날(원장 `Rule` 의 신호일)."""
+    day = published
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    for _ in range(lag_sessions):
+        day += timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+    return day
+
+
+def _weekday_pairings(offset_days: int, lag_sessions: int) -> list[int]:
+    """요일마다 그날 값이 몇 평일 뒤 신호일에 보이는가."""
+    counts: list[int] = []
+    for start in _WEEK:
+        signal = _signal_day(start + timedelta(days=offset_days), lag_sessions)
+        counts.append(
+            sum(
+                (start + timedelta(days=i)).weekday() < 5
+                for i in range(1, (signal - start).days + 1)
+            )
+        )
+    return counts
 
 
 @dataclass(frozen=True)

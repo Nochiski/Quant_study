@@ -54,7 +54,7 @@ ver AS (
            lead(_utc(r.fetched_at_utc))
                OVER (PARTITION BY r.series_id, r.period ORDER BY r.fetched_at_utc) AS next_at
     FROM raw r JOIN _macro_series d USING (series_id)
-    WHERE r.value IS NOT NULL
+    QUALIFY r.value IS NOT NULL         -- 빈 값도 앞 값을 닫는 다음 판본이라 next_at 을 센 뒤에 뺀다
 ),
 checked AS (        -- 받은 뒤 다음 판본 전에 ok 기록이 있는 판본과 그 마지막 기록의 시각
     SELECT v.series_id, v.period, v.seen_at, max(l.seen_at) AS ok_at
@@ -74,9 +74,13 @@ changed AS (        -- 다른 칸 · 다른 종목만 바뀐 판본은 새 값�
 nth AS (
     SELECT *, row_number() OVER (PARTITION BY series_id, period ORDER BY seen_at) > 1 AS is_revision FROM changed
 ),
+kept AS (           -- 틀린 값으로 선언한 판본을 뺀다. 순번을 매긴 뒤라 원천이 고친 값은 '고쳐진 값'(받은 날)으로 남는다
+    SELECT n.* FROM nth n ANTI JOIN _macro_wrong w
+      ON w.series_id = n.series_id AND w.date = n.date AND w.mark = _mark(n.series_id, n.date, n.value)
+),
 late AS (           -- 규칙의 날부터 받기 직전까지, 원천이 답했는데 이 값이 없던 적이 있다
     SELECT DISTINCT n.series_id, n.period, n.seen_at
-    FROM nth n JOIN log l
+    FROM kept n JOIN log l
       ON l.source = n.source AND l.log_series = n.log_series AND n.period BETWEEN l.req_from AND l.req_to
          AND l.day >= n.rule_day AND l.seen_at < n.seen_at
          AND (n.close_at IS NULL OR l.seen_at >= n.close_at)
@@ -85,7 +89,7 @@ late AS (           -- 규칙의 날부터 받기 직전까지, 원천이 답했
 ),
 judged AS (
     SELECT n.*, n.got_day <= n.rule_day OR n.is_revision OR late.seen_at IS NOT NULL AS by_seen
-    FROM nth n LEFT JOIN late USING (series_id, period, seen_at)
+    FROM kept n LEFT JOIN late USING (series_id, period, seen_at)
 ),
 dated AS (          -- 기간이 끝나기 전에 나온 값(그달 하순의 소비자심리)은 기간 끝에 공개된 것으로 본다
     SELECT *, greatest(CASE WHEN by_seen THEN got_day ELSE rule_day END, date) AS available_date FROM judged
@@ -114,9 +118,11 @@ UNION ALL
 SELECT *, NULL FROM spread
 UNION ALL           -- 쓸 수 있는 판본이 하나도 없는 날짜. 'intraday' 는 닫히기 전에 받은 값뿐이라 마감 뒤 수집을 기다리는 행이다
 SELECT v.series_id, v.date, NULL, NULL, NULL, v.source, v.freq, NULL, max(v.fetched_at_utc), NULL, NULL,
-       CASE WHEN EXISTS (SELECT 1 FROM whole w WHERE w.series_id = v.series_id AND w.date = v.date)
+       CASE WHEN EXISTS (SELECT 1 FROM kept k WHERE k.series_id = v.series_id AND k.date = v.date)
             THEN 'not_published'
-            WHEN max(v.seen_at) < any_value(v.close_at)
+            WHEN EXISTS (SELECT 1 FROM whole w WHERE w.series_id = v.series_id AND w.date = v.date)
+            THEN 'wrong_at_source'
+            WHEN greatest(max(v.seen_at), max(v.next_at)) < any_value(v.close_at)
                  AND EXISTS (SELECT 1 FROM checked c WHERE c.series_id = v.series_id AND c.period = any_value(v.period))
             THEN 'intraday' ELSE 'not_whole' END
 FROM ver v ANTI JOIN direct x ON x.series_id = v.series_id AND x.date = v.date

@@ -9,9 +9,9 @@
 `rows_never_drop`: 원장은 덧붙이기만 한다. 행이 줄었으면 원장이 새로 만들어졌거나 옛 백업으로 되돌아간 것이라 새 판본을
 버린다 — 판본을 3개만 남기므로 그대로 두면 세 번 만에 온전한 판본이 모두 밀려난다.
 
-세션(DEFECT-M1): 2025-06-10 부터 주간 · 야간 행이 같은 종목코드로 온다. 선물은 `MKT_NM`, 옵션은 종목명 끝
-'(정규)/(야간)' 으로 가른다. 코스닥150 위클리 옵션은 가릴 칸이 없어 `unknown` 이다 — 짐작하지 않고, 다른 상품에서
-`unknown` 이 나오면 표를 폐기한다.
+세션(DEFECT-M1): 주간 · 야간 행이 같은 종목코드로 온다(옵션은 2025-06-10 부터, 선물은 2010~2020년에도). 선물은 `MKT_NM`,
+옵션은 종목명 끝 '(정규)/(야간)' 으로 가른다. 미국달러 옵션(2021-06 까지)은 끝 표시가 없지만 야간 옵션이 없던 때라 주간이다.
+코스닥150 위클리 옵션은 가릴 칸이 없어 `unknown` 이다 — 짐작하지 않고, 다른 상품에서 `unknown` 이 나오면 표를 폐기한다.
 
 자릿수는 2025년 전수와 2026-11 표본에서 잰 최대에 여유를 더한 것이다.
 """
@@ -116,7 +116,9 @@ STG_MACRO_OPT_DAILY = _table(
     ("date", "contract_code", "session", "row_no", "fetched_at_utc"),
     by_year=True,
     extras=(ExtraColumn("session", "CASE WHEN s.\"ISU_NM\" LIKE '%(정규)' THEN 'day' "
-                                   "WHEN s.\"ISU_NM\" LIKE '%(야간)' THEN 'night' ELSE 'unknown' END"),),
+                                   "WHEN s.\"ISU_NM\" LIKE '%(야간)' THEN 'night' "
+                                   "WHEN s.\"PROD_NM\" = '미국달러 옵션' AND s.\"BAS_DD\" < '20250610' THEN 'day' "
+                                   "ELSE 'unknown' END"),),
     invariants=(
         Invariant("session_unknown", "session = 'unknown' AND product NOT LIKE '코스닥150 위클리%'"),
         # 자연키의 row_no 때문에 key_unique 가 못 보는 것 — 세션을 가린 종목이 한 응답에 두 번 온 경우.
@@ -144,16 +146,27 @@ STG_MACRO_DRV_INDEX_DAILY = _table(
 
 # ── 한국은행 ECOS ─────────────────────────────────────────────────────────────
 # 계열 → 응답 `UNIT_NAME`. 실제 응답에서 확인한 것만 적는다 — 선언에 없는 계열도 단위 불일치로 폐기된다.
-# 근거: 2026-11-20 표본 9계열.
+# 근거: 2026-12-24 까지 받은 전 구간 30계열과, 저장하지 않고 단위만 본 전산업생산지수 둘.
 ECOS_UNITS: dict[str, str] = {
-    "817Y002/D/010200000": "연%",
-    "817Y002/D/010210000": "연%",
-    "817Y002/D/010300000": "연%",
-    "817Y002/D/010502000": "연%",
-    "817Y002/D/010101000": "연%",
-    "731Y003/D/0000003": "원",
+    **{f"817Y002/D/{item}": "연%" for item in (
+        "010190000", "010195000", "010200000", "010200001", "010210000", "010220000", "010230000", "010240000",
+        "010300000", "010320000", "010502000", "010503000", "010101000", "010150000", "010901000")},
     "722Y001/D/0101000": "연%",
+    "731Y001/D/0000001": "원",
+    "731Y003/D/0000003": "원",
     "901Y009/M/0": "2020=100",
+    "404Y014/M/*AA": "2020=100",
+    "901Y118/M/T002": "천불",
+    "901Y118/M/T004": "천불",
+    "732Y001/M/99": "천달러",
+    "901Y027/M/I61BC/I28A": "%",
+    "511Y002/M/FME/99988": "",              # 원천이 단위 칸을 비워 준다
+    "901Y067/M/I16E": "2020=100",
+    "901Y067/M/I16D": "2020=100",
+    "901Y033/M/A00/1": "2020=100",
+    "901Y033/M/A00/2": "2020=100",
+    "301Y017/M/SA000": "백만달러",
+    "161Y005/M/BBHS00": "십억원",
     "200Y102/Q/10111": "%",
 }
 _DECLARED_UNIT = ("CASE series " + " ".join(f"WHEN '{s}' THEN '{u}'" for s, u in ECOS_UNITS.items()) + " END")
@@ -177,7 +190,7 @@ STG_MACRO_ECOS = _table(
      *_PROVENANCE),
     ("series", "period", "fetched_at_utc"),
     extras=(ExtraColumn("cycle", _CYCLE), ExtraColumn("period_end", _PERIOD_END)),
-    invariants=(Invariant("unit", f"unit_name IS DISTINCT FROM {_DECLARED_UNIT} OR {_DECLARED_UNIT} IS NULL"),
+    invariants=(Invariant("unit", f"coalesce(unit_name, '') IS DISTINCT FROM {_DECLARED_UNIT}"),
                 Invariant("period_end", "period_end IS NULL")),
 )
 

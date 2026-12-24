@@ -1,7 +1,7 @@
 """stage 매크로 6표 — 별도 원장 `macro.db`(N-78)를 받은 그대로 옮긴다(N-100).
 
 원장은 수집기 실물 함수(`macro.store`)로 만든다 — 스키마를 손으로 베끼지 않는다. 값 · 상품 이름은 지어낸 것이다
-(`macro_fake` 머리말). 코스닥150 위클리 옵션 이름만 실제다 — 세션을 못 가리는 상품을 규칙이 이름으로 알아본다.
+(`macro_fake` 머리말). 코스닥150 위클리 · 미국달러 옵션 이름만 실제다 — 이름 끝에 세션 표시가 없는 상품을 규칙이 이름으로 알아본다.
 """
 from __future__ import annotations
 
@@ -186,6 +186,21 @@ def test_options_stop_when_a_name_loses_its_session_mark(ledger: Ledger, tmp_pat
     assert "session_unknown_violations" in _failed(ledger.build(OPT, tmp_path))["G3"]
 
 
+def _dollar(row: Row, day: str) -> Row:
+    return {**row, "BAS_DD": day, "PROD_NM": "미국달러 옵션", "ISU_NM": "미국달러 C 202107 1,234.5"}
+
+
+def test_dollar_options_from_before_the_night_market_are_day_rows(ledger: Ledger, tmp_path: Path) -> None:
+    """2021-06 까지 있던 상품이라 야간 옵션이 없던 때다 — 표시가 없어도 짐작이 아니다. 못 가린다고 하면 과거 전체가 서지 않는다."""
+    ledger.krx(krx_drv.OPT, [_dollar(_opt_rows()[0], "20210618")], day="20210618")
+    assert _rows(ledger.build(OPT, tmp_path), "SELECT session FROM t") == [("day",)]
+
+
+def test_dollar_options_listed_again_with_a_night_market_are_not_guessed(ledger: Ledger, tmp_path: Path) -> None:
+    ledger.krx(krx_drv.OPT, [_dollar(_opt_rows()[0], "20250610")], day="20250610")
+    assert "session_unknown_violations" in _failed(ledger.build(OPT, tmp_path))["G3"]
+
+
 def test_options_stop_when_a_marked_session_has_the_same_contract_twice(ledger: Ledger, tmp_path: Path) -> None:
     """자연키에 row_no 가 들어 키 유일성만으로는 못 잡는다 — 그대로 두면 풋콜 비율이 두 번 센다."""
     rows = _opt_rows()
@@ -261,11 +276,18 @@ def test_ecos_periods_end_on_the_last_day_of_the_day_month_or_quarter(ledger: Le
     (KTB3, None),                                  # 단위 칸이 비었다
     ("999Y999/D/1", "연%"),                         # 선언이 없다 — 아는 단위여도 통과시키지 않는다
     ("999Y999/D/1", None),
+    ("511Y002/M/FME/99988", "2020=100"),            # 단위 칸이 원래 빈 계열에 단위가 왔다
 ])
 def test_ecos_stops_on_a_unit_that_is_not_the_declared_one(ledger: Ledger, tmp_path: Path, series: str,
                                                            unit: str | None) -> None:
     ledger.series(ecos.TABLE, series, [_ecos(series, "20261119", "3.1", unit)])
     assert "unit_violations" in _failed(ledger.build(ECOS, tmp_path))["G3"]
+
+
+def test_ecos_takes_the_one_series_whose_unit_cell_is_blank(ledger: Ledger, tmp_path: Path) -> None:
+    """소비자심리지수는 원천이 단위 칸을 비워 준다 — 빈 단위도 선언한 것이다."""
+    ledger.series(ecos.TABLE, "511Y002/M/FME/99988", [_ecos("511Y002/M/FME/99988", "202611", "99.0", None)])
+    assert _rows(ledger.build(ECOS, tmp_path), "SELECT unit_name FROM t") == [(None,)]
 
 
 def test_ecos_stops_on_a_period_it_cannot_read(ledger: Ledger, tmp_path: Path) -> None:
@@ -281,8 +303,9 @@ def test_ecos_keeps_the_value_before_and_after_a_revision(ledger: Ledger, tmp_pa
     assert _rows(r, "SELECT CAST(value AS DOUBLE) FROM t ORDER BY fetched_at_utc") == [(3.1,), (3.2,)]
 
 
-def test_declared_units_name_series_the_collector_really_fetches() -> None:
-    assert set(rules_macro.ECOS_UNITS) <= {i.series for i in ecos.ITEMS}
+def test_every_series_the_collector_fetches_has_a_declared_unit() -> None:
+    """빠진 항목이 하나라도 있으면 서버에서 한국은행 표 전체가 서지 않는다."""
+    assert set(rules_macro.ECOS_UNITS) == {i.series for i in ecos.ITEMS}
 
 
 # ── 해외 ──────────────────────────────────────────────────────────────────────

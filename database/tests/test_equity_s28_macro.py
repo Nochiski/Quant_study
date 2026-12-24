@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import hashlib
+import importlib.util
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -16,7 +18,7 @@ import pytest
 from equity import build, catalog, model, rules_s28, views
 from equity.baseline import Baseline
 from equity.gates import GateResult, GateStatus
-from equity.rules_s28 import OPEN_SERIES, SERIES, Access
+from equity.rules_s28 import OPEN_SERIES, SERIES, WRONG_VALUES, Access, WrongValue
 
 D = dt.date
 _SEEN = "fetched_at_utc VARCHAR, is_backfill BOOLEAN"
@@ -260,6 +262,16 @@ def test_an_intraday_price_confirmed_after_the_close_counts(led: Ledger, series_
     assert led.rows(series_id) == [(expect, 100.0)]
 
 
+def test_an_intraday_price_blanked_after_the_close_is_not_a_close(led: Ledger) -> None:
+    """마감 뒤 답이 그 날짜를 빈 값으로 돌려줬다 — 장중 값을 마감 값으로 굳히지도, 아직 기다리는 행으로 숨기지도 않는다."""
+    led.got("spx", "20261105", 100.0, "2026-11-05 17:35")
+    led.got("spx", "20261105", None, "2026-11-05 18:35")       # 아직 장중이다
+    assert (led.rows("spx"), led.rejects("spx")) == ([], ["intraday"])
+    led.got("nasdaq", "20261105", 100.0, "2026-11-05 17:35")
+    led.got("nasdaq", "20261105", None, "2026-11-06 10:20")
+    assert (led.rows("nasdaq"), led.rejects("nasdaq")) == ([], ["not_whole"])
+
+
 def test_a_spread_of_intraday_legs_waits_for_the_close(led: Ledger) -> None:
     for leg, value in (("us10y", 4.5), ("us1y", 4.0)):
         led.got(leg, "20261105", value, "2026-11-05 17:35")
@@ -293,6 +305,7 @@ def test_a_value_without_a_successful_collection_record_is_not_whole(led: Ledger
         led.log("vkospi", "20261105", "2026-11-06 17:20", status=status)
     assert led.rows("vkospi") == []
     assert led.rejects("vkospi") == ["not_whole"]
+    led.got("spx", "20261104", 99.0, "2026-11-05 17:35")        # 같은 실행의 기록이 다른 날짜만 담았다
     led.row("spx", "20261105", 100.0, "2026-11-05 17:35")       # 장중이어도 수집 기록이 없으면 기다리는 행이 아니다
     assert led.rejects("spx") == ["not_whole"]
 
@@ -363,9 +376,14 @@ def test_the_declaration_covers_exactly_what_the_collectors_fetch() -> None:
     from macro import ecos, kis_ovs
     by_source = {src: {s.log_series for s in SERIES if s.source == src and s.kind == "series"} for src in ("ecos", "kis_ovs")}
     assert by_source == {"ecos": {i.series for i in ecos.ITEMS}, "kis_ovs": {c.series for c in kis_ovs.CODES}}
-    assert (len(SERIES), len(BY_ID), len(OPEN_SERIES)) == (68, 68, 60)
+    assert (len(SERIES), len(BY_ID), len(OPEN_SERIES)) == (69, 69, 60)
     assert {s.series_id for s in SERIES if s.access is Access.REVISED} == {
-        "leading_index", "coincident_index", "all_industry_output", "current_account", "m2", "gdp_qoq"}
+        "leading_index", "coincident_index", "all_industry_output", "all_industry_output_nsa", "current_account", "m2",
+        "gdp_qoq"}
+    # 앞뒤 달을 견주는 이름은 계절조정이다 — 원계열은 명절이 든 달마다 크게 흔들린다
+    assert (BY_ID["all_industry_output"].log_series, BY_ID["all_industry_output_nsa"].log_series) == (
+        "901Y033/M/A00/2", "901Y033/M/A00/1")
+    assert [s.series_id for s in SERIES if s.kind == "series" and s.start is None] == []
 
 
 def test_kospi_and_kosdaq_are_not_defined_a_second_time() -> None:
@@ -405,6 +423,8 @@ def first_signal_day(led: Ledger, cal: list[dt.date], series_id: str) -> dt.date
 @pytest.mark.parametrize(("series_id", "period", "expect"), [
     ("vkospi", "20261105", D(2026, 11, 6)),                # K 다음 거래일
     ("ktb3y", "20261105", D(2026, 11, 6)),                 # B 다음 거래일
+    ("bok_base_rate", "20261105", D(2026, 11, 12)),        # L 11-11(수)의 다음 거래일
+    ("bok_base_rate", "20261102", D(2026, 11, 10)),        # L 11-08(일) — 다음 거래일의 다음 거래일
     ("kofr", "20261105", D(2026, 11, 9)),                  # F 다다음 거래일
     ("nikkei", "20261105", D(2026, 11, 6)),                # A 다음 거래일
     ("spx", "20261105", D(2026, 11, 6)),                   # U 다음 거래일
@@ -418,6 +438,19 @@ def first_signal_day(led: Ledger, cal: list[dt.date], series_id: str) -> dt.date
 def test_first_signal_day_matches_the_rule_table(led: Ledger, series_id: str, period: str, expect: dt.date) -> None:
     led.got(series_id, period, 3.5, "2026-12-23 21:00", backfill=True)
     assert first_signal_day(led, sessions("2026-10-26", "2026-12-23"), series_id) == expect
+
+
+@pytest.mark.parametrize("arrived", ["2026-11-09", "2026-11-10"])       # 원천이 달력으로 사흘 늦을 때 · 영업일로 사흘 늦을 때
+def test_a_base_rate_change_reaches_history_no_earlier_than_live(led: Ledger, arrived: str) -> None:
+    """목요일에 바뀐 금리 — 과거를 한꺼번에 받은 행이 날마다 받을 때보다 먼저 보이면 백테스트만 먼저 안다."""
+    cal = sessions("2026-10-26", "2026-12-23")
+    for day in ("2026-11-05", "2026-11-06", "2026-11-09"):
+        if day < arrived:
+            led.log("bok_base_rate", "20261105", f"{day} 17:35")
+    led.got("bok_base_rate", "20261105", 3.5, f"{arrived} 17:35")
+    history = Ledger()
+    history.got("bok_base_rate", "20261105", 3.5, "2026-12-23 21:00", backfill=True)
+    assert first_signal_day(history, cal, "bok_base_rate") >= first_signal_day(led, cal, "bok_base_rate")
 
 
 @pytest.mark.parametrize(("closed", "period", "expect"), [
@@ -471,6 +504,98 @@ def test_the_view_has_every_open_series_and_no_blocked_one(led: Ledger) -> None:
     assert not {s.series_id for s in SERIES if s.access is not Access.OPEN} & {c[0] for c in cols}
     assert con.execute("SELECT count(*) FROM macro_series WHERE series_id = 'm2'").fetchone() == (1,)
     assert con.execute("SELECT count(*), count(DISTINCT ticker) FROM v_macro_series(DATE '2026-12-02')").fetchone() == (4, 2)
+
+
+def test_fed_funds_opens_only_from_its_first_reliable_day(led: Ledger) -> None:
+    """공개일 2022-04-05(첫 신호일 04-06)의 값부터 연다 — 그 앞은 비거나 틀린 값이라, 표에는 있어도 뷰에 이어지지 않는다."""
+    for period, value in (("20220331", 1.1), ("20220401", 1.2), ("20220404", 1.3), ("20220405", 1.4)):
+        led.got("fed_funds", period, value, "2026-12-23 21:00", backfill=True)
+    got = seen(led, sessions("2022-04-01", "2022-04-06"), "fed_funds")
+    assert list(got.items()) == [(D(2022, 4, 1), None), (D(2022, 4, 4), None), (D(2022, 4, 5), 1.3), (D(2022, 4, 6), 1.4)]
+    assert len(led.rows("fed_funds")) == 4
+
+
+def test_an_old_fed_funds_value_does_not_fill_the_opening_day(led: Ledger) -> None:
+    led.got("fed_funds", "20220401", 1.2, "2026-12-23 21:00", backfill=True)
+    led.got("wti", "20220401", 1.2, "2026-12-23 21:00", backfill=True)
+    cal = sessions("2022-04-04", "2022-04-08")
+    assert set(seen(led, cal, "fed_funds").values()) == {None}
+    assert set(seen(led, cal, "wti").values()) == {1.2}
+
+
+def test_the_view_stands_when_no_series_opens_late(led: Ledger, monkeypatch: pytest.MonkeyPatch) -> None:
+    """뷰 본문은 모듈을 읽을 때 만들어진다 — 바꾼 선언으로 모듈 사본을 새로 읽는다."""
+    monkeypatch.setattr(rules_s28, "OPEN_SERIES", tuple(dataclasses.replace(s, open_from=None) for s in OPEN_SERIES))
+    spec = importlib.util.spec_from_file_location("equity._views_copy", views.__file__)
+    assert spec is not None and spec.loader is not None
+    copy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(copy)
+    monkeypatch.setattr(views, "install_temp_macros", copy.install_temp_macros)
+    led.got("fed_funds", "20220331", 1.1, "2026-12-23 21:00", backfill=True)
+    assert seen(led, sessions("2022-04-01", "2022-04-01"), "fed_funds") == {D(2022, 4, 1): 1.1}
+
+
+# ── 원천이 준 하루짜리 틀린 값 ─────────────────────────────────────────────────────────────────
+
+def mark(series_id: str, day: str, value: float) -> str:
+    return hashlib.md5(f"{series_id} {day} {value:.6f}".encode(), usedforsecurity=False).hexdigest()[:3]
+
+
+@pytest.fixture
+def wrong_us1y(monkeypatch: pytest.MonkeyPatch) -> None:
+    """2026-11-04 의 us1y 9.0 을 틀린 값으로 선언한다."""
+    monkeypatch.setattr(rules_s28, "WRONG_VALUES", (
+        WrongValue("us1y", "2026-11-04", mark("us1y", "2026-11-04", 9.0), "지어낸 값"),))
+
+
+def _three_days(led: Ledger, us1y: float) -> None:
+    for day, a, b in (("20261103", 4.0, 3.5), ("20261104", 4.1, us1y), ("20261105", 4.2, 3.6)):
+        led.got("us10y", day, a, "2026-12-23 21:00", backfill=True)
+        led.got("us1y", day, b, "2026-12-23 21:00", backfill=True)
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+def test_a_declared_wrong_value_is_dropped_and_the_day_before_carries_on(led: Ledger) -> None:
+    _three_days(led, 9.0)
+    cal = sessions("2026-11-04", "2026-11-06")
+    assert list(seen(led, cal, "us1y").values()) == [3.5, 3.5, 3.6]
+    assert list(seen(led, cal, "us_term_10y1y").values()) == [0.5, 0.5, 0.6]
+    assert list(seen(led, cal, "us10y").values()) == [4.0, 4.1, 4.2]
+    assert led.rejects("us1y") == ["wrong_at_source"]
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+def test_another_value_on_the_declared_day_is_kept(led: Ledger) -> None:
+    _three_days(led, 3.55)
+    assert list(seen(led, sessions("2026-11-04", "2026-11-06"), "us1y").values()) == [3.5, 3.55, 3.6]
+    assert led.rejects("us1y") == []
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+@pytest.mark.parametrize("backfill", [False, True])
+def test_a_value_corrected_by_the_source_enters_the_day_it_arrives(led: Ledger, backfill: bool) -> None:
+    _three_days(led, 9.0)
+    led.got("us1y", "20261104", 3.55, "2026-12-28 21:00", backfill=backfill)
+    assert (D(2026, 12, 28), 3.55) in led.rows("us1y")
+    assert 9.0 not in dict(led.rows("us1y")).values()
+    assert led.rejects("us1y") == []
+
+
+def test_the_wrong_values_are_the_six_confirmed_days() -> None:
+    # 표시는 실제 자료와 맞춰 본 것이다. 값을 저장소에 둘 수 없어 한 번 더 적어 오타를 막는다
+    assert [(w.series_id, w.day, w.mark) for w in WRONG_VALUES] == [
+        ("us30y", "2013-07-03", "834"), ("us10y", "2013-02-13", "317"), ("us1y", "2011-08-08", "08c"),
+        ("us1y", "2018-05-07", "a94"), ("jp10y", "2012-08-09", "7c9"), ("jp10y", "2019-05-08", "77a")]
+    assert mark("jp10y", "2019-05-08", 0.0) == WRONG_VALUES[-1].mark       # 빈 값을 0 으로 준 날
+
+
+@pytest.mark.parametrize(("series_id", "days"), [
+    ("us30y", ("20200306", "20200309", "20200310")), ("us1y", ("20230314", "20230315", "20230316"))])
+def test_a_real_one_day_swing_is_not_filtered(led: Ledger, series_id: str, days: tuple[str, ...]) -> None:
+    """금리가 하루 크게 내렸다 되돌아온 진짜 값 — 튀는 모양만 보고 거르지 않는다."""
+    for day, value in zip(days, (5.0, 2.0, 5.0), strict=True):
+        led.got(series_id, day, value, "2026-12-23 21:00", backfill=True)
+    assert [v for _, v in led.rows(series_id)] == [5.0, 2.0, 5.0]
 
 
 # ── 게이트: 선언한 계열을 모두 갖춘 합성 stage 위 실제 빌드 ───────────────────────────────────────
@@ -571,7 +696,7 @@ def _sql(sql: str) -> Edit:
 
 @pytest.mark.parametrize(("edit", "check"), [
     (_sql("DELETE FROM stg_macro_ecos WHERE series = '817Y002/D/010901000'"), "n_declared_series_missing"),
-    (_sql("UPDATE stg_macro_ecos SET value = 41 WHERE series = '817Y002/D/010200000' AND period = '20261104'"),
+    (_sql("UPDATE stg_macro_ecos SET value = 51 WHERE series = '817Y002/D/010200000' AND period = '20261104'"),
      "n_out_of_range"),
     (_sql("UPDATE stg_macro_kis_ovs SET close = 0 WHERE series = 'N/SPX' AND date = DATE '2026-11-04'"), "n_out_of_range"),
     (_sql("UPDATE stg_macro_ecos SET unit_name = '원' WHERE series = '817Y002/D/010200000' AND period = '20261104'"),
@@ -583,6 +708,34 @@ def test_a_broken_ledger_is_refused(do_build: Build, edit: Edit, check: str) -> 
     g = _gate(r, "EG3_macro_series")
     assert not r.ok and g.status is GateStatus.FAIL
     assert [k for k, v in g.metrics.items() if k.startswith("n_") and v] == [check]
+
+
+def test_a_rate_from_a_currency_crisis_is_kept(do_build: Build) -> None:
+    """외환위기 때 단기 금리는 40% 를 넘었다 — 한도에 걸리면 그 하루 때문에 전체 과거가 서지 않는다."""
+    r = do_build(_sql("UPDATE stg_macro_ecos SET value = 45 WHERE series = '817Y002/D/010503000' AND period = '20261104'"))
+    assert r.ok, _gate(r, "EG3_macro_series").detail
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+def test_a_dropped_wrong_value_is_counted_as_a_reject(do_build: Build) -> None:
+    r = do_build(_sql("UPDATE stg_macro_kis_ovs SET close = 9 WHERE series = 'I/Y0203' AND date = DATE '2026-11-04'"),
+                 days=LONG)
+    assert _gate(r, "EG1").status is GateStatus.PASS
+    assert _gate(r, "EG7").metrics["reject_by_reason"] == {"wrong_at_source": 1}
+
+
+@pytest.mark.usefixtures("wrong_us1y")
+@pytest.mark.parametrize(("close", "found", "detail"), [
+    (9, [], "알릴 것 없음"),
+    (3.05, ["us1y 2026-11-04"], "warn: wrong_value_unmatched=['us1y 2026-11-04']")])      # 표시가 틀렸거나 원천이 고쳤다
+def test_a_declared_day_with_another_value_raises_an_alert(do_build: Build, close: float, found: list[str],
+                                                           detail: str) -> None:
+    r = do_build(_sql(f"UPDATE stg_macro_kis_ovs SET close = {close} WHERE series = 'I/Y0203' AND date = DATE '2026-11-04'"),
+                 days=LONG)
+    g = _gate(r, "EG_macro_alert")
+    assert r.ok
+    assert (g.metrics["wrong_value_unmatched"], g.metrics["n_wrong_value_unmatched"]) == (found, len(found))
+    assert g.detail == detail
 
 
 def test_crude_oil_may_close_below_zero(do_build: Build) -> None:
@@ -704,6 +857,8 @@ def test_a_ledger_restored_from_an_old_backup_is_refused_even_when_it_grew(do_bu
       "WHERE date = DATE '2026-11-06'"), "krx_on_holiday=['2026-11-08']"),
     # 마지막 공개일 10-28 에서 11-13 까지 16일 — 그날 처음 빈 값이 된다
     ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-10-27'", "fewer_series=['kis_ovs 26→25'] · blank_series=['spx']"),
+    # 하루 앞, 15일째까지는 값이 보인다
+    ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-10-28'", None),
     # 오래 멈춘 계열은 날마다 알린다. 막은 계열과, 아직 한 번도 보인 적 없는 계열은 세지 않는다
     ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/SPX' AND date > DATE '2026-09-10'", "blank_series=['spx']"),
     ("DELETE FROM stg_macro_kis_ovs WHERE series = 'N/EDNH' AND date > DATE '2026-09-10'", None),
@@ -717,6 +872,28 @@ def test_an_odd_value_raises_one_alert_and_the_build_stands(do_build: Build, sql
     r = do_build(_sql(sql), days=LONG)
     assert r.ok
     assert _gate(r, "EG_macro_alert").detail == (f"warn: {alert}" if alert else "알릴 것 없음")
+
+
+@pytest.mark.parametrize(("noise", "corr", "alert"), [
+    (0.0193, 0.71, "알릴 것 없음"), (0.0203, 0.69, "warn: vkospi_atm_iv_corr")])
+def test_the_volatility_alert_starts_below_a_correlation_of_0_7(do_build: Build, noise: float, corr: float,
+                                                              alert: str) -> None:
+    r = do_build(_sql(f"UPDATE stg_macro_opt_daily SET implied_vol = implied_vol + "
+                      f"CASE WHEN dayofyear(date) % 2 = 0 THEN {noise} ELSE -{noise} END"), days=LONG)
+    g = _gate(r, "EG_macro_alert")
+    assert g.metrics["vkospi_atm_iv_corr"]["corr"] == pytest.approx(corr, abs=0.005)
+    assert g.detail == alert
+
+
+@pytest.mark.parametrize(("noise", "corr", "alert"), [
+    (0.0119, -0.71, "알릴 것 없음"), (0.0126, -0.69, "warn: ktb3y_futures_change_corr")])
+def test_the_bond_futures_alert_starts_above_a_correlation_of_minus_0_7(do_build: Build, noise: float, corr: float,
+                                                                       alert: str) -> None:
+    r = do_build(_sql(f"UPDATE stg_macro_fut_daily SET settle = settle + "
+                      f"CASE WHEN dayofyear(date) % 2 = 0 THEN {noise} ELSE -{noise} END WHERE contract_code = 'B'"), days=LONG)
+    g = _gate(r, "EG_macro_alert")
+    assert g.metrics["ktb3y_futures_change_corr"]["corr"] == pytest.approx(corr, abs=0.005)
+    assert g.detail == alert
 
 
 def test_a_late_revision_of_an_old_day_does_not_hide_a_blank_series(do_build: Build) -> None:

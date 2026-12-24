@@ -687,6 +687,7 @@ const ko = {
   "backtest.holdings.column.marketValue": "평가액",
   "backtest.holdings.column.unrealizedReturn": "평균단가 대비",
   "backtest.holdings.column.previousQuantity": "정리 전 수량",
+  "backtest.holdings.column.settledAmount": "정산 금액",
   "backtest.holdings.column.realizedPnl": "실현 손익",
   "backtest.holdings.column.session": "체결일",
   "backtest.holdings.column.side": "구분",
@@ -700,6 +701,7 @@ const ko = {
   "backtest.holdings.change.reduced": "줄임",
   "backtest.holdings.change.held": "유지",
   "backtest.holdings.change.sold": "전량 매도",
+  "backtest.holdings.change.delisted": "상장폐지 정산",
   "backtest.holdings.change.removed": "장부에서 빠짐",
   "backtest.holdings.change.quantity": "{change} {quantity}주",
   "backtest.holdings.shares": "{quantity}주",
@@ -904,6 +906,12 @@ const ko = {
   "backtest.warning.corporate_action_feed_empty":
     "예제 데이터에는 기업 행동이 없습니다",
 
+  "backtest.warning.delisting.settled":
+    "보유 중 상장폐지된 종목을 정산했습니다",
+  "backtest.warning.delisting.settled_at_zero":
+    "오래 멈춘 채 상장폐지된 종목을 0원으로 정산했습니다",
+  "backtest.warning.positions.unpriced_at_end":
+    "마지막 날 시세가 없는 보유를 팔지 않고 마지막 종가로 평가했습니다",
   "backtest.warning.portfolio.sector_unknown_excluded":
     "섹터를 모르는 종목은 섹터 제약에서 뺐습니다",
   "backtest.warning.portfolio.short_sale_banned":
@@ -4263,6 +4271,7 @@ export const messages = {
     "backtest.holdings.column.marketValue": "Market value",
     "backtest.holdings.column.unrealizedReturn": "vs. average price",
     "backtest.holdings.column.previousQuantity": "Quantity before",
+    "backtest.holdings.column.settledAmount": "Settled amount",
     "backtest.holdings.column.realizedPnl": "Realized P&L",
     "backtest.holdings.column.session": "Fill date",
     "backtest.holdings.column.side": "Side",
@@ -4276,6 +4285,7 @@ export const messages = {
     "backtest.holdings.change.reduced": "Reduced",
     "backtest.holdings.change.held": "Held",
     "backtest.holdings.change.sold": "Sold out",
+    "backtest.holdings.change.delisted": "Settled at delisting",
     "backtest.holdings.change.removed": "Removed from ledger",
     "backtest.holdings.change.quantity": "{change} {quantity} sh",
     "backtest.holdings.shares": "{quantity} sh",
@@ -4481,6 +4491,12 @@ export const messages = {
     "backtest.warning.corporate_action_feed_empty":
       "Example data has no corporate action feed",
 
+    "backtest.warning.delisting.settled":
+      "Holdings delisted during the run were settled in cash",
+    "backtest.warning.delisting.settled_at_zero":
+      "Names delisted after a long halt were settled at zero",
+    "backtest.warning.positions.unpriced_at_end":
+      "Holdings without a price on the last day are kept at their last close",
     "backtest.warning.portfolio.sector_unknown_excluded":
       "Securities without a sector were left out of sector constraints",
     "backtest.warning.portfolio.short_sale_banned":

@@ -79,6 +79,7 @@ const state = (status = "completed", evaluationId = ID) => ({
                 price: 100,
                 fee: 9,
                 sell_tax: 0,
+                delisting: false,
               },
             ],
           },
@@ -208,6 +209,23 @@ describe("continuous account workflow", () => {
     expect(screen.getByRole("cell", { name: "synthetic-a" })).toBeVisible();
 
     expect(posts).toBe(1);
+  });
+
+  it("names a delisting settlement instead of an ordinary sale", async () => {
+    const completed = state("completed");
+    const [sold] = completed.result!.artifacts.fills;
+    completed.result!.artifacts.fills = [
+      { ...sold!, fill_id: "fill-2", side: "sell", price: 0, delisting: true },
+    ];
+    server.use(
+      http.get(`${API}/experiments/experiment/continuous-account`, () =>
+        HttpResponse.json(latest(completed)),
+      ),
+    );
+    mount();
+    await userEvent.setup().click(await screen.findByText("체결 내역 1건"));
+    expect(screen.getByRole("cell", { name: "상장폐지 정산" })).toBeVisible();
+    expect(screen.queryByRole("cell", { name: "매도" })).not.toBeInTheDocument();
   });
 
   it("recovers a lost POST by the same saved request instead of trusting an old latest result", async () => {

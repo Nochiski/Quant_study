@@ -91,8 +91,8 @@ S03 runner·S04를 포함한 후속 전체 회귀는 backend 4,610 passed·datab
   관련 회귀 **124 passed**로 확인했다(서로 겹치는 검증이며 합산하지 않는다).
 - **증거·아직 못 확인:** 신규 **4 passed, 0 skipped**, 관련 회귀 **172 passed, 0 skipped**.
   [S02 스펙](S02-accounting.md)과 [검산 테스트](../../../backend/tests/integration/test_s02_accounting.py)에
-  독립 기대값이 있다. 상장 종료 뒤 회수금 없이 마지막 평가가 남는 한계, 마지막 bar 이후 사건 제외,
-  배당일 부재를 명시했다. 배당 포함 총수익·상폐 정산이 해결됐다는 증거가 아니다.
+  독립 기대값이 있다. 상장폐지로 끝난 보유는 다음 거래일에 마지막 종가로 정산한다(N-108). 마지막 bar
+  이후 사건 제외, 배당일 부재를 명시했다. 배당 포함 총수익·실제 상폐 회수금을 안다는 증거가 아니다.
 - **실행 진입점:** `backend/.venv/bin/python -m pytest backend/tests/integration/test_s02_accounting.py -q`.
   원천 팩터 평가와 미래 라벨을 검증한 테스트는 아니므로 S03 증거와 구분한다.
 - **다음 결정:** 분할을 반영한 비용 후 가격 기준 연구로 제한할 수 있으면 S03을 진행한다. 배당

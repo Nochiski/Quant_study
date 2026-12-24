@@ -139,6 +139,7 @@ def ecos_row(stat: str, codes: tuple[str, ...], time: str, value: str | None) ->
 class EcosServer:
     """`ecos._http_get` 대역 — URL 을 풀어 계열(`통계표/주기/항목…`)의 (TIME → 값)에서 요청 구간 · 쪽을 잘라 준다.
 
+    항목 코드를 덜 주면 진짜처럼 그 아래 하위 항목의 행이 모두 온다(같은 TIME 이 하위 항목 수만큼).
     `values` 에 없는 계열은 INFO-200(자료 없음). `cap` 은 서버가 한 콜에 주는 최대 행 수, `result` 는 계열에 상관없이
     돌려줄 RESULT 코드, `fail` 은 호출마다 던질 예외를 만드는 함수다.
     """
@@ -160,11 +161,12 @@ class EcosServer:
             raise self.fail(url)
         if series in self.result:
             return 200, {"RESULT": {"CODE": self.result[series], "MESSAGE": "가짜 메시지"}}
-        hit = sorted((t, v) for t, v in self.values.get(series, {}).items() if p1 <= t <= p2)
+        hit = sorted((t, name, v) for name, tv in self.values.items() if name == series or name.startswith(series + "/")
+                     for t, v in tv.items() if p1 <= t <= p2)
         if not hit:
             return 200, {"RESULT": {"CODE": "INFO-200", "MESSAGE": "해당하는 데이터가 없습니다."}}
         end = int(last) if self.cap is None else min(int(last), int(first) - 1 + self.cap)
-        rows = [ecos_row(stat, tuple(codes), t, v) for t, v in hit[int(first) - 1:end]]
+        rows = [ecos_row(stat, tuple(name.split("/")[2:]), t, v) for t, name, v in hit[int(first) - 1:end]]
         return 200, {"StatisticSearch": {"list_total_count": len(hit), "row": rows}}
 
 

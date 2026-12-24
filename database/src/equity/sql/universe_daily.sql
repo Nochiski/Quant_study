@@ -21,7 +21,7 @@
 --                    / KOSDAQ ∧ sect_tp 측정 → 소속부 ∈ {관리종목, 투자주의환기종목} (measured)
 --                    / 그 외 상장주(KOSPI 전부·KOSDAQ 소속부 공란 2011-04 이전) → 지정 신호 후
 --                      admin_window_td 거래일 창 (derived_kospi_window, 해제 공시 3건뿐이라 미반영).
---                      지정 우려 · 예고 · 사유 해소 안내는 지정 신호가 아니다(N-113) — 코스피는
+--                      지정 우려 · 예고 · 사유 해소 안내는 지정 신호가 아니다(N-113) - 코스피는
 --                      원천에 지정 공시가 없어 이 창이 사실상 켜지지 않는다
 --                    / ETF → false (convention: 관리종목 지정 대상 아님) / 그 외 → NULL (unknown)
 --   liquidation_window = 정리매매 개시 신호일부터 구간 끝(= delist_date 직전 거래일)까지.

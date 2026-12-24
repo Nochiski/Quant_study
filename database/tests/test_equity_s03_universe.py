@@ -652,7 +652,7 @@ def _synthetic(tmp_path: Path, make_stage_tree, *, d_end_reason: str) -> build.B
              "has_ticker": True, "report_nm": "기타시장안내(정리매매 개시)"},
             {"rcept_no": "20200116000001", "rcept_dt": TD[8], "ticker": "D00040",
              "has_ticker": True, "report_nm": "주권매매거래정지(회생절차개시신청)"},
-            # 지정이 아닌 안내 — 우선주 우려 예고 · 사유 해소는 관리종목 신호가 아니다(N-113)
+            # 지정이 아닌 안내 - 우선주 우려 예고 · 사유 해소는 관리종목 신호가 아니다(N-113)
             {"rcept_no": "20200107000001", "rcept_dt": TD[1], "ticker": "D00040",
              "has_ticker": True,
              "report_nm": "투자유의안내(가나 1우선주 관리종목지정 우려 예고)"},
@@ -779,7 +779,7 @@ def test_KOSPI_관리종목은_지정_신호_창_derived(tmp_path: Path, make_st
 def test_관리종목_지정_우려_예고_해소_안내는_신호도_창도_켜지_않는다(tmp_path: Path,
                                                          make_stage_tree) -> None:
     """코스피 '관리종목' 공시는 우려 · 예고 · 사유 해소 안내뿐이다(N-113). 지정이 아니므로
-    signal_admin 도 365세션 창도 켜지 않는다 — 켜지면 그 종목이 investable · liquid 에서 빠진다."""
+    signal_admin 도 365세션 창도 켜지 않는다 - 켜지면 그 종목이 investable · liquid 에서 빠진다."""
     r = _synthetic(tmp_path, make_stage_tree, d_end_reason="coverage_gap")
     assert r.ok and r.out_dir is not None
     assert _cell(r.out_dir, "D00040", "signal_admin") == [False] * 10

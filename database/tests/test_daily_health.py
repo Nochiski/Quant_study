@@ -811,42 +811,102 @@ def test_dart_docs_는_그날_잠정실적_원문도_대상으로_센다(tmp_pat
     con.close()
 
 
-# ── 키움 공매도 매일 받기 기록 수 = 요청 수 (N-109, warn) ─────────────────────────
-def _call_log(kw_db, req_end, tickers, *, stamps=("2026-09-08T12:05:00",)):
+# ── 키움 공매도 매일 받기 기록 수 = 그 수집이 실제로 물어본 종목 수 (N-109, warn) ───────────────
+# 비교 상대는 실행 기록(`daily_run.db`)의 공매도 수집 런이다. `universe_kw.json` 은 다음 날 06:00 마스터 뒤에 다시
+# 쓰여 저녁에 물어본 수와 자주 어긋난다(서버 7일 중 4일). 아래 런 detail 은 `kw_daily.fetch` 가 쓰는 모양이고,
+# 실제 수집기가 남긴 detail 을 읽는 계약 시험은 test_daily_kw.py (j) 에 있다.
+def _call_log(kw_db, req_end, n, stamp):
     con = sqlite3.connect(kw_db)
     con.execute("CREATE TABLE IF NOT EXISTS kw_daily_call (src_api TEXT, ticker TEXT, req_end TEXT, "
                 "collected_at TEXT, status TEXT)")
     con.executemany("INSERT INTO kw_daily_call VALUES ('ka10014', ?, ?, ?, 'ok')",
-                    [(t, req_end, s) for s in stamps for t in tickers])
+                    [(f"{i:06d}", req_end, stamp) for i in range(n)])
     con.commit(); con.close()
 
 
-def test_kiwoom_call_log_matches_requested_universe(tmp_path):
-    kw = _kw(tmp_path)
-    # 같은 날 두 번 받으면 줄은 둘이지만 종목은 하나로 센다
-    _call_log(kw, D, [f"{i:06d}" for i in range(2563)], stamps=("2026-09-08T12:05:00", "2026-09-08T21:00:00"))
-    c = _by(lh.run(D, _paths(tmp_path, kiwoom=kw)))["kiwoom.ka10014.call_log"]
+def _kw_run(run_db, date, universe, *, trs="ka10060,ka10014", status="ok", commit=True):
+    con = sqlite3.connect(run_db)
+    con.execute("CREATE TABLE IF NOT EXISTS run (run_id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, "
+                "source TEXT NOT NULL, started TEXT NOT NULL, ended TEXT, n_calls INTEGER, n_rows INTEGER, "
+                "status TEXT NOT NULL, detail TEXT)")
+    detail = f"trs={trs} universe={universe} calls={2 * universe} rows=1 errors=0"
+    if commit:
+        detail += " coverage_basis=ka10060:universe | commit=1 new=1 changed=0 per_tr=[]"
+    con.execute("INSERT INTO run (date, source, started, status, detail) VALUES (?, 'kiwoom_fetch', 't', ?, ?)",
+                (date, status, detail))
+    con.commit(); con.close()
+
+
+def _call_log_check(tmp_path, **kw):
+    p = _paths(tmp_path, kiwoom=str(tmp_path / "kiwoom.db"), **kw)
+    p.run_db = str(tmp_path / "daily_run.db")
+    return _by(lh.run(D, p))["kiwoom.ka10014.call_log"]
+
+
+def test_kiwoom_call_log_compares_with_what_the_evening_fetch_asked(tmp_path):
+    # 저녁에 2,664종목을 물었고 다음 날 아침 유니버스 파일은 다른 수(2,563)다 - 거짓 경고가 나면 안 된다
+    _kw(tmp_path)
+    _kw_run(tmp_path / "daily_run.db", D, 2664)
+    _call_log(tmp_path / "kiwoom.db", D, 2664, "2026-09-08T12:05:00")
+    c = _call_log_check(tmp_path)
     assert c.level is lh.Level.WARN and c.status is lh.Status.PASS
-    assert c.value == {"n": 2563, "requested": 2563}
+    assert c.value == {"asked": [2664], "logged": [2664]}
 
 
-def test_kiwoom_call_log_short_of_requested_warns(tmp_path):
-    kw = _kw(tmp_path)
-    _call_log(kw, D, [f"{i:06d}" for i in range(2500)])
-    _call_log(kw, DP, [f"{i:06d}" for i in range(2563)])      # 다른 날 기록은 세지 않는다
-    rep = lh.run(D, _paths(tmp_path, kiwoom=kw))
-    c = _by(rep)["kiwoom.ka10014.call_log"]
-    assert c.level is lh.Level.WARN and c.status is lh.Status.FAIL
-    assert c.value == {"n": 2500, "requested": 2563}
+def test_kiwoom_call_log_counts_evening_and_cover_runs_separately(tmp_path):
+    # 같은 날 저녁 직행과 06:00 보강이 모두 받았다 - 두 런이 물어본 수가 달라도 런마다 맞으면 통과
+    _kw(tmp_path)
+    run_db = tmp_path / "daily_run.db"
+    _kw_run(run_db, D, 2664)
+    _kw_run(run_db, D, 2665, trs="ka10014")
+    _kw_run(run_db, D, 2665, trs="ka10060")                      # 수급만 다시 받은 보강은 세지 않는다
+    _kw_run(run_db, DP, 2600)                                     # 다른 날 런도 세지 않는다
+    _call_log(tmp_path / "kiwoom.db", D, 2664, "2026-09-08T12:05:00")
+    _call_log(tmp_path / "kiwoom.db", D, 2665, "2026-09-08T21:00:00")
+    c = _call_log_check(tmp_path)
+    assert c.status is lh.Status.PASS and c.value == {"asked": [2664, 2665], "logged": [2664, 2665]}
+
+
+def test_kiwoom_call_log_warns_when_a_committed_run_left_no_record(tmp_path):
+    # 공매도 줄은 원장에 들어갔는데 기록 쓰기가 실패한 날
+    _kw(tmp_path)
+    _kw_run(tmp_path / "daily_run.db", D, 2664)
+    _call_log(tmp_path / "kiwoom.db", DP, 2664, "2026-09-07T12:05:00")
+    c = _call_log_check(tmp_path)
+    assert c.status is lh.Status.FAIL and c.value == {"asked": [2664], "logged": []}
+
+
+def test_kiwoom_call_log_warns_when_no_short_selling_run_committed(tmp_path):
+    # 저녁 직행이 관문에 걸리고 06:00 보강도 못 넣은 날 - 물어봤지만 원장에 들어간 런이 없다
+    _kw(tmp_path)
+    run_db = tmp_path / "daily_run.db"
+    _kw_run(run_db, D, 2664, status="coverage_failed", commit=False)
+    _kw_run(run_db, D, 2664, trs="ka10060,ka10014", status="coverage_failed", commit=False)
+    _call_log(tmp_path / "kiwoom.db", DP, 2664, "2026-09-07T12:05:00")
+    c = _call_log_check(tmp_path)
+    assert c.status is lh.Status.FAIL and c.value == {"asked": [], "logged": []}
+
+
+def test_kiwoom_call_log_warns_when_the_run_detail_cannot_be_read(tmp_path):
+    # detail 모양이 바뀌어 물어본 수를 못 읽으면 조용히 통과하지 않는다
+    _kw(tmp_path)
+    con = sqlite3.connect(tmp_path / "daily_run.db")
+    con.execute("CREATE TABLE run (run_id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, source TEXT NOT NULL, "
+                "started TEXT NOT NULL, ended TEXT, n_calls INTEGER, n_rows INTEGER, status TEXT NOT NULL, detail TEXT)")
+    con.execute("INSERT INTO run (date, source, started, status, detail) VALUES (?, 'kiwoom_fetch', 't', 'ok', "
+                "'tr_list=ka10014 n=2664 | commit=1')", (D,))
+    con.commit(); con.close()
+    _call_log(tmp_path / "kiwoom.db", D, 2664, "2026-09-08T12:05:00")
+    assert _call_log_check(tmp_path).status is lh.Status.FAIL
 
 
 def test_kiwoom_call_log_skips_before_the_first_record_and_on_holidays(tmp_path):
     # 표가 아직 없는 첫날 - 거짓 경고 없이 SKIP(필수 검사가 아니라 실패로 바뀌지 않는다)
-    first = _by(lh.run(D, _paths(tmp_path, kiwoom=_kw(tmp_path))))["kiwoom.ka10014.call_log"]
-    assert first.status is lh.Status.SKIP
+    _kw(tmp_path)
+    _kw_run(tmp_path / "daily_run.db", D, 2664)
+    assert _call_log_check(tmp_path).status is lh.Status.SKIP
     # 휴장일 - 저녁 수집이 돌지 않아 기록이 0 이다
     sub = tmp_path / "hol"; sub.mkdir()
-    kw = _kw(sub)
-    _call_log(kw, DP, ["000000"])
-    hol = _by(lh.run(D, _paths(sub, kiwoom=kw, holidays=(D,))))["kiwoom.ka10014.call_log"]
-    assert hol.status is lh.Status.SKIP
+    _kw(sub)
+    _call_log(sub / "kiwoom.db", DP, 1, "2026-09-07T12:05:00")
+    assert _call_log_check(sub, holidays=(D,)).status is lh.Status.SKIP

@@ -1045,3 +1045,82 @@ def test_cover_refetch_logs_the_short_selling_calls(tmp_path, monkeypatch):
     rows = _call_log(tmp_path)
     assert sorted(r[1] for r in rows) == [f"{i:06d}" for i in range(100)]
     assert {(r[0], r[2], r[3], r[4], r[6], r[7]) for r in rows} == {("ka10014", D, "ok", 2, D_PREV, D)}
+
+
+# ── (k) 건전성 검사가 실제 수집기가 남긴 실행 기록 · 기록 표를 읽는다 (N-109 계약) ──────────────────────
+def _health_call_log(home, date=D):
+    """`ledger_health` 의 공매도 기록 검사를 이 원장 · 실행 기록에 돌린다."""
+    from daily import ledger_health as lh
+    raw = home / "data" / "raw"
+    kw = sqlite3.connect(f"file:{raw / 'kiwoom.db'}?mode=ro", uri=True)
+    try:
+        return lh.check_kiwoom_call_log(kw, str(raw / "daily_run.db"), date, True)[0]
+    finally:
+        kw.close()
+
+
+def _seed_call_log_table(home):
+    """앞 날의 기록으로 표를 미리 만든다 - 표가 없는 첫날(SKIP)과 가르기 위해서."""
+    con = sqlite3.connect(home / "data" / "raw" / "kiwoom.db")
+    kw_daily.write_call_log(con, [kw_daily.CallRecord("ka10014", "000000", D_PREV, "2026-09-07T09:00:00",
+                                                      "ok", 1, D_PREV, D_PREV, None)])
+    con.close()
+
+
+def test_health_reads_the_asked_count_written_by_the_real_fetch(tmp_path, monkeypatch):
+    _prepare_call_log(tmp_path, monkeypatch)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"]) == 0
+    c = _health_call_log(tmp_path)
+    assert c.status.value == "pass" and c.value == {"asked": [4], "logged": [4]}
+
+
+def test_health_counts_a_second_fetch_with_a_bigger_universe(tmp_path, monkeypatch):
+    # 저녁 직행 뒤 다음 날 아침 마스터가 한 종목 늘린 상태로 공매도를 다시 받은 날
+    _prepare_call_log(tmp_path, monkeypatch)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"]) == 0
+    con = sqlite3.connect(tmp_path / "data" / "raw" / "kiwoom.db")
+    con.executemany("INSERT INTO ka10099_stock_master (snap_date, code, upSizeName) VALUES (?,?,'대형주')",
+                    [(D_NEXT, t) for t in (*CALL_TICKERS, "000004")])
+    con.commit()
+    con.close()
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10014", "--commit"]) == 0
+    c = _health_call_log(tmp_path)
+    assert c.status.value == "pass" and c.value == {"asked": [4, 5], "logged": [4, 5]}
+
+
+def test_health_warns_when_the_call_log_write_failed(tmp_path, monkeypatch):
+    _prepare_call_log(tmp_path, monkeypatch)
+    _seed_call_log_table(tmp_path)
+
+    def locked(con, calls):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(kw_daily, "write_call_log", locked)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10060,ka10014", "--commit"]) == 0
+    c = _health_call_log(tmp_path)
+    assert c.status.value == "fail" and c.value == {"asked": [4], "logged": []}
+
+
+def test_health_warns_when_evening_and_cover_both_failed_to_commit(tmp_path, monkeypatch):
+    # 원천이 D 줄을 주지 않는 날 - 저녁 직행은 결손 관문에 걸리고 06:00 보강도 못 넣는다
+    _cover_setup(tmp_path, monkeypatch, 100, d_10060=0, d_10014=0, hist_10014=80, source_d_n=0)
+    _seed_call_log_table(tmp_path)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", COVER_TRS, "--commit"]) == 2
+    assert kw_daily.main(["--cover", "--date", D, "--tr", COVER_TRS]) == 2
+    c = _health_call_log(tmp_path)
+    assert c.status.value == "fail" and c.value == {"asked": [], "logged": []}
+
+
+def test_health_passes_when_only_the_cover_committed(tmp_path, monkeypatch):
+    # 저녁 직행이 결손 관문에 걸렸고 06:00 보강이 공매도를 넣었다
+    _cover_setup(tmp_path, monkeypatch, 100, d_10060=100, d_10014=40, hist_10014=80, source_d_n=40)
+    assert kw_daily.main(["--fetch", "--date", D, "--tr", "ka10014", "--commit"]) == 2
+
+    def full(api_id, url, body, cont=None, next_key=None):       # 다음 날 아침에는 원천이 D 줄을 모두 준다
+        rows = [{"dt": d, "close_pric": "1", "shrts_qty": "1", "ovr_shrts_qty": "1"} for d in (D, D_PREV)]
+        return {"return_code": 0, "return_msg": "정상", "shrts_trnsn": rows}, {}
+
+    monkeypatch.setattr(sys.modules["api"], "kiwoom", full)
+    assert kw_daily.main(["--cover", "--date", D, "--tr", COVER_TRS]) == 0
+    c = _health_call_log(tmp_path)
+    assert c.status.value == "pass" and c.value == {"asked": [100], "logged": [100]}

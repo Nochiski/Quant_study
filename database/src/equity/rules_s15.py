@@ -485,8 +485,8 @@ FIELDS_AUDIT: tuple[FieldProfile, ...] = (
         disclosure_basis="사업보고서 접수일(rcept_dt) - 내용일은 결산기준일 stlm_dt",
         evidence="v_audit_annual.audit_non_clean ← 그날 최근 사업보고서(11011)의 당기 줄 "
                  "adt_opinion_class. 하나라도 한정 · 부적정 · 의견거절이면 1, 모두 적정이면 0, "
-                 "분류를 못 한 값(other · NULL)이 섞이거나 당기 줄을 못 고르거나 같은 해 보고서를 "
-                 "두 번 낸 해는 NULL(빈 값 사유 audit_blank_reason).",
+                 "분류를 못 한 값(other · NULL)이 섞이거나 당기 줄을 못 고르거나 그 보고서 공개일까지 "
+                 "같은 해 접수번호가 둘 보였으면 NULL(빈 값 사유 audit_blank_reason).",
         coverage_axis="table_rows", scope="internal"),
 )
 

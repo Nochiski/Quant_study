@@ -178,8 +178,6 @@ ALL_FIELDS = (
     *WB_WISE_FIELDS,
     # N-104 - 시장 지수 필드는 지수 표를 더한 루트에서만 선다(test_adapters_equity_duckdb_n104)
     *WB_N104_FIELDS,
-    "price.adj_high",
-    "price.adj_low",
 )
 
 # 경고 문장이 한글로 완성됐는지 보는 표지. 문장은 경고를 만드는 `equity_duckdb/_adapter.py`가
@@ -555,6 +553,13 @@ def test_declarations_their_query_does_not_read_are_rejected() -> None:
     with pytest.raises(ValueError, match=re.escape(f"fields=['{gridded.field_id}']")):
         _reject_unread_declarations(
             SOURCE_SPECS, (*FIELD_SPECS, replace(gridded, available_expr="available_date"))
+        )
+    # 가린 원천과 같은 뷰를 읽는 원천을 더 두면 필드 하나 규칙을 우회한다(N-104 리뷰)
+    masked = next(spec for spec in SOURCE_SPECS if spec.masked_expr is not None)
+    twin = replace(masked, name=f"{masked.name}_twin")
+    with pytest.raises(ValueError, match="needs its own relation"):
+        _reject_unread_declarations(
+            (*SOURCE_SPECS, twin), (*FIELD_SPECS, replace(FIELD_SPECS[0], source=twin.name))
         )
     plain = next(spec for spec in SOURCE_SPECS if spec.kind_expr is None)
     with pytest.raises(ValueError, match=re.escape(f"sources=['{plain.name}']")):

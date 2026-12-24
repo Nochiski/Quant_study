@@ -533,7 +533,8 @@ eg3_credit_daily.gate_name = "EG3_credit_daily"     # type: ignore[attr-defined]
 # 선언하지 않는 것: `credit.net_buy`(원천에 축이 없다 — 위 docstring 판정) ·
 # `credit.collateral_value`·`credit.loan_value`·`credit.forced_liquidation`(원천 없음) ·
 # `*_amt` 6컬럼(단위 미상, `amt_basis='unknown'`). 대주 잔고 `whol_stln_rmnd_stcn_shr` 는 N-104 에
-# 내부 스코프 `credit.stock_loan_balance` 로 선언했다(FIELD_MAP §2 어휘 밖).
+# 내부 스코프 `credit.stock_loan_balance` 로 선언했다(FIELD_MAP §2 어휘 밖). 융자와 같은 행을 가리므로
+# 워크벤치는 아직 열지 않는다 - 가림 경계를 필드마다 잇는 평가기 때문(N-104, #349 리뷰 P3-3).
 _CAXIS: tuple[str, str] = ("ticker", "date")
 
 FIELDS: tuple[FieldProfile, ...] = (

@@ -140,11 +140,11 @@ ALL_FIELDS = (
     "financial.shares_distributed", "event.dividend_total", "event.dividend_payout",
     # 원장에 있던 값 열기 2(N-104) - 시장 지수 · 종목 상태 · 수급 8주체 · 대주 · 감사의견 · 지연일 · WISE · 컨센서스
     "benchmark.kosdaq_close", "benchmark.kospi_close", "benchmark.own_market_return",
-    "consensus.forward_ni", "consensus.forward_op", "credit.stock_loan_balance",
+    "consensus.forward_ni", "consensus.forward_op",
     "event.audit_non_clean", "event.disclosure_delay_days", "event.largest_holder_max_stake",
     "flow.bank_net_buy", "flow.financial_investment_net_buy", "flow.government_net_buy",
     "flow.insurance_net_buy", "flow.investment_trust_net_buy", "flow.other_corporation_net_buy",
-    "flow.other_financial_net_buy", "flow.other_foreign_net_buy", "price.adj_high", "price.adj_low",
+    "flow.other_financial_net_buy", "flow.other_foreign_net_buy",
     "universe.has_delist_signal", "universe.is_admin", "universe.is_kospi",
     "universe.listing_age_days", "wise.consensus_bps", "wise.consensus_bps_1m_ago",
     "wise.consensus_bps_1w_ago", "wise.consensus_bps_3m_ago", "wise.consensus_eps",

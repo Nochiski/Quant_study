@@ -25,7 +25,6 @@ from strategy_workbench.application.portfolio_design.facade.ports import (
 )
 from strategy_workbench.domain.equity.facade.research_data import CellKind
 from tests.equity_fixture import (
-    WB_BONUS_EX,
     WB_INDEX_CLOSES,
     WB_INDEX_FIELDS,
     WB_KOSPI_GAP,
@@ -44,8 +43,6 @@ from strategy_workbench.adapters.outbound.equity_duckdb.facade.provider import (
 FIELDS = (
     *WB_INDEX_FIELDS,
     *WB_N104_FIELDS,
-    "price.adj_high",
-    "price.adj_low",
     "event.largest_holder_max_stake",
     "event.audit_non_clean",
 )
@@ -90,10 +87,7 @@ def test_새_필드가_다_서고_묶음과_랙이_원장과_같다(adapter: Equ
     assert profiles["universe.is_kospi"].group == "종목 상태"
     assert profiles["flow.bank_net_buy"].group == "수급"
     assert {profiles[f].recommended_lag_sessions for f in WB_INDEX_FIELDS} == {0}
-    assert profiles["credit.stock_loan_balance"].recommended_lag_sessions == 3
     assert profiles["universe.listing_age_days"].recommended_lag_sessions == 1
-    assert CellKind.MASKED in profiles["price.adj_high"].coverage.supported_cell_kinds
-    assert CellKind.MASKED in profiles["credit.stock_loan_balance"].coverage.supported_cell_kinds
 
 
 def test_지수_표가_없는_루트는_시장_지수_필드만_뺀다(tmp_path) -> None:
@@ -157,23 +151,6 @@ def test_투자자_세부_주체는_KIS_행에_없으면_0_이_아니라_결측�
         assert (value, kind) == (None, CellKind.MISSING), field
 
 
-def test_대주잔고와_조정_고가_저가는_원장_뷰가_가린_칸을_MASKED_로_낸다(cells: Cells) -> None:
-    # 신용잔고 랙 3 - 01-04 행은 01-09 셀
-    seen = date(2024, 1, 9)
-    assert cells[(seen, "005930:1", "credit.stock_loan_balance")][0] == 835_985
-    value, _, kind = cells[(seen, "000660:1", "credit.stock_loan_balance")]
-    assert (value, kind) == (None, CellKind.MASKED)
-    assert WB_BONUS_EX == date(2024, 1, 4)
-    # 035420 01-09 · 01-11 은 원장 뷰가 수정 종가를 가린 적용일이다 - 고가 · 저가도 같다
-    for day in (date(2024, 1, 9), date(2024, 1, 11)):
-        for field in ("price.adj_high", "price.adj_low"):
-            value, _, kind = cells[(day, "035420:1", field)]
-            assert (value, kind) == (None, CellKind.MASKED), (day, field)
-    high = cells[(WB_SPLIT_DATE, "005930:1", "price.adj_high")][0]
-    low = cells[(WB_SPLIT_DATE, "005930:1", "price.adj_low")][0]
-    assert isinstance(high, float) and isinstance(low, float) and high - low == 400.0
-
-
 def test_사업보고서_칸과_공시_지연일은_공개_다음_세션부터_보인다(cells: Cells) -> None:
     holder = "event.largest_holder_max_stake"
     assert cells[(date(2024, 1, 10), "005930:1", holder)][:2] == (12.0, date(2024, 1, 9))
@@ -212,18 +189,6 @@ def test_새_필드도_행_경로와_열_경로가_같은_셀을_낸다(adapter:
 @pytest.mark.parametrize(
     ("macro", "absent", "kept", "dropped"),
     [
-        (
-            "v_adj_close",
-            "adj_high, adj_low",
-            "price.adj_close",
-            {"price.adj_high", "price.adj_low"},
-        ),
-        (
-            "v_credit_balance",
-            "whol_stln_rmnd_stcn_shr",
-            "credit.margin_balance",
-            {"credit.stock_loan_balance"},
-        ),
         (
             "v_holder_annual",
             "largest_holder_max_stake_pct",

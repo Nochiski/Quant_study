@@ -482,7 +482,8 @@ eg3_price_adj_daily.gate_name = "EG3_price_adj_daily"       # type: ignore[attr-
 # 행의 `available_date` 가 항상 date 라 세션 랙을 더할 근거가 없다(DESIGN §5·§11 ①).
 # `adj_open`·`adj_volume_shr` 는 **선언하지 않는다** - FIELD_MAP §2 어휘에도 FACTORS 정본 54 의
 # 재료에도 없다. `adj_high`·`adj_low` 는 N-104 에 내부 스코프로 선언한다 - 여러 날 고가 · 저가를 견주는
-# 팩터(52주 최고가 근접도, 호가 스프레드 추정)가 원주가로는 분할 · 병합 전후에 틀린다.
+# 팩터(52주 최고가 근접도, 호가 스프레드 추정)가 원주가로는 분할 · 병합 전후에 틀린다. 종가와 같은 행을
+# 가리므로 워크벤치는 아직 열지 않는다 - 가림 경계를 필드마다 잇는 평가기 때문(N-104, #349 리뷰 P3-3).
 FIELDS: tuple[FieldProfile, ...] = (
     FieldProfile(
         field_id="price.adj_close", columns=("adj_close",), label="조정 종가(전방 조정)",

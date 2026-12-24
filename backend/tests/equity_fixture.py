@@ -1474,7 +1474,7 @@ def wise_ratio_table() -> pa.Table:
 # 축, 신용잔고는 실입수 기준 3세션, 나머지는 1세션). 어댑터는 이 표를 정본으로 읽고, 표가 없을
 # 때만 원천 상수로 폴백한다. 원장 선언과 같은지는 `tests/contract/test_equity_fallback_lag.py` 가
 # 본다(이슈 #246).
-WB_PROFILE_LAG_THREE = ("credit.margin_balance", "credit.stock_loan_balance")
+WB_PROFILE_LAG_THREE = ("credit.margin_balance",)
 # 사업보고서 뷰(`v_holder_annual` · `v_dividend_annual` · `v_shares_annual` ·
 # `v_treasury_annual`)에서 여는 필드 — 접수일 다음 세션부터 쓴다
 WB_REPORT_FIELDS = (
@@ -1498,8 +1498,6 @@ WB_PROFILE_LAG_ZERO = (
     "price.volume",
     "price.trading_value",
     "price.adj_close",
-    "price.adj_high",
-    "price.adj_low",
 )
 # N-104 - 시장 지수(`market_index=True` 루트에서만 원천이 선다)와 나머지 새 필드
 WB_INDEX_FIELDS = (
@@ -1517,7 +1515,6 @@ WB_N104_FIELDS = (
         for key in ("financial_investment", "investment_trust", "insurance", "other_financial",
                     "bank", "government", "other_corporation", "other_foreign")
     ),
-    "credit.stock_loan_balance",
     "event.disclosure_delay_days",
     "consensus.forward_op",
     "consensus.forward_ni",

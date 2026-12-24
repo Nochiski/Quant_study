@@ -841,13 +841,11 @@ _BASE_SOURCES: tuple[SourceSpec, ...] = (
     ),
 )
 
-# 같은 원장 뷰에서 새 열 하나만 읽는 원천(N-104). 가림 표시를 둔 원천은 필드를 하나만 내고, 옛
-# 카탈로그에 새 열이 없으면 그 원천만 빠져야 하므로 기존 원천에 필드를 더하지 않고 이름만 다른
-# 원천을 둔다 - 원천 이름 → 같은 설정을 빌릴 원천.
+# 같은 원장 뷰에서 새 열 하나만 읽는 원천(N-104). 옛 카탈로그에 새 열이 없으면 그 원천만 빠져야
+# 하므로 기존 원천에 필드를 더하지 않고 이름만 다른 원천을 둔다 - 원천 이름 → 같은 설정을 빌릴 원천.
+# 가림 표시를 둔 원천의 뷰에는 두지 않는다 - 평가기가 가린 칸 경계를 필드마다 따로 이어, 같은 행을
+# 가리는 두 필드를 시점을 달리해 섞으면 층 이동을 건너도 결측이 되지 않는다(#349 리뷰 P3-3).
 _SIBLING_SOURCES = {
-    "adj_high": "adj",
-    "adj_low": "adj",
-    "credit_stock_loan": "credit",
     "holder_annual_max": "holder_annual",
 }
 _BASE_BY_NAME = {spec.name: spec for spec in _BASE_SOURCES}
@@ -974,29 +972,6 @@ _INDEX_DISCLOSURE = "지수 종가 확정 시점(장 마감)"
 _UNIVERSE_DISCLOSURE = "KRX 일별 마스터 · 공시 신호(게시 시각 미측정)"
 
 
-def _adj_extreme_field(kind: str, name: str) -> FieldSpec:
-    return FieldSpec(
-        field_id=f"price.adj_{kind}",
-        source=f"adj_{kind}",
-        expr=f"adj_{kind}",
-        label=f"조정 {name}(전방 조정)",
-        unit="KRW",
-        value_type=FieldValueType.PRICE,
-        description=(
-            f"분할·무상증자·병합을 반영한 수정 {name}입니다. 여러 날의 {name}를 견주는 신고가 · "
-            "돌파 조건에 씁니다. 수정 종가와 같은 날 빈 값이 되고 결측 처리로도 채우지 않습니다. "
-            f"원천이 {name}를 주지 않은 날도 빈 값입니다."
-        ),
-        disclosure_basis=(
-            "원주가 세션 확정 + 계수 available_date(min(공시 접수일, apply_date 다음 세션))"
-        ),
-        evidence=(
-            f"equity.duckdb v_adj_close(as_of).adj_{kind} ← price_adj_daily.adj_{kind}(원주가 "
-            f"{kind} × 누적 계수) - 가리는 행은 adj_close 와 같다"
-        ),
-    )
-
-
 def _universe_field(
     field_id: str, expr: str, label: str, unit: str, description: str, evidence: str
 ) -> FieldSpec:
@@ -1053,8 +1028,6 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         )
         for key, name in (("kospi", "코스피"), ("kosdaq", "코스닥"))
     ),
-    _adj_extreme_field("high", "고가"),
-    _adj_extreme_field("low", "저가"),
     _universe_field(
         "universe.listing_age_days",
         "listing_age_days",
@@ -1070,8 +1043,8 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         "CASE market WHEN 'KOSPI' THEN 1 WHEN 'KOSDAQ' THEN 0 END",
         "코스피 소속(0/1)",
         "flag",
-        "그날 코스피 소속이면 1, 코스닥이면 0 입니다. 코스닥에서 코스피로 옮긴 날부터 1 이고, 시장 "
-        "구분이 없는 ETF 는 빈 값입니다.",
+        "그날 코스피 소속이면 1, 코스닥이면 0 입니다. 코스닥에서 코스피로 옮긴 날의 행부터 "
+        "1 이고(랙 1 이라 다음 세션부터 보입니다), 시장 구분이 없는 ETF 는 빈 값입니다.",
         "universe_daily.market = 'KOSPI' → 1, 'KOSDAQ' → 0, NULL(ETF) → NULL",
     ),
     _universe_field(
@@ -1118,26 +1091,6 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         for key, column, name, kis_blank in _FLOW_DETAIL
     ),
     FieldSpec(
-        field_id="credit.stock_loan_balance",
-        source="credit_stock_loan",
-        expr="whol_stln_rmnd_stcn_shr",
-        label="신용대주 잔고(주식수)",
-        unit="shares",
-        value_type=FieldValueType.COUNT,
-        description=(
-            "신용대주 잔고(주)입니다. 무상증자 권리락 뒤 한동안은 잔고 단위가 섞여 빈 값이고 결측 "
-            "처리로도 채우지 않습니다. 대차잔고와는 다른 값입니다. " + _BLANK_NOT_ZERO
-        ),
-        disclosure_basis=(
-            "원장 날짜(basis default) - 신용잔고는 T+2 공표이고 우리 체인은 T+3 아침에 받는다. "
-            "그래서 dataset_profile(S19)이 3 세션 뒤부터 쓰게 정한다"
-        ),
-        evidence=(
-            "equity.duckdb v_credit_balance(as_of).whol_stln_rmnd_stcn_shr ← stg_credit_daily(KIS "
-            "신용잔고) 무수정, 무상증자 척도 창은 신용융자 잔고와 같이 가린다"
-        ),
-    ),
-    FieldSpec(
         field_id="event.largest_holder_max_stake",
         source="holder_annual_max",
         expr="largest_holder_max_stake_pct",
@@ -1163,7 +1116,8 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.COUNT,
         description=(
             "최근 사업보고서의 당기 감사의견이 한정 · 부적정 · 의견거절이면 1, 적정이면 0 입니다. "
-            "의견을 분류할 수 없거나 같은 해 보고서를 두 번 낸 해는 빈 값입니다. " + _REPORT_LATEST
+            "의견을 분류할 수 없거나, 그 보고서가 공개될 때까지 같은 해 보고서가 둘 "
+            "보였으면 빈 값입니다. " + _REPORT_LATEST
         ),
         disclosure_basis=_REPORT_DISCLOSURE,
         evidence=(
@@ -1207,7 +1161,8 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
             evidence=(
                 f"equity.duckdb v_consensus_profit(as_of) ← consensus_daily(metric='{metric}') ∪ "
                 f"consensus_matrix(acc_cd='{_WISE_MATRIX_ACCOUNTS[metric]}', lookback='current', "
-                "fy_rank = 1), 같은 달은 먼저 알 수 있던 한 행"
+                "fy_rank = 1), 같은 달은 먼저 알 수 있던 한 행(그 행이 빈 값이면 "
+                "첫 값 있는 행도)"
             ),
         )
         for metric, name in (("op", "영업이익"), ("ni", "순이익"))
@@ -1245,7 +1200,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         disclosure_basis="정규장 종가 확정 시점",
         evidence="price_daily.open ← stg_price_daily ∪ stg_etf_price_daily (원주가 무수정)",
     ),
-    # 고가 · 저가는 원주가다. 분할 반영 고가 · 저가는 price.adj_high · price.adj_low 다(N-104).
+    # 고가 · 저가는 원주가다. 분할 반영 고가 · 저가는 원장 뷰(`v_adj_close`)에 있으나, 수정
+    # 종가와 같은 행을 가리는 원천이라 평가기를 원천 단위로 바꾸기 전에는 열지 않는다
+    # (N-104, #349 리뷰 P3-3).
     FieldSpec(
         field_id="price.high",
         source="price",
@@ -2055,6 +2012,15 @@ def _reject_unread_declarations(
     ]
     if unread:
         raise ValueError(f"masked_expr needs exactly one field — sources={unread}")
+    # 같은 뷰를 읽는 원천을 이름만 달리해 더 두면 필드 하나 규칙을 우회한다(N-104 리뷰).
+    unread = [
+        spec.name
+        for spec in source_specs
+        if spec.masked_expr is not None
+        and len({other.name for other in source_specs if other.relation == spec.relation}) != 1
+    ]
+    if unread:
+        raise ValueError(f"masked_expr needs its own relation — sources={unread}")
     unread = [spec.name for spec in source_specs if spec.omitted_is_zero and spec.kind_expr is None]
     if unread:
         raise ValueError(f"omitted_is_zero needs a kind_expr — sources={unread}")

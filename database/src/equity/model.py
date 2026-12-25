@@ -385,7 +385,7 @@ RULES_VERSION = "e1.46.0"                # BuildRecord.rules_version 에 실린�
 # e1.46.0: `adj_factor` 가 배수를 못 정하던 주식 수 사건을 메운다(N-110, e1.38~e1.45 는 다른 가지가 쓴다). ⑥ 정지 뒤 기준가를
 #          안 고치고 주식 수만 정수배로 줄인 재개일(곧 상장폐지) 행 · 한 건 선언(008080)을 `krx_shares` ok 행으로 더하고,
 #          정지 중 참고가 행의 1원 자리표시 기준가를 기준가 후보에서 뺀다. ⑦ 새 열 `dps_share_factor` ·
-#          `dps_available_date` 는 주당 배당 뷰만 읽는 배수와 그 공개일이다 — 배수를 모르는 구조 사건 뒤는 다음
+#          `dps_available_date` 는 주당 배당 뷰만 읽는 배수와 그 공개일이다 - 배수를 모르는 구조 사건 뒤는 다음
 #          사업보고서까지 주당 배당을 비운다. 입력 `corp_ticker` 와 `price_daily.par_value_krw` ·
 #          `security_span.last_date` · `end_reason` 을 더 읽는다.
 

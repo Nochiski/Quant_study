@@ -5,8 +5,8 @@
 --   (세션 축) · price_daily(close · price_kind — 계수를 **어느 세션에 적용할지** 가격으로 가린다 ·
 --   base_price_krw · shares_out — S06-2 KRX 기준가 원천) · stg_event_cr(감자 결정공시 본문 cr_mth·cr_rs —
 --   유·무상 축) · security(sec_type — ETF 는 기준가 원천 밖 · corp_code — 신규 행) · security_span(구간
---   첫날 — 재상장 첫 행은 직전 행이 옛 구간이라 기준가 후보 밖 · 마지막 날 · end_reason — ⑥ 폐지 판정) ·
---   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common — ⑦ 보통주 축, 주당 배당 뷰와 같다) ·
+--   첫날 - 재상장 첫 행은 직전 행이 옛 구간이라 기준가 후보 밖 · 마지막 날 · end_reason - ⑥ 폐지 판정) ·
+--   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common - ⑦ 보통주 축, 주당 배당 뷰와 같다) ·
 --   선언표 `_declared_share_ratio`(⑥ 한 건 선언, rules_s06.install_declared_share_ratios).
 --
 -- 계수 정의 (결정 6 · 원칙 ②): 이벤트 **후** 기준으로 이전 가격·거래량을 맞추는 곱셈 계수.
@@ -158,33 +158,33 @@
 --   판정 순서는 위 순서(계수 행 > price_only_dup > factor_near > price_only_near > unresolved) —
 --   두 근처가 겹치면 factor_near 로 가고 EG3 가 겹친 수를 기록형으로 센다.
 -- ── ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화 `krx_shares` (e1.46.0, N-110) ──────────────────────
---   정리매매로 이어진 감자는 KRX 가 재개일 기준가를 앞 종가 그대로 두고 주식 수만 줄이는 일이 있다 — 기준가
+--   정리매매로 이어진 감자는 KRX 가 재개일 기준가를 앞 종가 그대로 두고 주식 수만 줄이는 일이 있다 - 기준가
 --   사건이 없어 옛 규칙은 행을 내지 않았고, 보유 수량은 그대로인데 주가만 1/k 로 떨어져 보였다.
---   (가) 규칙 — 셋 모두: 참고가 행(정지) 다음 행이고 기준가가 앞 종가와 base_price_tol_rel 안 · 주식 수 비가
+--   (가) 규칙 - 셋 모두: 참고가 행(정지) 다음 행이고 기준가가 앞 종가와 base_price_tol_rel 안 · 주식 수 비가
 --        정확히 1/k 또는 k(k ≥ 2, 허용 greatest(1주, 큰 쪽/k × halt_share_integer_tol_rel)) · 그 구간이
 --        상장폐지로 끝나고 마지막 날이 그날부터 halt_delist_window_sessions 세션 안.
---   (나) 선언 — `_declared_share_ratio` 의 (ticker, date)만(rules_s06.DECLARED_SHARE_RATIOS, 근거는 거기).
+--   (나) 선언 - `_declared_share_ratio` 의 (ticker, date)만(rules_s06.DECLARED_SHARE_RATIOS, 근거는 거기).
 --   행: event_id `<ticker>:krx_shares:<date>` · event_type unknown_krx · factor_ok · share_factor = 주식 수 비 ·
 --   price_factor = 그 역수. 그날 기준가 후보(bp)가 있으면 내지 않는다(기준가 원천이 소유자).
---   available_date = 구간 마지막 날의 다음 세션 — 폐지(end_reason='delisted')는 security_span 이 마지막 가격
+--   available_date = 구간 마지막 날의 다음 세션 - 폐지(end_reason='delisted')는 security_span 이 마지막 가격
 --   행 뒤 빌드에서야 아는 사실이라, 그 전 판은 이 행을 낼 수 없다(재생 시 look-ahead 없음). 조정가는 앞쪽
 --   누적(price_adj_daily)이라 그날 전 행을 바꾸지 않고, v_adj_close 도 같은 날부터 가린다.
 --   정지 중 참고가 행의 기준가 1원은 자리표시라 기준가 후보(bp)에서 뺀다(2013-08 의 008080 한 종목 14행).
 -- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (e1.46.0, N-110) ─────────────────────
 --   보유 수량 축이 배수를 못 정한(factor_ok 아님) 사건 가운데 주당 배당을 몇 배로 나눌지는 따로 정한다.
---   두 열은 주당 배당 뷰(views._DPS_SHARE_EVENTS · _DPS_UNKNOWN_EVENTS)만 읽는다 — 보유 수량 · 가격 축과
+--   두 열은 주당 배당 뷰(views._DPS_SHARE_EVENTS · _DPS_UNKNOWN_EVENTS)만 읽는다 - 보유 수량 · 가격 축과
 --   어댑터는 이 열을 보지 않는다. ok 행은 두 열 모두 빈 값이다(그 배수는 share_factor).
 --   단위 (보통주 ticker, apply_date): not-ok 행만 있는 날. 근거 신호(그날 KRX 확정 행 · 직전 행):
 --     B  기준가 비 = 앞 종가 ÷ 기준가(그날 bp 후보일 때만 '기준가가 고쳐졌다')
 --     P  액면가 비(바뀐 날만) · S 그날 주식 수 비 · Sk 정수비 S(⑥ 과 같은 판정) ·
 --     Sn 뒤 price_match_window_sessions 행 안 첫 주식 수 변화 · D 매칭 창 안 DART 결정공시 비의 곱
 --        (억제 중복본 · 유상감자 · factor_near 행 제외)
---   (가) B 가 후보 P · P·D · P·Sn · D · Sk 하나와 dps_ratio_tol_rel 안 — 그날 아는 후보 먼저, B 에 가까운 것.
+--   (가) B 가 후보 P · P·D · P·Sn · D · Sk 하나와 dps_ratio_tol_rel 안 - 그날 아는 후보 먼저, B 에 가까운 것.
 --   (나) (가) 가 없고 ok 계수가 ± base_match_window_sessions 안에 접히지 않을 때, 액면가 비(× D)를 그날 ·
---        뒤 주식 수가 dps_ratio_tol_rel 안에서 확인 — 기준가 산식이 다른 감자 · 정지 뒤 미조정.
+--        뒤 주식 수가 dps_ratio_tol_rel 안에서 확인 - 기준가 산식이 다른 감자 · 정지 뒤 미조정.
 --   채움: 단위의 최소 event_id 행에 배수, dps_available_date = 그날 · Sn 날 · D 공시일 가운데 쓴 근거의 늦은 날.
 --   빈칸: 분할 · 병합(split · reverse_split, 억제 · ratio 없음 · factor_near 제외) 행이 있고 P · S · Sn 가운데
---   하나라도 바뀌었는데 채우지 못한 단위 — 그 행의 배수는 빈 값, dps_available_date = 적용일. 주당 배당 뷰는
+--   하나라도 바뀌었는데 채우지 못한 단위 - 그 행의 배수는 빈 값, dps_available_date = 적용일. 주당 배당 뷰는
 --   그날부터 다음 사업보고서까지 빈 값(share_ratio_unknown)이다. 권리락 · 배당락 · 소각 · 유상증자처럼
 --   1주의 몫이 그대로인 사건은 분할 · 병합이 아니라 빈칸 대상이 아니다.
 -- 숫자 리터럴은 0·1·2 만 쓴다(test_sql파일에_상수_하드코딩_없음) — 창 폭·허용치는 _const 로만 들어온다.
@@ -279,8 +279,8 @@ bpx AS (
 ),
 bp AS (
     -- 후보: r = 기준가 / 직전 행 close 가 1 ± base_tol 밖. 구간 첫날(재상장 첫 행)은 제외.
-    -- 기준가 NULL(저녁 잠정 행 — price_daily 가 KRX 기본정보 없이 만든다)은 후보가 아니다(E-1).
-    -- 정지 중 참고가 행의 기준가 1원은 자리표시라 후보가 아니다(N-110 — 머리말 ⑥)
+    -- 기준가 NULL(저녁 잠정 행 - price_daily 가 KRX 기본정보 없이 만든다)은 후보가 아니다(E-1).
+    -- 정지 중 참고가 행의 기준가 1원은 자리표시라 후보가 아니다(N-110 - 머리말 ⑥)
     SELECT x.ticker, x.date, x.n, x.prev_kind,
            x.base_price_krw / x.prev_close                                             AS r,
            CASE WHEN x.prev_shares > 0 AND abs(x.shares_out / x.prev_shares - 1) > k.share_tol
@@ -551,7 +551,7 @@ out_new AS (
 ),
 -- ── ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화 (머리말 ⑥, N-110) ──────────────────────
 po_kind AS (
-    -- ④ D6-1 주식 계열 — rules_s06.PRICE_ONLY_SEC_TYPES 와 같다(테스트가 묶는다). ⑥ 도 같은 종류만
+    -- ④ D6-1 주식 계열 - rules_s06.PRICE_ONLY_SEC_TYPES 와 같다(테스트가 묶는다). ⑥ 도 같은 종류만
     SELECT ticker FROM security WHERE sec_type IN ('common', 'preferred', 'spac', 'foreign', 'dr')
 ),
 halt_span AS (
@@ -573,7 +573,7 @@ halt_span AS (
 ),
 halt_rows AS (
     -- (가) 규칙: 기준가 = 앞 종가 · 주식 수 비가 정확히 k 또는 1/k · 구간이 폐지로 끝나고 마지막 날이
-    --     halt_delist_window_sessions 세션 안 (나) 선언: `_declared_share_ratio` 의 (ticker, date) —
+    --     halt_delist_window_sessions 세션 안 (나) 선언: `_declared_share_ratio` 의 (ticker, date) -
     --     정지 중 자리표시 기준가 때문에 (가) 에 안 드는 한 건(근거는 rules_s06.DECLARED_SHARE_RATIOS)
     SELECT h.ticker, h.date, h.s, h.known_date
     FROM halt_span h CROSS JOIN k
@@ -622,7 +622,7 @@ out_rows AS (
            -- announce = apply). 정정 공시 접수일이 announce 라 apply 보다 늦거나 신규 행이면 옛 식이
            -- 다음 세션이 되어 전방 조정이 하루 늦게 접혔다(002070 2026-07-31 수정수익률 −35.0% →
            -- 08-03 +159.6%). 정상 아닌 행·가격 매칭 계수는 옛 식 그대로(⑤ 계수 행은 최종 SELECT).
-           -- ⑥ 행은 폐지를 안 날(구간 마지막 날의 다음 세션 — 머리말 ⑥)
+           -- ⑥ 행은 폐지를 안 날(구간 마지막 날의 다음 세션 - 머리말 ⑥)
            coalesce(o.avail_fix,
                     CASE WHEN o.apply_basis = 'krx_base_price' AND o.factor_source = 'mktcap_neutral'
                               THEN least(o.announce_date, o.apply_date)
@@ -775,7 +775,7 @@ LEFT JOIN near_po pn ON pn.event_id = o.event_id
 ),
 -- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (머리말 ⑦, N-110) ─────────
 dpx AS (
-    -- 보통주(corp_ticker.is_common — 주당 배당 뷰와 같은 축) KRX 확정 행 + 직전 행(종가 · 액면가 · 주식 수)
+    -- 보통주(corp_ticker.is_common - 주당 배당 뷰와 같은 축) KRX 확정 행 + 직전 행(종가 · 액면가 · 주식 수)
     SELECT p.ticker, p.date, c.n, p.base_price_krw AS base, p.par_value_krw AS par,
            p.shares_out AS so,
            lag(p.close) OVER dw AS pc, lag(p.par_value_krw) OVER dw AS pp,
@@ -809,7 +809,7 @@ du AS (
     HAVING NOT bool_or(r.factor_ok)
 ),
 du2 AS (
-    -- ok_near: ok 계수가 접히는 날(적용일 · 늦은 공개일)이 ± base_match_window_sessions 안 — 그날 자기
+    -- ok_near: ok 계수가 접히는 날(적용일 · 늦은 공개일)이 ± base_match_window_sessions 안 - 그날 자기
     -- 기준가 후보가 없으면 그 ok 계수의 몫일 수 있어 (나) 채움 · 빈칸에서 뺀다
     SELECT u.*,
            EXISTS (SELECT 1 FROM okn o CROSS JOIN k WHERE o.ticker = u.ticker
@@ -867,7 +867,7 @@ dsig AS (
     LEFT JOIN ddr r ON r.ticker = u.ticker AND r.d = u.d
 ),
 dga AS (
-    -- (가) KRX 가 고친 기준가 비 B 가 구조 후보 하나를 확인 — 그날 아는 후보(Sn 안 씀) 먼저, 가장 가까운 것
+    -- (가) KRX 가 고친 기준가 비 B 가 구조 후보 하나를 확인 - 그날 아는 후보(Sn 안 씀) 먼저, 가장 가까운 것
     SELECT c.ticker, c.d, c.v, c.sn_used, c.d_used
     FROM (SELECT ticker, d, b, p AS v, FALSE AS sn_used, FALSE AS d_used FROM dsig WHERE b_ok
           UNION ALL SELECT ticker, d, b, p * dr, FALSE, TRUE FROM dsig WHERE b_ok
@@ -880,7 +880,7 @@ dga AS (
                                ORDER BY c.sn_used, abs(ln(c.v / c.b)), c.d_used) = 1
 ),
 dgb AS (
-    -- (나) 액면가 비(× 공시 비)를 그날 · 뒤 주식 수가 확인 — 기준가 산식이 다른 감자 · 정지 뒤 미조정
+    -- (나) 액면가 비(× 공시 비)를 그날 · 뒤 주식 수가 확인 - 기준가 산식이 다른 감자 · 정지 뒤 미조정
     SELECT c.ticker, c.d, c.v, c.sn_used, c.d_used
     FROM (SELECT ticker, d, p * dr AS v, s AS e, FALSE AS sn_used, TRUE AS d_used FROM dsig WHERE NOT ok_near
           UNION ALL SELECT ticker, d, p * dr, sn, TRUE, TRUE FROM dsig WHERE NOT ok_near
@@ -900,7 +900,7 @@ dfill AS (
     JOIN (SELECT * FROM dga UNION ALL SELECT * FROM dgb) f ON f.ticker = g.ticker AND f.d = g.d
 ),
 dunk AS (
-    -- 못 정함: 분할 · 병합 행이 있고 액면가나 주식 수가 실제로 바뀌었는데 채우지 못한 단위 — 배수 빈칸
+    -- 못 정함: 분할 · 병합 행이 있고 액면가나 주식 수가 실제로 바뀌었는데 채우지 못한 단위 - 배수 빈칸
     SELECT g.struct_id, g.d
     FROM dsig g
     WHERE g.struct_id IS NOT NULL

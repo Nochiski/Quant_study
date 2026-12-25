@@ -34,7 +34,7 @@ _DRow = (tuple[str, str, date, str, float | None, float | None]
          | tuple[str, str, date, str, float | None, float | None, float | None, float | None])
 # (corp, 가격 날짜, 상장주식수, 시가총액) — 법인마다 보통주 티커 하나(`T` + corp), 종가 = 시가총액 ÷ 상장주식수
 _PRow = tuple[str, date, float, float]
-# (corp, 적용일, 공개일, 주식수 계수, factor_ok[, 주당 배당 배수, 그 공개일]) — 보통주 티커 `T` + corp 의
+# (corp, 적용일, 공개일, 주식수 계수, factor_ok[, 주당 배당 배수, 그 공개일]) - 보통주 티커 `T` + corp 의
 # 조정계수. 뒤 두 칸은 N-110 주당 배당 축(`dps_share_factor` · `dps_available_date`)이고 없으면 빈 값
 _FRow = (tuple[str, date, date, float, bool]
          | tuple[str, date, date, float, bool, float | None, date | None])
@@ -692,8 +692,8 @@ def test_보고서_뒤에_주식_수가_바뀌면_그날부터_새_주식_기준
 
 
 def test_원장이_접지_못한_분할도_주당_배당_배수가_있으면_나눈다() -> None:
-    """N-110 ⑦ — 보유 수량 축이 배수를 못 정한 분할(factor_ok 아님 · 계수 1)이라도 `dps_share_factor` 가
-    있으면 주당 배당은 그 배수로 나눈다. 날짜는 `dps_available_date`(H — 공개가 적용일보다 늦으면 그날).
+    """N-110 ⑦ - 보유 수량 축이 배수를 못 정한 분할(factor_ok 아님 · 계수 1)이라도 `dps_share_factor` 가
+    있으면 주당 배당은 그 배수로 나눈다. 날짜는 `dps_available_date`(H - 공개가 적용일보다 늦으면 그날).
     옛 뷰는 factor_ok 행만 읽어 1,000 그대로였다."""
     split = date(2023, 6, 1)
     con = _connect(
@@ -707,7 +707,7 @@ def test_원장이_접지_못한_분할도_주당_배당_배수가_있으면_나
 
 
 def test_배수를_못_정한_분할_뒤는_다음_보고서까지_주당_배당이_빈다() -> None:
-    """N-110 — `dps_available_date` 만 있고 배수가 빈 행(분할 · 병합인데 배수를 못 정함) 뒤로는 다음
+    """N-110 - `dps_available_date` 만 있고 배수가 빈 행(분할 · 병합인데 배수를 못 정함) 뒤로는 다음
     사업보고서가 보일 때까지 빈 값이고 사유는 share_ratio_unknown 이다. 다음 보고서(2024-03-10)는 새
     주식 기준이라 그대로 보인다. 그 뒤 정한 분할(2024-06-03)은 새 보고서 값만 나눈다. 0 은 나눠도 0
     이라 비우지 않는다(G). 옛 뷰는 이 행을 몰라 옛 주식 기준 1,000 을 그대로 냈다."""

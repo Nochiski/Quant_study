@@ -28,7 +28,7 @@ MVP 사건(성분은 곱)과 비율이 맞으면 그 사건의 계수·apply_dat
 상장폐지한 감자(와 `DECLARED_SHARE_RATIOS` 한 건)는 `apply_basis='krx_shares'` ok 행이고, 그
 available_date 는 폐지를 안 날(구간 마지막 날의 다음 세션)이다. 정지 중 참고가 행의 1원 자리표시
 기준가는 기준가 후보가 아니다. ⑦ `dps_share_factor` · `dps_available_date` 는 주당 배당 뷰만 읽는
-배수다 — 정의는 `.sql` 머리말 ⑥ · ⑦.
+배수다 - 정의는 `.sql` 머리말 ⑥ · ⑦.
 
 입력 — equity `corp_event`·`price_daily`(close·price_kind: 매칭 축 + EG8 · base_price_krw·
 shares_out: 기준가 원천)·`trading_calendar`·`security`(sec_type·corp_code)·`security_span`(구간
@@ -113,7 +113,7 @@ APPLY_BASIS_VOCAB: tuple[str, ...] = ("nominal", "price_matched", "price_matched
 # S06-2 (a) 가 그 세션의 기준가 비로 계수를 교체하므로 nominal·price_matched·combined 는 ok 로
 # 남지 않는다(1:1 짝에서 진 단위는 conflict → krx_base_inconsistent). 기준가 근거 = 그 세션이
 # 기준가 후보(`n_krx_row_out_of_scope`)이고 계수 곱 = 기준가 비(`n_krx_price_factor_mismatch`).
-# N-110(e1.46.0): ⑥ 정지 뒤 주식 수 변화 행(`krx_shares`)도 ok 다 — 기준가가 안 바뀐 세션이라 근거는
+# N-110(e1.46.0): ⑥ 정지 뒤 주식 수 변화 행(`krx_shares`)도 ok 다 - 기준가가 안 바뀐 세션이라 근거는
 # KRX 주식 수 비와 폐지(규칙) 또는 선언이다.
 OK_APPLY_BASIS: tuple[str, ...] = ("krx_base_price", "krx_shares")
 KRX_BASE_APPLY_BASIS = "krx_base_price"
@@ -125,21 +125,21 @@ PRICE_MATCH_CONSTS: tuple[str, ...] = ("price_match_tol_rel", "price_match_tol_a
 # 없이 읽는다(선언의 consts).
 BASE_PRICE_CONSTS: tuple[str, ...] = ("base_price_tol_rel", "base_match_window_sessions",
                                       "factor_product_tol_base")
-# ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화(e1.46.0, N-110) — 정의는 `sql/adj_factor.sql` 머리말 ⑥.
+# ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화(e1.46.0, N-110) - 정의는 `sql/adj_factor.sql` 머리말 ⑥.
 # 신규 ok 행: event_type 'unknown_krx' · apply_basis 'krx_shares' · event_id `{ticker}:krx_shares:{date}`
 # · share_factor = 그날 주식 수 비 · available_date = 구간 마지막 날의 다음 세션(폐지를 안 날).
 KRX_SHARES_APPLY_BASIS = "krx_shares"
 KRX_SHARES_EVENT_ID_INFIX = ":krx_shares:"
 HALT_SHARE_CONSTS: tuple[str, ...] = ("halt_delist_window_sessions", "halt_share_integer_tol_rel")
-# ⑦ 주당 배당 축(e1.46.0, N-110) — 정의는 `sql/adj_factor.sql` 머리말 ⑦.
+# ⑦ 주당 배당 축(e1.46.0, N-110) - 정의는 `sql/adj_factor.sql` 머리말 ⑦.
 DPS_CONSTS: tuple[str, ...] = ("dps_ratio_tol_rel",)
-# ⑥ (나) 한 건짜리 선언 — 규칙으로 일반화하지 않는다(N-110 ④). 행마다 (ticker, 날, 근거).
+# ⑥ (나) 한 건짜리 선언 - 규칙으로 일반화하지 않는다(N-110 ④). 행마다 (ticker, 날, 근거).
 #   008080 2013-08-22: 정지 중 상장주식수 92,446,775 → 100,000(1/924.47, 정수비 아님). 그날부터 재개
 #   전날까지 참고가 행의 종가 · 기준가가 1원 자리표시라 기준가 비로 쓸 수 없다(⑥ 의 자리표시 제외).
 #   재개일(2013-09-11) 종가 67,000 ÷ 정지 전 종가 537 × 1/924.47 = 0.135 로 다른 정리매매 감자와 같은
 #   크기이고, 9 세션 뒤 폐지됐다. 채우지 않으면 보유 1주가 재개일에 125배가 된다.
 DECLARED_SHARE_RATIOS: tuple[tuple[str, str, str], ...] = (
-    ("008080", "2013-08-22", "정지 중 감자 · 자리표시 기준가 — 주식 수 비로 선언(N-110)"),
+    ("008080", "2013-08-22", "정지 중 감자 · 자리표시 기준가 - 주식 수 비로 선언(N-110)"),
 )
 # EG1 우변 · EG3 의 독립 재계산이 쓰는 기준가 후보 CTE — `sql/adj_factor.sql` 의 bpx·bp 와 같은
 # 정의를 게이트 쪽에서 따로 적는다(산출 SQL 을 재사용하지 않는다). ETF·구간 첫날은 플래그로 남겨
@@ -712,7 +712,7 @@ def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, obj
     """⑥ 정지 뒤 주식 수 변화 행 · ⑦ 주당 배당 축 불변식(폐기형) + 기록형(N-110, e1.46.0).
 
     ⑥ 은 게이트가 price_daily · security_span · 선언표에서 집합을 다시 세워(`_HALT_SHARE_CTE`) 산출의
-    `krx_shares` 행과 (ticker, apply_date) · 주식 수 비를 대조한다. ⑦ 은 칸의 모양만 본다 — ok 행에는
+    `krx_shares` 행과 (ticker, apply_date) · 주식 수 비를 대조한다. ⑦ 은 칸의 모양만 본다 - ok 행에는
     없다 · 배수가 있으면 날짜도 있다 · 배수 > 0 · 날짜 ≥ 적용일 · 단위 (ticker, apply_date) 마다 한 행 ·
     보통주(`corp_ticker.is_common`)만 · 빈칸(날짜만)은 분할 · 병합 행만.
     """
@@ -1176,7 +1176,7 @@ eg8_adj_jump.gate_name = "EG8"                  # type: ignore[attr-defined]
 # ── 선언 ─────────────────────────────────────────────────────────────────────
 
 def install_declared_share_ratios(con: duckdb.DuckDBPyConnection, rule: EquityTable) -> None:
-    """⑥ (나) 선언표 `_declared_share_ratio(ticker, date, reason)` 를 올린다 — `_const` 와 같은 통로.
+    """⑥ (나) 선언표 `_declared_share_ratio(ticker, date, reason)` 를 올린다 - `_const` 와 같은 통로.
 
     SQL 본문에 날짜 · 종목 리터럴을 두지 않으려고 선언을 표로 넣는다(숫자 리터럴 금지 검사).
     """
@@ -1206,7 +1206,7 @@ ADJ_FACTOR = register(EquityTable(
              "price_only_factor": "DOUBLE", "price_resolution": "VARCHAR",
              "no_bar_after_apply": "BOOLEAN",
              "available_date": "DATE", "available_basis": "VARCHAR",
-             # ⑦ 주당 배당 축(e1.46.0, N-110) — 주당 배당 뷰만 읽는다. 보유 수량 · 가격 축과 분리
+             # ⑦ 주당 배당 축(e1.46.0, N-110) - 주당 배당 뷰만 읽는다. 보유 수량 · 가격 축과 분리
              "dps_share_factor": "DOUBLE", "dps_available_date": "DATE"},
     inputs=("corp_event", "price_daily", "trading_calendar", "stg_event_cr", "security",
             "security_span", "corp_ticker"),
@@ -1215,7 +1215,7 @@ ADJ_FACTOR = register(EquityTable(
     available_rule=("derived: min(corp_event.announce_date, apply_date 다음 세션) · 기준가 신규 "
                     "행은 apply_date 다음 세션 · 기준가가 확정한 ok 행(사건 교체·unknown_krx)과 "
                     "⑤ 가격 전용 계수 행(e1.26.0)은 min(announce_date, apply_date)(C-07) · "
-                    "⑥ krx_shares 행(e1.46.0)은 security_span 구간 마지막 날의 다음 세션 — "
+                    "⑥ krx_shares 행(e1.46.0)은 security_span 구간 마지막 날의 다음 세션 - "
                     "EG2-P02 축 없음(회고 기재 원천은 available < announce 가 정상), "
                     "EG3_adj_factor 가 독립 재계산"),
     # GATES §3-⑩ (S06-2): 좌변 행수 = corp_event 의 계수 대상 이벤트 수 + 기준가 신규 행 수(격리
@@ -1249,7 +1249,7 @@ ADJ_FACTOR = register(EquityTable(
         "security": ("ticker", "sec_type", "corp_code"),
         # `last_date` · `end_reason` 는 ⑥ 의 폐지 판정과 그 공개일이다(e1.46.0).
         "security_span": ("ticker", "span_seq", "first_date", "last_date", "end_reason"),
-        # ⑦ 보통주 축 — 주당 배당 뷰(`views._DPS_SHARE_EVENTS`)와 같은 `is_common`(e1.46.0)
+        # ⑦ 보통주 축 - 주당 배당 뷰(`views._DPS_SHARE_EVENTS`)와 같은 `is_common`(e1.46.0)
         "corp_ticker": ("ticker", "is_common")},
     available_basis=("derived",),
     content_date_column=None,

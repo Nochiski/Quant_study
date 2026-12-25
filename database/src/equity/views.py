@@ -592,7 +592,7 @@ _DPS_SHARE_EVENTS = """fx AS (
     WHERE sf <> 1
     GROUP BY corp_code, eff_date
 )"""
-# 분할 · 병합이 있었는데 원장이 주당 배당 배수를 정하지 못한 사건(N-110 — `dps_available_date` 만 있고
+# 분할 · 병합이 있었는데 원장이 주당 배당 배수를 정하지 못한 사건(N-110 - `dps_available_date` 만 있고
 # `dps_share_factor` 가 빈 행). 날짜는 적용일이다(그날 액면가나 주식 수가 바뀐 것을 KRX 행으로 안다).
 _DPS_UNKNOWN_EVENTS = """fu AS (
     SELECT t.corp_code, greatest(f.apply_date, f.dps_available_date) AS eff_date
@@ -695,7 +695,7 @@ WHERE available_date <= as_of
 # 접수) 공개일로 올리고, 한 날짜에 줄이 둘이면 나중 사건까지 나눈 새 기준 한 줄만 남긴다. 랙을 1세션이
 # 아닌 값으로 바꿔 읽으면 분할 날이 그만큼 어긋난다.
 # N-110: 배수를 못 정한 분할 · 병합(`_DPS_UNKNOWN_EVENTS`) 뒤로는 다음 보고서가 보일 때까지 빈 값이다
-# (`share_ratio_unknown`) — 옛 주식 기준 값을 그대로 두면 몇 배로 어긋난다. 0 은 나눠도 0 이라 그대로다.
+# (`share_ratio_unknown`) - 옛 주식 기준 값을 그대로 두면 몇 배로 어긋난다. 0 은 나눠도 0 이라 그대로다.
 _DIVIDEND_DPS = f"""
 WITH r AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
@@ -1167,7 +1167,7 @@ HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx
     # 가림은 값을 바꾸지 않고 결측만 만들어 그날 모르는 정보를 새지 않는다. 공개 전 계수를 접는 것은
     # 아니다(fold 규칙은 S23 그대로). as_of 는 행 절단으로만 작용한다. 사건 술어의 PIT 예외가 닿는
     # 셀은 적용일 as_of 에 랙 0 으로 그 행을 읽는 셀뿐이다(기본 12-1 모멘텀은 랙 21 이라 무관).
-    # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다 — 폐지를 안 날에
+    # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다 - 폐지를 안 날에
     # 공개되는 ⑥ 행(`krx_shares`, N-110)도 같다(적용일 원주가는 사건 뒤 척도인데 누적 계수는 아직 앞이다).
     # 같은 날 여러 사건이 있어도 미해결 사건 하나면 가리며, 가격 행을 중복시키지 않는다.
     "v_adj_close": """

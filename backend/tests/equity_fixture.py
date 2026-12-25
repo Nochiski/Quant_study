@@ -227,7 +227,7 @@ def factor_table(
         # 원장 S23 SQL(e1.26.0 ⑤)이 읽는 가격 전용 계수 — 'price_only' 가 아닌 행은 원장 게이트
         # 규칙대로 1 이다(NULL 0). 이 손 픽스처에는 ⑤ 사건이 없다.
         "price_only_factor": pa.array([1.0 for _ in rows], type=pa.float64()),
-        # 원장 e1.46.0(N-110 ⑦) 주당 배당 축 — 이 손 픽스처에는 그 사건이 없어 빈 값이다.
+        # 원장 e1.46.0(N-110 ⑦) 주당 배당 축 - 이 손 픽스처에는 그 사건이 없어 빈 값이다.
         "dps_share_factor": pa.array([None for _ in rows], type=pa.float64()),
         "dps_available_date": pa.array([None for _ in rows], type=pa.date32()),
     }

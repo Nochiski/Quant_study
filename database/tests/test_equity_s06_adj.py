@@ -2302,7 +2302,7 @@ def _halt_resume(ticker: str, cal: list[date], share_jump: float, last: int = 35
 
 
 def test_N110_정지_뒤_정수배_감자와_곧_폐지는_krx_shares_ok_행이고_폐지를_안_날_공개된다() -> None:
-    """002670 · 037240 형 — 옛 규칙은 기준가가 안 바뀐 날이라 행이 없었다(보유 수량 · 가격 축 모두 1)."""
+    """002670 · 037240 형 - 옛 규칙은 기준가가 안 바뀐 날이라 행이 없었다(보유 수량 · 가격 축 모두 1)."""
     cal = sessions(60)
     px = _halt_resume("A00101", cal, 0.1)
     f = run_adj_sql([], px, cal, delisted={"A00101"})[f"A00101:krx_shares:{cal[30]}"]
@@ -2316,9 +2316,9 @@ def test_N110_정지_뒤_정수배_감자와_곧_폐지는_krx_shares_ok_행이�
 
 
 @pytest.mark.parametrize(("share_jump", "last", "delisted"), [
-    (0.1, 35, False),     # 092630 형 — 폐지가 몇 해 뒤(구간이 폐지로 끝나지 않음)
+    (0.1, 35, False),     # 092630 형 - 폐지가 몇 해 뒤(구간이 폐지로 끝나지 않음)
     (0.1, 50, True),      # 폐지가 재개 뒤 halt_delist_window_sessions 밖
-    (0.37, 35, True),     # 418250 · 263540 · 138360 차등감자 형 — 주식 수 비가 정수배가 아니다
+    (0.37, 35, True),     # 418250 · 263540 · 138360 차등감자 형 - 주식 수 비가 정수배가 아니다
 ])
 def test_N110_곧_폐지가_아니거나_정수배가_아니면_정지_뒤_주식_수_행이_없다(
         share_jump: float, last: int, delisted: bool) -> None:
@@ -2329,7 +2329,7 @@ def test_N110_곧_폐지가_아니거나_정수배가_아니면_정지_뒤_주�
 
 
 def _placeholder(cal: list[date]) -> list[dict[str, object]]:
-    """008080 형 — 정지 18~29, 20 에 주식 수 ×0.001, 참고가 행 20~29 와 재개일 30 의 기준가가 1원 자리표시."""
+    """008080 형 - 정지 18~29, 20 에 주식 수 ×0.001, 참고가 행 20~29 와 재개일 30 의 기준가가 1원 자리표시."""
     px = flat_prices("A00102", cal, 5000, jumps={30: 0.3}, halt=(18, 29),
                      share_jumps={20: 0.001})[:34]
     for p in px[20:31]:
@@ -2344,7 +2344,7 @@ def test_N110_정지_중_1원_자리표시_기준가는_기준가_사건이_아�
 
 
 def test_N110_선언한_한_건은_주식_수_비로_채운다() -> None:
-    """008080 2013-08-22 형 — `DECLARED_SHARE_RATIOS` 의 (종목, 날)만 주식 수 비로 ok 행이 된다."""
+    """008080 2013-08-22 형 - `DECLARED_SHARE_RATIOS` 의 (종목, 날)만 주식 수 비로 ok 행이 된다."""
     cal = sessions(60)
     px = _placeholder(cal)
     out = run_adj_sql([], px, cal, delisted={"A00102"}, declared=[("A00102", cal[20])])
@@ -2386,7 +2386,7 @@ def test_N110_기준가_비가_액면가_비를_확인하면_주당_배당_배�
 
 
 def test_N110_근거가_어긋나면_배수는_비우고_그날을_적는다() -> None:
-    """액면가는 그대로 · 기준가 비 1/1.3 — 어느 후보도 맞지 않는다 → 배수 빈칸, `dps_available_date` = 적용일."""
+    """액면가는 그대로 · 기준가 비 1/1.3 - 어느 후보도 맞지 않는다 → 배수 빈칸, `dps_available_date` = 적용일."""
     cal, px, ev = _split_unresolved(5000, 1 / 1.3)
     f = run_adj_sql(ev, px, cal)[f"A00103:split:{cal[30]}"]
     assert f["dps_share_factor"] is None and f["dps_available_date"] == cal[30]
@@ -2396,7 +2396,7 @@ def test_N110_근거가_어긋나면_배수는_비우고_그날을_적는다() -
 
 
 def test_N110_액면가만_바뀐_날과_자사주_소각은_주당_배당_축을_건드리지_않는다() -> None:
-    """사건 없이 액면가만 바뀐 날(41일) · 기준가 그대로 주식 수만 조금 준 소각 — 행도 칸도 없다."""
+    """사건 없이 액면가만 바뀐 날(41일) · 기준가 그대로 주식 수만 조금 준 소각 - 행도 칸도 없다."""
     cal = sessions(80)
     px = flat_prices("A00104", cal, 50000, jumps={}, share_jumps={40: 0.97})
     for i, p in enumerate(px):
@@ -2407,7 +2407,7 @@ def test_N110_액면가만_바뀐_날과_자사주_소각은_주당_배당_축�
 
 def test_N110_1주의_몫이_그대로인_권리락은_주당_배당을_비우지_않는다() -> None:
     """권리락 · 배당락 류(unknown_price_only, 기준가 ×0.9 · 주식 수 그대로)는
-    분할 · 병합이 아니라 배수 빈칸 대상이 아니다 — 두 칸 모두 빈 값."""
+    분할 · 병합이 아니라 배수 빈칸 대상이 아니다 - 두 칸 모두 빈 값."""
     cal = sessions(80)
     px = flat_prices("A00012", cal, 10000, jumps={40: 0.9}, base={40: 0.9})
     d = run_adj_sql([], px, cal)[f"A00012:krx_base:{cal[40]}"]

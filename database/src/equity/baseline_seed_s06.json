@@ -1,5 +1,5 @@
 {
- "_seed": "S06 adj_factor(+ 뷰 v_cum_adj·v_adj_price·v_adj_volume·v_firm_mktcap) 가 요구하는 baseline 상수. 오케스트레이터가 data/equity/baseline.json 에 병합한다. value 는 tests/fixtures/stage_slice 절단본 실측 + 서버 1차·2차 빌드 실측(09-05, EG8 실패 → apply_date 도입 → 행 대 행 수익률·거래량 중앙값 비 집합 통계)에 근거한 초기값이고, 서버 재측정이 필요한 항목은 _measured[].note 가 ★ 로 지목한다. adj_factor.factor_product_tol 은 등재하지 않는다 — EG3-P04 허용오차는 baseline 상수가 아니라 산출 정밀도(rules_s06.FACTOR_PRODUCT_TOL, DOUBLE 역수 곱 반올림)다. _asof/ 표본·EG11·EG5c·EG3-P05 는 S02 의 trading_calendar.asof_sample_dates·asof_sample_tickers 를 그대로 쓴다(새 키 없음). 근접 중복 창은 corp_event.near_dup_window_days 를 _const 로 복제 없이 읽는다. S06-2(09-05, KRX 기준가 원천 krx_base_price)가 base_price_tol_rel·base_match_window_sessions·factor_product_tol_base 를 더했다(설계 seed 값 그대로, 절단본 실측으로 확인 — ★ 서버 재측정은 _measured[].note). 같은 날 주식수 변화 허용치는 corp_event.krx_share_change_tol 을 _const 로 복제 없이 읽는다.",
+ "_seed": "S06 adj_factor(+ 뷰 v_cum_adj·v_adj_price·v_adj_volume·v_firm_mktcap) 가 요구하는 baseline 상수. 오케스트레이터가 data/equity/baseline.json 에 병합한다. value 는 tests/fixtures/stage_slice 절단본 실측 + 서버 1차·2차 빌드 실측(09-05, EG8 실패 → apply_date 도입 → 행 대 행 수익률·거래량 중앙값 비 집합 통계)에 근거한 초기값이고, 서버 재측정이 필요한 항목은 _measured[].note 가 ★ 로 지목한다. adj_factor.factor_product_tol 은 등재하지 않는다 - EG3-P04 허용오차는 baseline 상수가 아니라 산출 정밀도(rules_s06.FACTOR_PRODUCT_TOL, DOUBLE 역수 곱 반올림)다. _asof/ 표본·EG11·EG5c·EG3-P05 는 S02 의 trading_calendar.asof_sample_dates·asof_sample_tickers 를 그대로 쓴다(새 키 없음). 근접 중복 창은 corp_event.near_dup_window_days 를 _const 로 복제 없이 읽는다. S06-2(09-05, KRX 기준가 원천 krx_base_price)가 base_price_tol_rel·base_match_window_sessions·factor_product_tol_base 를 더했다(설계 seed 값 그대로, 절단본 실측으로 확인 - ★ 서버 재측정은 _measured[].note). 같은 날 주식수 변화 허용치는 corp_event.krx_share_change_tol 을 _const 로 복제 없이 읽는다. N-110(e1.46.0, 12-25)이 halt_delist_window_sessions · halt_share_integer_tol_rel(⑥ 정지 뒤 주식 수 행) · dps_ratio_tol_rel(⑦ 주당 배당 축 배수)을 더했다.",
  "measured_at": "2026-09-05",
  "adj_factor": {
   "adj_return_jump_max": 1.0,
@@ -10,7 +10,10 @@
   "price_match_lookback_sessions": 5,
   "base_price_tol_rel": 0.002,
   "base_match_window_sessions": 5,
-  "factor_product_tol_base": 0.01
+  "factor_product_tol_base": 0.01,
+  "halt_delist_window_sessions": 10,
+  "halt_share_integer_tol_rel": 1e-05,
+  "dps_ratio_tol_rel": 0.02
  },
  "_measured": [
   {
@@ -125,6 +128,39 @@
    "growing": false,
    "used_by": "krx_base_price ok 판정(mktcap_neutral vs krx_base_inconsistent) · EG3-P04 기준가 행",
    "note": "설계 seed 값. 절단본 실측 곱: 005930 0.02 × 50 = 1.0 · 005935 0.02 × 50 = 1.0(정확) · 247540 은 같은 날 주식수 변화가 없어 1/price_factor → 1.0. 기준가 비율이 corp_event ratio 와 어긋나는 크기는 247540 |0.2507 × 4 − 1| = 0.0028(KRX 기준가 124,700 vs 497,400/4 = 124,350 — 자기주식 신주 미배정 등 KRX 산식)이라 0.01 안. ETF 분배락은 원천 밖이라 곱 검사에 오지 않는다(절단본 069500 후보 36 중 14 가 우연히 0.01 안 — 제외 근거). ★ 서버 실측: unknown_krx 행의 곱 분포로 krx_base_inconsistent 경계 확인."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "halt_delist_window_sessions",
+   "inputs": {},
+   "sql": "SELECT count(*) FROM adj_factor WHERE apply_basis = 'krx_shares'  -- sql/adj_factor.sql halt_rows (가): n(구간 마지막 날) − n(재개일) ≤ halt_delist_window_sessions",
+   "value": 10,
+   "measured_at": "2026-12-25",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql halt_rows ⑥ (가) · EG1 우변 · EG3_adj_factor n_halt_share_missing/extra",
+   "note": "2026-12-25 N-110 으로 신설. convention - 정지 뒤 재개일에 기준가를 그대로 두고 주식 수만 정수배로 줄인 행을 감자로 받는 조건 하나: 재개 뒤 이 세션 수 안에 상장폐지(정리매매). 2026-12 사본 실측: 이 조건과 기준가 · 정수배 조건을 모두 갖춘 행 17건은 모두 재개 뒤 정리매매 기간 안에 폐지됐다. 092630 2011-10-06(주식 수 비 0.5, 기준가 그대로)은 폐지가 2016 이라 밖이다 - 곧 폐지되지 않는 종목은 감자인지 주식 수 오기인지 가를 근거가 없어 채우지 않는다. 폐지는 그 다음 세션에 아는 사실이라 행의 available_date 는 구간 마지막 날의 다음 세션이다. 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "halt_share_integer_tol_rel",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql halt_rows (가): k = round(큰 쪽 / 작은 쪽) ≥ 2 이고 |큰 쪽 / k − 작은 쪽| ≤ greatest(1, 큰 쪽 / k × halt_share_integer_tol_rel)",
+   "value": 1e-05,
+   "measured_at": "2026-12-25",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql halt_rows ⑥ (가) · dsig 의 Sk(주식 수 정수 비) · EG3_adj_factor",
+   "note": "2026-12-25 N-110 으로 신설. convention - 주식 수 비가 정확히 1/k(또는 k)인지 보는 상대 허용치. 감자 · 병합 · 분할은 단주를 버려 1주 안팎이 어긋나므로 절대 하한 1주를 둔다. 2026-12 사본 실측 17건은 모두 이 안이고, 무상증자 · 유상증자처럼 정수배가 아닌 주식 수 변화는 이 폭에 들지 않는다. 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "dps_ratio_tol_rel",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql dga · dgb: |후보 배수 / 기준가 비 B − 1| ≤ dps_ratio_tol_rel 또는 |액면가 · 공시 비 곱 / 주식 수 비 − 1| ≤ dps_ratio_tol_rel",
+   "value": 0.02,
+   "measured_at": "2026-12-25",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql ⑦ dps_share_factor (가)(나) 채움 · EG3_adj_factor n_dps_* ",
+   "note": "2026-12-25 N-110 으로 신설. convention - 보유 수량 축이 배수를 못 정한 사건에서 주당 배당 축 배수를 두 근거가 맞을 때만 정한다. 기준가 비는 호가단위 반올림과 권리락 산식으로 1% 남짓 어긋날 수 있고(247540 0.28% 같은 예), 2% 를 넘게 어긋나면 근거가 서로 다른 사건을 말한다고 보고 비운다(빈칸은 주당 배당 NULL - 조용한 대체보다 보수적). 3% 로 늘리면 107590 인적분할(2017-05-22)이 10배로 채워진다(액면가 비 P 와 기준가 비 B 차이 2.69%) - 인적분할을 막는 근거가 이 상수 하나인 곳이다. 바꾸면 adj_factor 재빌드."
   }
  ],
  "_derived": {

@@ -4,7 +4,7 @@
     "security.backfill_end": "규칙 e1.15.0 에서 **유도값으로 전환**. `security.sql` 이 자기 거래일 축(td = stg_index_daily distinct date)의 max 를 쓴다. trading_calendar 쪽과 같은 날짜임은 EG17 이 증명한다.",
     "trading_calendar.backfill_end": "규칙 e1.15.0 에서 **유도값으로 전환**(플랜 v2 §4 B.2 · v1 §8 Task 5.1). EG17 이 `max(trading_calendar.date) == max(stg_price_daily.date)` 와 `>= 직전 빌드 max`(퇴행 금지) 두 술어로 대신 본다. 상수로 두면 거래일이 하루 늘 때마다 사람이 올려야 하고 안 올리면 매일 빌드가 폐기된다."
   },
-  "_lock": "S22 확정본 (2026-09-06). 서버 data/equity/baseline.json 과 **바이트 동일**해야 한다 — 검사는 database/scripts/check_baseline_lock.py, 설치는 이 파일을 그대로 scp 로 덮어쓰기. baseline_seed_s*.json 은 슬라이스별 제안 시드이고 정본이 아니다. _measured[] 는 등재된 상수 전건의 근거이며 server_evidence 는 그 표의 커밋된 current_build 게이트 metrics 에서 그대로 읽은 값이다. 2026-09-11(규칙 e1.15.0 · 플랜 v2 §4 B.2): 날짜 상수 3건(trading_calendar.backfill_end · security.backfill_end · adj_factor.asof_for_jump_check)을 **등재 해제**하고 유도값으로 바꿨다 — 사유는 _derived[] 에 남긴다. price_daily 에 저녁 잠정판 상수 3건(evening_jump_abs_max · recent_session_window · recent_session_row_ratio_min)을 새로 등재했다. server_evidence 는 첫 서버 빌드 뒤 오케스트레이터가 채운다. 2026-09-19(감사 수정): EG21(최신 구간 행수 완결성, DEFECT-C06) 상수 16건을 flow_daily·short_daily·credit_daily·opinion_daily 에, fin_std 에 `fin_std_inferred_recent_ratio_max`(DEFECT-F01) 를 새로 등재했다 — **서버 data/equity/baseline.json 을 이 파일로 덮어써야 EG21·EG3_fin_std 가 skip(no_baseline) 를 벗어난다**. 2026-10-28(연구 DB S1-c, equity e1.32.0): fin_std 에 `unit_scale_log10_min`(2.0)·`unit_scale_min_rows`(3) 을 새로 등재했다 — e1.32.0 코드는 이 둘을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**(없으면 fin_std 빌드가 `baseline constant not found` 로 멈춘다). 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다.",
+  "_lock": "S22 확정본 (2026-09-06). 서버 data/equity/baseline.json 과 **바이트 동일**해야 한다 - 검사는 database/scripts/check_baseline_lock.py, 설치는 이 파일을 그대로 scp 로 덮어쓰기. baseline_seed_s*.json 은 슬라이스별 제안 시드이고 정본이 아니다. _measured[] 는 등재된 상수 전건의 근거이며 server_evidence 는 그 표의 커밋된 current_build 게이트 metrics 에서 그대로 읽은 값이다. 2026-09-11(규칙 e1.15.0 · 플랜 v2 §4 B.2): 날짜 상수 3건(trading_calendar.backfill_end · security.backfill_end · adj_factor.asof_for_jump_check)을 **등재 해제**하고 유도값으로 바꿨다 - 사유는 _derived[] 에 남긴다. price_daily 에 저녁 잠정판 상수 3건(evening_jump_abs_max · recent_session_window · recent_session_row_ratio_min)을 새로 등재했다. server_evidence 는 첫 서버 빌드 뒤 오케스트레이터가 채운다. 2026-09-19(감사 수정): EG21(최신 구간 행수 완결성, DEFECT-C06) 상수 16건을 flow_daily·short_daily·credit_daily·opinion_daily 에, fin_std 에 `fin_std_inferred_recent_ratio_max`(DEFECT-F01) 를 새로 등재했다 - **서버 data/equity/baseline.json 을 이 파일로 덮어써야 EG21·EG3_fin_std 가 skip(no_baseline) 를 벗어난다**. 2026-10-28(연구 DB S1-c, equity e1.32.0): fin_std 에 `unit_scale_log10_min`(2.0)·`unit_scale_min_rows`(3) 을 새로 등재했다 - e1.32.0 코드는 이 둘을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**(없으면 fin_std 빌드가 `baseline constant not found` 로 멈춘다). 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다. 2026-12-25(N-110, equity e1.46.0): adj_factor 에 `halt_delist_window_sessions`(10) · `halt_share_integer_tol_rel`(1e-05) · `dps_ratio_tol_rel`(0.02) 을 새로 등재했다 - e1.46.0 코드는 이 셋을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**(없으면 adj_factor 빌드가 `baseline constant not found` 로 멈춘다). 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다.",
   "_locked_at": "2026-09-11",
   "_measured": [
     {
@@ -1249,6 +1249,39 @@
       "table": "fin_std",
       "used_by": "sql/fin_std.sql scale·judged — EG7 unit_scale_suspect 격리 (_const)",
       "value": 3
+    },
+    {
+      "growing": false,
+      "kind": "convention",
+      "metric": "halt_delist_window_sessions",
+      "seed": "baseline_seed_s06.json",
+      "seed_note": "2026-12-25 N-110 으로 신설. convention - 정지 뒤 재개일에 기준가를 그대로 두고 주식 수만 정수배로 줄인 행을 감자로 받는 조건 하나: 재개 뒤 이 세션 수 안에 상장폐지(정리매매). 2026-12 사본 실측: 이 조건과 기준가 · 정수배 조건을 모두 갖춘 행 17건은 모두 재개 뒤 정리매매 기간 안에 폐지됐다. 092630 2011-10-06(주식 수 비 0.5, 기준가 그대로)은 폐지가 2016 이라 밖이다 - 곧 폐지되지 않는 종목은 감자인지 주식 수 오기인지 가를 근거가 없어 채우지 않는다. 폐지는 그 다음 세션에 아는 사실이라 행의 available_date 는 구간 마지막 날의 다음 세션이다. 바꾸면 adj_factor 재빌드.",
+      "sql": "SELECT count(*) FROM adj_factor WHERE apply_basis = 'krx_shares'  -- sql/adj_factor.sql halt_rows (가): n(구간 마지막 날) − n(재개일) ≤ halt_delist_window_sessions",
+      "table": "adj_factor",
+      "used_by": "sql/adj_factor.sql halt_rows ⑥ (가) · EG1 우변 · EG3_adj_factor n_halt_share_missing/extra",
+      "value": 10
+    },
+    {
+      "growing": false,
+      "kind": "convention",
+      "metric": "halt_share_integer_tol_rel",
+      "seed": "baseline_seed_s06.json",
+      "seed_note": "2026-12-25 N-110 으로 신설. convention - 주식 수 비가 정확히 1/k(또는 k)인지 보는 상대 허용치. 감자 · 병합 · 분할은 단주를 버려 1주 안팎이 어긋나므로 절대 하한 1주를 둔다. 2026-12 사본 실측 17건은 모두 이 안이고, 무상증자 · 유상증자처럼 정수배가 아닌 주식 수 변화는 이 폭에 들지 않는다. 바꾸면 adj_factor 재빌드.",
+      "sql": "-- sql/adj_factor.sql halt_rows (가): k = round(큰 쪽 / 작은 쪽) ≥ 2 이고 |큰 쪽 / k − 작은 쪽| ≤ greatest(1, 큰 쪽 / k × halt_share_integer_tol_rel)",
+      "table": "adj_factor",
+      "used_by": "sql/adj_factor.sql halt_rows ⑥ (가) · dsig 의 Sk(주식 수 정수 비) · EG3_adj_factor",
+      "value": 1e-05
+    },
+    {
+      "growing": false,
+      "kind": "convention",
+      "metric": "dps_ratio_tol_rel",
+      "seed": "baseline_seed_s06.json",
+      "seed_note": "2026-12-25 N-110 으로 신설. convention - 보유 수량 축이 배수를 못 정한 사건에서 주당 배당 축 배수를 두 근거가 맞을 때만 정한다. 기준가 비는 호가단위 반올림과 권리락 산식으로 1% 남짓 어긋날 수 있고(247540 0.28% 같은 예), 2% 를 넘게 어긋나면 근거가 서로 다른 사건을 말한다고 보고 비운다(빈칸은 주당 배당 NULL - 조용한 대체보다 보수적). 3% 로 늘리면 107590 인적분할(2017-05-22)이 10배로 채워진다(액면가 비 P 와 기준가 비 B 차이 2.69%) - 인적분할을 막는 근거가 이 상수 하나인 곳이다. 바꾸면 adj_factor 재빌드.",
+      "sql": "-- sql/adj_factor.sql dga · dgb: |후보 배수 / 기준가 비 B − 1| ≤ dps_ratio_tol_rel 또는 |액면가 · 공시 비 곱 / 주식 수 비 − 1| ≤ dps_ratio_tol_rel",
+      "table": "adj_factor",
+      "used_by": "sql/adj_factor.sql ⑦ dps_share_factor (가)(나) 채움 · EG3_adj_factor n_dps_* ",
+      "value": 0.02
     }
   ],
   "_pending": {
@@ -1262,7 +1295,10 @@
     "adj_volume_ratio_band": 3.0,
     "base_match_window_sessions": 5,
     "base_price_tol_rel": 0.002,
+    "dps_ratio_tol_rel": 0.02,
     "factor_product_tol_base": 0.01,
+    "halt_delist_window_sessions": 10,
+    "halt_share_integer_tol_rel": 1e-05,
     "price_match_lookback_sessions": 5,
     "price_match_tol_abs": 0.05,
     "price_match_tol_rel": 0.15,

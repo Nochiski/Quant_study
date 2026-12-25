@@ -5,7 +5,9 @@
 --   (세션 축) · price_daily(close · price_kind — 계수를 **어느 세션에 적용할지** 가격으로 가린다 ·
 --   base_price_krw · shares_out — S06-2 KRX 기준가 원천) · stg_event_cr(감자 결정공시 본문 cr_mth·cr_rs —
 --   유·무상 축) · security(sec_type — ETF 는 기준가 원천 밖 · corp_code — 신규 행) · security_span(구간
---   첫날 — 재상장 첫 행은 직전 행이 옛 구간이라 기준가 후보 밖).
+--   첫날 - 재상장 첫 행은 직전 행이 옛 구간이라 기준가 후보 밖 · 마지막 날 · end_reason - ⑥ 폐지 판정) ·
+--   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common - ⑦ 보통주 축, 주당 배당 뷰와 같다) ·
+--   선언표 `_declared_share_ratio`(⑥ 한 건 선언, rules_s06.install_declared_share_ratios).
 --
 -- 계수 정의 (결정 6 · 원칙 ②): 이벤트 **후** 기준으로 이전 가격·거래량을 맞추는 곱셈 계수.
 --   share_factor = corp_event.ratio (= 이벤트 후 주식수 / 전 주식수)  · price_factor = 1 / ratio
@@ -155,6 +157,37 @@
 --     unresolved      나머지(기준가 근거 없는 DART 행·D6-1 제외 종류·ok 접힘일과 겹친 단위 등)
 --   판정 순서는 위 순서(계수 행 > price_only_dup > factor_near > price_only_near > unresolved) —
 --   두 근처가 겹치면 factor_near 로 가고 EG3 가 겹친 수를 기록형으로 센다.
+-- ── ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화 `krx_shares` (e1.46.0, N-110) ──────────────────────
+--   정리매매로 이어진 감자는 KRX 가 재개일 기준가를 앞 종가 그대로 두고 주식 수만 줄이는 일이 있다 - 기준가
+--   사건이 없어 옛 규칙은 행을 내지 않았고, 보유 수량은 그대로인데 주가만 1/k 로 떨어져 보였다.
+--   (가) 규칙 - 셋 모두: 참고가 행(정지) 다음 행이고 기준가가 앞 종가와 base_price_tol_rel 안 · 주식 수 비가
+--        정확히 1/k 또는 k(k ≥ 2, 허용 greatest(1주, 큰 쪽/k × halt_share_integer_tol_rel)) · 그 구간이
+--        상장폐지로 끝나고 마지막 날이 그날부터 halt_delist_window_sessions 세션 안.
+--   (나) 선언 - `_declared_share_ratio` 의 (ticker, date)만(rules_s06.DECLARED_SHARE_RATIOS, 근거는 거기).
+--   행: event_id `<ticker>:krx_shares:<date>` · event_type unknown_krx · factor_ok · share_factor = 주식 수 비 ·
+--   price_factor = 그 역수. 그날 기준가 후보(bp)가 있으면 내지 않는다(기준가 원천이 소유자).
+--   available_date = 구간 마지막 날의 다음 세션 - 폐지(end_reason='delisted')는 security_span 이 마지막 가격
+--   행 뒤 빌드에서야 아는 사실이라, 그 전 판은 이 행을 낼 수 없다. 조정가(price_adj_daily, 전방 조정)는
+--   공개일부터 접으니 구간 안 어느 행 값도 바뀌지 않는다. 그래서 적용일부터 공개일 전날까지의 행은 배수만큼
+--   튄 원주가 척도로 남고, v_adj_close 가 그 행을 모두 가린다(가릴 행을 정하는 데는 폐지를 알아야 한다).
+--   정지 중 참고가 행의 기준가 1원은 자리표시라 기준가 후보(bp)에서 뺀다(2013-08 의 008080 한 종목 14행).
+-- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (e1.46.0, N-110) ─────────────────────
+--   보유 수량 축이 배수를 못 정한(factor_ok 아님) 사건 가운데 주당 배당을 몇 배로 나눌지는 따로 정한다.
+--   두 열은 주당 배당 뷰(views._DPS_SHARE_EVENTS · _DPS_UNKNOWN_EVENTS)만 읽는다 - 보유 수량 · 가격 축과
+--   어댑터는 이 열을 보지 않는다. ok 행은 두 열 모두 빈 값이다(그 배수는 share_factor).
+--   단위 (보통주 ticker, apply_date): not-ok 행만 있는 날. 근거 신호(그날 KRX 확정 행 · 직전 행):
+--     B  기준가 비 = 앞 종가 ÷ 기준가(그날 bp 후보일 때만 '기준가가 고쳐졌다')
+--     P  액면가 비(바뀐 날만) · S 그날 주식 수 비 · Sk 정수비 S(⑥ 과 같은 판정) ·
+--     Sn 뒤 price_match_window_sessions 행 안 첫 주식 수 변화 · D 매칭 창 안 DART 결정공시 비의 곱
+--        (억제 중복본 · 유상감자 · factor_near 행 제외)
+--   (가) B 가 후보 P · P·D · P·Sn · D · Sk 하나와 dps_ratio_tol_rel 안 - 그날 아는 후보 먼저, B 에 가까운 것.
+--   (나) (가) 가 없고 ok 계수가 ± base_match_window_sessions 안에 접히지 않을 때, 액면가 비(× D)를 그날 ·
+--        뒤 주식 수가 dps_ratio_tol_rel 안에서 확인 - 기준가 산식이 다른 감자 · 정지 뒤 미조정.
+--   채움: 단위의 최소 event_id 행에 배수, dps_available_date = 그날 · Sn 날 · D 공시일 가운데 쓴 근거의 늦은 날.
+--   빈칸: 분할 · 병합(split · reverse_split, 억제 · ratio 없음 · factor_near 제외) 행이 있고 P · S · Sn 가운데
+--   하나라도 바뀌었는데 채우지 못한 단위 - 그 행의 배수는 빈 값, dps_available_date = 적용일. 주당 배당 뷰는
+--   그날부터 다음 사업보고서까지 빈 값(share_ratio_unknown)이다. 권리락 · 배당락 · 소각 · 유상증자처럼
+--   1주의 몫이 그대로인 사건은 분할 · 병합이 아니라 빈칸 대상이 아니다.
 -- 숫자 리터럴은 0·1·2 만 쓴다(test_sql파일에_상수_하드코딩_없음) — 창 폭·허용치는 _const 로만 들어온다.
 WITH RECURSIVE
 cal AS (
@@ -169,7 +202,10 @@ k AS (
            CAST(base_price_tol_rel AS DOUBLE)            AS base_tol,        -- S06-2 기준가 원천
            CAST(base_match_window_sessions AS INTEGER)   AS base_win,
            CAST(factor_product_tol_base AS DOUBLE)       AS prod_tol,
-           CAST(krx_share_change_tol AS DOUBLE)          AS share_tol
+           CAST(krx_share_change_tol AS DOUBLE)          AS share_tol,
+           CAST(halt_delist_window_sessions AS INTEGER)  AS halt_win,       -- ⑥ (N-110)
+           CAST(halt_share_integer_tol_rel AS DOUBLE)    AS int_tol,
+           CAST(dps_ratio_tol_rel AS DOUBLE)             AS dps_tol         -- ⑦ (N-110)
     FROM _const
 ),
 cr_paid AS (
@@ -244,7 +280,8 @@ bpx AS (
 ),
 bp AS (
     -- 후보: r = 기준가 / 직전 행 close 가 1 ± base_tol 밖. 구간 첫날(재상장 첫 행)은 제외.
-    -- 기준가 NULL(저녁 잠정 행 — price_daily 가 KRX 기본정보 없이 만든다)은 후보가 아니다(E-1)
+    -- 기준가 NULL(저녁 잠정 행 - price_daily 가 KRX 기본정보 없이 만든다)은 후보가 아니다(E-1).
+    -- 정지 중 참고가 행의 기준가 1원은 자리표시라 후보가 아니다(N-110 - 머리말 ⑥)
     SELECT x.ticker, x.date, x.n, x.prev_kind,
            x.base_price_krw / x.prev_close                                             AS r,
            CASE WHEN x.prev_shares > 0 AND abs(x.shares_out / x.prev_shares - 1) > k.share_tol
@@ -252,6 +289,7 @@ bp AS (
     FROM bpx x CROSS JOIN k
     WHERE x.prev_close > 0 AND x.base_price_krw IS NOT NULL
       AND abs(x.base_price_krw / x.prev_close - 1) > k.base_tol
+      AND NOT (x.price_kind = 'reference' AND x.base_price_krw = 1)
       AND NOT EXISTS (SELECT 1 FROM security_span sp
                       WHERE sp.ticker = x.ticker AND sp.first_date = x.date)
 ),
@@ -489,7 +527,8 @@ out_events AS (
                 ELSE f.factor_source END                                               AS factor_source,
            CASE WHEN rp.event_id IS NOT NULL THEN rp.price_factor ELSE 1 / f.ratio END AS pf_raw,
            CASE WHEN rp.event_id IS NOT NULL THEN rp.share_factor ELSE f.ratio END     AS sf_raw,
-           FALSE                                                                       AS is_new
+           FALSE                                                                       AS is_new,
+           NULL::DATE                                                                  AS avail_fix
     FROM final f
     LEFT JOIN replaced rp ON rp.event_id = f.event_id
     LEFT JOIN conflict cf ON cf.event_id = f.event_id
@@ -505,10 +544,59 @@ out_new AS (
                 ELSE 'unknown_price_only' END                                          AS factor_source,
            b.r                                                                         AS pf_raw,
            b.share_ratio                                                               AS sf_raw,
-           TRUE                                                                        AS is_new
+           TRUE                                                                        AS is_new,
+           NULL::DATE                                                                  AS avail_fix
     FROM bp_new b CROSS JOIN k
     LEFT JOIN security s ON s.ticker = b.ticker
     WHERE b.event_type IS NOT NULL
+),
+-- ── ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화 (머리말 ⑥, N-110) ──────────────────────
+po_kind AS (
+    -- ④ D6-1 주식 계열 - rules_s06.PRICE_ONLY_SEC_TYPES 와 같다(테스트가 묶는다). ⑥ 도 같은 종류만
+    SELECT ticker FROM security WHERE sec_type IN ('common', 'preferred', 'spac', 'foreign', 'dr')
+),
+halt_span AS (
+    -- 가격 행이 든 구간과 그 구간 마지막 날의 다음 세션(폐지를 안 날)
+    SELECT x.ticker, x.date, x.n, x.shares_out / x.prev_shares AS s,
+           sp.end_reason, cl.n AS n_last, nx.date AS known_date,
+           abs(x.base_price_krw / x.prev_close - 1) <= k.base_tol AS base_kept,
+           -- 정수비: 큰 쪽 ÷ k 가 작은 쪽과 단주 절사 안쪽으로 같다(k ≥ 2)
+           round(greatest(x.shares_out, x.prev_shares) / least(x.shares_out, x.prev_shares)) AS k_int,
+           greatest(x.shares_out, x.prev_shares) AS big, least(x.shares_out, x.prev_shares) AS small
+    FROM bpx x CROSS JOIN k
+    JOIN po_kind t ON t.ticker = x.ticker
+    JOIN security_span sp ON sp.ticker = x.ticker AND x.date BETWEEN sp.first_date AND sp.last_date
+    JOIN cal cl ON cl.date = sp.last_date
+    LEFT JOIN cal nx ON nx.n = cl.n + 1
+    WHERE x.prev_kind = 'reference' AND x.prev_shares > 0 AND x.shares_out > 0
+      AND x.prev_close > 0 AND x.base_price_krw > 0
+      AND abs(x.shares_out / x.prev_shares - 1) > k.share_tol
+),
+halt_rows AS (
+    -- (가) 규칙: 기준가 = 앞 종가 · 주식 수 비가 정확히 k 또는 1/k · 구간이 폐지로 끝나고 마지막 날이
+    --     halt_delist_window_sessions 세션 안 (나) 선언: `_declared_share_ratio` 의 (ticker, date) -
+    --     정지 중 자리표시 기준가 때문에 (가) 에 안 드는 한 건(근거는 rules_s06.DECLARED_SHARE_RATIOS)
+    SELECT h.ticker, h.date, h.s, h.known_date
+    FROM halt_span h CROSS JOIN k
+    WHERE h.base_kept AND h.end_reason = 'delisted' AND h.n_last - h.n <= k.halt_win
+      AND h.k_int >= 2 AND abs(h.big / h.k_int - h.small) <= greatest(1, h.big / h.k_int * k.int_tol)
+    UNION
+    SELECT h.ticker, h.date, h.s, h.known_date
+    FROM halt_span h JOIN _declared_share_ratio d ON d.ticker = h.ticker AND d.date = h.date
+),
+out_halt AS (
+    SELECT h.ticker, h.date AS effective_date,
+           h.ticker || ':krx_shares:' || CAST(h.date AS VARCHAR)                       AS event_id,
+           s.corp_code, 'unknown_krx' AS event_type, h.date AS announce_date, h.date AS apply_date,
+           'krx_shares'                                                                AS apply_basis,
+           'mktcap_neutral'                                                            AS factor_source,
+           1 / h.s                                                                     AS pf_raw,
+           h.s                                                                         AS sf_raw,
+           TRUE                                                                        AS is_new,
+           h.known_date                                                                AS avail_fix
+    FROM halt_rows h
+    LEFT JOIN security s ON s.ticker = h.ticker
+    WHERE NOT EXISTS (SELECT 1 FROM bp b WHERE b.ticker = h.ticker AND b.date = h.date)
 ),
 -- ── 재개 없음 축 (DEFECT-10) ────────────────────────────────────────────────
 -- 티커별 마지막 실거래 세션. `price_kind='trade'` 만 센다 — 정지일 참고가 행(volume 0)은
@@ -523,6 +611,8 @@ out_all AS (
     SELECT * FROM out_events
     UNION ALL
     SELECT * FROM out_new
+    UNION ALL
+    SELECT * FROM out_halt
 ),
 out_rows AS (
     -- 계수·사유가 정해진 전 행 + 적용 세션 번호(⑤ 창) + 옛 공개일(⑤ 계수 행 밖은 이 값 그대로)
@@ -533,7 +623,9 @@ out_rows AS (
            -- announce = apply). 정정 공시 접수일이 announce 라 apply 보다 늦거나 신규 행이면 옛 식이
            -- 다음 세션이 되어 전방 조정이 하루 늦게 접혔다(002070 2026-07-31 수정수익률 −35.0% →
            -- 08-03 +159.6%). 정상 아닌 행·가격 매칭 계수는 옛 식 그대로(⑤ 계수 행은 최종 SELECT).
-           coalesce(CASE WHEN o.apply_basis = 'krx_base_price' AND o.factor_source = 'mktcap_neutral'
+           -- ⑥ 행은 폐지를 안 날(구간 마지막 날의 다음 세션 - 머리말 ⑥)
+           coalesce(o.avail_fix,
+                    CASE WHEN o.apply_basis = 'krx_base_price' AND o.factor_source = 'mktcap_neutral'
                               THEN least(o.announce_date, o.apply_date)
                          WHEN o.is_new THEN nx.date
                          ELSE least(o.announce_date, nx.date) END,
@@ -550,10 +642,6 @@ ok_fold AS (
     UNION
     SELECT ticker, greatest(apply_date, available_base) AS d
     FROM out_rows WHERE factor_source = 'mktcap_neutral'
-),
-po_kind AS (
-    -- ④ D6-1 주식 계열 — rules_s06.PRICE_ONLY_SEC_TYPES 와 같다(테스트가 묶는다)
-    SELECT ticker FROM security WHERE sec_type IN ('common', 'preferred', 'spac', 'foreign', 'dr')
 ),
 po_cand AS (
     -- ② 계수를 실을 수 있는 행: KRX 기준가가 정한 세션의 정상 아닌 행
@@ -640,7 +728,8 @@ near_fac AS (
     LEFT JOIN near_c g ON g.event_id = x.event_id
     WHERE g.event_id IS NULL
     GROUP BY x.event_id
-)
+),
+res AS (
 SELECT
     o.ticker,
     o.effective_date,
@@ -684,3 +773,146 @@ LEFT JOIN near_ok fn ON fn.event_id = o.event_id
 LEFT JOIN near_fac fa ON fa.event_id = o.event_id
 LEFT JOIN fold_day fd ON fd.event_id = o.event_id
 LEFT JOIN near_po pn ON pn.event_id = o.event_id
+),
+-- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (머리말 ⑦, N-110) ─────────
+dpx AS (
+    -- 보통주(corp_ticker.is_common - 주당 배당 뷰와 같은 축) KRX 확정 행 + 직전 행(종가 · 액면가 · 주식 수)
+    SELECT p.ticker, p.date, c.n, p.base_price_krw AS base, p.par_value_krw AS par,
+           p.shares_out AS so,
+           lag(p.close) OVER dw AS pc, lag(p.par_value_krw) OVER dw AS pp,
+           lag(p.shares_out) OVER dw AS ps, row_number() OVER dw AS rn
+    FROM price_daily p
+    JOIN cal c ON c.date = p.date
+    WHERE p.basis = 'krx' AND p.ticker IN (SELECT ticker FROM corp_ticker WHERE is_common)
+    WINDOW dw AS (PARTITION BY p.ticker ORDER BY p.date)
+),
+dsch AS (
+    -- 주식 수가 krx_share_change_tol 넘게 바뀐 행(Sn 축)
+    SELECT x.ticker, x.date, x.rn, x.so / x.ps AS s
+    FROM dpx x CROSS JOIN k
+    WHERE x.ps > 0 AND x.so > 0 AND abs(x.so / x.ps - 1) > k.share_tol
+),
+okn AS (
+    SELECT f.ticker, c.n FROM ok_fold f JOIN cal c ON c.date = f.d
+),
+du AS (
+    -- 단위 (보통주, 적용일): not-ok 행만 있는 날. carrier = 최소 event_id, struct = 분할 · 병합 행
+    SELECT r.ticker, r.apply_date AS d, ca.n,
+           min(r.event_id)                                                         AS carrier_id,
+           min(r.event_id) FILTER (WHERE r.event_type IN ('split', 'reverse_split')
+                                     AND r.factor_source NOT IN ('near_dup_suppressed',
+                                         'same_day_suppressed', 'no_share_change', 'ratio_null')
+                                     AND r.price_resolution <> 'factor_near')      AS struct_id
+    FROM res r
+    JOIN (SELECT DISTINCT ticker FROM corp_ticker WHERE is_common) s ON s.ticker = r.ticker
+    JOIN cal ca ON ca.date = r.apply_date
+    GROUP BY r.ticker, r.apply_date, ca.n
+    HAVING NOT bool_or(r.factor_ok)
+),
+du2 AS (
+    -- ok_near: ok 계수가 접히는 날(적용일 · 늦은 공개일)이 ± base_match_window_sessions 안 - 그날 자기
+    -- 기준가 후보가 없으면 그 ok 계수의 몫일 수 있어 (나) 채움 · 빈칸에서 뺀다
+    SELECT u.*,
+           EXISTS (SELECT 1 FROM okn o CROSS JOIN k WHERE o.ticker = u.ticker
+                   AND o.n BETWEEN u.n - k.base_win AND u.n + k.base_win)          AS ok_near
+    FROM du u
+),
+dsc AS (
+    -- D: 원장이 접지 못한 DART 결정공시 비(억제 중복본 · 유상감자 · ok 근처 중복본 제외)
+    SELECT r.ticker, e.effective_date, e.event_type, e.ratio, min(e.announce_date) AS ann
+    FROM res r
+    JOIN corp_event e ON e.event_id = r.event_id
+    WHERE NOT r.factor_ok AND e.ratio IS NOT NULL
+      AND e.source IN ('event_fric', 'event_pifric', 'event_cr')
+      AND r.factor_source NOT IN ('near_dup_suppressed', 'same_day_suppressed', 'capred_paid')
+      AND r.price_resolution <> 'factor_near'
+    GROUP BY r.ticker, e.effective_date, e.event_type, e.ratio
+),
+dscn AS (
+    SELECT d.*, c.n AS n0 FROM dsc d ASOF JOIN cal c ON d.effective_date <= c.date
+),
+dsn AS (
+    -- Sn: 뒤 price_match_window_sessions 행 안 첫 주식 수 변화
+    SELECT u.ticker, u.d, arg_min(c.s, c.rn) AS sn, arg_min(c.date, c.rn) AS sn_date
+    FROM du2 u CROSS JOIN k
+    JOIN dpx x ON x.ticker = u.ticker AND x.date = u.d
+    JOIN dsch c ON c.ticker = u.ticker AND c.rn > x.rn AND c.rn <= x.rn + k.win_after
+    GROUP BY u.ticker, u.d
+),
+ddr AS (
+    -- D: 명목 세션이 사건 매칭 창 [n − window, n + lookback] 안인 사건의 곱
+    SELECT u.ticker, u.d, product(c.ratio) AS dr, min(c.ann) AS d_ann
+    FROM du2 u CROSS JOIN k
+    JOIN dscn c ON c.ticker = u.ticker AND c.n0 BETWEEN u.n - k.win_after AND u.n + k.win_before
+    GROUP BY u.ticker, u.d
+),
+dsig AS (
+    SELECT u.ticker, u.d, u.carrier_id, u.struct_id, u.ok_near,
+           CASE WHEN x.pc > 0 AND x.base > 0 THEN x.pc / x.base END                   AS b,
+           EXISTS (SELECT 1 FROM bp WHERE bp.ticker = u.ticker AND bp.date = u.d)    AS b_ok,
+           CASE WHEN x.pp > 0 AND x.par > 0 AND x.pp <> x.par THEN x.pp / x.par END   AS p,
+           CASE WHEN x.ps > 0 AND x.so > 0 AND abs(x.so / x.ps - 1) > k.share_tol
+                THEN x.so / x.ps END                                                  AS s,
+           -- Sk: 정수비(⑥ 과 같은 판정)
+           CASE WHEN x.ps > 0 AND x.so > 0 AND x.ps <> x.so
+                 AND round(greatest(x.so, x.ps) / least(x.so, x.ps)) >= 2
+                 AND abs(greatest(x.so, x.ps) / round(greatest(x.so, x.ps) / least(x.so, x.ps))
+                         - least(x.so, x.ps))
+                     <= greatest(1, greatest(x.so, x.ps)
+                                    / round(greatest(x.so, x.ps) / least(x.so, x.ps)) * k.int_tol)
+                THEN x.so / x.ps END                                                  AS sk,
+           n.sn, n.sn_date, r.dr, r.d_ann
+    FROM du2 u CROSS JOIN k
+    JOIN dpx x ON x.ticker = u.ticker AND x.date = u.d
+    LEFT JOIN dsn n ON n.ticker = u.ticker AND n.d = u.d
+    LEFT JOIN ddr r ON r.ticker = u.ticker AND r.d = u.d
+),
+dga AS (
+    -- (가) KRX 가 고친 기준가 비 B 가 구조 후보 하나를 확인 - 그날 아는 후보(Sn 안 씀) 먼저, 가장 가까운 것
+    SELECT c.ticker, c.d, c.v, c.sn_used, c.d_used
+    FROM (SELECT ticker, d, b, p AS v, FALSE AS sn_used, FALSE AS d_used FROM dsig WHERE b_ok
+          UNION ALL SELECT ticker, d, b, p * dr, FALSE, TRUE FROM dsig WHERE b_ok
+          UNION ALL SELECT ticker, d, b, p * sn, TRUE, FALSE FROM dsig WHERE b_ok
+          UNION ALL SELECT ticker, d, b, dr, FALSE, TRUE FROM dsig WHERE b_ok
+          UNION ALL SELECT ticker, d, b, sk, FALSE, FALSE FROM dsig WHERE b_ok) c
+    CROSS JOIN k
+    WHERE c.v > 0 AND abs(c.v / c.b - 1) <= k.dps_tol
+    QUALIFY row_number() OVER (PARTITION BY c.ticker, c.d
+                               ORDER BY c.sn_used, abs(ln(c.v / c.b)), c.d_used) = 1
+),
+dgb AS (
+    -- (나) 액면가 비(× 공시 비)를 그날 · 뒤 주식 수가 확인 - 기준가 산식이 다른 감자 · 정지 뒤 미조정
+    SELECT c.ticker, c.d, c.v, c.sn_used, c.d_used
+    FROM (SELECT ticker, d, p * dr AS v, s AS e, FALSE AS sn_used, TRUE AS d_used FROM dsig WHERE NOT ok_near
+          UNION ALL SELECT ticker, d, p * dr, sn, TRUE, TRUE FROM dsig WHERE NOT ok_near
+          UNION ALL SELECT ticker, d, p, s, FALSE, FALSE FROM dsig WHERE NOT ok_near
+          UNION ALL SELECT ticker, d, p, sn, TRUE, FALSE FROM dsig WHERE NOT ok_near) c
+    CROSS JOIN k
+    WHERE c.v > 0 AND c.e > 0 AND abs(c.v / c.e - 1) <= k.dps_tol
+      AND NOT EXISTS (SELECT 1 FROM dga a WHERE a.ticker = c.ticker AND a.d = c.d)
+    QUALIFY row_number() OVER (PARTITION BY c.ticker, c.d ORDER BY c.d_used DESC, c.sn_used) = 1
+),
+dfill AS (
+    -- 채움: 단위의 carrier 행에 배수와 알게 된 날(Sn 날 · 공시일 가운데 늦은 날, 없으면 그날)
+    SELECT g.carrier_id, f.v,
+           greatest(g.d, CASE WHEN f.sn_used THEN g.sn_date ELSE g.d END,
+                    CASE WHEN f.d_used THEN coalesce(g.d_ann, g.d) ELSE g.d END)     AS known
+    FROM dsig g
+    JOIN (SELECT * FROM dga UNION ALL SELECT * FROM dgb) f ON f.ticker = g.ticker AND f.d = g.d
+),
+dunk AS (
+    -- 못 정함: 분할 · 병합 행이 있고 액면가나 주식 수가 실제로 바뀌었는데 채우지 못한 단위 - 배수 빈칸
+    SELECT g.struct_id, g.d
+    FROM dsig g
+    WHERE g.struct_id IS NOT NULL
+      AND (g.b_ok OR NOT g.ok_near)
+      AND (g.p IS NOT NULL OR g.s IS NOT NULL OR g.sn IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM dga a WHERE a.ticker = g.ticker AND a.d = g.d)
+      AND NOT EXISTS (SELECT 1 FROM dgb b WHERE b.ticker = g.ticker AND b.d = g.d)
+)
+SELECT r.*,
+       f.v                                                                            AS dps_share_factor,
+       coalesce(f.known, u.d)                                                         AS dps_available_date
+FROM res r
+LEFT JOIN dfill f ON f.carrier_id = r.event_id
+LEFT JOIN dunk u ON u.struct_id = r.event_id

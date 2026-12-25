@@ -138,7 +138,7 @@ def test_절단본_빌드가_전_게이트를_통과한다(built: build.BuildRes
         n: "pass" for n in GATE_ORDER if n != "EG5a"}
     assert built.n_rows == N_EVENTS and built.n_reject == 0
     assert set(built.inputs) == {"corp_event", "price_daily", "trading_calendar", "stg_event_cr",
-                                 "security", "security_span"}
+                                 "security", "security_span", "corp_ticker"}
     assert built.inputs["corp_event"] == "b_corp_event"       # equity 입력도 고정된다
 
 
@@ -359,7 +359,8 @@ def test_점프_상수가_없으면_EG8은_폐기되지만_metric은_계산한�
     bl = seed()
     keep = {k: v for k, v in bl.table("adj_factor").items()
             if k in rules_s06.PRICE_MATCH_CONSTS
-            or k in rules_s06.BASE_PRICE_CONSTS}            # 매칭·기준가 상수는 산출식이 요구한다
+            or k in rules_s06.BASE_PRICE_CONSTS             # 매칭·기준가 · ⑥ · ⑦ 상수는 산출식이 요구한다
+            or k in rules_s06.HALT_SHARE_CONSTS or k in rules_s06.DPS_CONSTS}
     r = build_chain(STAGE_SLICE, tmp_path / "equity", Baseline({**bl.data, "adj_factor": keep}))
     assert not r.ok
     eg8 = _gate(r, "EG8")
@@ -392,9 +393,12 @@ def test_같은_inputs_재빌드는_파티션_해시가_같다(built: build.Buil
 
 
 def test_상수는_두_네임스페이스에서_복제_없이_읽는다() -> None:
-    own = (*rules_s06.PRICE_MATCH_CONSTS, *rules_s06.BASE_PRICE_CONSTS)
-    assert ADJ.consts == ("corp_event.near_dup_window_days", *own,
-                          "corp_event.krx_share_change_tol")
+    own = (*rules_s06.PRICE_MATCH_CONSTS, *rules_s06.BASE_PRICE_CONSTS,
+           *rules_s06.HALT_SHARE_CONSTS, *rules_s06.DPS_CONSTS)
+    assert ADJ.consts == ("corp_event.near_dup_window_days",
+                          *rules_s06.PRICE_MATCH_CONSTS, *rules_s06.BASE_PRICE_CONSTS,
+                          "corp_event.krx_share_change_tol", *rules_s06.HALT_SHARE_CONSTS,
+                          *rules_s06.DPS_CONSTS)
     assert build._split_const_key("adj_factor", "corp_event.near_dup_window_days") == (
         "corp_event", "near_dup_window_days")
     assert build._split_const_key("adj_factor", "own_metric") == ("adj_factor", "own_metric")
@@ -472,7 +476,10 @@ _CONST = {"near_dup_window_days": 5, "price_match_tol_rel": 0.15, "price_match_t
           "price_match_window_sessions": 40, "price_match_lookback_sessions": 5,
           # S06-2 기준가 원천 (seed 값) + corp_event.krx_share_change_tol
           "base_price_tol_rel": 0.002, "base_match_window_sessions": 5,
-          "factor_product_tol_base": 0.01, "krx_share_change_tol": 0.001}
+          "factor_product_tol_base": 0.01, "krx_share_change_tol": 0.001,
+          # ⑥ · ⑦ (N-110, seed 값)
+          "halt_delist_window_sessions": 10, "halt_share_integer_tol_rel": 1e-05,
+          "dps_ratio_tol_rel": 0.02}
 _EV_DEFAULT = {"corp_code": "C0000001", "effective_basis": "disclosure_body", "rcept_no": None,
                "announce_date": date(2019, 12, 2)}
 
@@ -517,11 +524,15 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
            prices: list[dict[str, object]], cal: list[date],
            cr: list[dict[str, object]] | None, const: dict[str, object] | None,
            spans: list[tuple[str, int, date]] | None = None,
-           sec_types: dict[str, str] | None = None) -> None:
+           sec_types: dict[str, str] | None = None,
+           delisted: set[str] | None = None,
+           declared: list[tuple[str, date]] | None = None) -> None:
     """합성 입력 뷰(corp_event·price_daily·trading_calendar·stg_event_cr·security·security_span)
     + `_const`. `spans` 를 주면 그 (ticker, span_seq, first_date) 가 security_span(S06-2 구간 첫날
     제외 축), 없으면 티커별 첫 가격 행 하나. 티커가 'ETF' 로 시작하면 sec_type etf, `sec_types`
-    로 티커별 종류를 덮어쓴다(⑤ D6-1 종류 축)."""
+    로 티커별 종류를 덮어쓴다(⑤ D6-1 종류 축). ⑥ · ⑦(N-110): 구간 끝 = 티커의 마지막 가격 행 ·
+    `delisted` 티커는 end_reason 'delisted' · `declared` 는 `_declared_share_ratio` 선언 행 ·
+    `corp_ticker.is_common` 은 etf · preferred 밖."""
     ev_types = {"event_id": "VARCHAR", "ticker": "VARCHAR", "corp_code": "VARCHAR",
                 "event_type": "VARCHAR", "announce_date": "DATE", "effective_date": "DATE",
                 "effective_basis": "VARCHAR", "ratio": "DOUBLE", "rcept_no": "VARCHAR",
@@ -538,22 +549,41 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
     _view(con, "price_daily", prices,
           {"ticker": "VARCHAR", "date": "DATE", "close": "DECIMAL(9,0)",
            "price_kind": "VARCHAR", "base_price_krw": "DECIMAL(10,0)",
-           "shares_out": "DECIMAL(13,0)", "basis": "VARCHAR"})
+           "shares_out": "DECIMAL(13,0)", "basis": "VARCHAR", "par_value_krw": "DECIMAL(10,0)"})
     _view(con, "trading_calendar", [{"date": d} for d in cal], {"date": "DATE"})
     tickers = sorted({str(p["ticker"]) for p in prices} | {str(e["ticker"]) for e in evs})
-    _view(con, "security", [{"ticker": t,
-                             "sec_type": (sec_types or {}).get(
-                                 t, "etf" if t.startswith("ETF") else "common"),
-                             "corp_code": "C" + t} for t in tickers],
+    types_ = {t: (sec_types or {}).get(t, "etf" if t.startswith("ETF") else "common")
+              for t in tickers}
+    _view(con, "security", [{"ticker": t, "sec_type": types_[t], "corp_code": "C" + t}
+                            for t in tickers],
           {"ticker": "VARCHAR", "sec_type": "VARCHAR", "corp_code": "VARCHAR"})
-    span_rows: list[dict[str, object]] = (
-        [{"ticker": t, "span_seq": s, "first_date": d} for t, s, d in spans] if spans else
-        [{"ticker": t, "span_seq": 1,
-          "first_date": min(p["date"] for p in prices if p["ticker"] == t)}
-         for t in tickers if any(p["ticker"] == t for p in prices)])
+    _view(con, "corp_ticker", [{"ticker": t, "is_common": types_[t] not in ("etf", "preferred")}
+                               for t in tickers] or [{"ticker": "x", "is_common": False}],
+          {"ticker": "VARCHAR", "is_common": "BOOLEAN"})
+
+    px_dates: dict[str, list[date]] = {}
+    for p in prices:
+        d = p["date"]
+        assert isinstance(d, date)
+        px_dates.setdefault(str(p["ticker"]), []).append(d)
+    starts = ([(t, s, d) for t, s, d in spans] if spans else
+              [(t, 1, min(px_dates[t])) for t in tickers if t in px_dates])
+    span_rows: list[dict[str, object]] = []
+    for i, (t, s, d) in enumerate(starts):       # 구간 끝 = 다음 구간 첫날 전 마지막 가격 행
+        nxt = [o[2] for o in starts[i + 1:] if o[0] == t]
+        inside = [x for x in px_dates.get(t, []) if x >= d and (not nxt or x < nxt[0])]
+        span_rows.append({"ticker": t, "span_seq": s, "first_date": d,
+                          "last_date": max(inside) if inside else cal[-1],
+                          "end_reason": "delisted" if t in (delisted or set()) else "active"})
     _view(con, "security_span",
-          span_rows or [{"ticker": "x", "span_seq": 1, "first_date": cal[0]}],
-          {"ticker": "VARCHAR", "span_seq": "BIGINT", "first_date": "DATE"})
+          span_rows or [{"ticker": "x", "span_seq": 1, "first_date": cal[0], "last_date": cal[0],
+                         "end_reason": "active"}],
+          {"ticker": "VARCHAR", "span_seq": "BIGINT", "first_date": "DATE", "last_date": "DATE",
+           "end_reason": "VARCHAR"})
+    con.execute("CREATE OR REPLACE TEMP TABLE _declared_share_ratio "
+                "(ticker VARCHAR, date DATE, reason VARCHAR)")
+    for t, d in declared or []:
+        con.execute("INSERT INTO _declared_share_ratio VALUES (?, ?, 'test')", [t, d])
     _view(con, "stg_event_cr", cr or [{"rcept_no": "x", "corp_code": "x", "cr_mth": None,
                                        "cr_rs": None}],
           {"rcept_no": "VARCHAR", "corp_code": "VARCHAR", "cr_mth": "VARCHAR",
@@ -567,11 +597,12 @@ def run_adj_sql(events: list[dict[str, object]], prices: list[dict[str, object]]
                 cal: list[date], cr: list[dict[str, object]] | None = None,
                 const: dict[str, object] | None = None,
                 spans: list[tuple[str, int, date]] | None = None,
-                sec_types: dict[str, str] | None = None) -> dict[str, dict[str, object]]:
+                sec_types: dict[str, str] | None = None, delisted: set[str] | None = None,
+                declared: list[tuple[str, date]] | None = None) -> dict[str, dict[str, object]]:
     """`sql/adj_factor.sql` 을 합성 입력 뷰 위에서 그대로 실행한다(프레임·게이트 없이 산출식만)."""
     con = duckdb.connect()
     try:
-        _setup(con, events, prices, cal, cr, const, spans, sec_types)
+        _setup(con, events, prices, cal, cr, const, spans, sec_types, delisted, declared)
         rel = con.execute(_body())
         cols = [d[0] for d in rel.description]
         return {str(r[cols.index("event_id")]): dict(zip(cols, r, strict=True))
@@ -584,14 +615,15 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
             cal: list[date], const: dict[str, object] | None = None,
             spans: list[tuple[str, int, date]] | None = None,
             sec_types: dict[str, str] | None = None, tamper: str | None = None,
-            sql: str | None = None):
+            sql: str | None = None, delisted: set[str] | None = None,
+            declared: list[tuple[str, date]] | None = None):
     """같은 합성 입력 위에서 산출을 `out_pq` 로 올리고 `EG3_adj_factor` 만 돌린다. `tamper` 는
     산출을 올린 뒤 실행할 변조 SQL, `sql` 은 산출 SQL 변형(둘 다 부정 픽스처)."""
     from equity.gates import EquityGateContext
 
     con = duckdb.connect()
     try:
-        _setup(con, events, prices, cal, None, const, spans, sec_types)
+        _setup(con, events, prices, cal, None, const, spans, sec_types, delisted, declared)
         con.execute(f"CREATE OR REPLACE TEMP TABLE out_pq AS {sql or _body()}")
         if tamper is not None:
             con.execute(tamper)
@@ -600,7 +632,9 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
         bl = Baseline({"corp_event": {"near_dup_window_days": k["near_dup_window_days"],
                                       "krx_share_change_tol": k["krx_share_change_tol"]},
                        "adj_factor": {c: k[c] for c in (*rules_s06.PRICE_MATCH_CONSTS,
-                                                        *rules_s06.BASE_PRICE_CONSTS)}})
+                                                        *rules_s06.BASE_PRICE_CONSTS,
+                                                        *rules_s06.HALT_SHARE_CONSTS,
+                                                        *rules_s06.DPS_CONSTS)}})
         ctx = EquityGateContext(con=con, rule=ADJ, out_view="out_pq", reject_view=None,
                                 pinned={}, n_out=int(n_out), n_reject=0, reject_by_reason={},
                                 inputs={}, partition_hashes={}, baseline=bl)
@@ -2254,3 +2288,161 @@ def test_K1_6a_종류_축은_sec_type_어휘를_겹침_없이_가르고_나머�
     inc, exc = set(rules_s06.PRICE_ONLY_SEC_TYPES), set(rules_s06.PRICE_ONLY_EXCLUDED_SEC_TYPES)
     assert not inc & exc
     assert set(rules_s01.SEC_TYPE_VOCAB) - inc - exc == {"etf", "other"}
+
+
+# ── ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화 · ⑦ 주당 배당 축(N-110, e1.46.0) ─────────────
+# ⑥ 재개일에 기준가가 앞 종가 그대로이고 주식 수만 정확히 1/k 로 준 뒤 곧 상장폐지(정리매매)한 감자는
+# `krx_shares` ok 행이다. 폐지는 구간 마지막 날의 다음 세션에 아는 사실이라 그날이 available_date 다.
+
+def _halt_resume(ticker: str, cal: list[date], share_jump: float, last: int = 35
+                 ) -> list[dict[str, object]]:
+    """정지 20~29(참고가 행) → 30 재개(종가 ×0.3, 기준가 = 앞 종가, 주식 수 × share_jump) → `last` 에서 끝."""
+    return flat_prices(ticker, cal, 5000, jumps={30: 0.3}, halt=(20, 29),
+                       share_jumps={30: share_jump}, base={30: 1.0})[:last + 1]
+
+
+def test_N110_정지_뒤_정수배_감자와_곧_폐지는_krx_shares_ok_행이고_폐지를_안_날_공개된다() -> None:
+    """002670 · 037240 형 - 옛 규칙은 기준가가 안 바뀐 날이라 행이 없었다(보유 수량 · 가격 축 모두 1)."""
+    cal = sessions(60)
+    px = _halt_resume("A00101", cal, 0.1)
+    f = run_adj_sql([], px, cal, delisted={"A00101"})[f"A00101:krx_shares:{cal[30]}"]
+    assert (f["event_type"], f["apply_basis"], f["factor_source"], f["factor_ok"]) == (
+        "unknown_krx", "krx_shares", "mktcap_neutral", True)
+    assert f["share_factor"] == pytest.approx(0.1) and f["price_factor"] == pytest.approx(10.0)
+    assert f["apply_date"] == cal[30] and f["available_date"] == cal[36]   # 마지막 날 cal[35] 다음 세션
+    g = run_eg3([], px, cal, delisted={"A00101"})
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_halt_share_rows"] == 1
+
+
+@pytest.mark.parametrize(("share_jump", "last", "delisted"), [
+    (0.1, 35, False),     # 092630 형 - 폐지가 몇 해 뒤(구간이 폐지로 끝나지 않음)
+    (0.1, 50, True),      # 폐지가 재개 뒤 halt_delist_window_sessions 밖
+    (0.37, 35, True),     # 418250 · 263540 · 138360 차등감자 형 - 주식 수 비가 정수배가 아니다
+])
+def test_N110_곧_폐지가_아니거나_정수배가_아니면_정지_뒤_주식_수_행이_없다(
+        share_jump: float, last: int, delisted: bool) -> None:
+    cal = sessions(60)
+    px = _halt_resume("A00101", cal, share_jump, last)
+    out = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)
+    assert not [e for e in out if ":krx_shares:" in e]
+
+
+def _placeholder(cal: list[date]) -> list[dict[str, object]]:
+    """008080 형 - 정지 18~29, 20 에 주식 수 ×0.001, 참고가 행 20~29 와 재개일 30 의 기준가가 1원 자리표시."""
+    px = flat_prices("A00102", cal, 5000, jumps={30: 0.3}, halt=(18, 29),
+                     share_jumps={20: 0.001})[:34]
+    for p in px[20:31]:
+        p["base_price_krw"] = 1
+    return px
+
+
+def test_N110_정지_중_1원_자리표시_기준가는_기준가_사건이_아니다() -> None:
+    """옛 규칙은 cal[20] 에 기준가 1 ÷ 앞 종가로 krx_base 행(krx_base_inconsistent)을 냈다."""
+    cal = sessions(60)
+    assert run_adj_sql([], _placeholder(cal), cal, delisted={"A00102"}) == {}
+
+
+def test_N110_선언한_한_건은_주식_수_비로_채운다() -> None:
+    """008080 2013-08-22 형 - `DECLARED_SHARE_RATIOS` 의 (종목, 날)만 주식 수 비로 ok 행이 된다."""
+    cal = sessions(60)
+    px = _placeholder(cal)
+    out = run_adj_sql([], px, cal, delisted={"A00102"}, declared=[("A00102", cal[20])])
+    f = out[f"A00102:krx_shares:{cal[20]}"]
+    assert f["factor_ok"] is True and f["share_factor"] == pytest.approx(0.001)
+    assert f["available_date"] == cal[34]
+    g = run_eg3([], px, cal, delisted={"A00102"}, declared=[("A00102", cal[20])])
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_halt_share_declared"] == 1
+
+
+def test_N110_선언_목록은_008080_한_건이다() -> None:
+    assert [(t, d) for t, d, _ in rules_s06.DECLARED_SHARE_RATIOS] == [("008080", "2013-08-22")]
+
+
+# ⑦ 보유 수량 축이 접지 못한 분할 · 병합의 주당 배당 배수(그 칸은 주당 배당 뷰만 읽는다)
+
+def _split_unresolved(par_after: int, base_ratio: float) -> tuple[list[date], list[dict[str, object]],
+                                                                  list[dict[str, object]]]:
+    """DART 분할(ratio 5) 날 주식 수 ×5.5 라 곱 검사가 어긋나 미해결(krx_base_inconsistent)인 사건."""
+    cal = sessions(80)
+    px = flat_prices("A00103", cal, 50000, jumps={30: 0.2}, base={30: base_ratio},
+                     share_jumps={30: 5.5})
+    for i, p in enumerate(px):
+        p["par_value_krw"] = 5000 if i < 30 else par_after
+    ev = [{"ticker": "A00103", "event_type": "split", "effective_date": cal[30], "ratio": 5.0,
+           "source": "event_fric"}]
+    return cal, px, ev
+
+
+def test_N110_기준가_비가_액면가_비를_확인하면_주당_배당_배수를_채운다() -> None:
+    cal, px, ev = _split_unresolved(1000, 0.2)
+    f = run_adj_sql(ev, px, cal)[f"A00103:split:{cal[30]}"]
+    assert f["factor_ok"] is False and f["share_factor"] == 1.0       # 보유 수량 축은 그대로
+    assert f["dps_share_factor"] == pytest.approx(5.0) and f["dps_available_date"] == cal[30]
+    g = run_eg3(ev, px, cal)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_dps_filled"] == 1
+
+
+def test_N110_근거가_어긋나면_배수는_비우고_그날을_적는다() -> None:
+    """액면가는 그대로 · 기준가 비 1/1.3 - 어느 후보도 맞지 않는다 → 배수 빈칸, `dps_available_date` = 적용일."""
+    cal, px, ev = _split_unresolved(5000, 1 / 1.3)
+    f = run_adj_sql(ev, px, cal)[f"A00103:split:{cal[30]}"]
+    assert f["dps_share_factor"] is None and f["dps_available_date"] == cal[30]
+    g = run_eg3(ev, px, cal)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_dps_unknown"] == 1
+
+
+def test_N110_액면가만_바뀐_날과_자사주_소각은_주당_배당_축을_건드리지_않는다() -> None:
+    """사건 없이 액면가만 바뀐 날(41일) · 기준가 그대로 주식 수만 조금 준 소각 - 행도 칸도 없다."""
+    cal = sessions(80)
+    px = flat_prices("A00104", cal, 50000, jumps={}, share_jumps={40: 0.97})
+    for i, p in enumerate(px):
+        p["par_value_krw"] = 5000 if i < 30 else 500
+    out = run_adj_sql([], px, cal)
+    assert out == {}
+
+
+def test_N110_1주의_몫이_그대로인_권리락은_주당_배당을_비우지_않는다() -> None:
+    """권리락 · 배당락 류(unknown_price_only, 기준가 ×0.9 · 주식 수 그대로)는
+    분할 · 병합이 아니라 배수 빈칸 대상이 아니다 - 두 칸 모두 빈 값."""
+    cal = sessions(80)
+    px = flat_prices("A00012", cal, 10000, jumps={40: 0.9}, base={40: 0.9})
+    d = run_adj_sql([], px, cal)[f"A00012:krx_base:{cal[40]}"]
+    assert (d["dps_share_factor"], d["dps_available_date"]) == (None, None)
+
+
+def test_N110_뒤_주식_수_변화로만_맞춘_배수는_그_변화를_본_날_알게_된다() -> None:
+    """004090 형 - 분할(DART 5) 날 기준가 비 B 는 20 인데 그날 아는 후보(액면가 비 5 · 공시 비 5)는 맞지 않고,
+    3 세션 뒤 주식 수 ×4 를 곱한 P·Sn 만 맞는다. 배수 20 은 그 변화를 본 날(cal[33]) 알게 된다 - 적용일로
+    당기면 그날 모르던 Sn 을 쓴다(#783 검토 M9)."""
+    cal = sessions(80)
+    px = flat_prices("A00105", cal, 50000, jumps={30: 0.05}, base={30: 0.05}, share_jumps={33: 4.0})
+    for i, p in enumerate(px):
+        p["par_value_krw"] = 5000 if i < 30 else 1000
+    ev = [{"ticker": "A00105", "event_type": "split", "effective_date": cal[30], "ratio": 5.0,
+           "source": "event_fric"}]
+    f = run_adj_sql(ev, px, cal)[f"A00105:krx_base:{cal[30]}"]
+    assert f["factor_ok"] is False
+    assert f["dps_share_factor"] == pytest.approx(20.0) and f["dps_available_date"] == cal[33]
+
+
+def test_N110_ok_계수가_접히는_날_근처의_분할은_주당_배당_축을_채우지도_비우지도_않는다() -> None:
+    """ok 분할(cal[30], 기준가 교체) 3 세션 뒤의 DART 분할 행(그날 기준가 후보 없음)은 그 ok 계수의 몫일 수
+    있다. 액면가 비와 주식 수 비가 맞아도 (나) 채움 · 빈칸에서 뺀다(#783 검토 M7)."""
+    cal = sessions(80)
+    px = flat_prices("A00106", cal, 10000, jumps={30: 0.5}, base={30: 0.5},
+                     share_jumps={30: 2.0, 33: 5.0})
+    for i, p in enumerate(px):
+        p["par_value_krw"] = 5000 if i < 33 else 1000
+    ev = [{"ticker": "A00106", "event_type": "split", "effective_date": cal[30], "ratio": 2.0,
+           "source": "krx_listing", "effective_basis": "krx_shares_change", "announce_date": cal[30]},
+          {"ticker": "A00106", "event_type": "split", "effective_date": cal[33], "ratio": 5.0,
+           "source": "event_fric"}]
+    out = run_adj_sql(ev, px, cal)
+    assert out[f"A00106:krx_base:{cal[30]}"]["factor_ok"] is True
+    near = out[f"A00106:split:{cal[33]}"]
+    assert near["factor_ok"] is False
+    assert (near["dps_share_factor"], near["dps_available_date"]) == (None, None)

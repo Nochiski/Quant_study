@@ -34,8 +34,10 @@ _DRow = (tuple[str, str, date, str, float | None, float | None]
          | tuple[str, str, date, str, float | None, float | None, float | None, float | None])
 # (corp, 가격 날짜, 상장주식수, 시가총액) — 법인마다 보통주 티커 하나(`T` + corp), 종가 = 시가총액 ÷ 상장주식수
 _PRow = tuple[str, date, float, float]
-# (corp, 적용일, 공개일, 주식수 계수, factor_ok) — 보통주 티커 `T` + corp 의 조정계수
-_FRow = tuple[str, date, date, float, bool]
+# (corp, 적용일, 공개일, 주식수 계수, factor_ok[, 주당 배당 배수, 그 공개일]) - 보통주 티커 `T` + corp 의
+# 조정계수. 뒤 두 칸은 N-110 주당 배당 축(`dps_share_factor` · `dps_available_date`)이고 없으면 빈 값
+_FRow = (tuple[str, date, date, float, bool]
+         | tuple[str, date, date, float, bool, float | None, date | None])
 # 거래일 달력은 2021 ~ 2026 평일에서 이 날을 뺀다(2023-06-06 화요일 현충일)
 _HOLIDAYS = (date(2023, 6, 6),)
 
@@ -77,9 +79,12 @@ def _connect(treasury: list[_TReport] | None = None, shares: list[_SRow] | None 
     con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, "
                 "shares_out DECIMAL(13,0), mktcap_krw DECIMAL(18,0), close DECIMAL(12,0))")
     con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, "
-                "available_date DATE, share_factor DOUBLE, factor_ok BOOLEAN)")
-    for corp, day, known, factor, ok in factors or []:
-        con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?)", [f"T{corp}", day, known, factor, ok])
+                "available_date DATE, share_factor DOUBLE, factor_ok BOOLEAN, "
+                "dps_share_factor DOUBLE, dps_available_date DATE)")
+    for corp, day, known, factor, ok, *dps in factors or []:
+        dps_factor, dps_known = (*dps, None, None)[:2]
+        con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [f"T{corp}", day, known, factor, ok, dps_factor, dps_known])
     for corp in sorted({p[0] for p in prices or []} | {f[0] for f in factors or []}):
         con.execute("INSERT INTO corp_ticker VALUES (?, ?, true)", [f"T{corp}", corp])
     for corp, day, listed, mktcap in prices or []:
@@ -674,7 +679,8 @@ def test_보고서_뒤에_주식_수가_바뀌면_그날부터_새_주식_기준
                  ("F", date(2023, 6, 1), date(2023, 6, 5), 1.5, True), _f("G", date(2023, 6, 1), 2.0)],
     )
     con.execute("INSERT INTO corp_ticker VALUES ('TDP', 'D', false)")
-    con.execute("INSERT INTO adj_factor VALUES ('TDP', DATE '2023-06-01', DATE '2023-06-01', 2.0, true)")
+    con.execute("INSERT INTO adj_factor VALUES ('TDP', DATE '2023-06-01', DATE '2023-06-01', 2.0, true, "
+                "NULL, NULL)")
     assert _dps_daily(con, "A") == [(_DAY, 1_000.0), (date(2023, 5, 31), 200.0),
                                     (date(2024, 3, 10), 300.0), (date(2024, 5, 31), 150.0)]
     assert _dps_daily(con, "A", as_of=date(2023, 5, 31)) == [(_DAY, 1_000.0)]
@@ -682,6 +688,65 @@ def test_보고서_뒤에_주식_수가_바뀌면_그날부터_새_주식_기준
     assert _dps_daily(con, "C") == [(_DAY, 500.0)]
     assert _dps_daily(con, "D") == [(_DAY, 700.0)]
     assert _dps_daily(con, "F") == [(_DAY, 900.0), (date(2023, 6, 5), 600.0)]
+    assert _dps_daily(con, "G") == [(_DAY, 0.0)]
+
+
+def test_원장이_접지_못한_분할도_주당_배당_배수가_있으면_나눈다() -> None:
+    """N-110 ⑦ - 보유 수량 축이 배수를 못 정한 분할(factor_ok 아님 · 계수 1)이라도 `dps_share_factor` 가
+    있으면 주당 배당은 그 배수로 나눈다. 날짜는 `dps_available_date`(H - 공개가 적용일보다 늦으면 그날).
+    옛 뷰는 factor_ok 행만 읽어 1,000 그대로였다."""
+    split = date(2023, 6, 1)
+    con = _connect(
+        dividend=[("A", "2022", _DAY, "보통주", 1_000, None),
+                  ("H", "2022", _DAY, "보통주", 1_000, None)],
+        factors=[("A", split, date(2023, 6, 2), 1.0, False, 5.0, split),
+                 ("H", split, date(2023, 6, 2), 1.0, False, 5.0, date(2023, 6, 7))],
+    )
+    assert _dps_daily(con, "A") == [(_DAY, 1_000.0), (date(2023, 5, 31), 200.0)]
+    assert _dps_daily(con, "H") == [(_DAY, 1_000.0), (date(2023, 5, 31), None),
+                                    (date(2023, 6, 7), 200.0)]
+
+
+def test_주당_배당_배수를_적용일_뒤에_알았으면_그_사이는_빈다() -> None:
+    """N-110 경 1(004090 형) - 분할 배수를 적용일(06-01)이 아니라 뒤 주식 수 변화(06-07)로 알았다. 가격은
+    적용일부터 새 주식 기준이라, 그 사이 옛 주식 기준 값을 내면 배당수익률이 배수만큼 커진다. 적용일부터
+    알게 된 날 전날까지는 share_ratio_unknown 빈 값이고, 알게 된 날부터 나눈 값이다. 0 은 그대로(G).
+    옛 뷰는 06-07 전까지 1,600 을 그대로 냈다."""
+    split, known = date(2023, 6, 1), date(2023, 6, 7)
+    con = _connect(
+        dividend=[("A", "2022", _DAY, "보통주", 1_600, None),
+                  ("G", "2022", _DAY, "보통주", 0, None)],
+        factors=[("A", split, date(2023, 6, 2), 1.0, False, 20.0, known),
+                 ("G", split, date(2023, 6, 2), 1.0, False, 20.0, known)],
+    )
+    assert _dps_daily(con, "A") == [(_DAY, 1_600.0), (date(2023, 5, 31), None), (known, 80.0)]
+    assert _dps_daily(con, "A", as_of=date(2023, 6, 5)) == [(_DAY, 1_600.0),
+                                                            (date(2023, 5, 31), None)]
+    reason = con.execute("SELECT dps_blank_reason FROM v_dividend_dps(?) WHERE corp_code = 'A' "
+                         "AND available_date = DATE '2023-05-31'", [_LAST]).fetchone()
+    assert reason == ("share_ratio_unknown",)
+    assert _dps_daily(con, "G") == [(_DAY, 0.0)]
+
+
+def test_배수를_못_정한_분할_뒤는_다음_보고서까지_주당_배당이_빈다() -> None:
+    """N-110 - `dps_available_date` 만 있고 배수가 빈 행(분할 · 병합인데 배수를 못 정함) 뒤로는 다음
+    사업보고서가 보일 때까지 빈 값이고 사유는 share_ratio_unknown 이다. 다음 보고서(2024-03-10)는 새
+    주식 기준이라 그대로 보인다. 그 뒤 정한 분할(2024-06-03)은 새 보고서 값만 나눈다. 0 은 나눠도 0
+    이라 비우지 않는다(G). 옛 뷰는 이 행을 몰라 옛 주식 기준 1,000 을 그대로 냈다."""
+    split = date(2023, 6, 1)
+    con = _connect(
+        dividend=[("A", "2022", _DAY, "보통주", 1_000, None),
+                  ("A", "2023", date(2024, 3, 10), "보통주", 300, None),
+                  ("G", "2022", _DAY, "보통주", 0, None)],
+        factors=[("A", split, date(2023, 6, 2), 1.0, False, None, split),
+                 _f("A", date(2024, 6, 3), 2.0),
+                 ("G", split, date(2023, 6, 2), 1.0, False, None, split)],
+    )
+    assert _dps_daily(con, "A") == [(_DAY, 1_000.0), (date(2023, 5, 31), None),
+                                    (date(2024, 3, 10), 300.0), (date(2024, 5, 31), 150.0)]
+    reason = con.execute("SELECT dps_blank_reason FROM v_dividend_dps(?) WHERE corp_code = 'A' "
+                         "AND available_date = DATE '2023-05-31'", [_LAST]).fetchone()
+    assert reason == ("share_ratio_unknown",)
     assert _dps_daily(con, "G") == [(_DAY, 0.0)]
 
 

@@ -24,12 +24,21 @@ MVP 사건(성분은 곱)과 비율이 맞으면 그 사건의 계수·apply_dat
 판정의 세션이 기준가 후보면 옛 반증 경로(krx_base_inconsistent), 아니면 `no_base_price_evidence`.
 그래서 ok 행의 apply_basis 는 `krx_base_price` 뿐이다(`OK_APPLY_BASIS`).
 
+⑥ · ⑦(N-110, e1.46.0): ⑥ 정지 뒤 재개일에 기준가를 그대로 두고 주식 수만 정수배로 줄인 뒤 곧
+상장폐지한 감자(와 `DECLARED_SHARE_RATIOS` 한 건)는 `apply_basis='krx_shares'` ok 행이고, 그
+available_date 는 폐지를 안 날(구간 마지막 날의 다음 세션)이다. 정지 중 참고가 행의 1원 자리표시
+기준가는 기준가 후보가 아니다. ⑦ `dps_share_factor` · `dps_available_date` 는 주당 배당 뷰만 읽는
+배수다 - 정의는 `.sql` 머리말 ⑥ · ⑦.
+
 입력 — equity `corp_event`·`price_daily`(close·price_kind: 매칭 축 + EG8 · base_price_krw·
 shares_out: 기준가 원천)·`trading_calendar`·`security`(sec_type·corp_code)·`security_span`(구간
 첫날) + `stg_event_cr`(감자 유·무상 판정 축 `cr_mth`·`cr_rs`: corp_event 에는 구분 컬럼이 없다).
 상수는 `corp_event.near_dup_window_days`·`corp_event.krx_share_change_tol` 와
 `adj_factor.price_match_*` 4개 + `base_price_tol_rel`·`base_match_window_sessions`·
-`factor_product_tol_base` 를 `_const` 로 읽는다(build.make_consts 의 `<table>.<metric>` 키).
+`factor_product_tol_base` + ⑥ `halt_delist_window_sessions`·`halt_share_integer_tol_rel` ·
+⑦ `dps_ratio_tol_rel` 을 `_const` 로 읽는다(build.make_consts 의 `<table>.<metric>` 키).
+⑥ · ⑦ 은 `price_daily.par_value_krw` · `security_span`(last_date·end_reason) · `corp_ticker`(is_common)
+도 읽는다.
 
 테이블 특화 술어(`extra_gates`):
   EG3_adj_factor — 어휘 폐쇄(factor_source·apply_basis·event_type) · EG3-P04 시총 불변
@@ -58,6 +67,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import duckdb
 from stage.gates import GateResult, GateStatus
 
 from . import views
@@ -98,12 +108,14 @@ UNMATCHED_FACTOR_SOURCES: tuple[str, ...] = ("no_price_match", "no_base_price_ev
 # 매칭 결과(nominal·price_matched·krx_base_price) 유지. S06-2: krx_base_price = KRX 기준가가 정한
 # 세션.
 APPLY_BASIS_VOCAB: tuple[str, ...] = ("nominal", "price_matched", "price_matched_combined",
-                                      "unmatched", "krx_base_price")
+                                      "unmatched", "krx_base_price", "krx_shares")
 # E-1(e1.28.0): ok 행은 KRX 기준가가 확인한 세션뿐이다 — (a)(b)(c) 가 기준가 후보 세션만 고르고
 # S06-2 (a) 가 그 세션의 기준가 비로 계수를 교체하므로 nominal·price_matched·combined 는 ok 로
 # 남지 않는다(1:1 짝에서 진 단위는 conflict → krx_base_inconsistent). 기준가 근거 = 그 세션이
 # 기준가 후보(`n_krx_row_out_of_scope`)이고 계수 곱 = 기준가 비(`n_krx_price_factor_mismatch`).
-OK_APPLY_BASIS: tuple[str, ...] = ("krx_base_price",)
+# N-110(e1.46.0): ⑥ 정지 뒤 주식 수 변화 행(`krx_shares`)도 ok 다 - 기준가가 안 바뀐 세션이라 근거는
+# KRX 주식 수 비와 폐지(규칙) 또는 선언이다.
+OK_APPLY_BASIS: tuple[str, ...] = ("krx_base_price", "krx_shares")
 KRX_BASE_APPLY_BASIS = "krx_base_price"
 # baseline 상수 — 가격 매칭 창·허용치 (adj_factor 네임스페이스) + 근접 중복 창 (corp_event)
 PRICE_MATCH_CONSTS: tuple[str, ...] = ("price_match_tol_rel", "price_match_tol_abs",
@@ -113,6 +125,21 @@ PRICE_MATCH_CONSTS: tuple[str, ...] = ("price_match_tol_rel", "price_match_tol_a
 # 없이 읽는다(선언의 consts).
 BASE_PRICE_CONSTS: tuple[str, ...] = ("base_price_tol_rel", "base_match_window_sessions",
                                       "factor_product_tol_base")
+# ⑥ 정지 뒤 기준가를 안 고친 주식 수 변화(e1.46.0, N-110) - 정의는 `sql/adj_factor.sql` 머리말 ⑥.
+# 신규 ok 행: event_type 'unknown_krx' · apply_basis 'krx_shares' · event_id `{ticker}:krx_shares:{date}`
+# · share_factor = 그날 주식 수 비 · available_date = 구간 마지막 날의 다음 세션(폐지를 안 날).
+KRX_SHARES_APPLY_BASIS = "krx_shares"
+KRX_SHARES_EVENT_ID_INFIX = ":krx_shares:"
+HALT_SHARE_CONSTS: tuple[str, ...] = ("halt_delist_window_sessions", "halt_share_integer_tol_rel")
+# ⑦ 주당 배당 축(e1.46.0, N-110) - 정의는 `sql/adj_factor.sql` 머리말 ⑦.
+DPS_CONSTS: tuple[str, ...] = ("dps_ratio_tol_rel",)
+# ⑥ (나) 한 건짜리 선언 - 규칙으로 일반화하지 않는다(N-110 ④). 행마다 (ticker, 날, 근거).
+#   008080 2013-08-22: 정지 중 주식 수 비 1/924.47(정수비 아님). 그날부터 재개 전날까지 참고가 행의
+#   종가 · 기준가가 1원 자리표시라 기준가 비로 쓸 수 없다(⑥ 의 자리표시 제외). 재개일(2013-09-11)
+#   평가액은 정지 전의 0.135배로 다른 정리매매 감자와 같은 크기이고, 9 세션 뒤 폐지됐다.
+DECLARED_SHARE_RATIOS: tuple[tuple[str, str, str], ...] = (
+    ("008080", "2013-08-22", "정지 중 감자 · 자리표시 기준가 - 주식 수 비로 선언(N-110)"),
+)
 # EG1 우변 · EG3 의 독립 재계산이 쓰는 기준가 후보 CTE — `sql/adj_factor.sql` 의 bpx·bp 와 같은
 # 정의를 게이트 쪽에서 따로 적는다(산출 SQL 을 재사용하지 않는다). ETF·구간 첫날은 플래그로 남겨
 # 제외 건수를 센다.
@@ -124,7 +151,7 @@ bpc AS (
                 THEN x.shares_out / x.prev_shares END AS share_ratio,
            EXISTS (SELECT 1 FROM security_span sp
                    WHERE sp.ticker = x.ticker AND sp.first_date = x.date) AS span_start
-    FROM (SELECT p.ticker, p.date, p.base_price_krw, p.shares_out,
+    FROM (SELECT p.ticker, p.date, p.base_price_krw, p.shares_out, p.price_kind,
                  lag(p.close) OVER w AS prev_close, lag(p.shares_out) OVER w AS prev_shares,
                  lag(p.price_kind) OVER w AS prev_kind,
                  p.ticker IN (SELECT ticker FROM security WHERE sec_type = 'etf') AS is_etf
@@ -132,7 +159,46 @@ bpc AS (
     CROSS JOIN (SELECT CAST(base_price_tol_rel AS DOUBLE) AS base_tol,
                        CAST(krx_share_change_tol AS DOUBLE) AS share_tol FROM _const) k
     WHERE x.prev_close > 0 AND x.base_price_krw IS NOT NULL
-      AND abs(x.base_price_krw / x.prev_close - 1) > k.base_tol)"""
+      AND abs(x.base_price_krw / x.prev_close - 1) > k.base_tol
+      AND NOT (x.price_kind = 'reference' AND x.base_price_krw = 1))"""
+# ⑥ 정지 뒤 주식 수 변화 행의 게이트 쪽 독립 재계산(`sql/adj_factor.sql` halt_span · halt_rows 와 같은
+# 정의를 따로 적는다). 열: ticker · date · s(주식 수 비) · known_date(구간 마지막 날의 다음 세션).
+# 그날 기준가 후보(`bpc`, 같은 WITH 에 있어야 한다)인 날은 뺀다.
+_HALT_SHARE_CTE = """
+hcal AS (SELECT date, row_number() OVER (ORDER BY date) AS n FROM trading_calendar),
+hx AS (
+    SELECT q.*, sp.end_reason, cl.n AS n_last, nx.date AS known_date, c.n
+    FROM (SELECT p.ticker, p.date, p.base_price_krw AS base, p.shares_out AS so,
+                 lag(p.close) OVER w AS pc, lag(p.shares_out) OVER w AS ps,
+                 lag(p.price_kind) OVER w AS pk
+          FROM price_daily p WINDOW w AS (PARTITION BY p.ticker ORDER BY p.date)) q
+    JOIN hcal c ON c.date = q.date
+    JOIN security s ON s.ticker = q.ticker
+    JOIN security_span sp ON sp.ticker = q.ticker AND q.date BETWEEN sp.first_date AND sp.last_date
+    JOIN hcal cl ON cl.date = sp.last_date
+    LEFT JOIN hcal nx ON nx.n = cl.n + 1
+    WHERE q.pk = 'reference' AND q.ps > 0 AND q.so > 0 AND q.pc > 0 AND q.base > 0
+      AND s.sec_type IN ({kinds})),
+hk AS (
+    SELECT CAST(base_price_tol_rel AS DOUBLE) AS base_tol,
+           CAST(krx_share_change_tol AS DOUBLE) AS share_tol,
+           CAST(halt_delist_window_sessions AS INTEGER) AS halt_win,
+           CAST(halt_share_integer_tol_rel AS DOUBLE) AS int_tol FROM _const),
+halt AS (
+    SELECT h.ticker, h.date, h.so / h.ps AS s, h.known_date
+    FROM hx h CROSS JOIN hk
+    WHERE abs(h.so / h.ps - 1) > hk.share_tol
+      AND NOT EXISTS (SELECT 1 FROM bpc b WHERE b.ticker = h.ticker AND b.date = h.date
+                      AND NOT b.is_etf AND NOT b.span_start)
+      AND ((abs(h.base / h.pc - 1) <= hk.base_tol AND h.end_reason = 'delisted'
+            AND h.n_last - h.n <= hk.halt_win
+            AND abs(greatest(h.so, h.ps) / round(greatest(h.so, h.ps) / least(h.so, h.ps))
+                    - least(h.so, h.ps))
+                <= greatest(1, greatest(h.so, h.ps) / round(greatest(h.so, h.ps) / least(h.so, h.ps))
+                               * hk.int_tol)
+            AND round(greatest(h.so, h.ps) / least(h.so, h.ps)) >= 2)
+           OR EXISTS (SELECT 1 FROM _declared_share_ratio d
+                      WHERE d.ticker = h.ticker AND d.date = h.date)))"""
 # 후보 중 원천이 실제로 쓰는 것(비ETF · 구간 첫날 아님)
 _BP_IN_SCOPE = "NOT b.is_etf AND NOT b.span_start"
 # EG3-P04 허용오차 — baseline 상수가 아니라 **산출 정밀도** 다: price_factor = 1/ratio 를 DOUBLE 로
@@ -162,6 +228,9 @@ PRICE_ONLY_SOURCES: tuple[str, ...] = ("krx_base_inconsistent", "unknown_price_o
 # ④ D6-1 대상 종류 = 주식 계열. fund·ship_fund·reit 는 분배·배당락 반복 하락(추정)이라 접으면
 # adj_close 가 분배 재투자 축이 된다. SQL `po_kind` 의 문자열 목록과 같아야 한다(테스트가 묶는다).
 PRICE_ONLY_SEC_TYPES: tuple[str, ...] = ("common", "preferred", "spac", "foreign", "dr")
+# ⑥ 게이트 재계산 CTE 의 종류 자리를 채운 판(SQL `po_kind` 와 같은 목록)
+_HALT_SHARE_SQL = _HALT_SHARE_CTE.replace(
+    "{kinds}", ", ".join(f"'{t}'" for t in PRICE_ONLY_SEC_TYPES))
 # D6-3 factor_near 갈래 판정 축 — 억제 중복본은 (가) 형제 ok 로만, (나)(다) 에서 빼는 사유(그 행
 # 자체가 기준가 근거인 ② 사유 · 시총 불변이 아닌 유상감자). `sql/adj_factor.sql` 최종 CASE 와 같다.
 SUPPRESSED_SOURCES: tuple[str, ...] = ("near_dup_suppressed", "same_day_suppressed")
@@ -306,7 +375,7 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
     unknown_krx 의 share_factor = 같은 날 주식수 비 · unknown_price_only 는 ok 0 · ETF·구간 첫날
     아님 · 같은 날 이중 ok 없음) + 후보 분류 (a)(b)(c)(d) 기록."""
     v = _q(ctx.out_view)
-    krx = KRX_BASE_APPLY_BASIS
+    krx, krx_sh = KRX_BASE_APPLY_BASIS, KRX_SHARES_APPLY_BASIS
     # EG3-P04 허용오차: corp_event ratio 행은 산출 정밀도(FACTOR_PRODUCT_TOL), 기준가 원천 행은
     # baseline
     # `factor_product_tol_base`(기준가 비율 × 주식수 비 — 호가단위 반올림·자기주식 신주 미배정 등
@@ -370,7 +439,12 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
                  e.event_type AS e_type, e.announce_date AS e_ann, e.corp_code AS e_corp, e.ratio,
                  ca.n AS n_apply,
                  (SELECT min(c.n) FROM cal c WHERE c.date >= a.effective_date) AS n_nom,
-                 (SELECT c.date FROM cal c WHERE c.n = ca.n + 1) AS next_session
+                 (SELECT c.date FROM cal c WHERE c.n = ca.n + 1) AS next_session,
+                 -- ⑥ 행의 공개일 = 적용일이 든 구간 마지막 날의 다음 세션(폐지를 안 날)
+                 (SELECT nx.date FROM security_span sp
+                    JOIN cal cl ON cl.date = sp.last_date JOIN cal nx ON nx.n = cl.n + 1
+                   WHERE sp.ticker = a.ticker
+                     AND a.apply_date BETWEEN sp.first_date AND sp.last_date) AS halt_known
           FROM {v} a
           LEFT JOIN corp_event e ON e.event_id = a.event_id
           LEFT JOIN cal ca ON ca.date = a.apply_date),
@@ -390,10 +464,11 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
                               OR event_type IS DISTINCT FROM e_type
                               OR announce_date IS DISTINCT FROM e_ann
                               OR corp_code IS DISTINCT FROM e_corp)),
-          count(*) FILTER (WHERE factor_ok AND apply_basis <> '{krx}'
+          count(*) FILTER (WHERE factor_ok AND apply_basis NOT IN ('{krx}', '{krx_sh}')
                              AND share_factor IS DISTINCT FROM ratio),
           count(*) FILTER (WHERE available_date IS DISTINCT FROM
-                                 CASE WHEN factor_ok AND apply_basis = '{krx}'
+                                 CASE WHEN apply_basis = '{krx_sh}' THEN halt_known
+                                      WHEN factor_ok AND apply_basis = '{krx}'
                                       THEN least(e_ann, apply_date)
                                       WHEN price_resolution = '{PRICE_ONLY_RESOLUTION}'
                                       THEN least(e_ann, apply_date)
@@ -410,7 +485,7 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
                      AND apply_basis = 'price_matched_combined'), 0),
           count(*) FILTER (WHERE factor_ok AND n_apply <> n_nom),
           coalesce(median(n_apply - n_nom) FILTER (WHERE factor_ok AND n_apply <> n_nom), 0),
-          count(*) FILTER (WHERE event_type IN ({krx_types})
+          count(*) FILTER (WHERE event_type IN ({krx_types}) AND apply_basis <> '{krx_sh}'
                              AND (e_id IS NOT NULL OR apply_basis <> '{krx}'
                               OR effective_date IS DISTINCT FROM apply_date
                               OR announce_date IS DISTINCT FROM apply_date
@@ -568,8 +643,11 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
     })
     po_checks, po_metrics = _price_only(ctx)
     checks.update(po_checks)
+    hd_checks, hd_metrics = _halt_and_dps(ctx)
+    checks.update(hd_checks)
     metrics: dict[str, object] = {
         **po_metrics,
+        **hd_metrics,
         **_not_ok_buckets(ctx),                 # K1-6a 기록형(판정 밖)
         # ── S06-2 기준가 원천 분류 (a)(b)(c)(d) ──
         "n_base_price_candidates": int(str(n_bp_candidates)),
@@ -627,6 +705,78 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
 
 
 eg3_adj_factor.gate_name = "EG3_adj_factor"     # type: ignore[attr-defined]
+
+
+def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]]:
+    """⑥ 정지 뒤 주식 수 변화 행 · ⑦ 주당 배당 축 불변식(폐기형) + 기록형(N-110, e1.46.0).
+
+    ⑥ 은 게이트가 price_daily · security_span · 선언표에서 집합을 다시 세워(`_HALT_SHARE_CTE`) 산출의
+    `krx_shares` 행과 (ticker, apply_date) · 주식 수 비를 대조한다. ⑦ 은 칸의 모양만 본다 - ok 행에는
+    없다 · 배수가 있으면 날짜도 있다 · 배수 > 0 · 날짜 ≥ 적용일 · 단위 (ticker, apply_date) 마다 한 행 ·
+    보통주(`corp_ticker.is_common`)만 · 빈칸(날짜만)은 분할 · 병합 행만.
+    """
+    v = _q(ctx.out_view)
+    sh = KRX_SHARES_APPLY_BASIS
+    (n_missing, n_extra, n_sf_bad, n_row_bad, n_rows, n_declared) = _row(ctx, f"""
+        WITH {_BASE_PRICE_CANDIDATES_CTE}, {_HALT_SHARE_SQL},
+             got AS (SELECT * FROM {v} WHERE apply_basis = '{sh}')
+        SELECT
+          (SELECT count(*) FROM halt h WHERE NOT EXISTS (
+             SELECT 1 FROM got g WHERE g.ticker = h.ticker AND g.apply_date = h.date)),
+          (SELECT count(*) FROM got g WHERE NOT EXISTS (
+             SELECT 1 FROM halt h WHERE g.ticker = h.ticker AND g.apply_date = h.date)),
+          (SELECT count(*) FROM got g JOIN halt h ON g.ticker = h.ticker AND g.apply_date = h.date
+            WHERE abs(g.share_factor / h.s - 1) > {FACTOR_PRODUCT_TOL!r}),
+          (SELECT count(*) FROM got
+            WHERE NOT factor_ok OR event_type IS DISTINCT FROM 'unknown_krx'
+               OR effective_date IS DISTINCT FROM apply_date
+               OR announce_date IS DISTINCT FROM apply_date
+               OR event_id IS DISTINCT FROM ticker || '{KRX_SHARES_EVENT_ID_INFIX}'
+                  || CAST(apply_date AS VARCHAR)),
+          (SELECT count(*) FROM got),
+          (SELECT count(*) FROM got g JOIN _declared_share_ratio d
+             ON d.ticker = g.ticker AND d.date = g.apply_date)""")
+    (n_dps_on_ok, n_dps_no_date, n_dps_nonpos, n_dps_before_apply, n_dps_multi, n_dps_not_common,
+     n_unknown_bad, n_filled, n_unknown, n_late) = _row(ctx, f"""
+        WITH d AS (SELECT * FROM {v}
+                   WHERE dps_share_factor IS NOT NULL OR dps_available_date IS NOT NULL)
+        SELECT
+          (SELECT count(*) FROM d WHERE factor_ok),
+          (SELECT count(*) FROM d WHERE dps_share_factor IS NOT NULL AND dps_available_date IS NULL),
+          (SELECT count(*) FROM d WHERE dps_share_factor <= 0),
+          (SELECT count(*) FROM d WHERE dps_available_date < apply_date),
+          (SELECT count(*) FROM (SELECT ticker, apply_date FROM d GROUP BY 1, 2
+                                 HAVING count(*) > 1)),
+          (SELECT count(*) FROM d WHERE ticker NOT IN (SELECT ticker FROM corp_ticker
+                                                       WHERE is_common)),
+          (SELECT count(*) FROM d WHERE dps_share_factor IS NULL
+             AND event_type NOT IN ('split', 'reverse_split')),
+          (SELECT count(*) FROM d WHERE dps_share_factor IS NOT NULL),
+          (SELECT count(*) FROM d WHERE dps_share_factor IS NULL),
+          (SELECT count(*) FROM d WHERE dps_share_factor IS NOT NULL
+             AND dps_available_date > apply_date)""")
+    checks = {
+        "n_halt_share_missing": int(str(n_missing)),
+        "n_halt_share_extra": int(str(n_extra)),
+        "n_halt_share_factor_mismatch": int(str(n_sf_bad)),
+        "n_halt_share_row_bad": int(str(n_row_bad)),
+        "n_dps_on_ok_row": int(str(n_dps_on_ok)),
+        "n_dps_factor_without_date": int(str(n_dps_no_date)),
+        "n_dps_factor_nonpositive": int(str(n_dps_nonpos)),
+        "n_dps_available_before_apply": int(str(n_dps_before_apply)),
+        "n_dps_unit_multi_row": int(str(n_dps_multi)),
+        "n_dps_not_common": int(str(n_dps_not_common)),
+        "n_dps_unknown_not_split": int(str(n_unknown_bad)),
+    }
+    metrics: dict[str, object] = {
+        "n_halt_share_rows": int(str(n_rows)),
+        "n_halt_share_declared": int(str(n_declared)),
+        "n_dps_filled": int(str(n_filled)),
+        "n_dps_unknown": int(str(n_unknown)),
+        "n_dps_filled_late": int(str(n_late)),
+        "declared_share_ratios": [list(r[:2]) for r in DECLARED_SHARE_RATIOS],
+    }
+    return checks, metrics
 
 
 def _price_only(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]]:
@@ -1024,6 +1174,18 @@ eg8_adj_jump.gate_name = "EG8"                  # type: ignore[attr-defined]
 
 # ── 선언 ─────────────────────────────────────────────────────────────────────
 
+def install_declared_share_ratios(con: duckdb.DuckDBPyConnection, rule: EquityTable) -> None:
+    """⑥ (나) 선언표 `_declared_share_ratio(ticker, date, reason)` 를 올린다 - `_const` 와 같은 통로.
+
+    SQL 본문에 날짜 · 종목 리터럴을 두지 않으려고 선언을 표로 넣는다(숫자 리터럴 금지 검사).
+    """
+    con.execute("CREATE OR REPLACE TEMP TABLE _declared_share_ratio "
+                "(ticker VARCHAR, date DATE, reason VARCHAR)")
+    if DECLARED_SHARE_RATIOS:
+        con.executemany("INSERT INTO _declared_share_ratio VALUES (?, CAST(? AS DATE), ?)",
+                        [list(r) for r in DECLARED_SHARE_RATIOS])
+
+
 # ── S19 필드 선언 ────────────────────────────────────────────────────────────
 # **없다.** 조정가 `price.adj_close` 의 선언은 S23 `price_adj_daily` 로 옮겼다(2026-09-06) —
 # 조정가가 뷰가 아니라 표의 컬럼이 되었으므로 소유 테이블은 그 표이고, `dataset_profile` 의
@@ -1042,14 +1204,17 @@ ADJ_FACTOR = register(EquityTable(
              # ⑤ 가격 전용 계수·가격 축 표식(e1.26.0) — 보유 수량 축(위 4열)과 분리
              "price_only_factor": "DOUBLE", "price_resolution": "VARCHAR",
              "no_bar_after_apply": "BOOLEAN",
-             "available_date": "DATE", "available_basis": "VARCHAR"},
+             "available_date": "DATE", "available_basis": "VARCHAR",
+             # ⑦ 주당 배당 축(e1.46.0, N-110) - 주당 배당 뷰만 읽는다. 보유 수량 · 가격 축과 분리
+             "dps_share_factor": "DOUBLE", "dps_available_date": "DATE"},
     inputs=("corp_event", "price_daily", "trading_calendar", "stg_event_cr", "security",
-            "security_span"),
+            "security_span", "corp_ticker"),
     partition_class="date_axis",
     partition_key_expr="year(effective_date)",
     available_rule=("derived: min(corp_event.announce_date, apply_date 다음 세션) · 기준가 신규 "
                     "행은 apply_date 다음 세션 · 기준가가 확정한 ok 행(사건 교체·unknown_krx)과 "
-                    "⑤ 가격 전용 계수 행(e1.26.0)은 min(announce_date, apply_date)(C-07) — "
+                    "⑤ 가격 전용 계수 행(e1.26.0)은 min(announce_date, apply_date)(C-07) · "
+                    "⑥ krx_shares 행(e1.46.0)은 security_span 구간 마지막 날의 다음 세션 - "
                     "EG2-P02 축 없음(회고 기재 원천은 available < announce 가 정상), "
                     "EG3_adj_factor 가 독립 재계산"),
     # GATES §3-⑩ (S06-2): 좌변 행수 = corp_event 의 계수 대상 이벤트 수 + 기준가 신규 행 수(격리
@@ -1057,14 +1222,16 @@ ADJ_FACTOR = register(EquityTable(
     # (c) 재발견(주식수 불변 ∧ 직전 행 reference). 후보·재발견은 입력에서 독립 재계산하고 (a) 소비
     # 날짜만 산출의 (ticker, apply_date) 를 읽는다.
     eg1_lhs_sql="SELECT count(*) FROM out_pq",
-    eg1_rhs_sql=(f"WITH {_BASE_PRICE_CANDIDATES_CTE} "
+    # N-110(e1.46.0): + ⑥ 정지 뒤 주식 수 변화 행 수(게이트 쪽 `_HALT_SHARE_CTE` 독립 재계산).
+    eg1_rhs_sql=(f"WITH {_BASE_PRICE_CANDIDATES_CTE}, {_HALT_SHARE_SQL} "
                  "SELECT (SELECT count(*) FROM corp_event WHERE event_type IN "
                  f"({_vocab_sql(FACTOR_BEARING_EVENTS)})) "
                  f"+ (SELECT count(*) FROM bpc b WHERE {_BP_IN_SCOPE} "
                  "AND NOT (b.share_ratio IS NULL AND b.prev_kind = 'reference') "
                  "AND NOT EXISTS (SELECT 1 FROM out_pq o WHERE o.ticker = b.ticker "
                  f"AND o.apply_date = b.date AND o.apply_basis = '{KRX_BASE_APPLY_BASIS}' "
-                 f"AND o.event_type IN ({_vocab_sql(FACTOR_BEARING_EVENTS)})))"),
+                 f"AND o.event_type IN ({_vocab_sql(FACTOR_BEARING_EVENTS)})))"
+                 "+ (SELECT count(*) FROM halt)"),
     sql_path=SQL_DIR / "adj_factor.sql",
     input_columns={
         "corp_event": ("event_id", "ticker", "corp_code", "event_type", "announce_date",
@@ -1072,19 +1239,24 @@ ADJ_FACTOR = register(EquityTable(
         # `basis` 는 산출식이 아니라 EG8 의 as-of 유도가 읽는다 (e1.15.0) — 저녁 잠정 T 행을
         # as-of 에서 빼야 아직 계수가 없는 날이 점프로 잡히지 않는다. `corp_action_pending` 은
         # EG8 이 세션에 올리는 매크로 `v_adj_price` 가 그대로 통과시키는 컬럼이다(views.py).
+        # `par_value_krw` 는 ⑦ 주당 배당 축의 액면가 비 P 다(e1.46.0).
         "price_daily": ("ticker", "date", "open", "high", "low", "close", "volume_shr",
                         "price_kind", "base_price_krw", "shares_out", "basis",
-                        "corp_action_pending"),
+                        "corp_action_pending", "par_value_krw"),
         "trading_calendar": ("date",),
         "stg_event_cr": ("rcept_no", "corp_code", "cr_mth", "cr_rs"),
         "security": ("ticker", "sec_type", "corp_code"),
-        "security_span": ("ticker", "span_seq", "first_date")},
+        # `last_date` · `end_reason` 는 ⑥ 의 폐지 판정과 그 공개일이다(e1.46.0).
+        "security_span": ("ticker", "span_seq", "first_date", "last_date", "end_reason"),
+        # ⑦ 보통주 축 - 주당 배당 뷰(`views._DPS_SHARE_EVENTS`)와 같은 `is_common`(e1.46.0)
+        "corp_ticker": ("ticker", "is_common")},
     available_basis=("derived",),
     content_date_column=None,
     reject_reasons=(),
     consts=("corp_event.near_dup_window_days", *PRICE_MATCH_CONSTS, *BASE_PRICE_CONSTS,
-            "corp_event.krx_share_change_tol"),
+            "corp_event.krx_share_change_tol", *HALT_SHARE_CONSTS, *DPS_CONSTS),
     extra_gates=(eg3_adj_factor, eg8_adj_jump),
+    declarations=install_declared_share_ratios,
 ))
 
 TABLES: tuple[EquityTable, ...] = (ADJ_FACTOR,)
@@ -1096,7 +1268,10 @@ BASELINE_SEED = Path(__file__).parent / "baseline_seed_s06.json"
 __all__ = ["ADJ_FACTOR", "APPLY_BASIS_VOCAB", "BASELINE_SEED", "BASE_PRICE_CONSTS",
            "EVENT_TYPE_VOCAB", "FACTOR_BEARING_EVENTS", "FACTOR_PRODUCT_TOL",
            "FACTOR_SOURCE_VOCAB", "KRX_BASE_APPLY_BASIS", "KRX_BASE_EVENT_ID_INFIX",
-           "KRX_BASE_EVENT_TYPES", "OK_APPLY_BASIS", "OK_FACTOR_SOURCE", "PRICE_MATCH_CONSTS",
+           "KRX_BASE_EVENT_TYPES", "OK_APPLY_BASIS",
+           # N-110 ⑥ · ⑦
+           "DECLARED_SHARE_RATIOS", "DPS_CONSTS", "HALT_SHARE_CONSTS", "KRX_SHARES_APPLY_BASIS",
+           "KRX_SHARES_EVENT_ID_INFIX", "install_declared_share_ratios", "OK_FACTOR_SOURCE", "PRICE_MATCH_CONSTS",
            "PRICE_ONLY_JUMP_GATE", "PRICE_ONLY_RESOLUTION", "PRICE_ONLY_SEC_TYPES",
            "PRICE_ONLY_SOURCES", "PRICE_RESOLUTION_VOCAB", "PRICE_UNRESOLVED",
            "FACTOR_NEAR_EXCLUDED_SOURCES", "SUPPRESSED_SOURCES", "RETURN_REPORT_LIMIT",

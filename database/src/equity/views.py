@@ -1173,7 +1173,7 @@ HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx
                OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent'))
 """,
     # 수정주가의 조정 공백(#220). S23 표 `price_adj_daily` 의 adj_close 를 그대로 내되, 원장이
-    # 가격 축 사건을 접지 못한 **적용일 행**만(⑥ 은 공개일 전날까지) 결측으로 낸다 — 그 행의 원주가는
+    # 가격 축 사건을 접지 못한 **적용일 행**만(⑥ 은 공개일 전날까지) 결측으로 낸다 - 그 행의 원주가는
     # 이미 사건 뒤 척도인데 누적 계수는 사건 전이라 값이 틀린다. 표는 parquet 소비자와 조정 규칙의
     # 저장본이라 그대로 두고, 가림은 이 뷰(작은 사건 집합과의 조인)가 한다. 창 연산은 창 안에
     # 결측이 하나라도 있으면 결측이라, 가린 행을 품는 창이 모두 결측이 된다(틀린 값 대신 결측).

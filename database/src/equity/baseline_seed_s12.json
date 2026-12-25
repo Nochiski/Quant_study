@@ -14,7 +14,10 @@
   "half_months": 6,
   "three_quarter_months": 9,
   "unit_scale_log10_min": 2.0,
-  "unit_scale_min_rows": 3
+  "unit_scale_min_rows": 3,
+  "borrow_interest_liab_ratio_min": 0.01,
+  "borrow_lease_interest_ratio_max": 0.1,
+  "borrow_zero_residual_ratio_max": 0.1
  },
  "_measured": [
   {
@@ -171,6 +174,42 @@
    "growing": false,
    "used_by": "sql/fin_std.sql scale·judged — EG7 unit_scale_suspect 격리 (_const)",
    "note": "2026-10-28 연구 DB S1-c 로 신설. convention — 단위 의심 판정에 필요한 창 행 수(자기 포함)의 하한. 자기 말고 둘 이상이 있어야 중앙값이 '다수의 수준'을 말한다. 2행이면 어느 쪽이 틀렸는지 못 가르므로 판정하지 않는다 — 10-27 서버 실측으로 자산 양수 행이 2행 이하인 시계열 240개(342행)가 이 사각지대다. 바꾸면 fin_std 재빌드."
+  },
+  {
+   "table": "fin_std",
+   "metric": "borrow_interest_liab_ratio_min",
+   "value": 0.01,
+   "kind": "measured",
+   "sql": null,
+   "inputs": {},
+   "measured_at": "2026-12-25",
+   "growing": false,
+   "used_by": "sql/fin_std.sql borrow_pre - 차입금 합계 근거 (_const)",
+   "note": "2026-12-25 N-116(e1.45.0) 검토 수정으로 신설. 차입금 합계(`borrowings_parts_sum`)를 0 으로 두려는 행의 이자 지급 문턱 - 이자 지급이 부채총계의 이 비율을 넘으면 ('기타금융부채' 줄과 함께이거나, 리스로 설명되지 않으면) 빚이 숨었다고 보고 0 을 비운다(`unmapped`). 원장 사본(12-24 판, 97,107행) 실측: '기타금융부채' 줄과 함께 차입 현금흐름 · 이 문턱으로 1,857행을 비우고, 증거가 없는 기타금융부채 행은 0 으로 둔다. 바꾸면 fin_std 재빌드."
+  },
+  {
+   "table": "fin_std",
+   "metric": "borrow_zero_residual_ratio_max",
+   "value": 0.1,
+   "kind": "convention",
+   "sql": null,
+   "inputs": {},
+   "measured_at": "2026-12-25",
+   "growing": false,
+   "used_by": "sql/fin_std.sql borrow_sum - 차입금 합계 근거 (_const)",
+   "note": "2026-12-25 N-116(e1.45.0) 검토 수정으로 신설. 재무상태표에 빚 줄이 없는데 차입 현금흐름이 있는 행은 기초 잔액 + 유입 - 유출이 (기초 + 유입) × 이 비율 이하일 때만 차입금 합계를 0 으로 둔다. 원장 사본 실측: 이 규칙으로 797행이 `unmapped` 다. 상환에 이자 · 수수료가 섞여 유출이 잔액보다 조금 큰 행을 0 으로 두려는 여유다. 바꾸면 fin_std 재빌드."
+  },
+  {
+   "table": "fin_std",
+   "metric": "borrow_lease_interest_ratio_max",
+   "value": 0.1,
+   "kind": "convention",
+   "sql": null,
+   "inputs": {},
+   "measured_at": "2026-12-25",
+   "growing": false,
+   "used_by": "sql/fin_std.sql borrow_pre - 차입금 합계 근거 (_const)",
+   "note": "2026-12-25 N-116(e1.45.0) 3차 검토 수정으로 신설. 빚 줄이 없는데 이자 지급이 부채총계의 `borrow_interest_liab_ratio_min` 을 넘는 행은 이자 지급이 리스부채의 이 비율 이하일 때만 리스 이자로 보고 0 을 둔다. 리스 이자율이 10% 를 넘는 일은 드물어, 넘으면 리스 밖의 빚이 있다고 본다. 바꾸면 fin_std 재빌드."
   }
  ]
 }

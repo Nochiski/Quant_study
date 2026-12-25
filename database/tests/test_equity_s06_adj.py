@@ -2412,3 +2412,37 @@ def test_N110_1주의_몫이_그대로인_권리락은_주당_배당을_비우�
     px = flat_prices("A00012", cal, 10000, jumps={40: 0.9}, base={40: 0.9})
     d = run_adj_sql([], px, cal)[f"A00012:krx_base:{cal[40]}"]
     assert (d["dps_share_factor"], d["dps_available_date"]) == (None, None)
+
+
+def test_N110_뒤_주식_수_변화로만_맞춘_배수는_그_변화를_본_날_알게_된다() -> None:
+    """004090 형 - 분할(DART 5) 날 기준가 비 B 는 20 인데 그날 아는 후보(액면가 비 5 · 공시 비 5)는 맞지 않고,
+    3 세션 뒤 주식 수 ×4 를 곱한 P·Sn 만 맞는다. 배수 20 은 그 변화를 본 날(cal[33]) 알게 된다 - 적용일로
+    당기면 그날 모르던 Sn 을 쓴다(#783 검토 M9)."""
+    cal = sessions(80)
+    px = flat_prices("A00105", cal, 50000, jumps={30: 0.05}, base={30: 0.05}, share_jumps={33: 4.0})
+    for i, p in enumerate(px):
+        p["par_value_krw"] = 5000 if i < 30 else 1000
+    ev = [{"ticker": "A00105", "event_type": "split", "effective_date": cal[30], "ratio": 5.0,
+           "source": "event_fric"}]
+    f = run_adj_sql(ev, px, cal)[f"A00105:krx_base:{cal[30]}"]
+    assert f["factor_ok"] is False
+    assert f["dps_share_factor"] == pytest.approx(20.0) and f["dps_available_date"] == cal[33]
+
+
+def test_N110_ok_계수가_접히는_날_근처의_분할은_주당_배당_축을_채우지도_비우지도_않는다() -> None:
+    """ok 분할(cal[30], 기준가 교체) 3 세션 뒤의 DART 분할 행(그날 기준가 후보 없음)은 그 ok 계수의 몫일 수
+    있다. 액면가 비와 주식 수 비가 맞아도 (나) 채움 · 빈칸에서 뺀다(#783 검토 M7)."""
+    cal = sessions(80)
+    px = flat_prices("A00106", cal, 10000, jumps={30: 0.5}, base={30: 0.5},
+                     share_jumps={30: 2.0, 33: 5.0})
+    for i, p in enumerate(px):
+        p["par_value_krw"] = 5000 if i < 33 else 1000
+    ev = [{"ticker": "A00106", "event_type": "split", "effective_date": cal[30], "ratio": 2.0,
+           "source": "krx_listing", "effective_basis": "krx_shares_change", "announce_date": cal[30]},
+          {"ticker": "A00106", "event_type": "split", "effective_date": cal[33], "ratio": 5.0,
+           "source": "event_fric"}]
+    out = run_adj_sql(ev, px, cal)
+    assert out[f"A00106:krx_base:{cal[30]}"]["factor_ok"] is True
+    near = out[f"A00106:split:{cal[33]}"]
+    assert near["factor_ok"] is False
+    assert (near["dps_share_factor"], near["dps_available_date"]) == (None, None)

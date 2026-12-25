@@ -1277,7 +1277,7 @@
       "kind": "convention",
       "metric": "dps_ratio_tol_rel",
       "seed": "baseline_seed_s06.json",
-      "seed_note": "2026-12-25 N-110 으로 신설. convention - 보유 수량 축이 배수를 못 정한 사건에서 주당 배당 축 배수를 두 근거가 맞을 때만 정한다. 기준가 비는 호가단위 반올림과 권리락 산식으로 1% 남짓 어긋날 수 있고(247540 0.28% 같은 예), 2% 를 넘게 어긋나면 근거가 서로 다른 사건을 말한다고 보고 비운다(빈칸은 주당 배당 NULL - 조용한 대체보다 보수적). 바꾸면 adj_factor 재빌드.",
+      "seed_note": "2026-12-25 N-110 으로 신설. convention - 보유 수량 축이 배수를 못 정한 사건에서 주당 배당 축 배수를 두 근거가 맞을 때만 정한다. 기준가 비는 호가단위 반올림과 권리락 산식으로 1% 남짓 어긋날 수 있고(247540 0.28% 같은 예), 2% 를 넘게 어긋나면 근거가 서로 다른 사건을 말한다고 보고 비운다(빈칸은 주당 배당 NULL - 조용한 대체보다 보수적). 3% 로 늘리면 107590 인적분할(2017-05-22)이 10배로 채워진다(액면가 비 P 와 기준가 비 B 차이 2.69%) - 인적분할을 막는 근거가 이 상수 하나인 곳이다. 바꾸면 adj_factor 재빌드.",
       "sql": "-- sql/adj_factor.sql dga · dgb: |후보 배수 / 기준가 비 B − 1| ≤ dps_ratio_tol_rel 또는 |액면가 · 공시 비 곱 / 주식 수 비 − 1| ≤ dps_ratio_tol_rel",
       "table": "adj_factor",
       "used_by": "sql/adj_factor.sql ⑦ dps_share_factor (가)(나) 채움 · EG3_adj_factor n_dps_* ",

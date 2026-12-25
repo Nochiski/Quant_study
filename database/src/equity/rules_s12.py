@@ -210,11 +210,13 @@ EXTRA_ACCOUNTS: dict[str, dict[str, object]] = {
                                                 "일반영업비용", "기타판매비와관리비", "기타일반판매비와관리비",
                                                 "기타손실"]},
         # 우선주 · 중단영업 · 계속영업 하나만의 주당이익과 '희석' 없는 기본 주당이익은 ID 가 붙어도 받지 않는다. 한 줄이
-        # 계속영업과 중단영업을 함께 말하거나('계속영업및중단영업') '기본및희석' 이면 받는다(RE2 라 '하나만' 을 글자 클래스로 쓴다)
+        # 계속영업과 중단영업을 함께 말하거나('계속영업및중단영업') '기본및희석' 이면 받는다(RE2 라 '하나만' 을 글자 클래스로 쓴다).
+        # 계속영업 쪽은 '계속사업' · '계속희석' · '희석주당계속…' 표기까지, 중단영업 쪽은 '증단' 오타까지 본다(N-116 5차).
+        # '기본및의석주당손실' 은 희석의 오타라 이름 tier 로 받는다(법인 00977650 2017 1분기)
         "eps_diluted": {"concept": ["DilutedEarningsLossPerShare"],
-                        "nm": ["희석주당이익(손실)", "희석주당이익", "희석주당순이익"],
+                        "nm": ["희석주당이익(손실)", "희석주당이익", "희석주당순이익", "기본및의석주당손실"],
                         "sj": ["IS", "CIS"],
-                        "ban_re": "우선주|^[^계]*중단[^계]*$|^[^중]*계속영업[^중]*$|^[^희]*기본[^희]*$"},
+                        "ban_re": "우선주|^[^계]*(중단|증단)[^계]*$|^[^중증]*계속[^중증]*$|^[^희]*기본[^희]*$"},
         # 재무상태표 잔액
         "ppe": {"concept": ["PropertyPlantAndEquipment"], "nm": ["유형자산"], "sj": ["BS"]},
         # 2023 년부터 영업권을 묶은 ID 로 적는 회사가 있다 - 1차 ID 줄이 없을 때만 받는다(b tier)
@@ -355,6 +357,11 @@ CF_Q_COLUMNS: tuple[str, ...] = tuple(m.removesuffix("_ytd") + "_q" for m in CF_
 # 쌓이는 칸은 누계 크기가 앞보다 줄면 분기 값이 뜻을 잃어 비운다(`CF_Q_ONE_WAY`). 법인세 납부는 환급이 있어 뒤에서 뺀다.
 CF_Q_SIGN_GUARDED: tuple[str, ...] = CF_ACCOUNTS[4:]
 CF_Q_ONE_WAY: tuple[str, ...] = tuple(m for m in CF_Q_SIGN_GUARDED if m != "income_tax_paid_ytd")
+# 새 15칸은 앞 · 이번 보고서가 고른 줄 이름의 뜻 낱말 집합이 다르면 `_q` 를 비운다(N-116 5차) - '단기차입금의증가' 다음에
+# 구분 없는 '차입금의증가' 를 고르면 차가 4분기 값이 아니다. '유동성' · '및' 은 넣지 않는다 - '사채의상환' 과 '유동성사채의상환',
+# '리스부채의상환' 과 '유동성리스부채의상환', '법인세의납부' 와 '법인세의납부및환급' 은 같은 흐름을 달리 적은 것이다(e1.45.0 실측
+# 333행 · 38행). '증가 · 차입', '감소 · 상환' 같은 표기 차이도 보지 않는다.
+CF_Q_MEANING_WORDS: tuple[str, ...] = ("단기", "장기", "사채", "투자부동산", "무형")
 # 현금흐름 `_q` 의 직전 보고서 (1분기는 누계 자체가 분기값이라 직전이 없다)
 CF_PRIOR_REPORT: dict[str, str] = {"11012": "11013", "11014": "11012", "11011": "11014"}
 
@@ -846,6 +853,31 @@ def _cf_q_guard_nulled(ctx: EquityGateContext) -> dict[str, int]:
     return {m.removesuffix("_ytd") + "_q": int(str(n)) for m, n in zip(CF_Q_SIGN_GUARDED, row, strict=True)}
 
 
+def _cf_q_line_changed(ctx: EquityGateContext) -> dict[str, int]:
+    """분기 현금흐름 새 15칸에서 앞 · 이번 보고서가 뜻 낱말(`CF_Q_MEANING_WORDS`)이 다른 줄을 골라 `_q` 를 비운 행 수(기록형,
+    N-116 5차). 산출 행에는 줄 이름이 없어 남은 까닭으로 센다 - 두 누계가 다 있고 부호 · 한 방향 가드(`n_cf_q_guard_nulled`)와
+    짧은 사업보고서에 걸리지 않았는데 `_q` 가 빈 행이다."""
+    v = ctx.out_view
+    q1 = int(str(ctx.baseline.require(ctx.rule.name, "quarter_months")))
+    prior = " ".join(f"WHEN '{cur}' THEN '{pre}'" for cur, pre in CF_PRIOR_REPORT.items())
+    sel = ", ".join(
+        f'count(*) FILTER (WHERE s."{m}" IS NOT NULL AND p."{m}" IS NOT NULL AND s."{m.removesuffix("_ytd")}_q" IS NULL'
+        f' AND NOT (sign(s."{m}") * sign(p."{m}") < 0'
+        + (f' OR abs(s."{m}") < abs(p."{m}")' if m in CF_Q_ONE_WAY else "") + "))"
+        for m in CF_Q_SIGN_GUARDED)
+    row = ctx.con.execute(f"""
+        SELECT {sel}
+        FROM "{v}" s
+        JOIN "{v}" p ON p.corp_code = s.corp_code AND p.fs_div = s.fs_div
+         AND p.report_code = CASE s.report_code {prior} END
+         AND p.period_end = last_day(s.period_end - INTERVAL {q1} MONTH)
+        WHERE s.report_code <> '11013'
+          AND NOT (s.report_code = '11011' AND s.period_start > p.period_end)""").fetchone()
+    if row is None:
+        raise RuntimeError(f"gate query returned no row - table={ctx.rule.name} metric=cf_q_line_changed")
+    return {m.removesuffix("_ytd") + "_q": int(str(n)) for m, n in zip(CF_Q_SIGN_GUARDED, row, strict=True)}
+
+
 def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
     """EG3-P01 보강 — 어휘 폐쇄 · 기간 판정 재계산 · 파생 부분합 금지 · 계정 커버율(기록형).
 
@@ -1068,6 +1100,7 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
                  f"> {_BS_IDENTITY_GAP_RATIO} * greatest(abs(pretax_income), abs(net_income))"),
         **_borrow_flow_lines(ctx),
         "n_cf_q_guard_nulled": _cf_q_guard_nulled(ctx),
+        "n_cf_q_line_changed": _cf_q_line_changed(ctx),
         "coverage_q4_derived": _coverage(ctx, Q4_COLUMNS),
         "coverage_cf_q": _coverage(ctx, CF_Q_COLUMNS),
         "n_q4_complete": _n(ctx, f'SELECT count(*) FROM "{v}" WHERE q4_derived_n_rows = 4'),
@@ -1400,7 +1433,8 @@ def _fin(field_id: str, column: str, label: str, unit: str, value_type: str, evi
 
 # 분기 현금흐름 새 15칸의 `_q` 설명(N-116 4차) - `_ytd` 칸 설명 끝에 붙인다
 _CF_Q_NOTE = (" 부호는 원본 그대로다(회사마다 유출을 음수 · 양수로 적는다). 분기 차분 `_q` 는 앞 누계와 부호가 다르면 "
-              "비운다 - 차가 두 값의 합으로 부푼다.")
+              "비운다 - 차가 두 값의 합으로 부푼다. 앞 · 이번 보고서가 고른 줄 이름의 뜻 낱말(단기 · 장기 · 사채 · 투자부동산 · "
+              "무형)이 다르면 차가 4분기 값이 아니라 비운다(EG3 n_cf_q_line_changed).")
 _CF_Q_ONE_WAY_NOTE = " 한 방향으로만 쌓이는 칸이라 누계 크기가 앞보다 줄어도 `_q` 를 비운다(EG3 n_cf_q_guard_nulled)."
 
 
@@ -1533,11 +1567,12 @@ FIELDS_FIN: tuple[FieldProfile, ...] = (
     _fin("financial.finance_costs", "finance_costs", "금융비용", "KRW", "amount",
          "equity 내부 스코프(N-116). '영업외비용' 이름 줄은 받지 않는다.", scope="internal"),
     _fin("financial.sga", "sga", "판매비와관리비", "KRW", "amount",
-         "equity 내부 스코프(N-116). '영업비용' 이름 줄은 판관비보다 넓어 받지 않는다. '판매비' · '관리비' 를 두 줄로 "
-         "나눠 적은 회사는 빈칸이다(한 줄만 받으면 판관비가 작게 나온다).", scope="internal"),
+         "equity 내부 스코프(N-116). '영업비용' 이름 줄은 판관비보다 넓어 받지 않는다. 이름이 판관비 일부('판매비' · '관리비' · "
+         "'일반관리비' · '일반영업비용' 등)인 줄은 받지 않는다. 판관비 전체를 '관리비' 한 줄로 적은 회사(98행 · 약 5사)도 비어 있다.",
+         scope="internal"),
     _fin("financial.eps_diluted", "eps_diluted", "희석주당순이익", "KRW", "amount",
-         "equity 내부 스코프(N-116). **주식분할 미조정**(eps_basic 과 같다). 우선주 · 중단영업 · 계속영업 하나만의 주당이익과 "
-         "'희석' 없는 기본 주당이익 줄은 받지 않는다. 희석 줄이 없고 '기본및희석' 한 줄이면 그 값이다.",
+         "equity 내부 스코프(N-116). **주식분할 미조정**(eps_basic 과 같다). 우선주 · 중단영업 · 계속영업 하나만의 주당이익('계속사업' · "
+         "'증단' 표기 포함)과 '희석' 없는 기본 주당이익 줄은 받지 않는다. 희석 줄이 없고 '기본및희석' 한 줄이면 그 값이다.",
          scope="internal", requires_confirmation=True),
     _fin("financial.ppe", "ppe", "유형자산", "KRW", "amount",
          "equity 내부 스코프(N-116). 사용권자산을 함께 적은 회사의 값이 섞인다(e1.45.0 검토 144행 · 15사).", scope="internal"),
@@ -1587,7 +1622,8 @@ FIELDS_FIN: tuple[FieldProfile, ...] = (
          scope="internal"),
     _fin("financial.income_tax_paid_ytd", "income_tax_paid_ytd", "법인세 납부(연초누계)", "KRW", "amount",
          "equity 내부 스코프(N-116)." + _CF_Q_NOTE
-         + " 환급이 섞여 누계 크기가 줄어도 `_q` 는 둔다.",
+         + " 환급이 섞여 누계 크기가 줄어도 `_q` 는 둔다. 환급과 납부가 엇갈린 분기도 비운다. "
+           "회사가 부호를 바꿔 적은 것과 가를 수 없어서다.",
          scope="internal"),
     _fin("financial.capex_intangible_ytd", "capex_intangible_ytd", "무형자산 취득(연초누계)", "KRW", "amount",
          "equity 내부 스코프(N-116)." + _CF_Q_NOTE + _CF_Q_ONE_WAY_NOTE,
@@ -1629,8 +1665,8 @@ FIELDS_FIN: tuple[FieldProfile, ...] = (
     _fin("financial.borrowings_parts_basis", "borrowings_parts_basis", "차입금 구성 합계 근거", "",
          "category",
          "fin_std.borrowings_parts_basis ∈ {parts, none_in_bs, no_bs_statement, unmapped}. "
-         "unmapped = 다섯 칸 밖의 차입 줄(유동성사채 · '장기부채' 이름 줄 등)이 있거나 값이 갈렸거나 구성 칸이 음수 · 합이 "
-         "부채총계 초과이거나, 차입 줄은 없는데 빚을 묶은 줄 · 예수부채 · 보험계약부채 · 설명 안 되는 이자가 있다. "
+         "unmapped = 다섯 칸 밖의 차입 줄(유동성사채 · '장기부채' 이름 줄, 차입 ID 가 붙은 '유동성대체' · '기타금융부채' "
+         "줄 등)이 있거나 값이 갈렸거나 구성 칸이 음수 · 합이 부채총계 초과이거나, 차입 줄은 없는데 빚을 묶은 줄 · 예수부채 · 보험계약부채 · 설명 안 되는 이자가 있다. "
          "none_in_bs(0)는 차입금 · 사채가 없다는 뜻이다 - 상환전환우선주부채 · 신종자본증권 · 리스부채 · 기타금융부채는 "
          "합계에 넣지 않는다.", scope="internal"),
 )

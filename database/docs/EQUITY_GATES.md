@@ -2967,5 +2967,6 @@ metrics 는 그대로 실린다(묶음 지표는 판정 밖).
 | `n_none_in_bs_preferred_liab_line` | 기록 | 차입금 합계가 0(`none_in_bs`)인데 상환전환우선주 부채 줄이 있는 행 - 합계는 차입금 · 사채 · 전환사채만 세고 그 빚은 넣지 않는다 |
 | `n_borrowings_parts_bad_sum` | 기록 | 구성 칸이 음수이거나 구성 합이 부채총계를 넘는 행 - `.sql` 이 `unmapped` 로 둔다 |
 | `n_cf_q_guard_nulled` | 기록 | 분기 현금흐름 새 15칸마다 `_q` 를 비운 행 수 - 앞 누계와 부호가 다르거나(`CF_Q_SIGN_GUARDED`), 한 방향 칸(`CF_Q_ONE_WAY`, 법인세 납부 제외)의 누계 크기가 앞보다 줄었다. 직전 보고서는 산출 행에서 `cfprev` 와 같은 대응표로 찾는다 |
+| `n_cf_q_line_changed` | 기록 | 분기 현금흐름 새 15칸마다 앞 · 이번 보고서가 고른 줄 이름의 뜻 낱말(`CF_Q_MEANING_WORDS`)이 달라 `_q` 를 비운 행 수. 산출 행에 줄 이름이 없어 남은 까닭으로 센다 - 두 누계가 다 있고 `n_cf_q_guard_nulled` 의 가드와 짧은 사업보고서에 걸리지 않았는데 `_q` 가 빈 행이다 |
 
 `EG8_fin_std` 의 `COVERAGE_METRICS` 에 새 34칸과 `borrowings_parts_sum` 을 더했다. 직전 판 기록에 없는 칸은 판정 축이 없어 e1.45.0 첫 판은 기록만 한다. 판 대 판 비교의 예상 변경 선언은 `docs/equity_diff/expect_e1_45_fin_std.json` 이다(새 칸은 직전 판에 없어 비교 밖).

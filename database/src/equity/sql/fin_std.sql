@@ -100,8 +100,8 @@ WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family, ban
         ('finance_costs', 'c_nm', 'nm', ['금융원가', '금융비용'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL, NULL, NULL),
         ('sga', 'a_concept', 'concept', ['TotalSellingGeneralAdministrativeExpenses'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', ['영업비용', 'II.영업비용', '기타비용', '경상연구개발비', '판매비', '관리비', '일반관리비', '판매원가', '판매및물류비', '일반영업비용', '기타판매비와관리비', '기타일반판매비와관리비', '기타손실'], NULL, NULL),
         ('sga', 'c_nm', 'nm', ['판매비와관리비', '판매관리비', '판매비와일반관리비', '판매비및관리비', '관리비및판매비'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL, NULL, NULL),
-        ('eps_diluted', 'a_concept', 'concept', ['DilutedEarningsLossPerShare'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL, NULL, '우선주|^[^계]*중단[^계]*$|^[^중]*계속영업[^중]*$|^[^희]*기본[^희]*$'),
-        ('eps_diluted', 'c_nm', 'nm', ['희석주당이익(손실)', '희석주당이익', '희석주당순이익'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL, NULL, NULL),
+        ('eps_diluted', 'a_concept', 'concept', ['DilutedEarningsLossPerShare'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL, NULL, '우선주|^[^계]*(중단|증단)[^계]*$|^[^중증]*계속[^중증]*$|^[^희]*기본[^희]*$'),
+        ('eps_diluted', 'c_nm', 'nm', ['희석주당이익(손실)', '희석주당이익', '희석주당순이익', '기본및의석주당손실'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL, NULL, NULL),
         ('total_asset', 'a_concept', 'concept', ['Assets'], ['BS'], 'pick', NULL, NULL, 'stock', NULL, NULL, NULL),
         ('total_asset', 'c_nm', 'nm', ['자산총계'], ['BS'], 'pick', NULL, NULL, 'stock', NULL, NULL, NULL),
         ('total_liab', 'a_concept', 'concept', ['Liabilities'], ['BS'], 'pick', NULL, NULL, 'stock', NULL, NULL, NULL),
@@ -365,7 +365,12 @@ hit AS (
            CASE WHEN a.kind = 'concept' OR f.account_nm = f.account_nm_norm
                 THEN 0 ELSE 1 END                                 AS nm_exact,
            f.thstrm_amount                                       AS val,
-           f.thstrm_add_amount                                   AS val_add
+           f.thstrm_add_amount                                   AS val_add,
+           -- 현금흐름 칸만 - 줄 이름에 든 뜻 낱말(`rules_s12.CF_Q_MEANING_WORDS`)을 이어 붙인 문자열. `cfq` 가 새 15칸에서 앞뒤
+           -- 보고서의 낱말을 견준다(N-116 5차). 다른 칸은 NULL 이다
+           CASE WHEN a.family = 'cf'
+                THEN array_to_string(list_filter(['단기', '장기', '사채', '투자부동산', '무형'],
+                                                 lambda w: contains(f.account_nm_norm, w)), ',') END AS nm_words
     FROM fin f
     JOIN _acct a
       ON list_position(a.sjs, f.sj_div) IS NOT NULL
@@ -448,7 +453,10 @@ val AS (
                      AND count(DISTINCT h.val) = 1
                      THEN CASE WHEN count(h.val_add) = count(*) AND min(h.val_add) = max(h.val_add)
                                THEN min(h.val_add) END
-           END                                                   AS v_ytd
+           END                                                   AS v_ytd,
+           -- 고른 줄들의 뜻 낱말(`hit.nm_words`). 줄마다 다르면 가장 작은 것과 큰 것을 함께 싣는다 - 리스트 집계는 빌드를 늦춘다
+           CASE WHEN min(h.nm_words) = max(h.nm_words) THEN min(h.nm_words)
+                ELSE min(h.nm_words) || '|' || max(h.nm_words) END AS nm_words
     FROM hit h
     JOIN best b
       ON b.corp_code = h.corp_code AND b.bsns_year = h.bsns_year
@@ -762,6 +770,13 @@ cfq AS (
                                   'st_borrow_proceeds_ytd', 'st_borrow_repaid_ytd', 'lt_borrow_proceeds_ytd', 'lt_borrow_repaid_ytd',
                                   'bonds_proceeds_ytd', 'bonds_repaid_ytd', 'lt_current_repaid_ytd')
                      AND abs(s.v) < abs(p.v) THEN NULL
+                -- 새 15칸은 앞 · 이번 보고서가 고른 줄 이름의 뜻 낱말 집합(`val.nm_words`)이 다르면 비운다(N-116 5차) - 3분기 '단기차입금의증가'
+                -- 다음 사업보고서 '차입금의증가' 처럼 다른 줄의 차는 4분기 값이 아니다. 부호 · 한 방향 가드 뒤에 둬 EG3 두 기록이 겹치지 않는다
+                WHEN s.metric IN ('cf_depreciation_ytd', 'cf_amortisation_ytd', 'cf_interest_expense_ytd', 'interest_paid_ytd',
+                                  'income_tax_paid_ytd', 'capex_intangible_ytd', 'ppe_disposal_ytd', 'lease_paid_ytd',
+                                  'st_borrow_proceeds_ytd', 'st_borrow_repaid_ytd', 'lt_borrow_proceeds_ytd', 'lt_borrow_repaid_ytd',
+                                  'bonds_proceeds_ytd', 'bonds_repaid_ytd', 'lt_current_repaid_ytd')
+                     AND s.nm_words <> p.nm_words THEN NULL
                 ELSE s.v - p.v END                               AS v
     FROM cfprev c
     JOIN val s
@@ -999,7 +1014,14 @@ borrow_line AS (
             AND NOT regexp_matches(f.account_nm_norm, '비금융|매입채무|미지급'))
                                                                  AS other_fin_nm,
            f.thstrm_amount                                       AS amt,
-           count(DISTINCT a.metric)                              AS n_metric
+           count(DISTINCT a.metric) FILTER (WHERE a.need_re IS NULL OR coalesce(list_contains(x.res, a.need_re), FALSE))
+                                                                 AS n_metric,
+           -- 구성 칸 ID 가 붙었는데 빚 낱말(`need_re`)이 없어 빠진 줄 가운데 '유동성' · '금융부채' 가 든 줄('유동성대체' ·
+           -- '유동성장기기타금융부채')은 빚일 수 있어 조용히 빠뜨리지 않는다(N-116 5차). 리스 · 충당 · 파생 · 우선주 · 보증금 줄은 빼고 본다
+           coalesce(bool_or(a.need_re IS NOT NULL AND NOT coalesce(list_contains(x.res, a.need_re), FALSE)), FALSE)
+               AND regexp_matches(f.account_nm_norm, '유동성|금융부채')
+               AND NOT regexp_matches(f.account_nm_norm, '리스|충당|파생|우선주|보증')
+                                                                 AS dropped_debt_nm
     FROM fin f
     LEFT JOIN nm_res x
       ON x.account_nm_norm = f.account_nm_norm
@@ -1008,7 +1030,6 @@ borrow_line AS (
      AND ((a.kind = 'concept' AND list_contains(a.tokens, f.concept))
        OR (a.kind = 'nm' AND list_contains(a.tokens, f.account_nm_norm)))
      AND list_contains(a.ban_nms, f.account_nm_norm) IS NOT TRUE
-     AND (a.need_re IS NULL OR coalesce(list_contains(x.res, a.need_re), FALSE))
     WHERE f.sj_div = 'BS' AND f.thstrm_amount IS NOT NULL
     GROUP BY f.corp_code, f.bsns_year, f.reprt_code, f.fs_div, f.rp, f.concept, f.account_nm, f.account_nm_norm,
              f.thstrm_amount
@@ -1022,7 +1043,7 @@ borrow_bs AS (
     -- 다른 줄을 고름) 그 줄이 합에서 조용히 빠진다.
     SELECT corp_code, bsns_year, reprt_code, fs_div, rp,
            coalesce(bool_or(amt <> 0 AND (n_metric > 0 OR borrow_nm)), FALSE)      AS has_borrow,
-           coalesce(bool_or(amt <> 0 AND n_metric = 0 AND borrow_nm), FALSE)       AS has_unmapped,
+           coalesce(bool_or(amt <> 0 AND n_metric = 0 AND (borrow_nm OR dropped_debt_nm)), FALSE) AS has_unmapped,
            list(amt) FILTER (WHERE n_metric >= 2 AND amt <> 0)   AS shared_amts,
            list(amt) FILTER (WHERE n_metric >= 1 AND amt <> 0)   AS matched_amts,
            coalesce(bool_or(amt <> 0 AND bundle_nm), FALSE)      AS has_bundle,

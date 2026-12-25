@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.37.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.46.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -382,6 +382,12 @@ RULES_VERSION = "e1.37.0"                # BuildRecord.rules_version 에 실린�
 #          (rcept_no, corp_code)마다 가장 이른 판본 하나로 접는다(N-75). 회사명이 바뀐 뒤 다시 받은 결정공시는 내용이 같고
 #          `corp_name_current` · `observed_date` 만 다른 행으로 쌓인다 — 옛 식은 격리 행이 판본 수만큼 불고 `n_src_rows` 가
 #          판본까지 셌다. 산출: 통과 사건의 값은 그대로이고 `n_src_rows` 와 격리 행 수만 준다(하류 `adj_factor` 는 통과 사건만 읽는다).
+# e1.46.0: `adj_factor` 가 배수를 못 정하던 주식 수 사건을 메운다(N-110, e1.38~e1.45 는 다른 가지가 쓴다). ⑥ 정지 뒤 기준가를
+#          안 고치고 주식 수만 정수배로 줄인 재개일(곧 상장폐지) 행 · 한 건 선언(008080)을 `krx_shares` ok 행으로 더하고,
+#          정지 중 참고가 행의 1원 자리표시 기준가를 기준가 후보에서 뺀다. ⑦ 새 열 `dps_share_factor` ·
+#          `dps_available_date` 는 주당 배당 뷰만 읽는 배수와 그 공개일이다 — 배수를 모르는 구조 사건 뒤는 다음
+#          사업보고서까지 주당 배당을 비운다. 입력 `corp_ticker` 와 `price_daily.par_value_krw` ·
+#          `security_span.last_date` · `end_reason` 을 더 읽는다.
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -407,6 +413,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.36.0": frozenset({"fin_std"}),
     # 사건 표 재수집 판본 접기 — `n_src_rows` 와 격리 행 수만 준다(N-75)
     "e1.37.0": frozenset({"corp_event"}),
+    # 정지 뒤 주식 수 행 · 자리표시 기준가 제외 · 주당 배당 축 두 열(N-110)
+    "e1.46.0": frozenset({"adj_factor"}),
 }
 
 

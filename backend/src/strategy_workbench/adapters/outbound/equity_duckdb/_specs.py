@@ -1332,16 +1332,17 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         # 주당 금액이다. 원장 dataset_profile 의 value_type='amount' 와 같다(#230).
         value_type=FieldValueType.AMOUNT,
         description=(
-            "그날 주식 수로 맞춘 보통주 주당 현금배당금입니다(분할 날 포함). 무배당 · 우선주만 "
-            "배당한 해는 0, 총액 · 성향 · 수익률만 있거나 음수 · 종가 초과면 빈 값입니다. "
-            "재투자엔 못 쓰고 우선주도 같습니다. " + _REPORT_LATEST
+            "그날 주식 수로 맞춘 보통주 주당 현금배당금(분할 날 포함, 우선주도 같음). 무배당 · "
+            "우선주만 배당한 해는 0, 총액 · 성향 · 수익률만 있거나 음수 · 종가 초과 · 분할 배수 "
+            "모름은 빈 값. 재투자 불가. " + _REPORT_LATEST
         ),
         disclosure_basis="DART 사업보고서 접수일(결산일 + 3~8개월)",
         evidence=(
             "v_dividend_dps.dps_krw ← v_dividend_annual.dps_krw(dividend_event.dps_krw 보통주 줄 → "
             "법인 줄 '-' → 못 읽는 이름 줄 → 총액 ÷ 보통주 유통주식수와 맞는 우선주 줄, "
-            "reprt_code='11011') ÷ 결산일 뒤 adj_factor 보통주 share_factor(factor_ok) 누적, "
-            "빈 값 사유는 dps_blank_reason"
+            "reprt_code='11011') ÷ 결산일 뒤 adj_factor 보통주 share_factor(factor_ok) · "
+            "dps_share_factor(N-110) 누적, 배수를 못 정한 분할 · 병합 뒤 다음 보고서 전은 빈 값"
+            "(share_ratio_unknown), 빈 값 사유는 dps_blank_reason"
         ),
     ),
     # 사업보고서 확정치(treasury_stock)와는 축도 시점도 다르다. 창·감쇠는 팩터층 몫이다.

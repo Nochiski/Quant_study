@@ -578,15 +578,27 @@ _NO_DIVIDEND_DPS_REASON = "" if _NO_DIVIDEND_DPS_IS_ZERO else "WHEN dps_pick IS 
 # 처럼 가격만 바뀐 사건은 factor_ok 가 아니거나 계수 1 이라 빠진다). 날짜는 적용일과 공개일 중 늦은 날
 # (주식 수가 실제로 바뀌고 알려진 날)이고 같은 날 여러 성분은 곱한다. 법인에 보통주 티커가 여럿이면 큰
 # 계수를 쓴다(11-27 사본에는 없다). `on_apply` 는 계수가 적용일까지 공개됐는지다(`v_dividend_dps` 줄 날짜).
+# N-110(e1.46.0): 원장이 보유 수량 축으로는 접지 못했어도 주당 배당 축 배수 `dps_share_factor` 를 정한
+# 행도 읽는다(날짜는 `dps_available_date`). 그 칸은 이 두 뷰만 읽는다(`sql/adj_factor.sql` 머리말 ⑦).
 _DPS_SHARE_EVENTS = """fx AS (
     SELECT corp_code, eff_date, max(sf) AS sf, bool_and(on_apply) AS on_apply
-    FROM (SELECT t.corp_code, f.ticker, greatest(f.apply_date, f.available_date) AS eff_date,
-                 product(f.share_factor) AS sf, bool_and(f.available_date <= f.apply_date) AS on_apply
+    FROM (SELECT t.corp_code, f.ticker,
+                 greatest(f.apply_date, coalesce(f.dps_available_date, f.available_date)) AS eff_date,
+                 product(coalesce(f.dps_share_factor, f.share_factor)) AS sf,
+                 bool_and(coalesce(f.dps_available_date, f.available_date) <= f.apply_date) AS on_apply
           FROM {adj_factor} f JOIN {corp_ticker} t ON t.ticker = f.ticker AND t.is_common
-          WHERE f.factor_ok
+          WHERE f.factor_ok OR f.dps_share_factor IS NOT NULL
           GROUP BY t.corp_code, f.ticker, eff_date)
     WHERE sf <> 1
     GROUP BY corp_code, eff_date
+)"""
+# 분할 · 병합이 있었는데 원장이 주당 배당 배수를 정하지 못한 사건(N-110 — `dps_available_date` 만 있고
+# `dps_share_factor` 가 빈 행). 날짜는 적용일이다(그날 액면가나 주식 수가 바뀐 것을 KRX 행으로 안다).
+_DPS_UNKNOWN_EVENTS = """fu AS (
+    SELECT t.corp_code, greatest(f.apply_date, f.dps_available_date) AS eff_date
+    FROM {adj_factor} f JOIN {corp_ticker} t ON t.ticker = f.ticker AND t.is_common
+    WHERE NOT f.factor_ok AND f.dps_share_factor IS NULL AND f.dps_available_date IS NOT NULL
+    GROUP BY 1, 2
 )"""
 _DIVIDEND_ANNUAL = f"""
 WITH d AS (
@@ -682,6 +694,8 @@ WHERE available_date <= as_of
 # 새 기준이다. 계수가 적용일 뒤에 공개된 사건은 공개일 그대로다. 줄 날짜가 보고서 공개일보다 이르면(휴장일
 # 접수) 공개일로 올리고, 한 날짜에 줄이 둘이면 나중 사건까지 나눈 새 기준 한 줄만 남긴다. 랙을 1세션이
 # 아닌 값으로 바꿔 읽으면 분할 날이 그만큼 어긋난다.
+# N-110: 배수를 못 정한 분할 · 병합(`_DPS_UNKNOWN_EVENTS`) 뒤로는 다음 보고서가 보일 때까지 빈 값이다
+# (`share_ratio_unknown`) — 옛 주식 기준 값을 그대로 두면 몇 배로 어긋난다. 0 은 나눠도 0 이라 그대로다.
 _DIVIDEND_DPS = f"""
 WITH r AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
@@ -689,11 +703,15 @@ WITH r AS (
     FROM v_dividend_annual(as_of)
 ),
 {_DPS_SHARE_EVENTS},
+{_DPS_UNKNOWN_EVENTS},
 ev AS (
-    SELECT fx.corp_code, fx.eff_date, fx.sf,
-           CASE WHEN fx.on_apply THEN coalesce(c.date, fx.eff_date) ELSE fx.eff_date END AS row_date
-    FROM fx ASOF LEFT JOIN {{trading_calendar}} c ON fx.eff_date > c.date
-    WHERE fx.eff_date <= as_of
+    SELECT x.corp_code, x.eff_date, x.sf,
+           CASE WHEN x.on_apply THEN coalesce(c.date, x.eff_date) ELSE x.eff_date END AS row_date
+    FROM (SELECT corp_code, eff_date, sf, on_apply FROM fx
+          UNION ALL
+          SELECT corp_code, eff_date, NULL::DOUBLE, TRUE FROM fu) x
+    ASOF LEFT JOIN {{trading_calendar}} c ON x.eff_date > c.date
+    WHERE x.eff_date <= as_of
 ),
 u AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
@@ -701,12 +719,14 @@ u AS (
     FROM r
     UNION ALL
     SELECT r.corp_code, r.bsns_year, r.rcept_no, r.stlm_dt, greatest(ev.row_date, r.available_date),
-           r.dps_krw / product(ev.sf) OVER (PARTITION BY r.corp_code, r.available_date
-                                            ORDER BY ev.eff_date),
-           r.dps_blank_reason, ev.eff_date
+           CASE WHEN NOT bool_or(ev.sf IS NULL) OVER w THEN r.dps_krw / product(ev.sf) OVER w END,
+           CASE WHEN bool_or(ev.sf IS NULL) OVER w THEN 'share_ratio_unknown'
+                ELSE r.dps_blank_reason END,
+           ev.eff_date
     FROM r JOIN ev ON ev.corp_code = r.corp_code AND ev.eff_date > r.available_date
                   AND (r.next_date IS NULL OR ev.row_date < r.next_date)
     WHERE r.dps_krw > 0
+    WINDOW w AS (PARTITION BY r.corp_code, r.available_date ORDER BY ev.eff_date)
 )
 SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason
 FROM u
@@ -1147,7 +1167,8 @@ HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx
     # 가림은 값을 바꾸지 않고 결측만 만들어 그날 모르는 정보를 새지 않는다. 공개 전 계수를 접는 것은
     # 아니다(fold 규칙은 S23 그대로). as_of 는 행 절단으로만 작용한다. 사건 술어의 PIT 예외가 닿는
     # 셀은 적용일 as_of 에 랙 0 으로 그 행을 읽는 셀뿐이다(기본 12-1 모멘텀은 랙 21 이라 무관).
-    # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다.
+    # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다 — 폐지를 안 날에
+    # 공개되는 ⑥ 행(`krx_shares`, N-110)도 같다(적용일 원주가는 사건 뒤 척도인데 누적 계수는 아직 앞이다).
     # 같은 날 여러 사건이 있어도 미해결 사건 하나면 가리며, 가격 행을 중복시키지 않는다.
     "v_adj_close": """
 SELECT a.ticker, a.date,
@@ -1160,7 +1181,8 @@ LEFT JOIN (
     FROM {adj_factor}
     WHERE apply_date <= as_of
     GROUP BY ticker, apply_date
-    HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx_base_price')
+    HAVING bool_or((factor_ok AND available_date > apply_date
+                    AND apply_basis IN ('krx_base_price', 'krx_shares'))
                    OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent'
                        AND price_resolution = 'unresolved'))
 ) g ON g.ticker = a.ticker AND g.apply_date = a.date

@@ -47,7 +47,8 @@ def _connect(own: list[_Own], div: list[_Div] | None = None) -> duckdb.DuckDBPyC
                 "available_date DATE, issued_shr DECIMAL(17,0), treasury_shr DECIMAL(15,0), "
                 "distributed_shr DECIMAL(17,0))")
     con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, "
-                "available_date DATE, share_factor DOUBLE, factor_ok BOOLEAN)")
+                "available_date DATE, share_factor DOUBLE, factor_ok BOOLEAN, "
+                "dps_share_factor DOUBLE, dps_available_date DATE)")
     tables = ("ownership_snapshot", "dividend_event", "shares_outstanding", "corp_ticker",
               "price_daily", "adj_factor")
     names = ("v_holder_annual", "v_dividend_annual")

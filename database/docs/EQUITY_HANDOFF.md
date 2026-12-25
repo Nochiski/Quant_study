@@ -329,6 +329,16 @@ scp database/src/equity/baseline_locked.json kael-server:~/quant-ledger/data/equ
 | `ownership_snapshot.pct_min` / `pct_max` | 0 / 100 | 지분율 범위(EG7-P07) | `ownership_snapshot` |
 | `dividend_event.cash_total_unit_krw` | 1,000,000 | 현금배당 총액 단위(백만원) | `dividend_event` |
 
+**차입금 합계 문턱 민감도**(N-116, 독립 검토가 e1.45.0 3차 판에서 문턱을 반으로 · 두 배로 바꿔 지은 판을 키 7개로 짝지었다. 바뀐 칸은 `borrowings_parts_basis` · `borrowings_parts_sum` 둘뿐이다). 문턱을 바꿀 때 이 크기를 보고 사람이 승인한다(GATES §7-3).
+
+| 문턱(값) | 반으로 | 두 배로 |
+|---|---|---|
+| `borrow_interest_liab_ratio_min`(0.01) | `none_in_bs` → `unmapped` 344행 · 149사 | `unmapped` → `none_in_bs` 255행 · 118사 |
+| `borrow_lease_interest_ratio_max`(0.1) | 40행 · 24사 | 25행 · 16사 |
+| `borrow_zero_residual_ratio_max`(0.1) | 6행 · 4사 | 4행 · 4사 |
+
+첫 문턱 하나로 `none_in_bs` 의 2.7~3.6% 가 오간다. 반으로 내리면 넘어가는 344행의 부채총계 합은 452조이고 이자 / 부채총계 중앙값은 0.7% 다.
+
 ### 5-2. 게이트만 보는 상수 (바꾸면 `gate <table>` 재판정으로 충분)
 
 | 상수 | 값 | 뜻 · 소비 게이트 |

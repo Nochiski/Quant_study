@@ -150,3 +150,22 @@ def test_가격_전용_보정_SQL의_결과가_소비_뷰까지_유지된다() -
                            "ORDER BY date").fetchall() == [(100.0, False), (100.0, False)]
         assert con.execute("SELECT factor_ok FROM v_unfolded_event(DATE '2024-01-03')"
                            ).fetchall() == [(False,)]
+
+
+def test_정지_뒤_주식_수_행은_적용일부터_공개일_전날까지_가린다() -> None:
+    """N-110 ⑥ - `krx_shares` 행의 공개일은 폐지를 안 날(적용일보다 여러 세션 뒤)이고, 표는 공개일부터
+    배수를 접는다. 그 사이 행은 배수만큼 튄 원주가 척도라 공개일 전날까지 모두 결측이다. 같은 종목의 늦은
+    기준가 계수(적용일 하루만 가림)가 그 구간에 겹쳐도 가격 행은 늘지 않는다. 옛 뷰는 적용일 하루만 가렸다."""
+    with _connect() as con:
+        con.executemany("INSERT INTO price_adj_daily VALUES ('HALT', ?, ?, ?)",
+                        [(d, 100.0 + i, d) for i, d in enumerate(_DAYS)])
+        con.executemany("INSERT INTO adj_factor VALUES ('HALT', ?, ?, true, 'mktcap_neutral', ?, "
+                        "'factor')", [(_DAYS[3], _DAYS[9], "krx_shares"),
+                                      (_DAYS[5], _DAYS[6], "krx_base_price")])
+        for as_of, masked in ((_LAST, _DAYS[3:9]), (_DAYS[5], _DAYS[3:6]), (_DAYS[2], [])):
+            rows = con.execute("SELECT date, adj_close, adj_gap FROM v_adj_close(?) "
+                               "WHERE ticker = 'HALT' ORDER BY date", [as_of]).fetchall()
+            assert [r[0] for r in rows] == [d for d in _DAYS if d <= as_of]   # 행이 늘지 않는다
+            assert [r[0] for r in rows if r[2]] == list(masked)
+            assert all((adj is None) == gap for _, adj, gap in rows)
+        assert _gaps(con)["LATE"] == [_DAYS[3]]          # 다른 종목의 하루 가림은 그대로

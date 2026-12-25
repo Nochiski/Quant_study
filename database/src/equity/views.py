@@ -696,6 +696,8 @@ WHERE available_date <= as_of
 # 아닌 값으로 바꿔 읽으면 분할 날이 그만큼 어긋난다.
 # N-110: 배수를 못 정한 분할 · 병합(`_DPS_UNKNOWN_EVENTS`) 뒤로는 다음 보고서가 보일 때까지 빈 값이다
 # (`share_ratio_unknown`) - 옛 주식 기준 값을 그대로 두면 몇 배로 어긋난다. 0 은 나눠도 0 이라 그대로다.
+# 배수를 적용일 뒤에 알았으면(`pend`, `dps_available_date > apply_date`) 적용일부터 알게 된 날 전까지도 같은
+# 빈 값이다 - 가격은 적용일부터 새 주식 기준이다(#783 검토 경 1, 004090).
 _DIVIDEND_DPS = f"""
 WITH r AS (
     SELECT corp_code, bsns_year, rcept_no, stlm_dt, available_date, dps_krw, dps_blank_reason,
@@ -704,12 +706,22 @@ WITH r AS (
 ),
 {_DPS_SHARE_EVENTS},
 {_DPS_UNKNOWN_EVENTS},
+pend AS (
+    SELECT t.corp_code, f.apply_date, max(f.dps_available_date) AS known_date
+    FROM {{adj_factor}} f JOIN {{corp_ticker}} t ON t.ticker = f.ticker AND t.is_common
+    WHERE NOT f.factor_ok AND f.dps_share_factor IS NOT NULL AND f.dps_available_date > f.apply_date
+    GROUP BY 1, 2
+),
 ev AS (
     SELECT x.corp_code, x.eff_date, x.sf,
-           CASE WHEN x.on_apply THEN coalesce(c.date, x.eff_date) ELSE x.eff_date END AS row_date
+           CASE WHEN x.on_apply THEN coalesce(c.date, x.eff_date) ELSE x.eff_date END AS row_date,
+           EXISTS (SELECT 1 FROM pend p WHERE p.corp_code = x.corp_code
+                   AND p.apply_date <= x.eff_date AND x.eff_date < p.known_date)        AS pending
     FROM (SELECT corp_code, eff_date, sf, on_apply FROM fx
           UNION ALL
-          SELECT corp_code, eff_date, NULL::DOUBLE, TRUE FROM fu) x
+          SELECT corp_code, eff_date, NULL::DOUBLE, TRUE FROM fu
+          UNION ALL
+          SELECT corp_code, apply_date, 1.0, TRUE FROM pend) x
     ASOF LEFT JOIN {{trading_calendar}} c ON x.eff_date > c.date
     WHERE x.eff_date <= as_of
 ),
@@ -719,8 +731,9 @@ u AS (
     FROM r
     UNION ALL
     SELECT r.corp_code, r.bsns_year, r.rcept_no, r.stlm_dt, greatest(ev.row_date, r.available_date),
-           CASE WHEN NOT bool_or(ev.sf IS NULL) OVER w THEN r.dps_krw / product(ev.sf) OVER w END,
-           CASE WHEN bool_or(ev.sf IS NULL) OVER w THEN 'share_ratio_unknown'
+           CASE WHEN NOT bool_or(ev.sf IS NULL) OVER w AND NOT ev.pending
+                THEN r.dps_krw / product(ev.sf) OVER w END,
+           CASE WHEN bool_or(ev.sf IS NULL) OVER w OR ev.pending THEN 'share_ratio_unknown'
                 ELSE r.dps_blank_reason END,
            ev.eff_date
     FROM r JOIN ev ON ev.corp_code = r.corp_code AND ev.eff_date > r.available_date
@@ -1160,15 +1173,17 @@ HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx
                OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent'))
 """,
     # 수정주가의 조정 공백(#220). S23 표 `price_adj_daily` 의 adj_close 를 그대로 내되, 원장이
-    # 가격 축 사건을 접지 못한 **적용일 행**만 결측으로 낸다 — 그 행의 원주가는
+    # 가격 축 사건을 접지 못한 **적용일 행**만(⑥ 은 공개일 전날까지) 결측으로 낸다 — 그 행의 원주가는
     # 이미 사건 뒤 척도인데 누적 계수는 사건 전이라 값이 틀린다. 표는 parquet 소비자와 조정 규칙의
     # 저장본이라 그대로 두고, 가림은 이 뷰(작은 사건 집합과의 조인)가 한다. 창 연산은 창 안에
     # 결측이 하나라도 있으면 결측이라, 가린 행을 품는 창이 모두 결측이 된다(틀린 값 대신 결측).
     # 가림은 값을 바꾸지 않고 결측만 만들어 그날 모르는 정보를 새지 않는다. 공개 전 계수를 접는 것은
     # 아니다(fold 규칙은 S23 그대로). as_of 는 행 절단으로만 작용한다. 사건 술어의 PIT 예외가 닿는
     # 셀은 적용일 as_of 에 랙 0 으로 그 행을 읽는 셀뿐이다(기본 12-1 모멘텀은 랙 21 이라 무관).
-    # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다 - 폐지를 안 날에
-    # 공개되는 ⑥ 행(`krx_shares`, N-110)도 같다(적용일 원주가는 사건 뒤 척도인데 누적 계수는 아직 앞이다).
+    # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다.
+    # 폐지를 안 날에 공개되는 ⑥ 행(`krx_shares`, N-110)은 적용일부터 공개일 전날까지 모두 가린다 - 표는
+    # 공개일부터 배수를 접어(fold_date) 그 사이 행은 배수만큼 튄 원주가 척도로 남는다(#783 검토 중 1).
+    # 값은 그대로라 새는 정보는 없지만, 어느 행을 가릴지는 폐지(공개일)를 알아야 정해진다.
     # 같은 날 여러 사건이 있어도 미해결 사건 하나면 가리며, 가격 행을 중복시키지 않는다.
     "v_adj_close": """
 SELECT a.ticker, a.date,
@@ -1177,15 +1192,21 @@ SELECT a.ticker, a.date,
        a.available_date
 FROM {price_adj_daily} a
 LEFT JOIN (
-    SELECT ticker, apply_date
-    FROM {adj_factor}
-    WHERE apply_date <= as_of
-    GROUP BY ticker, apply_date
-    HAVING bool_or((factor_ok AND available_date > apply_date
-                    AND apply_basis IN ('krx_base_price', 'krx_shares'))
-                   OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent'
-                       AND price_resolution = 'unresolved'))
-) g ON g.ticker = a.ticker AND g.apply_date = a.date
+    SELECT DISTINCT p.ticker, p.date
+    FROM {price_adj_daily} p
+    JOIN (SELECT ticker, apply_date,
+                 max(available_date) FILTER (WHERE factor_ok AND apply_basis = 'krx_shares') AS gap_end
+          FROM {adj_factor}
+          WHERE apply_date <= as_of
+          GROUP BY ticker, apply_date
+          HAVING bool_or((factor_ok AND available_date > apply_date
+                          AND apply_basis IN ('krx_base_price', 'krx_shares'))
+                         OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent'
+                             AND price_resolution = 'unresolved'))
+    ) e ON e.ticker = p.ticker AND p.date >= e.apply_date
+       AND (p.date = e.apply_date OR p.date < e.gap_end)
+    WHERE p.date <= as_of
+) g ON g.ticker = a.ticker AND g.date = a.date
 WHERE a.date <= as_of
 """,
     "v_holder_annual": _HOLDER_ANNUAL,

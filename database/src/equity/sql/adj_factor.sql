@@ -167,8 +167,9 @@
 --   행: event_id `<ticker>:krx_shares:<date>` · event_type unknown_krx · factor_ok · share_factor = 주식 수 비 ·
 --   price_factor = 그 역수. 그날 기준가 후보(bp)가 있으면 내지 않는다(기준가 원천이 소유자).
 --   available_date = 구간 마지막 날의 다음 세션 - 폐지(end_reason='delisted')는 security_span 이 마지막 가격
---   행 뒤 빌드에서야 아는 사실이라, 그 전 판은 이 행을 낼 수 없다(재생 시 look-ahead 없음). 조정가는 앞쪽
---   누적(price_adj_daily)이라 그날 전 행을 바꾸지 않고, v_adj_close 도 같은 날부터 가린다.
+--   행 뒤 빌드에서야 아는 사실이라, 그 전 판은 이 행을 낼 수 없다. 조정가(price_adj_daily, 전방 조정)는
+--   공개일부터 접으니 구간 안 어느 행 값도 바뀌지 않는다. 그래서 적용일부터 공개일 전날까지의 행은 배수만큼
+--   튄 원주가 척도로 남고, v_adj_close 가 그 행을 모두 가린다(가릴 행을 정하는 데는 폐지를 알아야 한다).
 --   정지 중 참고가 행의 기준가 1원은 자리표시라 기준가 후보(bp)에서 뺀다(2013-08 의 008080 한 종목 14행).
 -- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (e1.46.0, N-110) ─────────────────────
 --   보유 수량 축이 배수를 못 정한(factor_ok 아님) 사건 가운데 주당 배당을 몇 배로 나눌지는 따로 정한다.

@@ -703,7 +703,29 @@ def test_원장이_접지_못한_분할도_주당_배당_배수가_있으면_나
                  ("H", split, date(2023, 6, 2), 1.0, False, 5.0, date(2023, 6, 7))],
     )
     assert _dps_daily(con, "A") == [(_DAY, 1_000.0), (date(2023, 5, 31), 200.0)]
-    assert _dps_daily(con, "H") == [(_DAY, 1_000.0), (date(2023, 6, 7), 200.0)]
+    assert _dps_daily(con, "H") == [(_DAY, 1_000.0), (date(2023, 5, 31), None),
+                                    (date(2023, 6, 7), 200.0)]
+
+
+def test_주당_배당_배수를_적용일_뒤에_알았으면_그_사이는_빈다() -> None:
+    """N-110 경 1(004090 형) - 분할 배수를 적용일(06-01)이 아니라 뒤 주식 수 변화(06-07)로 알았다. 가격은
+    적용일부터 새 주식 기준이라, 그 사이 옛 주식 기준 값을 내면 배당수익률이 배수만큼 커진다. 적용일부터
+    알게 된 날 전날까지는 share_ratio_unknown 빈 값이고, 알게 된 날부터 나눈 값이다. 0 은 그대로(G).
+    옛 뷰는 06-07 전까지 1,600 을 그대로 냈다."""
+    split, known = date(2023, 6, 1), date(2023, 6, 7)
+    con = _connect(
+        dividend=[("A", "2022", _DAY, "보통주", 1_600, None),
+                  ("G", "2022", _DAY, "보통주", 0, None)],
+        factors=[("A", split, date(2023, 6, 2), 1.0, False, 20.0, known),
+                 ("G", split, date(2023, 6, 2), 1.0, False, 20.0, known)],
+    )
+    assert _dps_daily(con, "A") == [(_DAY, 1_600.0), (date(2023, 5, 31), None), (known, 80.0)]
+    assert _dps_daily(con, "A", as_of=date(2023, 6, 5)) == [(_DAY, 1_600.0),
+                                                            (date(2023, 5, 31), None)]
+    reason = con.execute("SELECT dps_blank_reason FROM v_dividend_dps(?) WHERE corp_code = 'A' "
+                         "AND available_date = DATE '2023-05-31'", [_LAST]).fetchone()
+    assert reason == ("share_ratio_unknown",)
+    assert _dps_daily(con, "G") == [(_DAY, 0.0)]
 
 
 def test_배수를_못_정한_분할_뒤는_다음_보고서까지_주당_배당이_빈다() -> None:

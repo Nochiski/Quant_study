@@ -3062,6 +3062,7 @@ _NI_ASSETS = ("BS", "ifrs-full_Assets", "자산총계", 1000.0, True)
     ([("IS", "ifrs-full_ProfitLossFromContinuingOperations", "당기순손익", 70.0, True)], 70),
     # 이름이 '순손실' 로 끝나는 줄의 양수는 손실을 크기로 적은 것이다(법인 00753643 2015 모양) - 뒤집지 않고 비운다
     ([("IS", _NONSTD, "당기순손실", 70.0, False)], None),
+    ([("IS", _NONSTD, "분기연결순손실.", 70.0, False)], None),       # 끝 점 꼴도 같다(리뷰)
     # 지배 몫 · 계속영업 · 포괄손익 이름은 순이익이 아니다
     ([("IS", _NONSTD, "지배기업소유주지분당기순이익", 70.0, False)], None),
     ([("IS", _NONSTD, "계속영업당기순이익", 70.0, False)], None),
@@ -3070,7 +3071,7 @@ _NI_ASSETS = ("BS", "ifrs-full_Assets", "자산총계", 1000.0, True)
     ([("IS", _NONSTD, "당기순이익(손실)", 70.0, False), ("IS", _NONSTD, "연결당기순이익", 60.0, False)], None),
     # 표준 태그 줄이 있으면 이름 줄은 보지 않는다
     ([("IS", "ifrs-full_ProfitLoss", "당기순이익", 80.0, True), ("IS", _NONSTD, "연결당기순손익", 70.0, False)], 80),
-], ids=["연결_손실꼴", "번호", "연결이_가운데", "계속영업_태그", "양수_순손실", "지배_몫", "계속영업_이름", "포괄손익",
+], ids=["연결_손실꼴", "번호", "연결이_가운데", "계속영업_태그", "양수_순손실", "양수_순손실_끝점", "지배_몫", "계속영업_이름", "포괄손익",
         "값이_갈림", "태그_우선"])
 def test_순이익은_표준_태그가_없으면_펼친_이름_목록에서_한_값일_때만_받는다(
         make_stage_tree, tmp_path: Path, lines: list[_TagLine], expect: int | None) -> None:

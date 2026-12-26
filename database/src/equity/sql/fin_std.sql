@@ -396,9 +396,9 @@ hit AS (
       -- 이름이 '결손금' 뿐인 이익잉여금 줄의 양수는 부호를 잘못 적었는지 이름이 틀렸는지 가를 수 없어 받지 않는다(N-116)
       AND NOT (a.metric = 'retained_earnings' AND f.account_nm_norm LIKE '%결손%'
                AND f.account_nm_norm NOT LIKE '%잉여금%' AND f.thstrm_amount > 0)
-      -- 이름 폴백 순이익 줄 가운데 이름이 '순손실' 로 끝나는 줄의 양수는 손실을 크기로 적은 것이라 받지 않는다(N-124,
-      -- 00753643 2015 '당기순손실' 56억 - 자본변동표는 -56억)
-      AND NOT (a.metric = 'net_income' AND a.kind = 'nm' AND f.account_nm_norm LIKE '%순손실'
+      -- 이름 폴백 순이익 줄 가운데 이름이 '순손실' 로 끝나는 줄(끝 점 꼴 포함)의 양수는 손실을 크기로 적은 것이라
+      -- 받지 않는다(N-124, 00753643 2015 '당기순손실' 56억 - 자본변동표는 -56억)
+      AND NOT (a.metric = 'net_income' AND a.kind = 'nm' AND regexp_matches(f.account_nm_norm, '순손실[.]?$')
                AND f.thstrm_amount > 0)
       AND (a.require_tag IS NULL
            OR (a.require_tag = 'InvestmentIncome' AND r.has_investment_income)

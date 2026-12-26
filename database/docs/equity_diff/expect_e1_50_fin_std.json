@@ -6,6 +6,7 @@
  "expect": [
   {"column": "net_income", "kind": "null_to_value", "note": "이름 목록에 든 순이익 줄이 한 값으로 모인 보고서"},
   {"column": "net_income_q4_derived", "kind": "null_to_value", "where": "report_code = '11011'", "note": "연간 또는 분기 순이익이 차서 4분기가 선다"},
-  {"column": "net_income_owners", "kind": "value_to_null", "where": "before_net_income IS NULL AND before_net_income_owners <> 0 AND sign(before_net_income_owners) = -sign(net_income) AND sign(before_net_income_owners) = -sign(eps_basic)", "note": "순이익 · 기본EPS 와 부호가 반대인 지배순이익(N-85 가드) - 순이익이 비어 있던 동안은 가드가 걸리지 않았다"}
+  {"column": "net_income_owners", "kind": "value_to_null", "where": "before_net_income IS NULL AND before_net_income_owners <> 0 AND sign(before_net_income_owners) = -sign(net_income) AND sign(before_net_income_owners) = -sign(eps_basic)", "note": "순이익 · 기본EPS 와 부호가 반대인 지배순이익(N-85 가드) - 순이익이 비어 있던 동안은 가드가 걸리지 않았다"},
+  {"column": "net_income_owners_q4_derived", "kind": "value_to_null", "where": "report_code = '11011' AND ((net_income_owners IS NULL AND before_net_income_owners IS NOT NULL) OR net_income_q4_derived IS DISTINCT FROM before_net_income_q4_derived)", "note": "위 항목으로 연간 지배순이익이 비거나, 3분기 순이익이 새로 차 누계 축 N-85 가드가 걸린 사업보고서 행의 4분기 파생(사본 0행)"}
  ]
 }

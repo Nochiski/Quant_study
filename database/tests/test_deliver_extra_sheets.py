@@ -128,7 +128,8 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
                              "bank_krw": 0.0, "samo_fund_krw": 0.0, "natn_krw": 0.0,
                              "foreign_wght_pct": 10.0 + i / 100})
             short.append({"date": dd, "ticker": t, "short_value_kiwoom_krw": 1e8,
-                          "lending_balance_kiwoom_krw": 1e10 + i * 1e6})
+                          "lending_balance_kiwoom_krw": 1e10 + i * 1e6,   # 쓰지 않는 키움 금액
+                          "lending_balance_kiwoom_shr": 1e7})
             if i < len(days) - 2:            # 신용은 원천이 2거래일 늦다
                 credit.append({"date": dd, "ticker": t, "whol_loan_rmnd_amt": 1e5,
                                "whol_loan_rmnd_rate_pct": 1.0 + i / 1000})
@@ -147,7 +148,8 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
              "ind_invsr_krw", "etc_corp_krw", "insrnc_krw", "invtrt_krw", "etc_fnnc_krw",
              "bank_krw", "samo_fund_krw", "natn_krw", "foreign_wght_pct"), F)}))
     write_table(root, "short_daily", cols_of(short, {
-        "date": DT, "ticker": S, "short_value_kiwoom_krw": F, "lending_balance_kiwoom_krw": F}))
+        "date": DT, "ticker": S, "short_value_kiwoom_krw": F, "lending_balance_kiwoom_krw": F,
+        "lending_balance_kiwoom_shr": F}))
     write_table(root, "credit_daily", cols_of(credit, {
         "date": DT, "ticker": S, "whol_loan_rmnd_amt": F, "whol_loan_rmnd_rate_pct": F}))
     write_table(root, "adj_factor", cols_of([{
@@ -472,7 +474,7 @@ def test_market_sheet_layout(src: Sources, con) -> None:
     wb, refs = book_with_refs()
     defs = sheet_market.write(wb, sheet_market.load(con, src, D), refs, D)
     ws = wb["Market"]
-    assert ws["A3"].value.endswith("(보통주) 2025~")              # 지수 자료 첫해
+    assert ws["A3"].value.endswith("(보통주) 2025~ · 투자자별 매매는 KRX 거래만(넥스트레이드 빠짐)")
     assert ws["A4"].value == "기준일: 2026-09-25"
     assert ws["A5"].value.endswith("YTD = 2025-12-31 대비")
     r = row_of(ws, "외국인")
@@ -521,9 +523,10 @@ def sheet_digest(ws) -> tuple[int, str]:
 # DAYS[-2]))으로 Market · Short 시트를 만들어 `sheet_digest` 로 잰 값. 정상 운영 날짜 정렬에서는 칸이 하나도
 # 바뀌지 않아야 한다. 의도한 표시 변경(문구 · 서식 · 열)을 넣으면 그 커밋에서 다시 잰다 — 이 테스트의 본문
 # 그대로 시트를 만들고 `print(sheet_digest(wb["Market"]), sheet_digest(wb["Short"]))` 값을 옮기고, 바뀐
-# 칸이 의도한 것뿐인지 옛 · 새 시트 칸 비교로 먼저 확인한다. Market 은 N-107(52주 메모 한 칸)에서 다시 쟀다
-ALIGNED_MARKET = (1772, "5ee9f5f2356f92ee9d0bbe12e5e17c089c7c7337e3a178fe938cb25929436bf9")
-ALIGNED_SHORT = (1841, "281a885c9dcb2a92fb00ebbd7ea5d99461a79db0b801e9ac4847621a7b041a7f")
+# 칸이 의도한 것뿐인지 옛 · 새 시트 칸 비교로 먼저 확인한다. Market 은 N-107(52주 메모 한 칸), 둘 다
+# N-120(자료 설명 줄 · 대차잔고 금액 = 주식 수 × KRX 종가)에서 다시 쟀다
+ALIGNED_MARKET = (1772, "14ae20689e92725eff2a6f4d48a678fcde3dc2a85f88b464bbe495a07bf1b55d")
+ALIGNED_SHORT = (1841, "0335bac9c69fa136768a63fd3505929ebd4a9889190e1e95511421624c2f3349")
 
 
 def test_market_and_short_cells_unchanged_when_all_sources_end_on_the_same_day(
@@ -615,6 +618,24 @@ def test_short_credit_lag_and_weeks(src: Sources, con) -> None:
     assert ws["A8"].value == "09-25 (신용 09-22)"                   # 이번 주 끝 · 신용 날짜
     assert ws["E8"].value == pytest.approx(10.0)                   # 공매도 ÷ 거래대금 = 1e8 ÷ 1e9
     assert len(ws._charts) == 4
+
+
+def test_short_lending_amount_is_shares_times_krx_close(src: Sources, con) -> None:
+    """대차잔고 금액 = 키움 잔고 주식 수 × 그날 KRX 종가(N-120) - 키움 금액 칸은 쓰지 않는다."""
+    s = sheet_short.load(con, src, D, UNI)
+    i = DAYS.index(D)
+    assert s.mkt_short[-1].lb == pytest.approx(sum(1e7 * close_of(t, i) for t in MARKET))
+    assert s.tk_short[tick(1)][D].lb == pytest.approx(1e7 * close_of(tick(1), i))
+    wb, refs = book_with_refs()
+    sheet_short.write(wb, s, UNI, refs, D)
+    assert "KRX 거래만" in wb["Short"]["A3"].value
+
+
+def test_flow_and_short_say_krx_trades_only(src: Sources, con) -> None:
+    """투자자별 매매 · 공매도는 KRX 거래만이다(넥스트레이드 빠짐) - 자료 설명 줄에 적는다."""
+    wb, refs = book_with_refs()
+    sheet_flow.write(wb, sheet_flow.load(con, src, D, UNI), UNI, refs, D)
+    assert "투자자별 매매(KRX 거래만, 넥스트레이드 빠짐)" in wb["Flow"]["A3"].value
 
 
 # ── Analyst ──────────────────────────────────────────────────────────────────

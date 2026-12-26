@@ -221,7 +221,8 @@ def write(wb: Workbook, m: MarketData, refs: XRefs, d: date,
                  else f" · 수급 {md(fday)}{m.flow.note()}")
     xs.texts({"A1": "정렬: 블록마다(대표 지수 고정 · 업종 1M 높은 순 · 날짜 최근 순)",
               "A2": "Market: 지수 · 시장 수급 · 시장 폭",
-              "A3": f"자료: KRX 지수 · 종목 일별 · 키움 투자자별 매매(보통주) {m.first_year}~",
+              "A3": (f"자료: KRX 지수 · 종목 일별 · 키움 투자자별 매매(보통주) {m.first_year}~ · "
+                     "투자자별 매매는 KRX 거래만(넥스트레이드 빠짐)"),
               "A4": base_text(day, d) + flow_note, "F4": "출처: quant-ledger 원장 · 시험 양식",
               "A5": "수익률: 지수 종가, 1D · 1W · 1M · 3M = 1 · 5 · 20 · 60거래일 전, "
                     f"YTD = {cal.ytd0.isoformat()} 대비"})

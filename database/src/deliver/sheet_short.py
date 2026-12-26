@@ -1,8 +1,10 @@
 """Short 시트 — 공매도 · 대차 · 신용(DECISIONS §7 #11, 확정 샘플 30).
 
-원천: equity `short_daily`(키움 공매도 · 대차잔고) · `price_daily`(거래대금 · 시총) · `credit_daily`
+원천: equity `short_daily`(키움 공매도 · 대차잔고 주식 수) · `price_daily`(거래대금 · 시총 · 종가) · `credit_daily`
 (KIS 신용잔고 — 원천이 2거래일쯤 늦다). 기준일 = 키움 공매도 · 대차의 최신 완전한 날과 KRX 거래대금
 최신일 중 이른 날. 일부만 수집된 날(공매도 · 신용)은 빼고 그렇다고 적는다.
+대차잔고 금액 = 잔고 주식 수 × 그날 KRX 종가(N-120). 키움 금액 칸은 2026-09-14 부터 KRX 종가와 다른
+값으로 바뀌어 쓰지 않는다. 그날 KRX 종가가 없는 종목은 시장 합에서 빠지고 종목 표에서는 빈칸이다.
 """
 from __future__ import annotations
 
@@ -93,13 +95,13 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe
     con.executemany("INSERT INTO uc VALUES (?)", [(c,) for c in uni])
     mkt = [MarketDay(day_of(dd), num0(sv), num0(tv), num0(lb)) for dd, sv, tv, lb in con.execute(f"""
         SELECT s.date, sum(coalesce(s.short_value_kiwoom_krw, 0)), sum(coalesce(p.value_krw, 0)),
-               sum(coalesce(s.lending_balance_kiwoom_krw, 0))
+               sum(coalesce(s.lending_balance_kiwoom_shr * p.close, 0))
         FROM {sh} s JOIN mk USING (ticker)
              LEFT JOIN {pv} p ON p.ticker = s.ticker AND p.date = s.date
         WHERE s.date > {lit(d250)} AND s.date <= {lit(day)} GROUP BY 1 ORDER BY 1""").fetchall()]
     tk: dict[str, dict[date, StockDay]] = defaultdict(dict)
     for t, dd, sv, lb, tv, mc in con.execute(f"""
-            SELECT s.ticker, s.date, s.short_value_kiwoom_krw, s.lending_balance_kiwoom_krw,
+            SELECT s.ticker, s.date, s.short_value_kiwoom_krw, s.lending_balance_kiwoom_shr * p.close,
                    p.value_krw, p.mktcap_krw
             FROM {sh} s JOIN uc USING (ticker)
                  LEFT JOIN {pv} p ON p.ticker = s.ticker AND p.date = s.date
@@ -138,7 +140,8 @@ def write(wb: Workbook, s: ShortData, uni: Universe, refs: XRefs, d: date,
     xs = XSheet(wb, NAME, WIDTHS, refs, index=index)
     ws = xs.ws
     xs.texts({"A1": "정렬: 블록마다(주 최근 순 · 비율 높은 순)", "A2": "Short: 공매도 · 대차 · 신용",
-              "A3": f"자료: 키움 공매도 · 대차잔고 · KIS 신용잔고(보통주) · 모델 유니버스 {len(uni)}종목",
+              "A3": (f"자료: 키움 공매도(KRX 거래만, 넥스트레이드 빠짐) · 대차잔고(주식 수 × KRX 종가) · KIS 신용잔고(보통주) · "
+                     f"모델 유니버스 {len(uni)}종목"),
               "A4": base_text(day, d) + s.latest.note(), "F4": "출처: quant-ledger 원장 · 시험 양식",
               "A5": (f"신용잔고는 원천이 {lag}거래일 늦어 최신 {md(cd)} · 1M 전 {md(cd1)}" if lag
                      else f"신용잔고 최신 {md(cd)} · 1M 전 {md(cd1)}")
@@ -262,7 +265,8 @@ def write(wb: Workbook, s: ShortData, uni: Universe, refs: XRefs, d: date,
         "공매도 비중(%): 공매도 거래대금 ÷ 전체 거래대금(보통주, 주간 합)")
     xs.page(f"A1:L{s_end}")
     return [("Short", "시장 추이 · 그래프",
-             "공매도 거래대금 · 비중(키움, 보통주 합), 대차잔고(키움, 금액), 신용융자 잔고(KIS, 금액 단위 "
+             "공매도 거래대금 · 비중(키움, 보통주 합, KRX 거래만 - 넥스트레이드 빠짐), 대차잔고(키움 잔고 주식 수 × 그날 KRX 종가), "
+             "신용융자 잔고(KIS, 금액 단위 "
              f"만원을 원으로 — 원천 {lag}거래일 늦음). 그래프 원자료는 숨긴 AD~AH 열"),
             ("Short", "종목 목록",
              f"공매도 비중 = 기간 공매도 거래대금 ÷ 거래대금, 대차잔고 ÷ 시총({md(day)} · 1M 변화 %p), "

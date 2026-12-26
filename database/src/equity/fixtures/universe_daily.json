@@ -58,7 +58,7 @@
   },
   "column": "halt_state",
   "expect": "false",
-  "source": "hand — 주권매매거래정지(투자자보호) 접수 2014-06-11, 당일 거래 185,252 → 거래가 있는 지정일은 정지가 아니다(N-121)",
+  "source": "hand - 주권매매거래정지(투자자보호) 접수 2014-06-11, 당일 거래 185,252 → 거래가 있는 지정일은 정지가 아니다(N-121)",
   "expect_source": "hand",
   "fixture_class": "positive",
   "note": "N-121 전에는 지정일 자신의 거래가 정지를 닫지 못해 true 였다(DESIGN §10 P6·P12). 정지는 다음 거래일부터다(halt_starts_next_session_101970)"
@@ -71,7 +71,7 @@
   },
   "column": "halt_state",
   "expect": "true",
-  "source": "hand — 지정 다음 거래일 무거래. 지정일 거래가 정지 시작을 하루 늦추지 않는다(N-121)",
+  "source": "hand - 지정 다음 거래일 무거래. 지정일 거래가 정지 시작을 하루 늦추지 않는다(N-121)",
   "expect_source": "hand",
   "fixture_class": "positive"
  },
@@ -83,7 +83,7 @@
   },
   "column": "status",
   "expect": "listed",
-  "source": "hand — 거래가 있는 지정일은 halt_state false · 거래 행이라 무거래 판정 밖 → listed (N-121)",
+  "source": "hand - 거래가 있는 지정일은 halt_state false · 거래 행이라 무거래 판정 밖 → listed (N-121)",
   "expect_source": "hand",
   "fixture_class": "positive"
  },
@@ -304,7 +304,7 @@
   },
   "column": "halt_state",
   "expect": "false",
-  "source": "hand — 01-28 지정은 02-01 거래(1,009,196)로 닫히고 02-01 에 다시 지정(투자자 보호)됐지만 그날 거래가 있어 false(N-121)",
+  "source": "hand - 01-28 지정은 02-01 거래(1,009,196)로 닫히고 02-01 에 다시 지정(투자자 보호)됐지만 그날 거래가 있어 false(N-121)",
   "expect_source": "hand",
   "fixture_class": "positive",
   "note": "여러 지정의 합집합: 01-29 · 02-02 ~ 04-25 true, 01-28 · 02-01 은 거래가 있는 지정일이라 false, 04-26 첫 거래(5,813,453)에 false"
@@ -329,7 +329,7 @@
   },
   "column": "halt_state",
   "expect": "false",
-  "source": "hand — 주권매매거래정지(단일판매공급계약) 2020-02-03, 당일 거래 2,952,495(장중 정지) → 거래가 있는 지정일은 false(N-121)",
+  "source": "hand - 주권매매거래정지(단일판매공급계약) 2020-02-03, 당일 거래 2,952,495(장중 정지) → 거래가 있는 지정일은 false(N-121)",
   "expect_source": "hand",
   "fixture_class": "positive",
   "note": "다음 거래일(02-04)도 거래가 있어 이 장중 정지는 halt_state 에 한 번도 켜지지 않는다. N-121 전에는 지정일이 true 였다"
@@ -699,7 +699,7 @@
   },
   "column": "no_trade_reason",
   "expect": "none",
-  "source": "hand — S03C: 지정일이지만 그날 거래량 185,252 라 무거래가 아니다 → none",
+  "source": "hand - S03C: 지정일이지만 그날 거래량 185,252 라 무거래가 아니다 → none",
   "expect_source": "hand",
   "fixture_class": "positive",
   "note": "N-121 부터 halt_state 도 false 라 status 는 listed(FX-1-013b)"

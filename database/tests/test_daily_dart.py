@@ -1975,3 +1975,42 @@ def test_run_start_restores_what_a_killed_run_left(tmp_path, monkeypatch) -> Non
     monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd, timeout_s=None: (seen.append(cmd), 0)[1])
     dd.run(D, home=home, skip_sweep=True)
     assert _log_rows(home) == (n0, st0)
+
+
+def test_asking_again_calls_groups_in_landing_order_and_counts_the_cut_group(tmp_path, monkeypatch) -> None:
+    """리뷰 r2 중 1 · 경 3 - 마감이 걸리면 재무 → 지분 → 주요사항 → 부속 순으로 묻는다(`landing_recall()` 의 순서).
+    옛 코드는 `group_units(sorted(...))` 순서라 부속 그룹이 먼저 시간을 쓰고 재무가 밀렸다. 시간이 다 되어 끊긴 그룹에서
+    답을 못 받은 유닛도 '못 물음' 으로 센다."""
+    con = sqlite3.connect(":memory:")
+    con.execute(_DDL[1])
+    A, B, E, M = "00100001", "00100002", "00100009", "00100008"
+    units = [dd.Unit("fin", C1, "2026", "11014"),                            # landing_recall 이 낸 순서
+             dd.Unit("elestock", E, "", ""), dd.Unit("piicDecsn", M, "", ""),
+             dd.Unit("dividend", A, "2026", "11014"), dd.Unit("dividend", B, "2026", "11014"),
+             dd.Unit("tesstk", A, "2026", "11014"), dd.Unit("tesstk", B, "2026", "11014")]
+    _log(con, units, ts="2026-12-01T00:00:00")                              # 옛 받음(ok)
+    con.commit()
+    now = _clock(monkeypatch, 120)
+    called: list[tuple[str, float | None]] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        only = cmd[cmd.index("--only") + 1]
+        called.append((only, timeout_s))
+        if timeout_s is not None and timeout_s < 120:                     # 시간이 모자라 끊김 - 아무것도 못 씀
+            now[0] += timeout_s
+            return dd._RC_TIMEOUT
+        now[0] += 120
+        with open(cmd[cmd.index("--corps") + 1], encoding="utf-8") as f:
+            corps = [ln.strip() for ln in f if ln.strip()]
+        y = cmd[cmd.index("--years") + 1] if "--years" in cmd else ""
+        r = cmd[cmd.index("--reprt") + 1] if "--reprt" in cmd else ""
+        _log(con, [dd.Unit(ep, c, y, r) for ep in only.split(",") for c in corps], ts="2026-12-27T00:00:00")
+        con.commit()
+        return 0
+    monkeypatch.setattr(dd, "_exec", _exec)
+
+    asked = dd.ask_again(con, str(tmp_path), units, dry_run=False, limit=0, budget_s=180)
+    assert called == [("fin", 180), ("elestock", 60)]
+    # 끊긴 지분 1 + 시작하지 못한 주요사항 1 · 부속 4
+    assert asked.n_cut == 6 and asked.rcs == (0, dd._RC_TIMEOUT)
+    assert con.execute("SELECT COUNT(*) FROM ingest_log WHERE status IN ('ok','no_data')").fetchone()[0] == 7

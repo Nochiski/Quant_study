@@ -61,6 +61,7 @@ if [ "$1" = "-m" ]; then
     factor_inputs) exit "${FI_RC:-0}" ;;
     model) exit "${MODEL_RC:-0}" ;;
     deliver) exit "${DELIVER_RC:-0}" ;;
+    daily.dart_daily) exit "${DART_RESTORE_RC:-0}" ;;
   esac
 fi
 exit 0
@@ -397,6 +398,18 @@ def test_daily_build_runs_model_step_after_the_morning_build(tmp_path: Path) -> 
     assert len(done) == 1 and f"모델 단계 완료 D={D}" in done[0]
     # 모델 결과 줄이 요약 맨 앞이다 — 확정판 줄이 길어도 cut -c1-900 에 잘리지 않게
     assert done[0].split("|", 2)[2].startswith(f"모델 단계 완료 D={D}")
+
+
+def test_daily_build_goes_on_when_the_dart_restore_step_fails(tmp_path: Path) -> None:
+    """DART 다시 묻기 되돌리기(N-117)가 실패해도 원장 건전성 · 확정 빌드 · 모델 단계로 이어 가고 warn 1건만 남긴다 -
+    되돌리지 못한 표시는 stage 상태 칸 몇 줄이고 다음 dart 런이 되돌린다. 멈추면 그날 확정판과 엑셀이 안 나간다."""
+    r = _run(tmp_path, "daily_build.sh", "--date", D, dart_restore_rc=1)
+    assert r.rc == 0, r.out
+    assert r.mods == [*LEDGER_STEPS, "build_morning", *MODEL_STEPS, *TAIL]
+    assert _crit(r) == []
+    warns = [n for n in r.notify if n.startswith("warn|")]
+    assert len(warns) == 1 and "다시 묻기 되돌리기 rc=1" in warns[0]
+    assert any(n.startswith("info|daily_build 완료|") for n in r.notify)
 
 
 def test_daily_build_soft_build_failure_still_runs_model_step(tmp_path: Path) -> None:

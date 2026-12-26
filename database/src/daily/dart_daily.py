@@ -959,13 +959,20 @@ def ask_again(con: sqlite3.Connection, home: str, units: Sequence[Unit], *, dry_
     그룹마다 받음 행을 표시로 바꾸고(`hold_landing()`) 백필을 부른 뒤, 끝나면(예외 · Ctrl-C 에도) `restore_landing()` 으로
     되돌린다 - 답이 안 온 유닛은 받음이 그대로라 같은 D 의 다음 런 판정이 바뀌지 않는다. 프로세스가 죽으면 다음 런 시작 ·
     08:10 빌드 앞의 되돌리기가 한다. 전체는 `budget_s` 초에서 끊는다. 사채 · 신탁 4종은 N-91 처럼 런의 D 부분과 합쳐
-    3분(`bond_trust_deadline`, monotonic)에서 끊는다."""
+    3분(`bond_trust_deadline`, monotonic)에서 끊는다.
+
+    `units` 는 `landing_recall()` 이 낸 순서(재무 → 지분 → 주요사항 → 부속, 같은 순위는 먼저 본 공시부터)다. 마감에 걸릴 때
+    그 순서가 지켜지게 그룹도 그 순서로 부른다 - 그룹 안 가장 앞선 유닛의 (순위, 자리). D 부분의 `group_units()` 순서는
+    그대로다. '못 물음'(`n_cut`)은 시작하지 못한 그룹의 유닛과, 시간이 다 되어 끊긴 그룹에서 받음을 남기지 못한 유닛이다."""
     rcs: list[int] = []
     n_held = n_cut = 0
     end = time.monotonic() + budget_s
+    pos = {u: i for i, u in enumerate(units)}
+    groups = sorted(group_units(units), key=lambda g: min(
+        (_landing_rank(u), pos.get(u, len(pos))) for u in (Unit(ep, c, g[0], g[1]) for ep in g[2] for c in g[3])))
     try:
         with tempfile.TemporaryDirectory(prefix="dart_landing_") as tmpdir:
-            for i, (year, reprt, eps, corps) in enumerate(group_units(sorted(units))):
+            for i, (year, reprt, eps, corps) in enumerate(groups):
                 use = corps[:limit] if dry_run else corps
                 if not use:
                     continue
@@ -981,7 +988,11 @@ def ask_again(con: sqlite3.Connection, home: str, units: Sequence[Unit], *, dry_
                 if not dry_run:
                     n_held += hold_landing(con, [Unit(ep, c, year, reprt) for ep in eps for c in use])
                 path = _write_corps(tmpdir, f"{i:03d}", use)
-                rcs.append(_exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home, timeout_s=timeout_s))
+                rc = _exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home, timeout_s=timeout_s)
+                rcs.append(rc)
+                if rc == _RC_TIMEOUT and not dry_run:   # 끊긴 그룹 - 받음을 남기지 못한 유닛만(다른 실패와 섞지 않는다)
+                    n_cut += sum(con.execute(f"SELECT 1 FROM ingest_log WHERE {_KEY4} AND {_RECEIVED_SQL}",
+                                             (ep, c, year, reprt)).fetchone() is None for ep in eps for c in use)
     finally:
         if not dry_run:
             restore_landing(con)

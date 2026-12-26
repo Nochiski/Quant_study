@@ -844,7 +844,7 @@ rxn AS (
            bool_or(d.report_nm LIKE '%유상증자%' AND d.report_nm NOT LIKE '%무상%') AS ri,
            bool_or(d.available_date >= x.d - k.rcv_ex_days
                    AND ((replace(d.report_nm, ' ', '') LIKE '%권리락(%무상증자)%'
-                         AND d.report_nm NOT LIKE '%유무상%')
+                         AND replace(d.report_nm, ' ', '') NOT LIKE '%유무상%')
                         OR replace(d.report_nm, ' ', '') LIKE '%배당락(주식배당)%'))   AS ex_free,
            bool_or(d.available_date >= x.d - k.rcv_ex_days
                    AND replace(d.report_nm, ' ', '') LIKE '%권리락(%유상증자)%')      AS ex_paid

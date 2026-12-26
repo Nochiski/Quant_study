@@ -1,0 +1,13 @@
+{
+ "_note": [
+  "e1.51.0 - 달 첫 판본 빈칸(DECISIONS N-125). wise 는 그 달 값 있는 첫 판본을 고른다. 첫 판본이 빈칸이던 관측점만 값 · 관측일 · 공개일이 그 판본 것으로 바뀌고 공개일은 늦어지기만 한다. v3 행과 행 수는 그대로다. 허용오차는 0(--tol 0)으로 돌린다.",
+  "원장 사본 12-24 판에서 #781 판과 견준 결과: est_mean · est_min · est_max 빈 → 값 3,169행(EPS 1,562 · 매출 1,607), available_date 3,169행 늦어짐(1~115일), obs_date 1,079행."
+ ],
+ "expect": [
+  {"column": "est_mean", "kind": "null_to_value", "where": "src = 'wise'", "note": "그 달 첫 판본이 빈칸이던 관측점"},
+  {"column": "est_min", "kind": "null_to_value", "where": "src = 'wise'", "note": "같은 판본"},
+  {"column": "est_max", "kind": "null_to_value", "where": "src = 'wise'", "note": "같은 판본"},
+  {"column": "available_date", "kind": "value_changed", "where": "src = 'wise'", "note": "값이 처음 온 판본의 수집일"},
+  {"column": "obs_date", "kind": "value_changed", "where": "src = 'wise'", "note": "값이 처음 온 판본의 관측일"}
+ ]
+}

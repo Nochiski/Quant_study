@@ -11,7 +11,10 @@
 --          하고 그 달에 그 지표가 처음 관측된 날(min date)의 행을 고른다(EG6-P02).
 --
 -- PIT: 두 원천 모두 stage 가 이미 낸 available_date/available_basis 를 그대로 나른다.
---   wise: available_date = fetched_date(measured). 고른 행이 min(fetched_date) 행이라 EG6-P01 등식이 선다.
+--   wise: available_date = fetched_date(measured). 고른 행이 값 있는 행 가운데 min(fetched_date) 행이라 EG6-P01
+--         등식이 선다. 그 달 첫 판본이 빈칸이면 값이 처음 온 판본을 고른다(N-125, v3 의 "그 지표가 처음 관측된 날"과
+--         같은 규칙) - 가용일은 그 판본을 받은 날이라 값이 오기 전 날짜에는 그 달 행이 보이지 않는다. 판본이 모두
+--         빈칸이면 첫 판본(빈칸)을 남긴다.
 --   v3  : available_date = collected_date(measured), NULL 이면 date(default) + coverage_degraded
 --         (stage AvailableRule.fallback_column, FX-5-005). equity 는 재계산하지 않는다.
 --
@@ -98,7 +101,7 @@ wise_pick AS (
     SELECT * EXCLUDE (rn) FROM (
         SELECT w.*, row_number() OVER (
                    PARTITION BY w.ticker, w.obs_month, w.target_period, w.metric
-                   ORDER BY w.fetched_date, w.obs_date) AS rn
+                   ORDER BY w.est_mean IS NULL, w.fetched_date, w.obs_date) AS rn
         FROM wise_obs w)
     WHERE rn = 1
 ),

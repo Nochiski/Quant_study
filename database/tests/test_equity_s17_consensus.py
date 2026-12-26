@@ -203,8 +203,8 @@ def test_max_판본을_고르면_EG6가_폐기한다(tmp_path: Path) -> None:
     """FX-N-005 — 선택을 max(fetched_date) 로 바꾸면 값이 덮어쓴 판본이 되고 EG6 가 FAIL 한다."""
     eq = tmp_path / "equity"
     assert _build_chain(eq).ok
-    sql = _body().replace("ORDER BY w.fetched_date, w.obs_date",
-                          "ORDER BY w.fetched_date DESC, w.obs_date")
+    sql = _body().replace("ORDER BY w.est_mean IS NULL, w.fetched_date, w.obs_date",
+                          "ORDER BY w.est_mean IS NULL, w.fetched_date DESC, w.obs_date")
     assert sql != _body()
     r = build.build_table(_variant(tmp_path, "consensus_daily_max", sql), STAGE_SLICE, eq, SEED,
                           build_id="b_s17_max")
@@ -556,3 +556,26 @@ def test_필드마다_쓸_수_있는_이력_길이를_적는다() -> None:
     assert "13개월" in ev["consensus.forward_sales"]      # wise 축을 열면 얻는 이력
     assert "2,566종목" in ev["consensus.forward_eps"] and "5개(2026-04~08)" in ev[
         "consensus.forward_eps"]
+
+
+def test_wise_는_그_달_값_있는_첫_판본을_고르고_가용일은_그_판본_수집일이다() -> None:
+    """그 달 첫 판본이 빈칸이면 한 달 내내 비던 것을, 값이 처음 온 판본으로 고른다(N-125). 가용일은 그 판본을
+    받은 날이라 그 전 날짜에는 그 달 행이 보이지 않는다. 판본이 모두 빈칸이면 첫 판본을 남긴다."""
+    con = duckdb.connect()
+    rows = [  # (종목, 수집일, 값)
+        ("A00001", "2026-09-01", "NULL"), ("A00001", "2026-09-10", "5"), ("A00001", "2026-09-20", "6"),
+        ("A00002", "2026-09-01", "NULL"), ("A00002", "2026-09-10", "NULL"),
+        ("A00003", "2026-09-01", "3"), ("A00003", "2026-09-10", "4"),
+    ]
+    con.execute("CREATE TEMP TABLE stg_consensus_monthly AS SELECT * FROM (VALUES " + ", ".join(
+        f"('{t}', DATE '2026-08-31', '202612', 'eps', DATE '{fd}', '원', {v}::DECIMAL(20,4), NULL::DECIMAL(20,4), "
+        f"NULL::DECIMAL(20,4), DATE '{fd}', 'measured')" for t, fd, v in rows)
+        + ") t(ticker, obs_date, target_period, metric, fetched_date, unit, consensus, consensus_min, consensus_max, "
+        "available_date, available_basis)")
+    con.execute("CREATE TEMP TABLE stg_v3_revision_daily (ticker VARCHAR, date DATE, target_period VARCHAR, "
+                "revenue DECIMAL, op DECIMAL, ni DECIMAL, eps DECIMAL, bps DECIMAL, per DECIMAL, pbr DECIMAL, "
+                "roe_pct DECIMAL, coverage_degraded BOOLEAN, available_date DATE, available_basis VARCHAR)")
+    got = con.execute(f"SELECT ticker, est_mean, available_date FROM ({_body()}) ORDER BY ticker").fetchall()
+    con.close()
+    assert got == [("A00001", Decimal(5), date(2026, 9, 10)), ("A00002", None, date(2026, 9, 1)),
+                   ("A00003", Decimal(3), date(2026, 9, 1))]

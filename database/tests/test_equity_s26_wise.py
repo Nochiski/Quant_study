@@ -191,6 +191,9 @@ def test_pit_rule_counts_the_knowledge_session_from_the_fetch_time() -> None:
         f"{'NULL' if at is None else repr(at)}::TIMESTAMP)" for fd, at, _ in _PIT_CASES)
     con.execute("CREATE TEMP TABLE stg_consensus_matrix AS SELECT * FROM (VALUES " + rows + ") t(ticker, fetched_date, "
                 "target_period, acc_cd, lookback_idx, lookback, acc_nm, base_date, value, fetched_at_utc)")
+    annual = ", ".join(f"('{t}', DATE '{fd}', '{p}', '{k}', {r}, {o}, {n}, {e})" for t, fd, p, k, r, o, n, e in _ANNUAL)
+    con.execute("CREATE TEMP TABLE stg_consensus_annual AS SELECT * FROM (VALUES " + annual + ") t(ticker, "
+                "fetched_date, period, period_kind, revenue, op, ni, eps)")
     got = con.execute(f"SELECT fetched_date, available_date, available_basis FROM "
                       f"({rules_s26.CONSENSUS_MATRIX.sql_path.read_text(encoding='utf-8')}) ORDER BY fetched_date").fetchall()
     want = sorted((date.fromisoformat(fd), date.fromisoformat(av), "measured" if at is None else "derived")
@@ -222,12 +225,21 @@ _ZERO_CASES = (
     # 매출 칸이 없는 회사(금융 등)는 영업이익과 순이익이 함께 0 일 때만 빈 값
     ("A00004", "3m", _REV, "NULL", None), ("A00004", "3m", _OP, "0", None), ("A00004", "3m", _NI, "0", None),
     ("A00005", "3m", _REV, "NULL", None), ("A00005", "3m", _OP, "0", Decimal(0)), ("A00005", "3m", _NI, "3", Decimal(3)),
-    # 현재 시점과 1년 전은 그대로
+    # 현재 시점은 이 규칙 밖이다 - 같은 날 연간 표에 값이 있으면 0 을 둔다(_ANNUAL 의 A00006)
     ("A00006", "current", _REV, "0", Decimal(0)), ("A00006", "current", _OP, "0", Decimal(0)),
-    ("A00006", "1y", _REV, "0", Decimal(0)), ("A00006", "1y", _OP, "0", Decimal(0)),
+    # 1년 전도 같은 규칙이다(N-125)
+    ("A00006", "1y", _REV, "0", None), ("A00006", "1y", _OP, "0", None),
+    # 1년 전 묶음의 매출이 0 이어도 0 이 아닌 영업이익은 그대로
+    ("A00008", "1y", _REV, "0", None), ("A00008", "1y", _OP, "7", Decimal(7)), ("A00008", "1y", _NI, "0", None),
     # 묶음은 (종목, 수집일, 결산기, 비교 시점)마다 따로다 - 같은 종목의 현재 시점 · 다른 결산기 · 다른 수집일 매출은
     # 3개월 전 202612 묶음의 "그때 추정 없음" 판정에 섞이지 않는다
     ("A00007", "current", _REV, "100", Decimal(100)),
+    # 현재값 0 은 같은 날 연간 표(추정 열, 같은 결산기)의 그 칸이 비었을 때만 빈 값이다(N-125)
+    ("A00009", "current", _OP, "0", None), ("A00009", "current", _NI, "0", Decimal(0)),
+    ("A00009", "current", _EPS, "0", None),
+    ("A00010", "current", _OP, "0", Decimal(0)),            # 그날 연간 표 줄이 없다
+    ("A00011", "current", _OP, "0", Decimal(0)),            # 연간 표에는 실적(A) 열만 비었다
+    ("A00012", "current", _OP, "0", Decimal(0), "2026-10-15", "202712"),   # 다른 결산기만 비었다
     ("A00007", "3m", _REV, "0", None), ("A00007", "3m", _OP, "0", None),
     ("A00007", "3m", _REV, "100", Decimal(100), "2026-10-15", "202712"),
     ("A00007", "3m", _OP, "0", Decimal(0), "2026-10-15", "202712"),
@@ -236,9 +248,21 @@ _ZERO_CASES = (
 )
 
 
+# 같은 날 연간 표 - (종목, 수집일, 결산기, 실적/추정, 매출, 영업이익, 순이익, EPS)
+_ANNUAL = (
+    ("A00006", "2026-10-15", "202612", "E", "100", "5", "1", "10"),
+    ("A00009", "2026-10-15", "202612", "E", "50", "NULL", "3", "NULL"),
+    ("A00011", "2026-10-15", "202612", "A", "50", "NULL", "3", "NULL"),
+    ("A00011", "2026-10-15", "202612", "E", "50", "4", "3", "9"),
+    ("A00012", "2026-10-15", "202612", "E", "50", "NULL", "3", "NULL"),
+    ("A00012", "2026-10-15", "202712", "E", "50", "4", "3", "9"),
+)
+
+
 def test_matrix_blanks_lookback_zero_when_that_point_had_no_consensus() -> None:
-    """비교 시점(1w · 1m · 3m)에 컨센서스가 없으면 WISE 는 0 을 준다 - 매출 0 은 "그때 추정 없음"이다(N-114).
-    행은 남기고 값만 비운다(행을 지우면 5세션 이어 쓰기가 옛 수집분 값을 잇는다)."""
+    """비교 시점(1w · 1m · 3m · 1y)에 컨센서스가 없으면 WISE 는 0 을 준다 - 매출 0 은 "그때 추정 없음"이다(N-114 ·
+    N-125). 현재값 0 은 같은 날 연간 표가 비었을 때 빈 값이다(N-125). 행은 남기고 값만 비운다(행을 지우면 5세션
+    이어 쓰기가 옛 수집분 값을 잇는다)."""
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE trading_calendar AS SELECT DATE '2026-10-15' AS date")
     idx = {"current": "1", "1w": "2", "1m": "3", "3m": "4", "1y": "5"}
@@ -248,8 +272,43 @@ def test_matrix_blanks_lookback_zero_when_that_point_had_no_consensus() -> None:
         for t, lb, acc, v, _, fd, tp in cases)
     con.execute("CREATE TEMP TABLE stg_consensus_matrix AS SELECT * FROM (VALUES " + rows + ") t(ticker, fetched_date, "
                 "target_period, acc_cd, lookback_idx, lookback, acc_nm, base_date, value, fetched_at_utc)")
+    annual = ", ".join(f"('{t}', DATE '{fd}', '{p}', '{k}', {r}, {o}, {n}, {e})" for t, fd, p, k, r, o, n, e in _ANNUAL)
+    con.execute("CREATE TEMP TABLE stg_consensus_annual AS SELECT * FROM (VALUES " + annual + ") t(ticker, "
+                "fetched_date, period, period_kind, revenue, op, ni, eps)")
     got = con.execute(f"SELECT ticker, CAST(fetched_date AS VARCHAR), target_period, lookback, acc_cd, value FROM "
                       f"({rules_s26.CONSENSUS_MATRIX.sql_path.read_text(encoding='utf-8')}) "
                       "ORDER BY ALL").fetchall()
     assert got == sorted((t, fd, tp, lb, acc, want) for t, lb, acc, _, want, fd, tp in cases)
     con.close()
+
+
+def test_fin_ratio_blanks_pbr_zero_when_the_same_column_has_no_per() -> None:
+    """결산기 말에 아직 상장 전이라 주가가 없던 열의 PBR 을 WISE 는 0 으로 준다 - 같은 열 PER 은 빈칸이다(N-125).
+    같은 수집분 · 같은 열의 PER 이 비었을 때만 비우고, 다른 열 · 다른 계정의 0 은 그대로 둔다."""
+    con = duckdb.connect()
+    con.execute("CREATE TEMP TABLE trading_calendar AS SELECT DATE '2026-10-15' AS date")
+    labels = "'2024/12', '2025/12', '', '', '', ''"
+    rows = [  # (종목, 계정, 열1 값, 열2 값)
+        ("A00001", "382500", "0", "0.8"), ("A00001", "382100", "NULL", "12"),   # 열1 PBR 0 · PER 빈칸 → 비운다
+        ("A00002", "382500", "0", "0"), ("A00002", "382100", "5", "NULL"),      # 열1 은 PER 이 있어 둔다
+        ("A00003", "382500", "0", "1"),                                          # PER 줄이 없으면 둔다
+        ("A00001", "431800", "0", "0"),                                          # 배당수익률 0 은 건드리지 않는다
+    ]
+    con.execute("CREATE TEMP TABLE stg_fin_wise AS SELECT * FROM (VALUES " + ", ".join(
+        f"('{t}', DATE '2026-10-15', '{i}', '{acc}', '', '1', {labels}, {a}::DECIMAL(38,6), {b}::DECIMAL(38,6), "
+        "NULL::DECIMAL(38,6), NULL::DECIMAL(38,6), NULL::DECIMAL(38,6), NULL::DECIMAL(38,6), NULL::TIMESTAMP, 'cF4002')"
+        for i, (t, acc, a, b) in enumerate(rows))
+        + ") t(ticker, fetched_date, seq, accode, acc_nm, unt_typ, period_label_1, period_label_2, period_label_3, "
+        "period_label_4, period_label_5, period_label_6, val_1, val_2, val_3, val_4, val_5, val_6, fetched_at_utc, ep)")
+    got = con.execute(f"SELECT ticker, accode, slot, value FROM "
+                      f"({rules_s26.FIN_RATIO_WISE.sql_path.read_text(encoding='utf-8')}) ORDER BY ALL").fetchall()
+    con.close()
+    d = Decimal
+    assert got == [
+        ("A00001", "382100", 1, None), ("A00001", "382100", 2, d(12)),
+        ("A00001", "382500", 1, None), ("A00001", "382500", 2, d("0.8")),
+        ("A00001", "431800", 1, d(0)), ("A00001", "431800", 2, d(0)),
+        ("A00002", "382100", 1, d(5)), ("A00002", "382100", 2, None),
+        ("A00002", "382500", 1, d(0)), ("A00002", "382500", 2, None),
+        ("A00003", "382500", 1, d(0)), ("A00003", "382500", 2, d(1)),
+    ]

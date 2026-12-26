@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.44.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.51.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -385,6 +385,11 @@ RULES_VERSION = "e1.44.0"                # BuildRecord.rules_version 에 실린�
 # e1.44.0: `consensus_matrix` 비교 시점(1w · 1m · 3m) 묶음의 매출이 0 이면 매출 · 영업이익 · 순이익 0 을 빈 값으로 낸다(N-114).
 #          매출 칸이 없는 회사는 영업이익 · 순이익이 함께 0 일 때만. 행 수는 그대로다. `dataset_profile` 은 근거 문구가 바뀐다.
 #          (e1.38 ~ e1.43 은 열린 다른 PR 몫)
+# e1.51.0: 값이 없다는 뜻의 0 과 묵은 빈칸(N-125). `consensus_matrix` 는 비교 시점 0 규칙을 1년 전까지 넓히고, 현재값
+#          매출 · 영업이익 · 순이익 · EPS 0 은 같은 날 연간 표(stg_consensus_annual 추정 열)의 그 칸이 비었으면 빈 값으로
+#          낸다(입력에 stg_consensus_annual 이 는다). `fin_ratio_wise` 는 PBR 0 인데 같은 열 PER 이 빈 칸을 빈 값으로.
+#          `consensus_daily` wise 는 그 달 값 있는 첫 판본을 고른다(가용일 = 그 판본 수집일). 행 수는 그대로다.
+#          `dataset_profile` 은 근거 문구가 바뀐다. (e1.45 ~ e1.50 은 열린 다른 PR 몫)
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -412,6 +417,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.37.0": frozenset({"corp_event"}),
     # 비교 시점 "그때 추정 없음" 0 을 빈 값으로(N-114)
     "e1.44.0": frozenset({"consensus_matrix", "dataset_profile"}),
+    # 값이 없다는 뜻의 0 · 달 첫 판본 빈칸(N-125)
+    "e1.51.0": frozenset({"consensus_matrix", "fin_ratio_wise", "consensus_daily", "dataset_profile"}),
 }
 
 

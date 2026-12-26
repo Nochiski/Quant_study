@@ -5,6 +5,8 @@
 -- 있는 열만 행으로 편다(slot = i, 빈 문자열 라벨은 빈 열이다 — 서버 10-21 판 1.98만 칸). period 는 라벨 앞 'YYYY/MM' 의
 -- YYYYMM, is_estimate 는 라벨의 '(E)'.
 -- PER·PBR·배당수익률(382100·382500·431800)의 실적 열은 결산기 말 주가 기준이라 그해 안에서는 바뀌지 않는다.
+-- PBR 0(N-125): 결산기 말에 아직 상장 전이라 주가가 없던 열의 PBR 을 WISE 는 0 으로 준다(같은 열의 PER 은 빈칸).
+--   PBR 이 0 이고 같은 수집분 · 같은 열의 PER 칸이 비었으면 빈 값으로 낸다. PER 칸이 없거나 값이 있으면 둔다.
 --
 -- stage 가 같은 원문을 접어(stage 2.7.0) fetched_date 는 그 원문을 처음 본 날이다 — 다음 판이 올 때까지 값이 이어진다.
 -- WISE 가 종목을 더 보여 주지 않아도 옛 판이 남으므로, 최신값으로 읽는 소비자는 이월을 스스로 정한다(플랜 D2).
@@ -41,6 +43,13 @@ wide AS (
 ),
 cells AS (
     SELECT w.*, unnest(range(1, len(w.labels) + 1)) AS slot FROM wide w
+),
+priced AS (
+    SELECT c.*,
+           count(*) FILTER (WHERE accode = '382100') OVER s AS n_per,
+           max(vals[slot]) FILTER (WHERE accode = '382100') OVER s AS per_v
+    FROM cells c
+    WINDOW s AS (PARTITION BY ticker, fetched_date, slot)
 )
 SELECT
     ticker,
@@ -53,10 +62,11 @@ SELECT
     labels[slot]                                                  AS period_label,
     nullif(replace(regexp_extract(labels[slot], '^[0-9]{4}/[0-9]{2}'), '/', ''), '') AS period,
     labels[slot] LIKE '%(E)%'                                     AS is_estimate,
-    vals[slot]                                                    AS value,
+    CASE WHEN accode = '382500' AND vals[slot] = 0 AND n_per > 0 AND per_v IS NULL
+         THEN NULL ELSE vals[slot] END                            AS value,
     fetched_at_utc,
     pit_date                                                      AS available_date,
     pit_basis                                                     AS available_basis,
     CAST(NULL AS VARCHAR)                                         AS reject_reason   -- 격리 사유 없음(REJECT_REASONS=())
-FROM cells
+FROM priced
 WHERE coalesce(labels[slot], '') <> ''

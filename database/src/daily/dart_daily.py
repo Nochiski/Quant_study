@@ -25,7 +25,8 @@
 같은 D 를 다시 돌 때(18:05 저녁 → 06:00 아침) 지우고 부르는 것은 **받지 않은 유닛**과 재무 반영
 지연 재확인, 재무 자료없음(013) 재확인뿐이다(`recall_targets()`, 배포 묶음 3 A-04) — 저녁
 실패분은 받지 않은 유닛이라 아침에 그대로 다시 불린다. 여기에 더해 처음 본 지 `LANDING_DAYS` 안인 공시 가운데
-접수번호가 아직 그 표에 없는 것은 D 와 상관없이 런마다 다시 부른다(`landing_recall()`, N-117) - DART 가 상세에
+접수번호가 아직 그 표에 없는 것은 D 와 상관없이 다시 부른다(`landing_recall()`, N-117 - 어제까지 본 공시만,
+유닛마다 `LANDING_GAP_HOURS` 에 한 번) - DART 가 상세에
 늦게 반영한 공시를 013 이나 옛 이력으로 받고 끝내던 빈틈(11-13 ~ 지분 · 주요사항 · 3분기 부속 6종)이다.
 
 그 "당일" 의 정의는 접수일이 아니라 **처음 본 날**이다(플랜 v2 §3 Task A.2 Step 5). DART 목록에는
@@ -657,7 +658,10 @@ def fin_still_lagging(con: sqlite3.Connection, daily_plan: DailyPlan,
 # 013 이나 그 공시가 빠진 회사 이력을 주는데 둘 다 받음(`received()`)이다. 그래서 다시 부를지는 상태가 아니라
 # **그 공시의 접수번호가 그 표에 들어왔는가**로 정한다. 하루 판정(`check()`)은 지금처럼 `received()` 로 한다 -
 # 반영 지연을 FAIL 로 만들면 저녁 판이 전 거래일 공시로 나간다(N-24 3.2 ①과 같은 까닭).
-LANDING_DAYS = 10          # 처음 본 뒤 이 날수 동안 런마다 다시 묻는다. 넘으면 '끝내 못 받음'(`daily.dart_unlanded`)
+LANDING_DAYS = 10          # 처음 본 뒤 이 날수 동안 다시 묻는다. 넘으면 '끝내 못 받음'(`daily.dart_unlanded`)
+# 받음 기록이 이 시간 안에 남은 유닛은 다시 묻지 않는다 - 06:00 · 12:30 · 18:05 런이 하루 세 번 묻는 간격이다.
+# 영영 안 오는 유닛(원래 자료 없음)을 낮 분할 런마다 부르지 않고, 06:00 에 아직 안 들어온 공시도 그날 안에 다시 묻는다
+LANDING_GAP_HOURS = 6
 LANDING_MAX_UNITS = 1_500  # 한 런에서 이 까닭으로 다시 부를 유닛 상한(약 1,650콜 · 17분). 나머지는 다음 런이 부른다
 
 # 원장 표 이름(SoT = `backfill_dart.py` SPEC 의 tbl. 드리프트는 테스트가 잡는다)
@@ -818,26 +822,26 @@ class LandingRecall:
     """`landing_recall()` 의 결과 - 표에 안 들어와 이번 런에 다시 부를 유닛."""
 
     units: tuple[Unit, ...]
-    n_filings: int                   # 처음 본 지 `LANDING_DAYS` 안인데 아직 안 들어온 공시 수
+    n_filings: int                   # 이번 런이 다시 묻는 공시 수(이번 런 재호출 · 최근에 물은 유닛만 가진 공시는 뺀다)
     n_deferred: int                  # 상한에 걸려 다음 런으로 넘긴 유닛 수
 
 
 def landing_recall(con: sqlite3.Connection, since_ts: str, *, already: Iterable[Unit] = (),
-                   seen_before: str | None = None,
+                   seen_before: str | None = None, asked_since: str | None = None,
                    max_units: int = LANDING_MAX_UNITS) -> LandingRecall:
     """표에 안 들어온 공시의 유닛을 다시 부를 목록으로. `already`(이번 런에 이미 부를 유닛)는 빼고 센다.
 
-    `seen_before`(런은 오늘 KST 자정)보다 먼저 본 공시만 고르고, 그 뒤로 받음 기록(`ingest_log`)이 남은 유닛은
-    빼서 유닛마다 하루 한 번만 묻는다 - DART 는 다음 영업일 안에 반영하고, 9-01 ~ 12-24 의 늦은 반영은 모두 하루
-    넘게 뒤의 호출에서 들어왔다. 같은 날 다시 물어 봐야 호출만 늘고 저녁 판이 늦는다. 다시 묻다 실패한 유닛은
-    `ask_again()` 이 옛 기록을 되돌리므로 다음 런이 또 묻는다. 상한을 넘으면 재무 → 지분 → 주요사항 → 부속 순,
+    `seen_before`(런은 오늘 KST 자정)보다 먼저 본 공시만 고른다 - DART 는 다음 영업일 안에 반영하고, 9-01 ~ 12-24
+    의 늦은 반영은 모두 하루 넘게 뒤의 호출에서 들어왔다. 같은 날 다시 물어 봐야 호출만 늘고 저녁 판이 늦는다.
+    `asked_since`(런은 `LANDING_GAP_HOURS` 전) 뒤에 받음(ok · no_data) 기록이 남은 유닛은 뺀다. 다시 묻다 실패한
+    유닛은 `ask_again()` 이 옛 기록을 되돌리므로 다음 런이 또 묻는다. 상한을 넘으면 재무 → 지분 → 주요사항 → 부속 순,
     같은 순위는 먼저 본 공시부터 부르고 나머지는 다음 런이 부른다.
     """
     skip = set(already)
-    if seen_before is not None and _has_table(con, "ingest_log"):
+    if asked_since is not None and _has_table(con, "ingest_log"):
         skip |= {Unit(*r) for r in con.execute(
-            "SELECT DISTINCT name, corp_code, bsns_year, reprt_code FROM ingest_log WHERE ts >= ?",
-            (seen_before,))}
+            "SELECT DISTINCT name, corp_code, bsns_year, reprt_code FROM ingest_log WHERE ts >= ? "
+            "AND status IN ('ok','no_data')", (asked_since,))}
     pending = [f for f in unlanded(con, since_ts) if seen_before is None or f.first_seen < seen_before]
     first: dict[Unit, str] = {}
     for f in pending:
@@ -1216,7 +1220,10 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             if not skip_sweep:
                 landing_since = (dt.datetime.strptime(started_ts, "%Y-%m-%dT%H:%M:%S")
                                  - dt.timedelta(days=LANDING_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
-                landing = landing_recall(con, landing_since, already=recall.units, seen_before=window_ts)
+                asked_since = (dt.datetime.strptime(started_ts, "%Y-%m-%dT%H:%M:%S")
+                               - dt.timedelta(hours=LANDING_GAP_HOURS)).strftime("%Y-%m-%dT%H:%M:%S")
+                landing = landing_recall(con, landing_since, already=recall.units, seen_before=window_ts,
+                                         asked_since=asked_since)
             targets = sorted({*recall.units, *landing.units})
             groups = group_units(sorted(recall.units))
             if not dry_run:

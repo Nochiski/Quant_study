@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.45.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.50.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -391,6 +391,10 @@ RULES_VERSION = "e1.45.0"                # BuildRecord.rules_version 에 실린�
 #          새 칸은 이미 받아 둔 `stg_fin` 줄에서 꺼내고 전부 내부 스코프다. 기존 칸 값은 그대로이고, 2~10개월짜리 사업보고서
 #          (직전 분기 말 뒤에 시작한 회계연도)는 현금흐름 분기 차분(`*_q`)을 만들지 않는다 - 바뀌는 칸은 예상 변경 선언
 #          (`docs/equity_diff/expect_e1_45_fin_std.json`) 안이어야 한다. EG3 기록형 지표를 더했다(EQUITY_GATES §18).
+# e1.50.0: `fin_std` 순이익 이름 폴백을 기간 · 연결 · 꼴 · 번호를 펼친 목록(`fin_map._NI_NAMES`)으로 넓힌다(N-124, e1.46 ~ e1.49 는
+#          다른 가지가 쓴다). 표준 태그가 없는 보고서의 `연결분기순이익` · `반기순이익(손실)` · `XI.당기순이익` 같은 줄이 한 값으로
+#          모이면 `net_income` 을 채우고, 이름이 '순손실' 로 끝나는 줄의 양수는 받지 않는다. 이미 있던 값은 그대로이고 바뀌는 칸은
+#          예상 변경 선언(`docs/equity_diff/expect_e1_50_fin_std.json`) 안이어야 한다. EG3 기록형 지표 하나를 더했다.
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -420,6 +424,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.38.0": frozenset({"fin_std"}),
     # 재무 34칸 · 차입금 구성 합계(N-116) - 필드 선언이 늘어 dataset_profile 도 바뀐다
     "e1.45.0": frozenset({"fin_std", "dataset_profile"}),
+    # 순이익 이름 폴백(N-124)
+    "e1.50.0": frozenset({"fin_std"}),
 }
 
 

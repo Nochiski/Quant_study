@@ -3048,3 +3048,40 @@ def test_차입_흐름이_있던_0_은_다음_해의_기초_잔액이_아니다(
                       _cf("dart_RepaymentsOfShortTermBorrowings", "단기차입금의 상환", -10.0)])
     assert row["borrowings_parts_sum"] is None
     assert row["borrowings_parts_basis"] == "unmapped"
+
+
+# ── 순이익 이름 폴백 (N-124) ─────────────────────────────────────────────────
+_NI_ASSETS = ("BS", "ifrs-full_Assets", "자산총계", 1000.0, True)
+
+
+@pytest.mark.parametrize("lines, expect", [
+    # 표준 태그 없이 기간 · 연결 · 꼴 · 번호를 바꿔 적은 순이익 줄(현대차 '연결분기순이익' 같은 꼴)
+    ([("IS", _NONSTD, "연결당기순이익(손실)", 70.0, False)], 70),
+    ([("CIS", _NONSTD, "XI. 당기순이익(손실)", 70.0, False)], 70),
+    ([("IS", _NONSTD, "당기연결순손실", -70.0, False)], -70),
+    ([("IS", "ifrs-full_ProfitLossFromContinuingOperations", "당기순손익", 70.0, True)], 70),
+    # 이름이 '순손실' 로 끝나는 줄의 양수는 손실을 크기로 적은 것이다(법인 00753643 2015 모양) - 뒤집지 않고 비운다
+    ([("IS", _NONSTD, "당기순손실", 70.0, False)], None),
+    # 지배 몫 · 계속영업 · 포괄손익 이름은 순이익이 아니다
+    ([("IS", _NONSTD, "지배기업소유주지분당기순이익", 70.0, False)], None),
+    ([("IS", _NONSTD, "계속영업당기순이익", 70.0, False)], None),
+    ([("CIS", _NONSTD, "당기총포괄이익", 70.0, False)], None),
+    # 손익표에 걸린 줄의 값이 갈리면 고르지 않는다
+    ([("IS", _NONSTD, "당기순이익(손실)", 70.0, False), ("IS", _NONSTD, "연결당기순이익", 60.0, False)], None),
+    # 표준 태그 줄이 있으면 이름 줄은 보지 않는다
+    ([("IS", "ifrs-full_ProfitLoss", "당기순이익", 80.0, True), ("IS", _NONSTD, "연결당기순손익", 70.0, False)], 80),
+], ids=["연결_손실꼴", "번호", "연결이_가운데", "계속영업_태그", "양수_순손실", "지배_몫", "계속영업_이름", "포괄손익",
+        "값이_갈림", "태그_우선"])
+def test_순이익은_표준_태그가_없으면_펼친_이름_목록에서_한_값일_때만_받는다(
+        make_stage_tree, tmp_path: Path, lines: list[_TagLine], expect: int | None) -> None:
+    _r, row = _tag_build(make_stage_tree, tmp_path, [_NI_ASSETS, *lines])
+    assert row["net_income"] == (None if expect is None else Decimal(expect))
+
+
+def test_EG3_가_순이익이_빈_행에_남은_순이익_꼴_줄을_센다(make_stage_tree, tmp_path: Path) -> None:
+    """목록에 없는 새 꼴(오타 '당시순이익')은 채우지 않고 기록형 지표가 센다. 지배 몫 줄은 세지 않는다."""
+    r, row = _tag_build(make_stage_tree, tmp_path, [
+        _NI_ASSETS, ("IS", _NONSTD, "당시순이익(손실)", 70.0, False),
+        ("IS", _NONSTD, "지배기업소유주지분순이익", 70.0, False)])
+    assert row["net_income"] is None
+    assert _gate(r, "EG3_fin_std").metrics["n_net_income_null_named_line"] == 1

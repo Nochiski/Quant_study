@@ -28,6 +28,32 @@
 # sj      = 허용 재무제표. 앞에서부터 찾는다 (IS → CIS 순)
 # agg     = pick(하나 고름) | sum(합산)
 # concept_alt = concept 가 한 건도 안 잡힐 때만 쓰는 2차 태그 목록 (합산 이중계상 방지)
+
+# 순이익 이름 폴백 (N-124). 표준 태그를 안 단 회사는 순이익 줄을 기간 · 연결 · 꼴 · 번호를 바꿔 적는다 -
+# 현대차 연결 `연결분기순이익`, LG화학 `분기순이익`, `반기연결순이익(손실)`, `XI.당기순이익(손실)`, `당(분)기순이익.`.
+# 앞의 세 이름만 보던 때는 이런 줄만 있는 보고서의 순이익이 비었다. 곱집합을 **펼쳐 놓는 것**이지
+# 부분일치가 아니다(규칙 1, CAPEX_FALLBACK 과 같은 방식). 지배 · 비지배 몫, 계속영업, 포괄손익 이름은 꼴에 없다.
+# 손익표에 여러 줄이 걸려 값이 갈리면 `pick` 이 비워 두고, '순손실' 로 끝나는 이름의 양수는 `.sql` 의 `hit` 가 받지 않는다.
+# 번호(`XI.`)는 흔한 꼴(앞 세 기간 · 앞 네 꼬리)에만 붙인다 - 목록이 수천 개가 되면 `hit` 의 이름 대조가 빌드를 늦춘다.
+_NI_PERIODS = ("당기", "분기", "반기")
+_NI_PERIODS_RARE = ("당(분)기", "당(반)기", "분기(당기)", "반기(당기)")
+_NI_TAILS = ("이익", "이익(손실)", "손실", "손익")
+_NI_TAILS_RARE = ("이익(순손실)", "이익[손실]")
+_NI_ROMAN = ("I.", "II.", "III.", "IV.", "V.", "VI.", "VII.", "VIII.", "IX.", "X.",
+             "XI.", "XII.", "XIII.", "XIV.", "XV.")
+
+
+def _ni_forms(periods: tuple[str, ...]) -> list[str]:
+    return [f for p in periods for f in (f"{p}순", f"연결{p}순", f"{p}연결순")]
+
+
+_NI_NAMES = ["당기순이익", "당기순이익(손실)", "연결당기순이익"]
+_NI_NAMES += [n for n in (
+    [f + t + d for f in _ni_forms(_NI_PERIODS + _NI_PERIODS_RARE)
+     for t in _NI_TAILS + _NI_TAILS_RARE for d in ("", ".")]
+    + [r + f + t for r in _NI_ROMAN for f in _ni_forms(_NI_PERIODS) for t in _NI_TAILS])
+    if n not in _NI_NAMES]
+
 FIN_MAP = {
     # ── 손익계산서 ────────────────────────────────────────────
     "revenue": dict(
@@ -47,7 +73,7 @@ FIN_MAP = {
         sj=["IS", "CIS"], agg="pick"),
     "net_income": dict(
         # CF 를 넣으면 안 된다. 분기에서 CF 의 순이익은 3개월인데 흐름은 누계다
-        concept=["ProfitLoss"], nm=["당기순이익", "당기순이익(손실)", "연결당기순이익"],
+        concept=["ProfitLoss"], nm=_NI_NAMES,
         sj=["IS", "CIS"], agg="pick"),
     "net_income_owners": dict(
         # nm 폴백 금지 — 총포괄손익과 한글명이 같다

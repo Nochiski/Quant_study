@@ -1,0 +1,11 @@
+{
+ "_note": [
+  "e1.50.0 - 순이익 이름 폴백 넓히기(DECISIONS N-124). 빈 순이익이 차고 그 행의 4분기 파생이 생긴다. 이미 있던 순이익 · 4분기 값은 바뀌지 않아야 한다. 행 추가 · 삭제와 공개일 변경은 없어야 한다. 허용오차는 0(--tol 0)으로 돌린다.",
+  "원장 사본 12-24 판에서 #782 판과 견준 결과: net_income 빈 → 값 400행, net_income_q4_derived 빈 → 값 151행, net_income_owners 값 → 빈 2행(순이익이 생기자 N-85 부호 가드가 걸린 것). 운영 판에는 그 뒤 접수분이 더 있어 늘 수 있다."
+ ],
+ "expect": [
+  {"column": "net_income", "kind": "null_to_value", "note": "이름 목록에 든 순이익 줄이 한 값으로 모인 보고서"},
+  {"column": "net_income_q4_derived", "kind": "null_to_value", "where": "report_code = '11011'", "note": "연간 또는 분기 순이익이 차서 4분기가 선다"},
+  {"column": "net_income_owners", "kind": "value_to_null", "note": "순이익 · 기본EPS 와 부호가 반대인 지배순이익(N-85 가드) - 순이익이 비어 있던 동안은 가드가 걸리지 않았다"}
+ ]
+}

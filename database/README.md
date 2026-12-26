@@ -384,6 +384,14 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
    .venv/bin/python -m daily.ledger_health --date D --skip wise && bash scripts/build_morning.sh --date D
    ```
 
+### WISE 갱신 중 화면 다시 받기 - `src/backfill_wise.py` (N-118 ④)
+
+06:00 WISE 런이 끝나면 같은 프로세스가 그날 받은 c1010001 가운데 요약은 '최근 3개월 의견 없음'인데 같은 화면 증권사 표에 90일 안 의견이 있는 종목만 그 화면을 받은 지 5분 뒤 한 번 다시 받는다(하루 한 번, c1010001 만, 같은 호출 간격).
+
+- 다시 받은 응답이 본문 검증을 넘고 어긋남이 풀렸을 때만, 한 트랜잭션에서 처음 원문 행을 `ws_raw_superseded`(같은 원장 파일, `ws_raw` 칸 + 대체 시각 · 이유)에 옮기고 `ws_raw` 를 바꾼다. 실패했거나 여전히 어긋나면 `ws_raw` 는 그대로고 stage 가 그날 추정기관수를 모름(NULL)으로 둔다.
+- 끝낼 시각 상한은 06:55 KST(07:00 한국투자 갈래 전)다. 넘으면 남은 종목은 받지 않는다. 12-25 규모(372종목)는 대기 5분 + 약 7초라 06:13 안팎에 끝난다.
+- 결과는 런 로그 한 줄(`ws_run_log` mode `refetch`: 어긋난 수 · 다시 받은 수 · 바뀐 수 · 그대로 남은 수)과 호출 원장 status `refetch/replaced` · `refetch/still` · `refetch/<검증 실패>` 로 남는다. 이 줄과 호출은 건전성 `wise.*` 의 회사 수 · 호출 수와 06:00 체인 실패 콜 수에 세지 않는다. 그날 런 로그가 있으면 같은 날 다시 돌려도 다시 받지 않는다. `--limit` 런은 다시 받지 않는다.
+
 ### WISE 재무 2표 — 연속 판 접기 · 아침 재사용 (배포 묶음 7, stage 2.7.0)
 
 `stg_fin_wise`·`stg_fin_wise_q` 는 같은 (종목, ep, pkey) 의 바로 앞 원장 판과 원문(sha256)이 같은 판을 싣지 않는다(`src/stage/fold.py`, STAGE_DESIGN §1 예외 f). 원장은 그대로다. 두 표의 `fetched_date` 는 '그 원문을 처음 본 날'이다 — 날짜 D 의 값은 (종목, ep[, pkey]) 마다 `fetched_date ≤ D` 최신 판으로 읽는다(STAGE_HANDOFF §4).

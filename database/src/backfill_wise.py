@@ -34,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 from daily.universe import kiwoom_common
+from stage.parsers import analyst_summary_contradicted
 
 BASE_DIR = os.environ.get("QL_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB   = os.path.join(BASE_DIR, "data", "raw", "wisereport.db")
@@ -69,6 +70,16 @@ REQ_NONE    = 4      # 무커버 종목: 목록 1 + cF5001 ×3 — 3개년을 �
 # 로그 한 줄만 이 값으로 남는다 — 건전성 wise.run 의 D+1 폴백(전환기 아침 스냅샷)이 휴일 보강 런을 D 의 정규
 # 수집으로 읽지 않게 가른다(ledger_health.check_wise)
 SUPPLEMENT_RUN_MODE = "supplement"
+# 갱신 중 화면 다시 받기(N-118). 06:00 런이 받은 c1010001 가운데 요약은 '3개월 의견 없음'인데 같은 화면 증권사 표에
+# 90일 안 의견이 있는 종목(`stage.parsers.analyst_summary_contradicted`)만, 그 화면을 받은 지 5분 뒤 하루 한 번
+# 다시 받는다. 풀린 응답일 때만 처음 원문을 `ws_raw_superseded` 로 옮기고 `ws_raw` 를 바꾼다(지우지 않는다).
+# 끝낼 시각 상한은 07:00 한국투자 갈래 전이다 - 넘으면 남은 종목은 그날 모름(파서가 NULL)으로 둔다.
+# 12-25(372종목) 규모는 c1010001 평균 37ms + 지터, 10 스레드로 약 7초 - 대기 5분을 더해 06:13 안팎에 끝난다.
+REFETCH_DELAY_S = 300
+REFETCH_END_KST = "06:55"
+REFETCH_RUN_MODE = "refetch"            # 런 로그 mode - 건전성 wise.* 와 06:00 체인 실패 콜 수가 세지 않는다
+REFETCH_STATUS = "refetch/"             # 호출 원장 status 접두어 - `last_call_status` 가 세지 않는다
+REFETCH_REASON = "summary_contradicted_broker"
 
 DDL = """
 CREATE TABLE IF NOT EXISTS ws_raw (
@@ -91,6 +102,12 @@ CREATE TABLE IF NOT EXISTS ws_coverage (
   cmp_cd TEXT PRIMARY KEY,
   status TEXT NOT NULL,             -- covered · none
   checked_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ws_raw_superseded (  -- 다시 받기로 바뀐 ws_raw 의 처음 원문(N-118). 지우지 않는다
+  cmp_cd TEXT NOT NULL, ep TEXT NOT NULL, pkey TEXT NOT NULL, fetched_date TEXT NOT NULL,
+  body BLOB NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, fetched_at TEXT NOT NULL,
+  superseded_at TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  PRIMARY KEY (cmp_cd, ep, pkey, fetched_date, superseded_at));
 """
 
 _tls = threading.local()
@@ -156,11 +173,12 @@ def last_call_status(con: sqlite3.Connection, day_iso: str) -> dict[tuple[str, s
     ok 가 아닌 호출(http·exc·검증 실패 bad/*·notjson)은 같은 날 뒤 런에서 같은 키를 ok 로
     다시 받으면 회복이다 — 마지막 호출이 ok 가 아닌 키만 미회복으로 남는다. 입력은 append-only
     호출 원장이라 런 로그 없이 끊긴 런의 호출도 들어온다. 재실행 대상(`main`)과
-    ledger_health `wise.run` 이 이 규칙 하나를 같이 쓴다."""
+    ledger_health `wise.run` 이 이 규칙 하나를 같이 쓴다.
+    다시 받기(N-118, status `refetch/…`)는 그날 수집이 아니라 세지 않는다."""
     last: dict[tuple[str, str, str], str] = {}
     for cmp_cd, ep, pkey, status in con.execute(
             "SELECT cmp_cd, ep, pkey, status FROM ws_call_log WHERE date(ts, '+9 hours') = ? "
-            "ORDER BY ts, rowid", (day_iso,)):
+            "AND status NOT LIKE ? ORDER BY ts, rowid", (day_iso, REFETCH_STATUS + "%")):
         last[(cmp_cd, ep, pkey)] = status
     return last
 
@@ -287,6 +305,74 @@ def universe(con_w: sqlite3.Connection) -> list[str]:
         tks |= {r[0] for r in rows}
     con.close()
     return sorted(tks)
+
+
+def _kst_hhmm_utc(day_iso: str, hhmm: str) -> str:
+    """그 KST 날짜의 HH:MM 을 원장 시각 축(UTC, Z 없음)으로."""
+    kst = datetime.strptime(f"{day_iso} {hhmm}", "%Y-%m-%d %H:%M")
+    return (kst - timedelta(hours=9)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] | None:
+    """갱신 중 화면 다시 받기(N-118) - 위 REFETCH_* 주석. 이미 그날 했으면 None. 어긋난 종목이 있었으면 결과 수를
+    런 로그 한 줄(mode `REFETCH_RUN_MODE`)로 남긴다 - 그 줄이 '그날 했다'의 기록이다.
+
+    다시 받은 응답을 먼저 검사해 본문 검증을 넘고 어긋남이 풀렸을 때만, 한 트랜잭션에서 처음 원문 행을
+    `ws_raw_superseded` 에 옮겨 적고 `ws_raw` 행을 새 원문으로 바꾼다. 실패했거나 여전히 어긋나면 `ws_raw` 는 그대로다."""
+    if con.execute("SELECT 1 FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=?",
+                   (REFETCH_RUN_MODE, today)).fetchone():
+        return None
+    targets: list[tuple[str, str]] = []
+    for cmp_cd, body, fetched_at in con.execute(
+            "SELECT cmp_cd, body, fetched_at FROM ws_raw WHERE fetched_date=? AND ep='c1010001' AND pkey=''",
+            (today,)):
+        if analyst_summary_contradicted(zlib.decompress(body).decode("utf-8", errors="replace"), today):
+            targets.append((cmp_cd, fetched_at))
+    n = {"contradicted": len(targets), "refetched": 0, "replaced": 0, "kept": 0, "deadline": 0}
+    if not targets:                     # 할 일이 없으면 런 로그를 남기지 않는다 - 같은 날 뒤 런이 새로 받은 화면을 본다
+        return n
+    end = _kst_hhmm_utc(today, REFETCH_END_KST)
+    ready = datetime.strptime(max(f for _c, f in targets), "%Y-%m-%dT%H:%M:%S") + timedelta(seconds=REFETCH_DELAY_S)
+    wait = (ready - datetime.strptime(now_utc(), "%Y-%m-%dT%H:%M:%S")).total_seconds()
+    if 0 < wait and ready.strftime("%Y-%m-%dT%H:%M:%S") < end:
+        time.sleep(wait)
+
+    def again(cmp_cd: str):
+        if now_utc() >= end:
+            return cmp_cd, None
+        return cmp_cd, fetch(cmp_cd, "c1010001", "", f"{WISE}/v2/company/c1010001.aspx?cmp_cd={cmp_cd}&cn=")
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+        for cmp_cd, got in ex.map(again, [c for c, _f in targets]):
+            if got is None:
+                n["deadline"] += 1
+                continue
+            _, v, body, nb, ms = got
+            n["refetched"] += 1
+            if v == "ok":
+                bad = validate("c1010001", body)
+                v = f"bad/{bad}" if bad else v
+            resolved = v == "ok" and not analyst_summary_contradicted(body.decode("utf-8", errors="replace"), today)
+            ts = now_utc()
+            with con:                       # 옮겨 적기와 바꾸기는 한 트랜잭션
+                if resolved:
+                    con.execute("INSERT INTO ws_raw_superseded SELECT cmp_cd, ep, pkey, fetched_date, body, sha256, "
+                                "bytes, fetched_at, ?, ? FROM ws_raw WHERE cmp_cd=? AND ep='c1010001' AND pkey='' "
+                                "AND fetched_date=?", (ts, REFETCH_REASON, cmp_cd, today))
+                    con.execute("INSERT OR REPLACE INTO ws_raw VALUES (?,?,?,?,?,?,?,?)",
+                                (cmp_cd, "c1010001", "", today, zlib.compress(body, 6),
+                                 hashlib.sha256(body).hexdigest(), nb, ts))
+                verdict = "replaced" if resolved else ("still" if v == "ok" else v)
+                con.execute("INSERT INTO ws_call_log VALUES (?,?,?,?,?,?,?)",
+                            (ts, cmp_cd, "c1010001", "", REFETCH_STATUS + verdict, nb, ms))
+            n["replaced" if resolved else "kept"] += 1
+    with con:
+        con.execute("INSERT INTO ws_run_log VALUES (?,?,?,?,?,?,?)",
+                    (now_utc(), REFETCH_RUN_MODE, n["contradicted"], n["refetched"], n["replaced"],
+                     n["kept"], json.dumps(n)))
+    print(f"  ④ 종료 뒤 다시 받기(c1010001, N-118) 어긋남 {n['contradicted']} · 다시 받음 {n['refetched']} · "
+          f"바뀜 {n['replaced']} · 그대로 {n['kept']} · 시간 상한 {n['deadline']}", flush=True)
+    return n
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -443,6 +529,8 @@ def main() -> None:
             print("  ⚠⚠ 구조 개편 의심 — 파서 점검 전까지 해당 종목 결측을 신뢰하지 말 것",
                   flush=True)
     con.commit()
+    if not a.limit:
+        refetch_contradicted(con, today)
     con.close()
 
 

@@ -838,18 +838,20 @@ REASON_LOOKAHEAD = 45                # apply 앞 45세션 · 뒤 5세션
 
 
 def _n121_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
-    """N-121 의 세 갈래 - 10세션 × 4종목 = 40행.
+    """N-121 의 세 갈래 - 10세션 × 5종목 = 50행.
 
     S00050 스팩 합병: td1~td4 는 스팩 행(소속부 'SPAC(소속부없음)' · 이름 '…기업인수목적…'), td5 부터
                      사업회사 행. security 는 가장 최근 행이라 common 이다.
     N00060 예고 정지: td3 에 며칠 뒤 정지를 알린 공시 · td3 거래 있음 · td4~td6 무거래 · td7 거래.
     L00070 정리매매 재개: td2 '정리매매 보류' 안내(신호 아님) · td5 가처분 기각 뒤 '정리매매절차 재개'.
     L00075 우선주: 공시가 없지만 corp_ticker 로 L00070 에 묶여 같은 날 신호를 받는다.
+    R00080 정지 중 정리매매 재개: td2 정지 · td2~td4 무거래 · td4 '매매거래정지해제(… 정리매매 재개)' ·
+           td5 부터 거래. 정리매매 신호인 해제 공시는 해제 신호가 아니다('정리매매 개시' 와 같다).
     """
     root = tmp_path / "equity"
     root.mkdir()
     st = tmp_path / "stg"
-    tickers = ("S00050", "N00060", "L00070", "L00075")
+    tickers = ("S00050", "N00060", "L00070", "L00075", "R00080")
 
     def _row(t: str, d: date) -> dict[str, object]:
         spac = t == "S00050" and d < TD[4]
@@ -872,7 +874,12 @@ def _n121_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
             {"rcept_no": "20200110000001", "rcept_dt": TD[4], "ticker": "L00070",
              "has_ticker": True,
              "report_nm": "기타시장안내 (상장폐지결정 효력정지 가처분 신청 기각결정에 따른 "
-                          "정리매매절차 재개)"}]),
+                          "정리매매절차 재개)"},
+            {"rcept_no": "20200107000002", "rcept_dt": TD[1], "ticker": "R00080",
+             "has_ticker": True, "report_nm": "주권매매거래정지 (상장폐지 사유 발생)"},
+            {"rcept_no": "20200109000001", "rcept_dt": TD[3], "ticker": "R00080",
+             "has_ticker": True,
+             "report_nm": "주권매매거래정지해제 (상장폐지에 따른 정리매매 재개)"}]),
     ]
     _equity_table(tmp_path, root, make_stage_tree, "trading_calendar", [{"date": d} for d in TD])
     _equity_table(tmp_path, root, make_stage_tree, "security_span", [
@@ -883,7 +890,8 @@ def _n121_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
     _equity_table(tmp_path, root, make_stage_tree, "corp_ticker", [
         {"ticker": t, "common_ticker": "L00070" if t == "L00075" else t} for t in tickers])
     _equity_table(tmp_path, root, make_stage_tree, "price_daily", [
-        _price(t, d, 0 if t == "N00060" and d in TD[3:6] else 100) for t in tickers for d in TD])
+        _price(t, d, 0 if (t == "N00060" and d in TD[3:6]) or (t == "R00080" and d in TD[1:4])
+               else 100) for t in tickers for d in TD])
     _equity_table(tmp_path, root, make_stage_tree, "adj_factor", [
         {"ticker": "Z99999", "apply_date": TD[0], "factor_ok": True, "event_type": "split"}])
     fx = tmp_path / "fx.json"
@@ -937,6 +945,18 @@ def test_정리매매절차_재개도_신호이고_보통주_신호는_우선주
         assert _cell(r.out_dir, t, "liquidation_window") == [False] * 4 + [True] * 6
     # 정리매매 신호만 얹는다 - 우선주에 정지 · 상장폐지 신호는 생기지 않는다
     assert set(_cell(r.out_dir, "L00075", "signal_delist")) == {False}
+
+
+def test_정리매매_재개를_알린_정지해제_공시는_해제_신호가_아니다(tmp_path: Path,
+                                                        make_stage_tree) -> None:
+    """'매매거래정지해제(… 정리매매 재개)' 는 정리매매 신호이고, '정리매매 개시' 처럼 해제 신호가 아니다 -
+    정지는 첫 거래일에 닫힌다. 해제로 읽으면 무거래인 그날이 정지가 아니게 된다(N-121 리뷰)."""
+    r = _n121_synthetic(tmp_path, make_stage_tree)
+    assert r.ok, _fails(r)
+    assert r.out_dir is not None
+    assert _cell(r.out_dir, "R00080", "signal_liquidation") == [False] * 3 + [True] + [False] * 6
+    assert set(_cell(r.out_dir, "R00080", "signal_halt_release")) == {False}
+    assert _cell(r.out_dir, "R00080", "halt_state") == [False] + [True] * 3 + [False] * 6
 
 
 def _reason_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:

@@ -37,7 +37,7 @@ lst AS (
 spac AS (
     -- 가장 최근 행으로 판정한다(N-121). 스팩 합병은 스팩 법인이 존속해 종목코드가 그대로라, 전 이력
     -- 판정은 합병 뒤 사업회사(12-24 판 130종목)까지 spac 으로 남겼다. 날마다의 판정은 universe_daily 가
-    -- 그날 행으로 한다.
+    -- 그날 행에 같은 술어로 한다 - 술어를 바꾸면 universe_daily.sql base 의 CASE 도 같이 바꾼다.
     SELECT ticker
     FROM lst
     WHERE sect_tp = 'SPAC(소속부없음)' OR name LIKE '%기업인수목적%'

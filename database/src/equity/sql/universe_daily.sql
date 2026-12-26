@@ -17,6 +17,7 @@
 --   sec_type         = 그날 stg_listing_daily 행이 스팩(소속부 'SPAC(소속부없음)' ∨ 이름 '기업인수목적')이면
 --                      'spac', 아니면 security.sec_type(가장 최근 행 판정). 스팩 합병 뒤 사업회사는 합병
 --                      전날까지 spac, 그 뒤 common 이다(N-121). 그날 행이 없으면(ETF) security 값.
+--                      술어는 security.sql spac 과 같다 - 한쪽을 바꾸면 다른 쪽도 바꾼다.
 --   halt_state       = [지정 신호일, min(해제 신호일, 다음 volume>0 거래일)) — 지정·해제 동일일이면
 --                      빈 구간(그날 false). 여러 지정은 합집합: 마지막 지정 이후 닫힘 사건이 없으면 true.
 --                      지정 신호일에 거래가 있으면 그날은 false 이고 다음 거래일부터 센다(N-121) - 며칠
@@ -105,20 +106,23 @@ ca_win AS (
     WHERE a.event_type <> 'unknown_price_only'
 ),
 sig_raw AS (
-    SELECT ticker, rcept_dt,
-           regexp_replace(report_nm, '^(\[[^\]]*\])+', '') AS nm
-    FROM stg_disclosure
-    WHERE has_ticker
+    SELECT ticker, rcept_dt, nm,
+           -- 정리매매 개시 · 재개(가처분 기각 뒤 '정리매매절차 재개')를 센다. 보류 · 중지 · 미진행 안내는
+           -- 뺀다(N-121). 이 제목은 '매매거래정지해제(…)' 꼴이어도 해제 신호가 아니다 - 정지는 첫 거래일에 닫힌다
+           nm LIKE '%정리매매%' AND (nm LIKE '%개시%' OR nm LIKE '%재개%')
+             AND nm NOT LIKE '%보류%' AND nm NOT LIKE '%중지%'
+             AND nm NOT LIKE '%미진행%'                                         AS liq
+    FROM (SELECT ticker, rcept_dt,
+                 regexp_replace(report_nm, '^(\[[^\]]*\])+', '') AS nm
+          FROM stg_disclosure
+          WHERE has_ticker)
 ),
 sig_day AS (
     SELECT ticker, rcept_dt,
            bool_or((nm LIKE '%매매거래정지%' AND nm NOT LIKE '%해제%')
                    OR nm LIKE '%매매거래정지및정지해제%')                       AS signal_halt,
-           -- 개시 · 재개(가처분 기각 뒤 '정리매매절차 재개')를 센다. 보류 · 중지 · 미진행 안내는 뺀다(N-121)
-           bool_or(nm LIKE '%정리매매%' AND (nm LIKE '%개시%' OR nm LIKE '%재개%')
-                   AND nm NOT LIKE '%보류%' AND nm NOT LIKE '%중지%'
-                   AND nm NOT LIKE '%미진행%')                                  AS signal_liquidation,
-           bool_or((nm LIKE '%매매거래정지해제%' AND nm NOT LIKE '%정리매매 개시%')
+           bool_or(liq)                                                         AS signal_liquidation,
+           bool_or((nm LIKE '%매매거래정지해제%' AND NOT liq)
                    OR nm LIKE '%매매거래정지및정지해제%')                       AS signal_halt_release,
            -- 지정 공시만 센다(N-113). 거래소의 '관리종목 지정 우려 · 예고 · 사유 해소' 안내는 지정이
            -- 아니다 - 유가증권시장본부 '관리종목' 공시 196건(12-24 판)이 모두 이런 안내라(우선주

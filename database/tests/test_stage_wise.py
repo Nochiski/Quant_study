@@ -261,6 +261,30 @@ def test_analyst_summary_reads_zero_from_broker_table_note() -> None:
     assert s["no_opinion_note"] == "최근6개월 이내에 제시된 의견이 없습니다"
 
 
+def _broker_row(date: str) -> str:
+    cells = ["LS", date, "450,000", "400,000", "12.50", "Buy", "Buy"]
+    return "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+
+
+def test_analyst_summary_no_opinion_contradicted_by_recent_broker_row_is_unknown() -> None:
+    """12-25 06:00 갱신 중 화면(N-118): 요약은 '3개월 의견 없음'인데 같은 화면의 제공처별 표에
+    기준일 90일 안의 의견이 있으면 0 이 아니라 모름이다. 91일 넘은 의견만 남은 평소 화면은 0 그대로."""
+    no_op = "최근3개월 이내에 제시된 의견이 없습니다"
+    blobs = [_blob("005930", "c1010001", "",
+                   _html(no_op, base="2026.12.24", broker=_broker_row("26/12/23"))),
+             _blob("950160", "c1010001", "",
+                   _html(no_op, base="2026.10.22", broker=_broker_row("26/07/22"))),
+             _blob("000660", "c1010001", "",
+                   _html(no_op, base="2026.12.24", broker=_broker_row("26/09/25")))]
+    res = parsers.parse_analyst_summary(blobs)
+    by = by_ticker(res)
+    assert by["005930"]["analyst_count"] is None                  # 1일 앞 의견 → 모름
+    assert by["005930"]["no_opinion_note"] == no_op
+    assert by["950160"]["analyst_count"] == "0"                   # 92일 앞 → 원천 말대로 0
+    assert by["000660"]["analyst_count"] is None                  # 90일 앞 → 아직 3개월 안
+    assert res.metrics["n_no_opinion_contradicted"] == 2
+
+
 # ── 선언 ─────────────────────────────────────────────────────────────────────────────────────
 def test_rules_wise_declares_all_thirteen_tables_per_design_section_4() -> None:
     names = {t.name for t in rules_wise.TABLES}

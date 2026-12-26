@@ -1156,21 +1156,27 @@ FROM bal
     #   설명한다 — ① 이거나, 기준가가 반증해 ② 로 내려간 사건과 같은 날 그 기준가로 선 ok 계수다
     #   (`sql/adj_factor.sql` 의 conflict·bp_new). 거짓이면 주식수 계수가 그날 층 이동을
     #   설명하지 않는다(가격 전용 보정과 별개).
-    #   `unknown_price_only`(유상 권리락 등 MVP 밖 기준가 변화, 적용일 점프 중앙값 약 6%)와 명목일
+    #   ③ 보유자가 주식을 받은 날(`shares_received_basis` 가 있는 행, N-122) - 주식배당락 · 무상
+    #      권리락처럼 KRX 가 기준가만 고치고 신주는 몇 주 ~ 넉 달 뒤 상장되는 사건. 적용일에 기준가
+    #      비만큼 수량을 늘려 평가를 맞춘다(신주 상장 전에 판 보유자는 상장 전 몫까지 그날 값에 판 셈 -
+    #      엔진에 매도 제한 수량이 없다). 판정 근거는 `sql/adj_factor.sql` ⑧ 이 정본이다.
+    #   그 밖의 `unknown_price_only`(유상 권리락 등 기준가 변화, 권리 가치는 넣지 않는다)와 명목일
     #   사건(no_price_match·ratio_null 등 — 적용일에 점프가 거의 없다)은 싣지 않는다. 명목일·가격
     #   매칭으로 적용일을 정한 늦은 ok 계수도 싣지 않는다 — 그날 기준가 재설정이 없어 아래 PIT 근거가
     #   서지 않는다(2020-03-19 이후 17행, 그날 값 오차 −12%~+10%).
     #   PIT: 공백 사건 대부분은 원장상 적용일 다음 세션에 공개되지만, 적용일의 KRX 기준가 재설정은
     #   그날 가격 데이터(랙 0)에 이미 보인다. 그래서 공개일을 기다리지 않고 as_of 는 적용일 절단으로만
     #   작용한다. 예외: 그날 보이는 재설정 가운데 무엇을 싣는지는 다음 세션 정보(늦은 공시·주식수
-    #   랙 1)로 갈린다 — 소비자마다 영향 범위를 적는다.
+    #   랙 1)로 갈린다 — 소비자마다 영향 범위를 적는다. ③ 은 신주 상장(최대 received_step_window_sessions
+    #   세션 뒤)을 보고서야 정해지는 행이 있다 - 수량 조정은 포지션의 회계라 전략 판단이 읽지 않는다.
     "v_unfolded_event": """
 SELECT ticker, apply_date, bool_or(factor_ok) AS factor_ok
 FROM {adj_factor}
 WHERE apply_date <= as_of
 GROUP BY ticker, apply_date
 HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx_base_price')
-               OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent'))
+               OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent')
+               OR (NOT factor_ok AND shares_received_basis IS NOT NULL))
 """,
     # 수정주가의 조정 공백(#220). S23 표 `price_adj_daily` 의 adj_close 를 그대로 내되, 원장이
     # 가격 축 사건을 접지 못한 **적용일 행**만(⑥ 은 공개일 전날까지) 결측으로 낸다 - 그 행의 원주가는

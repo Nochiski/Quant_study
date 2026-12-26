@@ -133,6 +133,15 @@ KRX_SHARES_EVENT_ID_INFIX = ":krx_shares:"
 HALT_SHARE_CONSTS: tuple[str, ...] = ("halt_delist_window_sessions", "halt_share_integer_tol_rel")
 # ⑦ 주당 배당 축(e1.46.0, N-110) - 정의는 `sql/adj_factor.sql` 머리말 ⑦.
 DPS_CONSTS: tuple[str, ...] = ("dps_ratio_tol_rel",)
+# ⑧ 보유자가 주식을 받은 사건(N-122, e1.49.0) - 계단 창 · 공시 창 · 효과 대비 허용치 · 하한 ·
+# 거래소 안내 창 · 유무상 첫 계단 상한
+RECEIVED_CONSTS: tuple[str, ...] = ("received_step_window_sessions", "received_notice_window_days",
+                                    "received_effect_tol_rel", "received_tol_abs",
+                                    "received_exchange_notice_days",
+                                    "received_bonus_first_step_sessions")
+# ⑧ 근거 어휘(`shares_received_basis`). NULL 은 받지 않았거나 근거가 엇갈린 행
+RECEIVED_BASIS_VOCAB: tuple[str, ...] = ("exchange_notice", "stock_dividend_notice", "bonus_notice",
+                                         "bonus_rights_notice", "shares_step")
 # ⑥ (나) 한 건짜리 선언 - 규칙으로 일반화하지 않는다(N-110 ④). 행마다 (ticker, 날, 근거).
 #   008080 2013-08-22: 정지 중 주식 수 비 1/924.47(정수비 아님). 그날부터 재개 전날까지 참고가 행의
 #   종가 · 기준가가 1원 자리표시라 기준가 비로 쓸 수 없다(⑥ 의 자리표시 제외). 재개일(2013-09-11)
@@ -645,9 +654,12 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
     checks.update(po_checks)
     hd_checks, hd_metrics = _halt_and_dps(ctx)
     checks.update(hd_checks)
+    rv_checks, rv_metrics = _received(ctx)
+    checks.update(rv_checks)
     metrics: dict[str, object] = {
         **po_metrics,
         **hd_metrics,
+        **rv_metrics,
         **_not_ok_buckets(ctx),                 # K1-6a 기록형(판정 밖)
         # ── S06-2 기준가 원천 분류 (a)(b)(c)(d) ──
         "n_base_price_candidates": int(str(n_bp_candidates)),
@@ -775,6 +787,46 @@ def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, obj
         "n_dps_unknown": int(str(n_unknown)),
         "n_dps_filled_late": int(str(n_late)),
         "declared_share_ratios": [list(r[:2]) for r in DECLARED_SHARE_RATIOS],
+    }
+    return checks, metrics
+
+
+def _received(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]]:
+    """⑧ 보유자가 주식을 받은 사건(N-122, e1.49.0) 불변식(폐기형) + 기록형.
+
+    근거 열은 닫힌 어휘이고, ⑤ 계수 행 가운데 사유가 unknown_price_only 인 정상 아님 행에만 있다
+    (그래야 `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 가진다). 그 행에 주당 배당 배수가 있으면
+    기준가 비와 같고 공개일이 있다(⑦ 이 같은 판정을 읽는다). 받지 않은 계수 행 수는 기록만 한다 - 유상 권리락 ·
+    인적분할의 권리 가치는 이번 범위 밖이라 그 수가 G-02 꼴(가짜 손실)이 남은 크기다."""
+    v = _q(ctx.out_view)
+    (n_vocab, n_not_carrier, n_dps_bad, n_dps_date, n_unreceived) = _row(ctx, f"""
+        SELECT
+          (SELECT count(*) FROM {v} WHERE shares_received_basis IS NOT NULL
+             AND shares_received_basis NOT IN ({_vocab_sql(RECEIVED_BASIS_VOCAB)})),
+          (SELECT count(*) FROM {v} WHERE shares_received_basis IS NOT NULL
+             AND NOT (factor_source = 'unknown_price_only' AND NOT factor_ok
+                      AND price_resolution = '{PRICE_ONLY_RESOLUTION}')),
+          (SELECT count(*) FROM {v} WHERE shares_received_basis IS NOT NULL
+             AND dps_share_factor IS NOT NULL
+             AND abs(dps_share_factor * price_only_factor - 1) > {FACTOR_PRODUCT_TOL!r}),
+          (SELECT count(*) FROM {v} WHERE shares_received_basis IS NOT NULL
+             AND dps_share_factor IS NOT NULL AND dps_available_date IS NULL),
+          (SELECT count(*) FROM {v} WHERE shares_received_basis IS NULL
+             AND factor_source = 'unknown_price_only'
+             AND price_resolution = '{PRICE_ONLY_RESOLUTION}')""")
+    by_basis = {str(k): int(str(n)) for k, n in ctx.con.execute(
+        f"SELECT shares_received_basis, count(*) FROM {v} "
+        "WHERE shares_received_basis IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()}
+    checks = {
+        "n_received_basis_outside_vocab": int(str(n_vocab)),
+        "n_received_not_price_only_carrier": int(str(n_not_carrier)),
+        "n_received_dps_factor_mismatch": int(str(n_dps_bad)),
+        "n_received_dps_date_missing": int(str(n_dps_date)),
+    }
+    metrics: dict[str, object] = {
+        "n_received_by_basis": by_basis,
+        "n_received": sum(by_basis.values()),
+        "n_price_only_unreceived": int(str(n_unreceived)),
     }
     return checks, metrics
 
@@ -1206,9 +1258,12 @@ ADJ_FACTOR = register(EquityTable(
              "no_bar_after_apply": "BOOLEAN",
              "available_date": "DATE", "available_basis": "VARCHAR",
              # ⑦ 주당 배당 축(e1.46.0, N-110) - 주당 배당 뷰만 읽는다. 보유 수량 · 가격 축과 분리
-             "dps_share_factor": "DOUBLE", "dps_available_date": "DATE"},
+             "dps_share_factor": "DOUBLE", "dps_available_date": "DATE",
+             # ⑧ 보유자가 주식을 받은 사건의 근거(e1.49.0, N-122) - 보유 수량 축(v_unfolded_event) ·
+             # ⑦ 이 읽는다
+             "shares_received_basis": "VARCHAR"},
     inputs=("corp_event", "price_daily", "trading_calendar", "stg_event_cr", "security",
-            "security_span", "corp_ticker"),
+            "security_span", "corp_ticker", "stg_disclosure"),
     partition_class="date_axis",
     partition_key_expr="year(effective_date)",
     available_rule=("derived: min(corp_event.announce_date, apply_date 다음 세션) · 기준가 신규 "
@@ -1249,12 +1304,15 @@ ADJ_FACTOR = register(EquityTable(
         # `last_date` · `end_reason` 는 ⑥ 의 폐지 판정과 그 공개일이다(e1.46.0).
         "security_span": ("ticker", "span_seq", "first_date", "last_date", "end_reason"),
         # ⑦ 보통주 축 - 주당 배당 뷰(`views._DPS_SHARE_EVENTS`)와 같은 `is_common`(e1.46.0)
-        "corp_ticker": ("ticker", "is_common")},
+        "corp_ticker": ("ticker", "is_common"),
+        # ⑧ 주식배당 · 무상 · 유상 결정 공시와 거래소 권리락 · 배당락 안내 제목(e1.49.0, N-122)
+        "stg_disclosure": ("ticker", "rcept_dt", "report_nm")},
     available_basis=("derived",),
     content_date_column=None,
     reject_reasons=(),
     consts=("corp_event.near_dup_window_days", *PRICE_MATCH_CONSTS, *BASE_PRICE_CONSTS,
-            "corp_event.krx_share_change_tol", *HALT_SHARE_CONSTS, *DPS_CONSTS),
+            "corp_event.krx_share_change_tol", *HALT_SHARE_CONSTS, *DPS_CONSTS,
+            *RECEIVED_CONSTS),
     extra_gates=(eg3_adj_factor, eg8_adj_jump),
     declarations=install_declared_share_ratios,
 ))
@@ -1271,7 +1329,9 @@ __all__ = ["ADJ_FACTOR", "APPLY_BASIS_VOCAB", "BASELINE_SEED", "BASE_PRICE_CONST
            "KRX_BASE_EVENT_TYPES", "OK_APPLY_BASIS",
            # N-110 ⑥ · ⑦
            "DECLARED_SHARE_RATIOS", "DPS_CONSTS", "HALT_SHARE_CONSTS", "KRX_SHARES_APPLY_BASIS",
-           "KRX_SHARES_EVENT_ID_INFIX", "install_declared_share_ratios", "OK_FACTOR_SOURCE", "PRICE_MATCH_CONSTS",
+           "KRX_SHARES_EVENT_ID_INFIX", "install_declared_share_ratios",
+           # N-122 ⑧
+           "RECEIVED_BASIS_VOCAB", "RECEIVED_CONSTS", "OK_FACTOR_SOURCE", "PRICE_MATCH_CONSTS",
            "PRICE_ONLY_JUMP_GATE", "PRICE_ONLY_RESOLUTION", "PRICE_ONLY_SEC_TYPES",
            "PRICE_ONLY_SOURCES", "PRICE_RESOLUTION_VOCAB", "PRICE_UNRESOLVED",
            "FACTOR_NEAR_EXCLUDED_SOURCES", "SUPPRESSED_SOURCES", "RETURN_REPORT_LIMIT",

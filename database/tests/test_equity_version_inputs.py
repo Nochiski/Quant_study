@@ -19,6 +19,8 @@ from stage.model import TableRule
 # (equity 규칙, stage 표) → (접는 방식, 그 SQL 에 있어야 하는 조각 — 접지 않으면 None)
 FOLDS: dict[tuple[str, str], tuple[str, str | None]] = {
     ("adj_factor", "stg_event_cr"): ("접수마다 유 · 무상 축을 bool_or 로 한 줄(N-70)", "GROUP BY rcept_no, corp_code"),
+    ("adj_factor", "stg_disclosure"): ("사건마다 제목 표시를 bool_or 로 한 줄(N-122) - 행 수와 무관",
+                                       "bool_or(d.report_nm LIKE '%주식배당%')"),
     ("audit_opinion", "stg_audit"): ("자연키마다 가장 이른 판본", "ORDER BY b.observed_date NULLS LAST, b.row_hash NULLS LAST) = 1"),
     ("corp", "stg_company"): ("법인마다 가장 늦은 관측", "PARTITION BY corp_code"),
     ("corp_event", "stg_capital"): (

@@ -18,9 +18,11 @@ from strategy_workbench.domain.factor.facade.evaluation import (
     evaluate_factor_graph,
 )
 from strategy_workbench.domain.factor.facade.expression import (
+    FactorGraph,
     FieldNode,
     MissingPolicy,
     TimeSeriesNode,
+    TimeSeriesOperator,
     UnaryNode,
     UnaryOperator,
 )
@@ -73,6 +75,42 @@ def test_결산기가_같은_창은_지금처럼_20세션_변화율이다() -> N
     assert [index for index, value in growth.items() if value is not None][0] == 19
     for index in range(19, _ROLL):
         assert growth[index] == pytest.approx((100.0 + index) / (100.0 + index - 19) - 1)
+
+
+def test_결산기가_같은_창의_값은_MOMENTUM_과_비트까지_같다() -> None:
+    # 끝 자리만 달라도 같은 값끼리의 순위가 바뀐다. 실제 원장에서 (끝 - 처음) / 처음 꼴은
+    # 끝 / 처음 - 1 과 끝 자리가 다른 칸이 많았다
+    eps = [1234.567 + 0.731 * index * index - 3.1 * index for index in range(_SESSIONS)]
+    observations = tuple(
+        FactorObservation(
+            as_of=_START + timedelta(days=index),
+            security_id="A",
+            fields=(
+                FactorFieldValue("consensus.forward_eps", eps[index]),
+                FactorFieldValue("consensus.forward_eps_period", 202612.0),
+                FactorFieldValue("consensus.forward_eps_fy2", 1500.0),
+                FactorFieldValue("consensus.forward_eps_fy2_period", 202712.0),
+            ),
+        )
+        for index in range(_SESSIONS)
+    )
+    momentum = FactorGraph(
+        nodes=(
+            FieldNode("eps", "consensus.forward_eps", "field"),
+            TimeSeriesNode("growth", TimeSeriesOperator.MOMENTUM, "eps", 20, "time_series"),
+        ),
+        output_node_id="growth",
+    )
+    graph = build_default_factor_registry().get("consensus.forward_eps_growth").default_graph
+    assert graph is not None
+
+    def values(target: FactorGraph) -> list[float | None]:
+        evaluation = evaluate_factor_graph(
+            target, observations=observations, missing=MissingPolicy.DROP
+        )
+        return [value.value for value in evaluation.values]
+
+    assert values(graph) == values(momentum)
 
 
 def test_결산기가_넘어간_창은_20세션_전의_다음_결산기_추정치와_견준다() -> None:

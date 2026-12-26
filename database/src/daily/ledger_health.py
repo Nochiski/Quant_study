@@ -27,6 +27,7 @@ from backfill_wise import (  # 종목당 일일 요청 수·실패 회복 규칙
 )
 from daily import calendar as _cal
 from daily import dart_list  # 공시 목록을 다 받았는지의 정본(일일 DART 게이트와 같은 판정)
+from daily import dart_unlanded  # 목록에는 있는데 표에 없는 공시(N-117)
 from doc_targets import TARGETS_ON_DATE_SQL  # 원문 대상 술어의 정본(수집기 · 일일 DART 게이트와 같은 술어)
 
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -448,7 +449,8 @@ def check_kis(con: sqlite3.Connection, d_prev: str, d_prev3: str, d_minus40: str
 
 
 # ── DART (B §7-1·7-3·7-5) ──────────────────────────────────────────────────
-def check_dart(con: sqlite3.Connection, d: str, trading_day: bool, kst_day_start_utc: str) -> list[Check]:
+def check_dart(con: sqlite3.Connection, d: str, trading_day: bool, kst_day_start_utc: str,
+               unlanded_days: int = 1) -> list[Check]:
     out: list[Check] = []
     if _has_table(con, "dart_disclosure"):
         # 건수(값)는 기록만 한다 — 다 받았는지는 목록 스윕이 DART 총건수와 대조를 통과했는지로 본다(2026-11-17).
@@ -473,6 +475,12 @@ def check_dart(con: sqlite3.Connection, d: str, trading_day: bool, kst_day_start
         out.append(Check("dart.key.kael", Level.HALT, Status.FAIL if kael > 0 else Status.PASS, kael, "0 (v3 프로덕션 키 사용 금지)"))
         ours = sum(v for k, v in by.items() if k != "kael")
         out.append(Check("dart.budget", Level.WARN, Status.PASS if ours <= 2500 else Status.FAIL, by, "k2+k3 <= 2,500/일 (평시 830~2,000)"))
+    if _has_table(con, "dart_disclosure"):
+        try:  # warn 검사 하나가 깨져도 필수 판정은 나가야 한다 - 오류는 그 검사의 FAIL 로 남긴다
+            u = dart_unlanded.count(con, kst_day_start_utc, unlanded_days)
+            out.append(Check("dart.unlanded", Level.WARN, Status.PASS if u.ok else Status.FAIL, u.value(), dart_unlanded.EXPECTED))
+        except sqlite3.Error as e:
+            out.append(Check("dart.unlanded", Level.WARN, Status.FAIL, None, dart_unlanded.EXPECTED, f"{type(e).__name__}: {e}"))
     return out
 
 
@@ -682,7 +690,9 @@ def run(d: str, paths: Paths, *, today: dt.date | None = None,
         if kis is not None and "kis" not in skip:
             checks += check_kis(kis, d_prev2, d_prev3, d_minus40, n_req, prev_pairs)
         if dart is not None and "dart" not in skip:
-            checks += check_dart(dart, d, cal.is_trading_day(dd), kst_start_utc)
+            # 건전성은 D 마다 한 번 돈다 - 직전 거래일 판정 뒤 지난 날수만큼 '끝내 못 받음' 을 센다
+            checks += check_dart(dart, d, cal.is_trading_day(dd), kst_start_utc,
+                                 unlanded_days=(dd - cal.prev_trading_day(dd)).days)
         if wise is not None and "wise" not in skip:
             checks += check_wise(wise, dd.isoformat(), (dd + dt.timedelta(days=1)).isoformat())
         if wics is not None and "wics" not in skip:

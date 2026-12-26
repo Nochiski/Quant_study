@@ -2488,6 +2488,29 @@ def test_N122_주식배당_공시가_기준일_전에_있으면_계단_없이_�
     assert _received(px, cal, [])["shares_received_basis"] is None
 
 
+def test_N122_주식배당_공시는_그_뒤_첫_재설정만_받고_B가_1보다_커야_한다() -> None:
+    """「주식배당결정」 뒤 첫 기준가 재설정(배당락, B 1.05)만 받는다. 같은 창 안 뒤의 공시 없는 재설정
+    (B 1.5, 인적분할 꼴)은 받지 않는다. 기준가가 오른 재설정(B < 1)은 주식을 받은 날이 아니다."""
+    cal = sessions(200)
+    px = flat_prices("A00133", cal, 10500, jumps={10: 1 / 1.05, 40: 1 / 1.5},
+                     base={10: 1 / 1.05, 40: 1 / 1.5})
+    out = run_adj_sql([], px, cal, disclosures=[("A00133", cal[5], "주식배당결정")])
+    assert out[f"A00133:krx_base:{cal[10]}"]["shares_received_basis"] == "stock_dividend_notice"
+    later = out[f"A00133:krx_base:{cal[40]}"]
+    assert later["shares_received_basis"] is None and later["dps_share_factor"] is None
+    up = flat_prices("A00134", cal, 10000, jumps={40: 1.25}, base={40: 1.25})
+    assert _received(up, cal, [("A00134", cal[32], "주식배당결정")])["shares_received_basis"] is None
+
+
+def test_N122_거래소_유무상_권리락_안내는_무상_안내가_아니다() -> None:
+    """「권리락(유무상증자)」 는 유상 권리 가치가 섞인 날이라 exchange_notice 로 받지 않는다 - 유무상 판정
+    (첫 계단 · 배정비)으로 가고, 계단이 없으면 비운다."""
+    cal = sessions(200)
+    px = flat_prices("A00135", cal, 12500, jumps={40: 0.8}, base={40: 0.8})
+    assert _received(px, cal, [("A00135", cal[39], "권리락(유무상증자)")]
+                     )["shares_received_basis"] is None
+
+
 def test_N122_무상증자는_신주_상장_계단이_B와_맞을_때_받고_상장_전에는_비운다() -> None:
     """무상 1주당 1주(B 2): 결정 공시가 있어도 계단을 기다린다. 18 세션 뒤 주식 수 2배면 받음
     (bonus_notice, ⑦ 알게 된 날 = 계단 날). 아직 상장 전(계단 없음)이면 비운다 - 12-24 최근 행 꼴."""

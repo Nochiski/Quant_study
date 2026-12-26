@@ -200,11 +200,14 @@
 --   주식 수가 krx_share_change_tol 넘게 바뀐 행(계단 비 = 그 행 ÷ 직전 행).
 --     exchange_notice       : 기준일 전 received_exchange_notice_days 일 안 거래소 안내 제목에 종류가 적혀 있으면
 --                             그것이 이긴다 - 「권리락(무상증자)」 · 「배당락(주식배당)」 이면 받음, 「권리락(유상증자)」
---                             이면 받지 않음(아래 근거를 보지 않는다), 둘 다 있으면 비운다. 2016년께부터 코스닥 위주로
+--                             이면 받지 않음(아래 근거를 보지 않는다), 둘 다 있으면 비운다. 「권리락(유무상증자)」 는
+--                             유상 몫이 섞여 이 근거가 아니다(아래 bonus_rights_notice 로 간다). 2016년께부터 코스닥 위주로
 --                             있고 그 전 · 코스피는 종류 없는 「권리락」 이거나 안내가 없어 아래로 간다.
 --     stock_dividend_notice : 「주식배당」 제목 공시가 있다. 계단은 요구하지 않는다(기준일 전에 아는 사실이라
 --                             석 달 뒤 신주 상장을 기다리지 않는다). 단 「유상증자」 공시도 있고 B 와 맞는
 --                             계단이 없으면 권리락이 겹친 것이라 비운다(계단으로 확인했으면 알게 된 날은 그 계단 날).
+--                             공시의 몫은 그 뒤 첫 기준가 재설정 하나이고 B > 1 이어야 한다 - 창 안 다른 재설정
+--                             (인적분할 등)은 이 근거로 받지 않는다.
 --     bonus_notice          : 「무상증자」 공시(유무상 아님)가 있고 창 안 어느 계단이든 B 와 맞거나, 무상 결정
 --                             배정비(corp_event bonus ratio, 기준일 ± 공시 창) ÷ 계단이 B 와 맞는다.
 --     bonus_rights_notice   : 「유무상증자」 공시가 있고 첫 계단이 received_bonus_first_step_sessions 세션 안이며
@@ -835,11 +838,13 @@ rxn AS (
     -- 기준일 전 공시 창의 결정 공시 제목 · 기준일 전 거래소 안내 창의 권리락 · 배당락 종류(공백 무시)
     SELECT x.event_id,
            bool_or(d.report_nm LIKE '%주식배당%')                                AS sd,
+           max(d.available_date) FILTER (WHERE d.report_nm LIKE '%주식배당%')     AS sd_date,
            bool_or(d.report_nm LIKE '%무상증자%' AND d.report_nm NOT LIKE '%유무상%') AS bi,
            bool_or(d.report_nm LIKE '%유무상증자%')                              AS um,
            bool_or(d.report_nm LIKE '%유상증자%' AND d.report_nm NOT LIKE '%무상%') AS ri,
            bool_or(d.available_date >= x.d - k.rcv_ex_days
-                   AND (replace(d.report_nm, ' ', '') LIKE '%권리락(%무상증자)%'
+                   AND ((replace(d.report_nm, ' ', '') LIKE '%권리락(%무상증자)%'
+                         AND d.report_nm NOT LIKE '%유무상%')
                         OR replace(d.report_nm, ' ', '') LIKE '%배당락(주식배당)%'))   AS ex_free,
            bool_or(d.available_date >= x.d - k.rcv_ex_days
                    AND replace(d.report_nm, ' ', '') LIKE '%권리락(%유상증자)%')      AS ex_paid
@@ -853,6 +858,13 @@ rxq AS (
     SELECT DISTINCT x.event_id
     FROM rx x CROSS JOIN k
     JOIN bp b ON b.ticker = x.ticker AND b.date < x.d AND b.date >= x.d - k.rcv_days
+),
+rxd AS (
+    -- 주식배당 공시 뒤 이 기준일 전에 이미 기준가 재설정이 있던 행 - 공시의 몫은 그 첫 재설정이다
+    SELECT DISTINCT x.event_id
+    FROM rx x
+    JOIN rxn n ON n.event_id = x.event_id
+    JOIN bp b ON b.ticker = x.ticker AND b.date >= n.sd_date AND b.date < x.d
 ),
 rxr AS (
     -- 무상 결정 배정비(기준일 ± 공시 창). 여럿이면 가장 큰 것
@@ -890,7 +902,7 @@ rxb AS (
                CASE WHEN coalesce(n.ex_free AND n.ex_paid, FALSE) THEN NULL
                     WHEN coalesce(n.ex_free, FALSE) THEN 'exchange_notice'
                     WHEN coalesce(n.ex_paid, FALSE) THEN NULL
-                    WHEN coalesce(n.sd, FALSE)
+                    WHEN coalesce(n.sd, FALSE) AND x.b > 1 AND f.event_id IS NULL
                          AND NOT (coalesce(n.ri, FALSE) AND m.step_date IS NULL)
                         THEN 'stock_dividend_notice'
                     WHEN coalesce(n.sd, FALSE) THEN NULL
@@ -909,6 +921,7 @@ rxb AS (
         LEFT JOIN rxn n ON n.event_id = x.event_id
         LEFT JOIN rxm m ON m.event_id = x.event_id
         LEFT JOIN rxq q ON q.event_id = x.event_id
+        LEFT JOIN rxd f ON f.event_id = x.event_id
     ) z
     WHERE basis IS NOT NULL
 ),

@@ -1214,7 +1214,7 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             daily_plan = plan(con, date_yyyymmdd, since_ts=late_since)
             # 저녁 실패분은 받지 않은 유닛이라 여기서 그대로 다시 불린다 — 유일한 재시도 경로다
             recall = recall_targets(con, daily_plan)
-            # 접수번호가 아직 표에 없는 공시는 처음 본 뒤 LANDING_DAYS 동안 런마다 다시 묻는다(N-117).
+            # 접수번호가 아직 표에 없는 공시는 처음 본 뒤 LANDING_DAYS 동안 유닛마다 LANDING_GAP_HOURS 에 한 번 다시 묻는다(N-117).
             # `--skip-sweep`(손 재실행 · 날짜 연속 갭 메우기)은 그 D 만 본다 - 날짜마다 같은 유닛을 다시 부르지 않는다
             landing = LandingRecall((), 0, 0)
             if not skip_sweep:

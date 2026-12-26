@@ -499,6 +499,33 @@ FIELDS_CONSENSUS: tuple[FieldProfile, ...] = (
                  "54 중 이 필드를 요구하는 팩터는 없다 — 선언만 있고 준비도 판정에 걸리지 않는다. "
                  f"{CONSENSUS_CONVENTION}",
         coverage_axis="grid_security", row_filter="metric = 'eps'", axis_columns=_CONS_AXIS),
+    # FY1 의 대상 결산기와 FY2(N-119) - 1월에 FY1 이 한 해 뒤로 넘어가도 같은 결산기의 추정치끼리
+    # 변화율을 내려는 비교 재료다. 고르는 규칙(FY2 = 관측 달 12개월 뒤 이후로 끝나는 가장 가까운
+    # 기간)은 소비층 어댑터 몫이고, 이 선언은 열과 랙만 정한다. 값은 consensus_daily 그대로다.
+    FieldProfile(
+        field_id="consensus.forward_eps_period", columns=("target_period",),
+        label="컨센서스 EPS 대상 결산기(FY1, 연월)", unit="", value_type="count",
+        frequency="monthly", recommended_lag_sessions=1, recommended_lag_days=1,
+        point_in_time=True, requires_confirmation=False, disclosure_basis=_CONS_DISCLOSURE,
+        evidence="consensus_daily.target_period WHERE metric='eps' - FY1 행의 결산기(연월 숫자). "
+                 "같은 결산기의 추정치끼리 견주는 비교용이고 값 자체는 순위 재료가 아니다(N-119). "
+                 f"{CONSENSUS_CONVENTION}",
+        coverage_axis="grid_security", row_filter="metric = 'eps'",
+        axis_columns=_CONS_AXIS),
+    _cons("consensus.forward_eps_fy2", ("est_mean",), "eps", "컨센서스 EPS 추정치(FY2)", "원",
+          "consensus_daily.est_mean WHERE metric='eps' 의 FY2 행 - 관측 달 12개월 뒤 이후로 "
+          "끝나는 가장 가까운 결산기. 1월에 FY1 이 넘어가도 20세션 전 FY2 와 같은 결산기라 "
+          "변화율을 이어 낸다(N-119)."),
+    FieldProfile(
+        field_id="consensus.forward_eps_fy2_period", columns=("target_period",),
+        label="컨센서스 EPS 대상 결산기(FY2, 연월)", unit="", value_type="count",
+        frequency="monthly", recommended_lag_sessions=1, recommended_lag_days=1,
+        point_in_time=True, requires_confirmation=False, disclosure_basis=_CONS_DISCLOSURE,
+        evidence="consensus_daily.target_period WHERE metric='eps' - FY2 행의 결산기(연월 숫자). "
+                 "비교용이다(N-119). "
+                 f"{CONSENSUS_CONVENTION}",
+        coverage_axis="grid_security", row_filter="metric = 'eps'",
+        axis_columns=_CONS_AXIS),
     _cons("consensus.forward_op", ("est_mean",), "op", "컨센서스 영업이익 추정치", "억원",
           "equity 내부 스코프(레지스트리 42 밖). FACTORS 정본 G05(영업이익 추정치 리비전)의 "
           "재료 — 리비전은 서로 다른 두 obs_month 관측점을 필요로 한다. **쓸 수 있는 이력이 v3 "

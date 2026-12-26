@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.37.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.45.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -382,6 +382,9 @@ RULES_VERSION = "e1.37.0"                # BuildRecord.rules_version 에 실린�
 #          (rcept_no, corp_code)마다 가장 이른 판본 하나로 접는다(N-75). 회사명이 바뀐 뒤 다시 받은 결정공시는 내용이 같고
 #          `corp_name_current` · `observed_date` 만 다른 행으로 쌓인다 — 옛 식은 격리 행이 판본 수만큼 불고 `n_src_rows` 가
 #          판본까지 셌다. 산출: 통과 사건의 값은 그대로이고 `n_src_rows` 와 격리 행 수만 준다(하류 `adj_factor` 는 통과 사건만 읽는다).
+# e1.45.0: `consensus_daily` 가 필드 셋을 더 선언한다(N-119) - FY1 대상 결산기 · FY2 추정치 · FY2 대상 결산기(내부 스코프).
+#          1월에 FY1 이 한 해 뒤로 넘어가도 워크벤치가 같은 결산기의 추정치끼리 변화율을 내는 재료다. 표 산출은 그대로이고
+#          `dataset_profile` 행만 셋 는다. (e1.38 ~ e1.44 는 먼저 열린 PR 들의 판이다.)
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -407,6 +410,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.36.0": frozenset({"fin_std"}),
     # 사건 표 재수집 판본 접기 — `n_src_rows` 와 격리 행 수만 준다(N-75)
     "e1.37.0": frozenset({"corp_event"}),
+    # 컨센서스 필드 셋 선언 - dataset_profile 행만 는다(N-119)
+    "e1.45.0": frozenset({"dataset_profile"}),
 }
 
 

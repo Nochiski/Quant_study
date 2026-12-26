@@ -524,7 +524,8 @@ def test_컨센서스_규약이_미결_셋을_닫는다() -> None:
     fields = {f.field_id: f for f in rules_s17.FIELDS_CONSENSUS}
     assert set(fields) == {"consensus.forward_eps", "consensus.forward_sales",
                            "consensus.eps_dispersion", "consensus.forward_op",
-                           "consensus.forward_ni"}
+                           "consensus.forward_ni", "consensus.forward_eps_period",
+                           "consensus.forward_eps_fy2", "consensus.forward_eps_fy2_period"}
     assert [f.field_id for f in fields.values() if f.requires_confirmation] == []
     conv = rules_s17.CONSENSUS_CONVENTION
     assert all(conv in f.evidence for f in fields.values())

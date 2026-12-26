@@ -268,20 +268,27 @@ def _broker_row(date: str) -> str:
 
 def test_analyst_summary_no_opinion_contradicted_by_recent_broker_row_is_unknown() -> None:
     """12-25 06:00 갱신 중 화면(N-118): 요약은 '3개월 의견 없음'인데 같은 화면의 제공처별 표에
-    기준일 90일 안의 의견이 있으면 0 이 아니라 모름이다. 91일 넘은 의견만 남은 평소 화면은 0 그대로."""
+    기준일 3달력월 전보다 뒤의 의견이 있으면 0 이 아니라 모름이다. 딱 3개월 앞 의견이 남은 평소 화면은 0 그대로
+    - 3 ~ 5월에는 딱 3개월이 89 ~ 90일이라 날수로 가르면 평소 화면을 잡는다."""
     no_op = "최근3개월 이내에 제시된 의견이 없습니다"
     blobs = [_blob("005930", "c1010001", "",
                    _html(no_op, base="2026.12.24", broker=_broker_row("26/12/23"))),
              _blob("950160", "c1010001", "",
                    _html(no_op, base="2026.10.22", broker=_broker_row("26/07/22"))),
              _blob("000660", "c1010001", "",
-                   _html(no_op, base="2026.12.24", broker=_broker_row("26/09/25")))]
+                   _html(no_op, base="2026.12.24", broker=_broker_row("26/09/25"))),
+             _blob("035720", "c1010001", "",
+                   _html(no_op, base="2027.03.15", broker=_broker_row("26/12/15"))),
+             _blob("035420", "c1010001", "",
+                   _html(no_op, base="2027.05.31", broker=_broker_row("27/02/28")))]
     res = parsers.parse_analyst_summary(blobs)
     by = by_ticker(res)
     assert by["005930"]["analyst_count"] is None                  # 1일 앞 의견 → 모름
     assert by["005930"]["no_opinion_note"] == no_op
     assert by["950160"]["analyst_count"] == "0"                   # 92일 앞 → 원천 말대로 0
-    assert by["000660"]["analyst_count"] is None                  # 90일 앞 → 아직 3개월 안
+    assert by["000660"]["analyst_count"] is None                  # 90일 앞, 3개월(9-24)보다 뒤 → 모름
+    assert by["035720"]["analyst_count"] == "0"                   # 딱 3개월(90일) 앞 → 평소 화면
+    assert by["035420"]["analyst_count"] == "0"                   # 5-31 의 3개월 앞은 2-28(달 끝)
     assert res.metrics["n_no_opinion_contradicted"] == 2
 
 

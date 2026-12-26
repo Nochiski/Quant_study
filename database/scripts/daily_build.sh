@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → 원장 건전성 → 확정 빌드
+# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → DART 다시 묻기 되돌리기 → 원장 건전성 → 확정 빌드
+# (되돌리기: 다시 묻다 죽은 DART 런이 남긴 받음 표시를 판정 · 스냅샷 전에 되살린다, 콜 없음 — N-117 리뷰 중 1)
 # → 모델 단계(fi → 모델 → 일간 엑셀 발송, scripts/model_daily.sh — N-25 Q0)
 # → 장 마감 판 아침 잇기(v3 아침 KRX 재반영 · 두 판 대조, scripts/postclose_chain.sh morning — 컷오버 PR-8)
 # → 조용한 손실 검사(직전 아침 확정판 대조, python -m daily.silent_loss — 컷오버 K1-4a, 기록형)
@@ -132,6 +133,7 @@ else
   step "krx" krx_step "$D" \
   && step "kiwoom fetch ka10008" kw_fetch_fh \
   && step "kiwoom merge" kw_merge \
+  && step "dart 다시 묻기 되돌리기" $PY -m daily.dart_daily --restore-landing \
   && step "ledger_health" $PY -m daily.ledger_health --date "$D" $HSKIP
 fi
 RC=$?

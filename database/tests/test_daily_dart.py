@@ -1736,3 +1736,193 @@ def test_asking_again_for_bond_trust_keeps_the_three_minute_limit(tmp_path, monk
     assert r.status is dd.RunStatus.OK
     assert [(ep, lim is not None and 0 < lim <= dd.BOND_TRUST_TIMEOUT_S) for ep, lim in limits] == [
         ("bdwtIsDecsn", True)]
+
+
+# ── 다시 묻기 중단에도 받음 행이 줄지 않는다(N-117 리뷰 중 1) ────────────────────────────────
+def _landing_home(tmp_path):
+    """어제 ok 로 받은 C2 지분 이력 · 그 회사의 새 5% 보고는 아직 표에 없음 - 런 끝에 majorstock 하나를 다시 묻는다."""
+    rows = [("20260908000001", D, C1, "005930", "기타시장안내"),
+            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(2))]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(1.5))
+    con.commit()
+    con.close()
+    return home
+
+
+def _log_rows(home) -> tuple[int, dict[str, str]]:
+    """(ingest_log 전체 행 수 - stage C3 가 보는 수, C2 지분 유닛의 상태)."""
+    con = _con(home)
+    n = int(con.execute("SELECT COUNT(*) FROM ingest_log").fetchone()[0])
+    st = dict(con.execute("SELECT name, status FROM ingest_log WHERE corp_code=?", (C2,)).fetchall())
+    con.close()
+    return n, st
+
+
+def test_ctrl_c_while_asking_again_loses_no_received_row(tmp_path, monkeypatch) -> None:
+    """다시 묻는 중에 Ctrl-C - 옛 코드는 받음 행을 지운 채 끝나 다음 08:10 빌드가 `stg_units_dart` 행 감소(C3)로 멈췄다."""
+    home = _landing_home(tmp_path)
+    n0, st0 = _log_rows(home)
+    _fake_backfill(monkeypatch, home)
+    inner = dd._exec
+    during: list[int] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        if cmd[1].endswith("backfill_dart.py"):
+            during.append(_log_rows(home)[0])          # 이 사이에 뜬 사본도 행이 줄지 않았다
+            raise KeyboardInterrupt
+        return inner(cmd, cwd=cwd, timeout_s=timeout_s)
+    monkeypatch.setattr(dd, "_exec", _exec)
+
+    with pytest.raises(KeyboardInterrupt):
+        dd.run(D, home=home)
+    assert during == [n0]
+    assert _log_rows(home) == (n0, st0)
+
+
+def test_killed_while_asking_again_loses_no_row_and_the_next_start_restores(tmp_path, monkeypatch) -> None:
+    """프로세스를 실제로 죽인다 - finally 도 돌지 않는다. 행 수는 그대로고, 되돌리기(08:10 빌드 앞 · 다음 런 시작)가 받음을 되살린다."""
+    import os
+    import subprocess
+    import time
+    from pathlib import Path
+
+    home = _landing_home(tmp_path)
+    n0, st0 = _log_rows(home)
+    ready = tmp_path / "asking"
+    child = (
+        "import sys, time\n"
+        "from daily import dart_daily as dd\n"
+        "home, ready = sys.argv[1], sys.argv[2]\n"
+        "def _exec(cmd, *, cwd, timeout_s=None):\n"
+        "    if cmd[1].endswith('backfill_dart.py'):\n"
+        "        open(ready, 'w').close()\n"
+        "        time.sleep(120)\n"
+        "    return 0\n"
+        "dd._exec = _exec\n"
+        "dd.run('" + D + "', home=home)\n")
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    env = dict(os.environ, PYTHONPATH=src)
+    proc = subprocess.Popen([sys.executable, "-c", child, home, str(ready)], env=env)
+    try:
+        for _ in range(600):
+            if ready.exists() or proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert ready.exists(), "다시 묻기에 닿지 못함"
+        proc.kill()
+        proc.wait(30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert _log_rows(home)[0] == n0
+    monkeypatch.setenv("QL_HOME", home)
+    assert dd.main(["--restore-landing"]) == 0
+    assert _log_rows(home) == (n0, st0)
+
+
+def test_backfill_dying_on_import_loses_no_received_row(tmp_path, monkeypatch) -> None:
+    """백필이 import 에서 죽음(rc 1, 수집 기록을 하나도 못 남김) - 받음이 그대로 남는다."""
+    home = _landing_home(tmp_path)
+    n0, st0 = _log_rows(home)
+    _fake_backfill(monkeypatch, home)
+    inner = dd._exec
+    during: list[int] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        if cmd[1].endswith("backfill_dart.py"):
+            during.append(_log_rows(home)[0])
+            return 1
+        return inner(cmd, cwd=cwd, timeout_s=timeout_s)
+    monkeypatch.setattr(dd, "_exec", _exec)
+
+    r = dd.run(D, home=home)
+    assert "다시 묻기 rc=[1]" in r.detail
+    assert during == [n0]
+    assert _log_rows(home) == (n0, st0)
+
+
+def test_no_data_answer_while_asking_again_keeps_the_row_count(tmp_path, monkeypatch) -> None:
+    """다시 물었더니 013(no_data) - 그 답이 받음으로 남고 행 수는 그대로다."""
+    home = _landing_home(tmp_path)
+    n0, st0 = _log_rows(home)
+    seen = _fake_backfill(monkeypatch, home, status="no_data")
+    inner = dd._exec
+    during: list[int] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        if cmd[1].endswith("backfill_dart.py"):
+            during.append(_log_rows(home)[0])
+        return inner(cmd, cwd=cwd, timeout_s=timeout_s)
+    monkeypatch.setattr(dd, "_exec", _exec)
+
+    dd.run(D, home=home)
+    assert [corps for _c, corps in seen] == [[C2]]
+    assert during == [n0]
+    assert _log_rows(home) == (n0, {**st0, "majorstock": "no_data"})
+
+
+def _clock(monkeypatch, step_s: float) -> list[float]:
+    """가짜 벽시계 - 백필 실행 한 번이 `step_s` 초 걸린 것으로 친다."""
+    now = [1_000.0]
+    monkeypatch.setattr(dd.time, "monotonic", lambda: now[0])
+    return now
+
+
+def test_asking_again_stops_at_the_wall_clock_budget_and_the_next_run_resumes(tmp_path, monkeypatch) -> None:
+    """다시 묻기 전체에 마감(N-117 리뷰 중 2) - 넘으면 남은 그룹은 부르지 않고, 받음을 남기지 않았으니 다음 런이 이어서 묻는다."""
+    rows = [("20260908000001", D, C1, "005930", "기타시장안내"),
+            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(2)),
+            ("20261216000002", "20261216", C3, "005930", "임원ㆍ주요주주특정증권등소유상황보고서", _ago(2))]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    _log(con, [*_per_corp(dd.HOLDER_ENDPOINTS, C2), *_per_corp(dd.HOLDER_ENDPOINTS, C3)], ts=_ago(1.5))
+    con.commit()
+    con.close()
+    seen = _fake_backfill(monkeypatch, home)
+    inner = dd._exec
+    now = _clock(monkeypatch, 200)
+    limits: list[float | None] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        if cmd[1].endswith("backfill_dart.py"):
+            limits.append(timeout_s)
+            now[0] += 200
+        return inner(cmd, cwd=cwd, timeout_s=timeout_s)
+    monkeypatch.setattr(dd, "_exec", _exec)
+
+    r = dd.run(D, home=home)                                  # 낮 · 저녁 런 마감 180초
+    assert len(seen) == 1 and limits == [dd.LANDING_BUDGET_S]
+    first = seen[0][1]
+    assert "마감 180초로 못 물음 1" in r.detail
+    seen.clear()
+    r = dd.run(D, home=home, landing_budget_s=dd.LANDING_MORNING_BUDGET_S)
+    assert [corps for _c, corps in seen] == [[C3] if first == [C2] else [C2]]   # 밀린 유닛을 이어서 묻는다
+    assert "못 물음" not in r.detail
+
+
+def test_bond_trust_shares_one_three_minute_limit_with_the_day_part(tmp_path, monkeypatch) -> None:
+    """사채 · 신탁의 3분은 D 부분과 다시 묻기를 합쳐 한 런에 3분이다(N-91)."""
+    rows = [("20260908000001", D, C1, "005930", "주요사항보고서(신주인수권부사채권발행결정)"),
+            ("20261216000001", "20261216", C2, "005930", "주요사항보고서(신주인수권부사채권발행결정)", _ago(2))]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    _log(con, [dd.Unit("bdwtIsDecsn", C2, "", "")], ts=_ago(1.5))
+    con.commit()
+    con.close()
+    _fake_backfill(monkeypatch, home)
+    inner = dd._exec
+    now = _clock(monkeypatch, 150)
+    limits: list[tuple[str, float | None]] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        if cmd[1].endswith("backfill_dart.py") and cmd[cmd.index("--only") + 1].split(",")[0] in dd.BOND_TRUST_ENDPOINTS:
+            with open(cmd[cmd.index("--corps") + 1], encoding="utf-8") as f:
+                limits.append((f.read().strip(), timeout_s))
+            now[0] += 150
+        return inner(cmd, cwd=cwd, timeout_s=timeout_s)
+    monkeypatch.setattr(dd, "_exec", _exec)
+
+    dd.run(D, home=home, landing_budget_s=dd.LANDING_MORNING_BUDGET_S)
+    assert limits == [(C1, dd.BOND_TRUST_TIMEOUT_S), (C2, dd.BOND_TRUST_TIMEOUT_S - 150)]

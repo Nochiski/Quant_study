@@ -663,6 +663,15 @@ LANDING_DAYS = 10          # 처음 본 뒤 이 날수 동안 다시 묻는다. 
 # 영영 안 오는 유닛(원래 자료 없음)을 낮 분할 런마다 부르지 않고, 06:00 에 아직 안 들어온 공시도 그날 안에 다시 묻는다
 LANDING_GAP_HOURS = 6
 LANDING_MAX_UNITS = 1_500  # 한 런에서 이 까닭으로 다시 부를 유닛 상한(약 1,650콜 · 17분). 나머지는 다음 런이 부른다
+# 다시 묻기 전체의 벽시계 마감(초). 06:00 런은 `LANDING_MORNING_BUDGET_S`, 낮 · 저녁 런은 `LANDING_BUDGET_S` - 저녁 판 ·
+# 08:10 빌드가 다시 묻기 때문에 늦지 않게 한다. 마감에 밀린 유닛은 받음을 남기지 않았으니 다음 런이 이어서 묻는다
+LANDING_BUDGET_S = 180
+LANDING_MORNING_BUDGET_S = 600
+# 다시 묻는 동안 받음 행은 지우지 않고 상태만 이 표시로 바꾼다 - 백필은 ok · no_data 밖의 상태를 다시 쏜다. 원래 행은
+# 같은 트랜잭션에서 `LANDING_SAVED` 에 옮겨 둔다. 그래서 중간에 죽어도(Ctrl-C · kill) 행 수가 줄지 않아 stage C3
+# (`stg_units_dart` append_only)가 멈추지 않고, `restore_landing()` 이 다음 런 시작 · 08:10 빌드 앞에서 받음을 되살린다
+LANDING_MARK = "landing_recheck"
+LANDING_SAVED = "ingest_log_landing_saved"
 
 # 원장 표 이름(SoT = `backfill_dart.py` SPEC 의 tbl. 드리프트는 테스트가 잡는다)
 ENDPOINT_TABLE: dict[str, str] = {
@@ -872,39 +881,106 @@ def unlock(con: sqlite3.Connection, units: Iterable[Unit]) -> int:
     return n
 
 
-def ask_again(con: sqlite3.Connection, home: str, units: Sequence[Unit], *, dry_run: bool,
-              limit: int) -> tuple[list[int], int]:
-    """표 미반영 다시 묻기(N-117 ⑦) - (실행마다 rc, 푼 `ingest_log` 행수). 하루 판정을 낸 뒤에 부른다.
+_KEY4 = "name=? AND corp_code=? AND bsns_year=? AND reprt_code=?"
+_RECEIVED_SQL = "status IN ('ok','no_data')"
 
-    푸는 받음(ok · no_data) 기록은 떼어 두었다가, 다시 묻기가 받음을 남기지 못한 유닛에 되돌린다 - 그래야 같은 D 의
-    다음 런이 그 유닛을 못 받음으로 보고 판정을 바꾸지 않는다. 사채 · 신탁 4종은 N-91 처럼 합쳐 3분에서 끊는다."""
-    keys = [(u.endpoint, u.corp_code, u.bsns_year, u.reprt_code) for u in units]
-    where = "name=? AND corp_code=? AND bsns_year=? AND reprt_code=?"
-    saved = {k: con.execute(f"SELECT * FROM ingest_log WHERE {where} AND status IN ('ok','no_data')",
-                            k).fetchall() for k in keys}
-    n_unlocked = 0 if dry_run else unlock(con, units)
-    rcs: list[int] = []
-    deadline: float | None = None
-    with tempfile.TemporaryDirectory(prefix="dart_landing_") as tmpdir:
-        for i, (year, reprt, eps, corps) in enumerate(group_units(sorted(units))):
-            use = corps[:limit] if dry_run else corps
-            if not use:
-                continue
-            timeout_s = None
-            if eps[0] in BOND_TRUST_ENDPOINTS:
-                now = time.monotonic()
-                deadline = now + BOND_TRUST_TIMEOUT_S if deadline is None else deadline
-                timeout_s = max(0.0, deadline - now)
-            path = _write_corps(tmpdir, f"{i:03d}", use)
-            rcs.append(_exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home, timeout_s=timeout_s))
-    if not dry_run:
-        for k, rows in saved.items():
-            if rows and con.execute(f"SELECT 1 FROM ingest_log WHERE {where} AND status IN ('ok','no_data')",
-                                    k).fetchone() is None:
-                con.execute(f"DELETE FROM ingest_log WHERE {where}", k)
-                con.executemany(f"INSERT INTO ingest_log VALUES ({','.join('?' * len(rows[0]))})", rows)
+
+def hold_landing(con: sqlite3.Connection, units: Iterable[Unit]) -> int:
+    """다시 묻기 전에 받음(ok · no_data) 행을 `LANDING_SAVED` 에 옮겨 두고 상태를 `LANDING_MARK` 로 바꾼다. 바꾼 행수.
+
+    한 트랜잭션이라 중간에 죽으면 아무것도 바뀌지 않는다. 행은 지우지 않는다 - `unlock()` 과 달리 행 수가 그대로다.
+    키는 `unlock()` 과 같은 4튜플(`fs_div` 무시)이다."""
+    con.execute(f"CREATE TABLE IF NOT EXISTS {LANDING_SAVED} ("
+                "name TEXT NOT NULL, corp_code TEXT NOT NULL, bsns_year TEXT NOT NULL DEFAULT '', "
+                "reprt_code TEXT NOT NULL DEFAULT '', fs_div TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, "
+                "n_rows INTEGER NOT NULL, note TEXT, ts TEXT NOT NULL, "
+                "PRIMARY KEY (name, corp_code, bsns_year, reprt_code, fs_div))")
+    n = 0
+    try:
+        for u in units:
+            k = (u.endpoint, u.corp_code, u.bsns_year, u.reprt_code)
+            con.execute(f"INSERT OR REPLACE INTO {LANDING_SAVED} SELECT * FROM ingest_log "
+                        f"WHERE {_KEY4} AND {_RECEIVED_SQL}", k)
+            n += con.execute(f"UPDATE ingest_log SET status=? WHERE {_KEY4} AND {_RECEIVED_SQL}",
+                             (LANDING_MARK, *k)).rowcount
         con.commit()
-    return rcs, n_unlocked
+    except BaseException:
+        con.rollback()
+        raise
+    return n
+
+
+def restore_landing(con: sqlite3.Connection) -> int:
+    """`hold_landing()` 이 옮겨 둔 받음을 되돌린다. 되돌린 유닛 수. 한 트랜잭션이고 몇 번 불러도 같다.
+
+    다시 물어 받음(ok · no_data)이 온 유닛은 그 답을 두고, 표시만 남은 행은 원래 행으로 되돌린다(행 수 그대로, 최종 행은
+    새 답). 답이 안 온 유닛(실패 · 마감 · 중단)은 원래 행을 그대로 되살린다 - 그 호출이 다른 `fs_div` 로 남긴 실패 행은
+    지운다. 남겨 두면 최종 행이 실패라 그 유닛이 받지 않음(`received()`)으로 보여 같은 D 의 판정이 바뀐다."""
+    if not _has_table(con, LANDING_SAVED):
+        return 0
+    try:
+        keys = con.execute(f"SELECT DISTINCT name, corp_code, bsns_year, reprt_code FROM {LANDING_SAVED}").fetchall()
+        for k in keys:
+            saved = con.execute(f"SELECT * FROM {LANDING_SAVED} WHERE {_KEY4}", k).fetchall()
+            if con.execute(f"SELECT 1 FROM ingest_log WHERE {_KEY4} AND {_RECEIVED_SQL}", k).fetchone() is None:
+                fs = [r[4] for r in saved]
+                con.execute(f"DELETE FROM ingest_log WHERE {_KEY4} AND fs_div NOT IN ({','.join('?' * len(fs))})",
+                            (*k, *fs))
+            for row in saved:
+                cur = con.execute(f"SELECT status FROM ingest_log WHERE {_KEY4} AND fs_div=?", (*k, row[4])).fetchone()
+                if cur is None or cur[0] not in ("ok", "no_data"):
+                    con.execute(f"INSERT OR REPLACE INTO ingest_log VALUES ({','.join('?' * len(row))})", row)
+            con.execute(f"DELETE FROM {LANDING_SAVED} WHERE {_KEY4}", k)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    return len(keys)
+
+
+@dataclass(frozen=True)
+class AskedAgain:
+    """`ask_again()` 의 결과."""
+
+    rcs: tuple[int, ...]             # 실행마다 rc
+    n_held: int                      # 표시로 바꾼 받음 행수(`hold_landing()`)
+    n_cut: int                       # 마감에 밀려 묻지 못한 유닛 수 - 다음 런이 이어서 묻는다
+
+
+def ask_again(con: sqlite3.Connection, home: str, units: Sequence[Unit], *, dry_run: bool, limit: int,
+              budget_s: float = LANDING_BUDGET_S, bond_trust_deadline: float | None = None) -> AskedAgain:
+    """표 미반영 다시 묻기(N-117 ⑦). 하루 판정을 낸 뒤에 부른다.
+
+    그룹마다 받음 행을 표시로 바꾸고(`hold_landing()`) 백필을 부른 뒤, 끝나면(예외 · Ctrl-C 에도) `restore_landing()` 으로
+    되돌린다 - 답이 안 온 유닛은 받음이 그대로라 같은 D 의 다음 런 판정이 바뀌지 않는다. 프로세스가 죽으면 다음 런 시작 ·
+    08:10 빌드 앞의 되돌리기가 한다. 전체는 `budget_s` 초에서 끊는다. 사채 · 신탁 4종은 N-91 처럼 런의 D 부분과 합쳐
+    3분(`bond_trust_deadline`, monotonic)에서 끊는다."""
+    rcs: list[int] = []
+    n_held = n_cut = 0
+    end = time.monotonic() + budget_s
+    try:
+        with tempfile.TemporaryDirectory(prefix="dart_landing_") as tmpdir:
+            for i, (year, reprt, eps, corps) in enumerate(group_units(sorted(units))):
+                use = corps[:limit] if dry_run else corps
+                if not use:
+                    continue
+                now = time.monotonic()
+                timeout_s = end - now
+                if eps[0] in BOND_TRUST_ENDPOINTS:
+                    if bond_trust_deadline is None:
+                        bond_trust_deadline = now + BOND_TRUST_TIMEOUT_S
+                    timeout_s = min(timeout_s, bond_trust_deadline - now)
+                if timeout_s <= 0:
+                    n_cut += len(use) * len(eps)
+                    continue
+                if not dry_run:
+                    n_held += hold_landing(con, [Unit(ep, c, year, reprt) for ep in eps for c in use])
+                path = _write_corps(tmpdir, f"{i:03d}", use)
+                rcs.append(_exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home, timeout_s=timeout_s))
+    finally:
+        if not dry_run:
+            restore_landing(con)
+    return AskedAgain(tuple(rcs), n_held, n_cut)
 
 
 # ── 4. 예산 ──────────────────────────────────────────────────────────────────────
@@ -1148,7 +1224,7 @@ def default_home() -> str:
 def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
         sweep_from: str | None = None, max_docs: int = DEFAULT_MAX_DOCS,
         dry_run: bool = False, limit: int = 5, trading_day: bool = True,
-        intraday: bool = False) -> DartDailyResult:
+        intraday: bool = False, landing_budget_s: float = LANDING_BUDGET_S) -> DartDailyResult:
     """D일 증분 1회. 순서 = 스윕 → 계획 → 다시 부를 유닛 → 종결 해제 → 상세 재호출 → 문서 → 판정 → 표 미반영 다시 묻기.
 
     다시 부를 유닛은 받지 않은 유닛 + 재무 반영 지연 재확인 + 재무 자료없음 재확인(`recall_targets()`)과,
@@ -1168,6 +1244,8 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
     db = os.path.join(home, "data", "raw", "dart.db")
     con = _open_dart(db)
     try:
+        if not dry_run:                  # 다시 묻다 죽은 런이 남긴 표시를 먼저 되돌린다(`restore_landing()`)
+            restore_landing(con)
         started_ts = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S")
         window_ts = kst_midnight_utc(con)
         pre = budget(con, since_ts=window_ts)
@@ -1257,10 +1335,13 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
 
             # 표 미반영 다시 묻기는 판정을 낸 뒤에 부른다(N-117 ⑤ ⑦)
             landing_error = ""
+            n_landing_cut = 0
             if landing.units:
                 try:
-                    rc_landing, n_landing_unlocked = ask_again(con, home, landing.units, dry_run=dry_run, limit=limit)
-                    n_unlocked += n_landing_unlocked
+                    asked = ask_again(con, home, landing.units, dry_run=dry_run, limit=limit,
+                                      budget_s=landing_budget_s, bond_trust_deadline=bond_trust_deadline)
+                    rc_landing, n_landing_cut = list(asked.rcs), asked.n_cut
+                    n_unlocked += asked.n_held
                 except (sqlite3.Error, OSError) as e:   # 판정은 이미 냈다 - 런을 error 로 덮지 않는다
                     landing_error = f"{type(e).__name__}: {e}"
             n_calls = int(con.execute("SELECT COUNT(*) FROM dart_call_log WHERE ts > ?",
@@ -1275,6 +1356,8 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             if landing.units or landing.n_deferred:   # 판정엔 넣지 않는다(N-117)
                 detail = (f"{detail}; 표 미반영 공시 {landing.n_filings}건 · 다시 부른 유닛 {len(landing.units)}"
                           f" · 다음 런으로 넘김 {landing.n_deferred}")
+                if n_landing_cut:
+                    detail = f"{detail} · 마감 {landing_budget_s:.0f}초로 못 물음 {n_landing_cut}"
                 bad_landing = [rc for rc in rc_landing if rc != 0]
                 if bad_landing:
                     detail = f"{detail} · 다시 묻기 rc={bad_landing}"
@@ -1406,9 +1489,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="게이트 지표를 JSON 으로도 출력")
     ap.add_argument("--intraday", action="store_true",
                     help="낮 분할 수집 — 물량 관문을 판정하지 않고 런 로그 source 는 dart_intraday")
+    ap.add_argument("--landing-budget-s", type=int, default=LANDING_BUDGET_S,
+                    help=f"표 미반영 다시 묻기 전체 마감(초, 기본 {LANDING_BUDGET_S}). 06:00 런은 {LANDING_MORNING_BUDGET_S}")
+    ap.add_argument("--restore-landing", action="store_true",
+                    help="다시 묻다 죽은 런이 남긴 받음 표시만 되돌리고 끝낸다(08:10 빌드 앞, 콜 없음)")
     a = ap.parse_args(argv)
 
     home = default_home()
+    if a.restore_landing:
+        con = _open_dart(os.path.join(home, "data", "raw", "dart.db"))
+        try:
+            n = restore_landing(con)
+        finally:
+            con.close()
+        print(f"── DART 다시 묻기 되돌리기: 유닛 {n:,}")
+        return 0
     calendar = daily_calendar.load()
     if a.date:
         date_yyyymmdd = _parse_date(a.date)
@@ -1419,7 +1514,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     result = run(date_yyyymmdd, home=home, skip_sweep=a.skip_sweep,
                  sweep_from=a.sweep_from or None, max_docs=a.max_docs,
-                 dry_run=a.dry_run, limit=a.limit, trading_day=trading_day, intraday=a.intraday)
+                 dry_run=a.dry_run, limit=a.limit, trading_day=trading_day, intraday=a.intraday,
+                 landing_budget_s=a.landing_budget_s)
     print(report(result))
     if a.json:
         payload: dict[str, object] = {g.name: {"ok": g.ok, **g.metrics} for g in result.gates}

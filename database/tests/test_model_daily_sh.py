@@ -377,7 +377,8 @@ def test_model_daily_real_build_lock_released_then_runs(tmp_path: Path) -> None:
 
 # ── daily_build.sh → 모델 단계 ──────────────────────────────────────────────────
 # 원장 단계의 -m 호출(KRX 는 대역 python 이 파일로 실행해 calls 에 남지 않는다)
-LEDGER_STEPS = ["daily.kw_daily", "daily.kw_daily", "daily.ledger_health"]
+# DART 다시 묻다 죽은 런이 남긴 받음 표시를 건전성 판정 · 스냅샷 전에 되돌린다(N-117 리뷰 중 1)
+LEDGER_STEPS = ["daily.kw_daily", "daily.kw_daily", "daily.dart_daily", "daily.ledger_health"]
 # 체인 맨 끝 조용한 손실 검사(K1-4a — 확정판이 선 날 아침 잇기 뒤, 기록형). 동작은 tests/test_silent_loss.py
 SILENT_LOSS_CALL = f"daily.silent_loss check --date {D}"
 TAIL = ["daily.silent_loss"]

@@ -390,7 +390,8 @@ RULES_VERSION = "e1.49.0"                # BuildRecord.rules_version 에 실린�
 #          `security_span.last_date` · `end_reason` 을 더 읽는다.
 # e1.49.0: `adj_factor` ⑧ 새 열 `shares_received_basis` - 기준가만 바뀐 날(unknown_price_only 계수 행) 가운데 보유자가
 #          주식을 받은 날(주식배당 · 무상증자)의 근거(N-122, e1.47 · e1.48 은 다른 가지가 쓴다). `v_unfolded_event` 가
-#          그 행을 싣고 ⑦ 주당 배당 배수도 같은 판정으로 채운다. 입력 `stg_disclosure`(제목) 를 더 읽는다.
+#          그 행을 싣고 ⑦ 주당 배당 배수도 같은 판정으로 채운다. 입력 `stg_disclosure`(제목 · 공개일) 를 더 읽어
+#          `dataset_profile.source_stage_tables` 의 `adj_factor` · `price_adj_daily` 폐포에 그 표가 든다.
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —

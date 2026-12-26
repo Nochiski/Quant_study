@@ -321,7 +321,7 @@ v_adj_volume_fwd(as_of, lag_override := NULL)                 -- 전방 조정 �
 v_fin_latest(as_of, lag_override := NULL, vintage := 'restated')  -- CFS 우선(fs_div_used), ttm 은 4분기 전부 보일 때만(공개일 ttm_*_available_date), has_correction = (first_correction_dt ≤ as_of − lag), period_frontier = 공개일 기준 최근 기간 행  [S21 본판 구현]
 v_consensus(as_of, lag_override := NULL)                      -- 관측점별 최초 관측, target_period 노출  [S17 구현]
 v_credit_balance(as_of)                                       -- credit_daily 신용잔고 주식수, 무상증자 권리락일부터 BONUS_SCALE_WINDOW_SESSIONS 세션은 NULL(공시 다음 행부터, bonus_window)  [#249]
-v_unfolded_event(as_of)                                       -- 원장이 그날 사건을 접지 못한 (ticker, apply_date)(KRX 기준가 적용일의 늦은 ok 계수·krx_base_inconsistent) + factor_ok(그날 층 이동을 설명하는 ok 계수가 있는가)  [#220·#369]
+v_unfolded_event(as_of)                                       -- 원장이 그날 사건을 접지 못한 (ticker, apply_date)(KRX 기준가 적용일의 늦은 ok 계수·krx_base_inconsistent·주식을 받은 날 shares_received_basis, N-122) + factor_ok(그날 층 이동을 설명하는 ok 계수가 있는가)  [#220·#369]
 v_adj_close(as_of)                                            -- price_adj_daily 수정주가, 접지 못한 사건의 적용일 행(⑥ krx_shares 는 적용일 ~ 공개일 전날)은 NULL(adj_gap)  [#220 · N-110]
 v_firm_mktcap(d)                                              -- (corp_code, firm_ticker, date, n_leg, firm_mktcap_krw): 그날 가격 행이 있는 종류주 시총 합 (독립 재계산 게이트 EG3-P05)  [S06]
 ```

@@ -208,12 +208,10 @@ def factor_table(
     available_dates: list[date] | None = None,
     factor_sources: list[str] | None = None,
     apply_bases: list[str] | None = None,
-    received_bases: list[str | None] | None = None,
 ) -> pa.Table:
     """`adj_factor` 관심 컬럼. `apply_dates` 를 주면 `apply_date`, `available_dates` 를 주면
     `available_date`, `factor_sources` 를 주면 `factor_source`, `apply_bases` 를 주면 `apply_basis`
-    컬럼을 붙인다(S06 — `v_adj_close` 가 넷 다 읽는다). `received_bases` 는 `shares_received_basis`
-    (N-122 - `v_unfolded_event` 가 읽는다)."""
+    컬럼을 붙인다(S06 — `v_adj_close` 가 넷 다 읽는다)."""
     columns: dict[str, pa.Array] = {
         "ticker": pa.array([r[0] for r in rows], type=pa.string()),
         "effective_date": pa.array([r[1] for r in rows], type=pa.date32()),
@@ -232,11 +230,9 @@ def factor_table(
         # 원장 e1.46.0(N-110 ⑦) 주당 배당 축 - 이 손 픽스처에는 그 사건이 없어 빈 값이다.
         "dps_share_factor": pa.array([None for _ in rows], type=pa.float64()),
         "dps_available_date": pa.array([None for _ in rows], type=pa.date32()),
-        # 원장 e1.49.0(N-122 ⑧) 보유자가 주식을 받은 사건의 근거 - 아래 인자로만 채운다.
-        "shares_received_basis": pa.array(
-            received_bases if received_bases is not None else [None for _ in rows],
-            type=pa.string(),
-        ),
+        # 원장 e1.49.0(N-122 ⑧) 보유자가 주식을 받은 사건의 근거 - `v_unfolded_event` 가 읽는다.
+        # 이 손 픽스처에는 그 사건이 없어 빈 값이다.
+        "shares_received_basis": pa.array([None for _ in rows], type=pa.string()),
     }
     if apply_dates is not None:
         columns["apply_date"] = pa.array(apply_dates, type=pa.date32())

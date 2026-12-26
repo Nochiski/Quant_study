@@ -8,7 +8,7 @@
 --   첫날 - 재상장 첫 행은 직전 행이 옛 구간이라 기준가 후보 밖 · 마지막 날 · end_reason - ⑥ 폐지 판정) ·
 --   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common - ⑦ 보통주 축, 주당 배당 뷰와 같다) ·
 --   선언표 `_declared_share_ratio`(⑥ 한 건 선언, rules_s06.install_declared_share_ratios) ·
---   stg_disclosure(report_nm · rcept_dt - ⑧ 주식배당 · 무상 · 유상 결정 공시 제목).
+--   stg_disclosure(report_nm · available_date - ⑧ 주식배당 · 무상 · 유상 결정 공시 제목, 공개일은 stage 가 고친 날).
 --
 -- 계수 정의 (결정 6 · 원칙 ②): 이벤트 **후** 기준으로 이전 가격·거래량을 맞추는 곱셈 계수.
 --   share_factor = corp_event.ratio (= 이벤트 후 주식수 / 전 주식수)  · price_factor = 1 / ratio
@@ -196,7 +196,7 @@
 --   있는 행은 어댑터가 적용일에 보유 수량을 B 배로 늘린다. 가격 축(⑤)과 factor_ok 는 그대로다.
 --   B = 1 / price_only_factor = 앞 종가 ÷ 그날 기준가. 허용치 tol = max(received_tol_abs,
 --   received_effect_tol_rel × |B − 1|) - 효과(B − 1)에 견준다. 공시는 기준일 전 received_notice_window_days
---   일 안(접수일 ≤ 기준일), 주식 수 계단은 기준일부터 received_step_window_sessions 세션 안 KRX 확정 행에서
+--   일 안(stage 가 고친 공개일 available_date ≤ 기준일), 주식 수 계단은 기준일부터 received_step_window_sessions 세션 안 KRX 확정 행에서
 --   주식 수가 krx_share_change_tol 넘게 바뀐 행(계단 비 = 그 행 ÷ 직전 행).
 --     exchange_notice       : 기준일 전 received_exchange_notice_days 일 안 거래소 안내 제목에 종류가 적혀 있으면
 --                             그것이 이긴다 - 「권리락(무상증자)」 · 「배당락(주식배당)」 이면 받음, 「권리락(유상증자)」
@@ -204,7 +204,7 @@
 --                             있고 그 전 · 코스피는 종류 없는 「권리락」 이거나 안내가 없어 아래로 간다.
 --     stock_dividend_notice : 「주식배당」 제목 공시가 있다. 계단은 요구하지 않는다(기준일 전에 아는 사실이라
 --                             석 달 뒤 신주 상장을 기다리지 않는다). 단 「유상증자」 공시도 있고 B 와 맞는
---                             계단이 없으면 권리락이 겹친 것이라 비운다.
+--                             계단이 없으면 권리락이 겹친 것이라 비운다(계단으로 확인했으면 알게 된 날은 그 계단 날).
 --     bonus_notice          : 「무상증자」 공시(유무상 아님)가 있고 창 안 어느 계단이든 B 와 맞거나, 무상 결정
 --                             배정비(corp_event bonus ratio, 기준일 ± 공시 창) ÷ 계단이 B 와 맞는다.
 --     bonus_rights_notice   : 「유무상증자」 공시가 있고 첫 계단이 received_bonus_first_step_sessions 세션 안이며
@@ -213,7 +213,8 @@
 --                             오고(첫 계단이 7 ~ 10 세션 뒤), 첫 계단이 그보다 멀면 그날은 유상 권리락일이다.
 --     shares_step           : 주식배당 · 무상 · 유상 공시가 모두 없고 첫 계단이 B 와 맞는다(공시 목록 전 구간).
 --   그 밖(유상 권리락 · 인적분할 · 근거가 엇갈린 행)은 NULL 이다 - 권리 가치는 이번 범위 밖이다.
---   어느 재설정이 받은 사건인지는 신주 상장일(계단)을 보고서야 정해지는 행이 있다(bonus_* · shares_step).
+--   어느 재설정이 받은 사건인지는 신주 상장일(계단)을 보고서야 정해지는 행이 있다(bonus_* · shares_step ·
+--   유상 공시가 겹친 stock_dividend_notice) - ⑦ 주당 배당 배수는 전략이 읽으므로 그 공개일은 그 계단 날이다.
 --   보유 수량 조정은 들고 있는 포지션의 회계라 전략 판단이 읽지 않는다(views.v_unfolded_event 의 PIT 예외).
 -- 숫자 리터럴은 0·1·2 만 쓴다(test_sql파일에_상수_하드코딩_없음) — 창 폭·허용치는 _const 로만 들어온다.
 WITH RECURSIVE
@@ -837,14 +838,14 @@ rxn AS (
            bool_or(d.report_nm LIKE '%무상증자%' AND d.report_nm NOT LIKE '%유무상%') AS bi,
            bool_or(d.report_nm LIKE '%유무상증자%')                              AS um,
            bool_or(d.report_nm LIKE '%유상증자%' AND d.report_nm NOT LIKE '%무상%') AS ri,
-           bool_or(d.rcept_dt >= x.d - k.rcv_ex_days
+           bool_or(d.available_date >= x.d - k.rcv_ex_days
                    AND (replace(d.report_nm, ' ', '') LIKE '%권리락(%무상증자)%'
                         OR replace(d.report_nm, ' ', '') LIKE '%배당락(주식배당)%'))   AS ex_free,
-           bool_or(d.rcept_dt >= x.d - k.rcv_ex_days
+           bool_or(d.available_date >= x.d - k.rcv_ex_days
                    AND replace(d.report_nm, ' ', '') LIKE '%권리락(%유상증자)%')      AS ex_paid
     FROM rx x CROSS JOIN k
     JOIN stg_disclosure d ON d.ticker = x.ticker
-     AND d.rcept_dt <= x.d AND d.rcept_dt >= x.d - k.rcv_days
+     AND d.available_date <= x.d AND d.available_date >= x.d - k.rcv_days
     GROUP BY x.event_id
 ),
 rxq AS (
@@ -875,15 +876,17 @@ rxm AS (
     GROUP BY x.event_id
 ),
 rxb AS (
-    -- 근거 하나와 알게 된 날(공시 근거는 기준일, 계단 근거는 맞은 계단 날)
+    -- 근거 하나와 알게 된 날(공시 근거는 기준일, 계단 근거는 맞은 계단 날 - 유상 결정이 겹쳐 계단으로
+    -- 확인한 주식배당도 계단 날)
     SELECT event_id, ticker, d, b, basis,
-           CASE basis WHEN 'stock_dividend_notice' THEN d
+           CASE basis WHEN 'stock_dividend_notice' THEN CASE WHEN ri THEN step_date ELSE d END
                       WHEN 'exchange_notice' THEN d
                       WHEN 'bonus_notice' THEN least(step_date, ratio_date)
                       WHEN 'bonus_rights_notice' THEN coalesce(ratio_date, step_date)
                       ELSE s1_date END                                          AS known
     FROM (
         SELECT x.event_id, x.ticker, x.d, x.b, m.step_date, m.ratio_date, m.s1_date,
+               coalesce(n.ri, FALSE)                                              AS ri,
                CASE WHEN coalesce(n.ex_free AND n.ex_paid, FALSE) THEN NULL
                     WHEN coalesce(n.ex_free, FALSE) THEN 'exchange_notice'
                     WHEN coalesce(n.ex_paid, FALSE) THEN NULL

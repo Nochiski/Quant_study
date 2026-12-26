@@ -539,7 +539,7 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
     로 티커별 종류를 덮어쓴다(⑤ D6-1 종류 축). ⑥ · ⑦(N-110): 구간 끝 = 티커의 마지막 가격 행 ·
     `delisted` 티커는 end_reason 'delisted' · `declared` 는 `_declared_share_ratio` 선언 행 ·
     `corp_ticker.is_common` 은 etf · preferred 밖. ⑧(N-122): `disclosures` 는 stg_disclosure 의
-    (ticker, rcept_dt, report_nm)."""
+    (ticker, 공개일 available_date, report_nm)."""
     ev_types = {"event_id": "VARCHAR", "ticker": "VARCHAR", "corp_code": "VARCHAR",
                 "event_type": "VARCHAR", "announce_date": "DATE", "effective_date": "DATE",
                 "effective_basis": "VARCHAR", "ratio": "DOUBLE", "rcept_no": "VARCHAR",
@@ -596,8 +596,8 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
           {"rcept_no": "VARCHAR", "corp_code": "VARCHAR", "cr_mth": "VARCHAR",
            "cr_rs": "VARCHAR"})
     _view(con, "stg_disclosure",
-          [{"ticker": t, "rcept_dt": d, "report_nm": nm} for t, d, nm in disclosures or []],
-          {"ticker": "VARCHAR", "rcept_dt": "DATE", "report_nm": "VARCHAR"})
+          [{"ticker": t, "available_date": d, "report_nm": nm} for t, d, nm in disclosures or []],
+          {"ticker": "VARCHAR", "available_date": "DATE", "report_nm": "VARCHAR"})
     k = {**_CONST, **(const or {})}
     con.execute("CREATE OR REPLACE TEMP TABLE _const AS SELECT "
                 + ", ".join(f"{_lit(v)} AS {c}" for c, v in k.items()))
@@ -2586,6 +2586,19 @@ def test_N122_주식배당과_유상이_겹치고_계단이_안_맞으면_비운
                      share_jumps={60: 1.4})
     disc = [("A00128", cal[30], "주식배당결정"), ("A00128", cal[25], "유상증자결정")]
     assert _received(px, cal, disc)["shares_received_basis"] is None
+
+
+def test_N122_주식배당과_유상이_겹쳐_계단으로_확인했으면_알게_된_날은_그_계단_날이다() -> None:
+    """유상 결정이 겹치면 주식배당 받음은 B 와 맞는 계단(cal[110])을 보고서야 정해진다. ⑦ 주당 배당 배수는
+    전략이 읽으므로 공개일을 기준일로 당기면 그날 몰랐던 계단을 쓴다(look-ahead, N-122 리뷰)."""
+    cal = sessions(200)
+    px = flat_prices("A00132", cal, 10500, jumps={40: 1 / 1.05}, base={40: 1 / 1.05},
+                     share_jumps={110: 1.05})
+    disc = [("A00132", cal[30], "주식배당결정"), ("A00132", cal[25], "유상증자결정")]
+    r = _received(px, cal, disc)
+    assert r["shares_received_basis"] == "stock_dividend_notice"
+    assert r["dps_share_factor"] == pytest.approx(1.05, rel=1e-3)
+    assert r["dps_available_date"] == cal[110]
 
 
 def test_N122_EG3는_근거_열이_계수_행_밖에_있으면_폐기하고_근거별_수를_기록한다() -> None:

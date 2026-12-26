@@ -795,8 +795,9 @@ def _received(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]
     """⑧ 보유자가 주식을 받은 사건(N-122, e1.49.0) 불변식(폐기형) + 기록형.
 
     근거 열은 닫힌 어휘이고, ⑤ 계수 행 가운데 사유가 unknown_price_only 인 정상 아님 행에만 있다
-    (그래야 `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 가진다). 그 행에 주당 배당 배수가 있으면
-    기준가 비와 같고 공개일이 있다(⑦ 이 같은 판정을 읽는다). 받지 않은 계수 행 수는 기록만 한다 - 유상 권리락 ·
+    (그래야 `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 가진다). 같은 (종목, 적용일) 단위에 주당 배당
+    배수가 있으면(⑦ 은 단위의 최소 event_id 행에 싣는다) 기준가 비와 같고 공개일이 있다(⑦ 이 같은 판정을
+    읽는다). 받지 않은 계수 행 수는 기록만 한다 - 유상 권리락 ·
     인적분할의 권리 가치는 이번 범위 밖이라 그 수가 G-02 꼴(가짜 손실)이 남은 크기다."""
     v = _q(ctx.out_view)
     (n_vocab, n_not_carrier, n_dps_bad, n_dps_date, n_unreceived) = _row(ctx, f"""
@@ -806,11 +807,12 @@ def _received(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]
           (SELECT count(*) FROM {v} WHERE shares_received_basis IS NOT NULL
              AND NOT (factor_source = 'unknown_price_only' AND NOT factor_ok
                       AND price_resolution = '{PRICE_ONLY_RESOLUTION}')),
-          (SELECT count(*) FROM {v} WHERE shares_received_basis IS NOT NULL
-             AND dps_share_factor IS NOT NULL
-             AND abs(dps_share_factor * price_only_factor - 1) > {FACTOR_PRODUCT_TOL!r}),
-          (SELECT count(*) FROM {v} WHERE shares_received_basis IS NOT NULL
-             AND dps_share_factor IS NOT NULL AND dps_available_date IS NULL),
+          (SELECT count(*) FROM {v} r JOIN {v} u ON u.ticker = r.ticker AND u.apply_date = r.apply_date
+             WHERE r.shares_received_basis IS NOT NULL AND u.dps_share_factor IS NOT NULL
+             AND abs(u.dps_share_factor * r.price_only_factor - 1) > {FACTOR_PRODUCT_TOL!r}),
+          (SELECT count(*) FROM {v} r JOIN {v} u ON u.ticker = r.ticker AND u.apply_date = r.apply_date
+             WHERE r.shares_received_basis IS NOT NULL AND u.dps_share_factor IS NOT NULL
+             AND u.dps_available_date IS NULL),
           (SELECT count(*) FROM {v} WHERE shares_received_basis IS NULL
              AND factor_source = 'unknown_price_only'
              AND price_resolution = '{PRICE_ONLY_RESOLUTION}')""")
@@ -1306,7 +1308,7 @@ ADJ_FACTOR = register(EquityTable(
         # ⑦ 보통주 축 - 주당 배당 뷰(`views._DPS_SHARE_EVENTS`)와 같은 `is_common`(e1.46.0)
         "corp_ticker": ("ticker", "is_common"),
         # ⑧ 주식배당 · 무상 · 유상 결정 공시와 거래소 권리락 · 배당락 안내 제목(e1.49.0, N-122)
-        "stg_disclosure": ("ticker", "rcept_dt", "report_nm")},
+        "stg_disclosure": ("ticker", "available_date", "report_nm")},
     available_basis=("derived",),
     content_date_column=None,
     reject_reasons=(),

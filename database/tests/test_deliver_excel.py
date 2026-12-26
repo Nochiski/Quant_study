@@ -2499,7 +2499,7 @@ def test_scope_raw_sheet_carries_the_score_table_raw_columns(scope_board) -> Non
 
 def test_valuation_columns_say_fiscal_close_price_and_the_actual_periods(scope_board) -> None:
     """N-120 ① - PER · PBR · 배당수익률은 WISE 가 그 결산기 결산일 종가로 계산한 값이다. 머리 칸
-    메모(= Meta 열 사전)에 '결산일 종가 기준' 을 적고, '작년 말' 로 못 박지 않고 이 판에서 값이 있는
+    메모(= Meta 열 사전)에 '결산일 종가 기준' 을 적고, '작년 말' 로 못 박지 않고 이 엑셀에서 값이 있는
     종목의 실제 결산기와 종목 수를 적는다(결산기 = 엔진이 쓴 최근 연간 확정 행)."""
     _, wb, scores, _ = scope_board
     ws = wb["Raw"]

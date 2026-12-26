@@ -547,13 +547,13 @@ V3_RAW: tuple[RawCol, ...] = (
         ("val_dividend_yield", "배당수익률", PCT,
          f"최근 연간 확정 결산기 배당수익률(WISE 투자지표, {FISCAL_CLOSE})")),
 )
-# 결산기 값을 쓰는 밸류 원값 열 - 머리 칸 메모에 이 판의 실제 결산기를 덧붙인다(N-120)
+# 결산기 값을 쓰는 밸류 원값 열 - 머리 칸 메모에 이 엑셀의 실제 결산기를 덧붙인다(N-120)
 FISCAL_PERIOD_KEYS = ("val_per", "val_pbr", "val_dividend_yield")
 
 
 def fiscal_periods_text(view: DayView, fi: FiData, key: str) -> str:
     """값이 있는 종목의 결산기(엔진이 쓰는 최근 연간 확정 행 = 가장 늦은 연간 기)와 종목 수 -
-    '이 판 결산기: 2025/12 598종목 · 2025/03 4종목'. 결산기가 회사마다 달라 한 날짜로 적지 않는다."""
+    '이 엑셀의 결산기: 2025/12 598종목 · 2025/03 4종목'. 결산기가 회사마다 달라 한 날짜로 적지 않는다."""
     if key not in FISCAL_PERIOD_KEYS:
         return ""
     count: dict[str, int] = {}
@@ -567,7 +567,7 @@ def fiscal_periods_text(view: DayView, fi: FiData, key: str) -> str:
     if not count:
         return ""
     ranked = sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))
-    return ". 이 판 결산기: " + " · ".join(f"{p} {n}종목" for p, n in ranked)
+    return ". 이 엑셀의 결산기: " + " · ".join(f"{p} {n}종목" for p, n in ranked)
 
 
 def score_raw_columns(view: DayView) -> tuple[RawCol, ...]:

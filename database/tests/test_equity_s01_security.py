@@ -221,6 +221,39 @@ def test_spac이_common보다_우선한다(tmp_path: Path, make_stage_tree) -> N
     assert rows == [("T00012", "spac"), ("T00013", "spac")]
 
 
+def test_스팩_합병_뒤_사업회사는_가장_최근_행으로_common이다(tmp_path: Path,
+                                                    make_stage_tree) -> None:
+    """스팩 합병은 스팩 법인이 존속해 종목코드가 그대로다. 전 이력에 스팩 행이 한 번이라도 있으면
+    spac 으로 보던 옛 판정은 합병 뒤 사업회사를 영구히 보통주 유니버스 밖에 두었다(N-121). 가장
+    최근 행으로 정한다 - 날마다의 판정은 universe_daily 몫이다."""
+    d0, d1 = date(2026, 8, 19), BACKFILL_END
+    make_stage_tree(tmp_path, "stg_listing_daily", [
+        {"ticker": "M00001", "date": d0, "isin": "KR7M00001000", "name": "가나기업인수목적1호",
+         "name_abbrv": "가나스팩1호", "list_date": date(2015, 1, 5), "secugrp": "주권",
+         "sect_tp": "SPAC(소속부없음)", "stkcert_tp": "보통주"},
+        {"ticker": "M00001", "date": d1, "isin": "KR7M00001000", "name": "가나바이오",
+         "name_abbrv": "가나바이오", "list_date": date(2015, 1, 5), "secugrp": "주권",
+         "sect_tp": "벤처기업부", "stkcert_tp": "보통주"},
+        {"ticker": "M00002", "date": d1, "isin": "KR7M00002000", "name": "다라기업인수목적2호",
+         "name_abbrv": "다라스팩2호", "list_date": date(2015, 1, 5), "secugrp": "주권",
+         "sect_tp": "SPAC(소속부없음)", "stkcert_tp": "보통주"}])
+    make_stage_tree(tmp_path, "stg_etf_price_daily",
+                    [{"ticker": "E00001", "date": d1, "name": "가나ETF"}])
+    make_stage_tree(tmp_path, "stg_index_daily", [{"date": d0}, {"date": d1}])
+    make_stage_tree(tmp_path, "stg_delisted_master",
+                    [{"ticker": "Z00001", "lstg_abol_dt": date(2020, 3, 2)}])
+    make_stage_tree(tmp_path, "stg_corp_map", [{"ticker": "M00001", "corp_code": "00000001"}])
+    fx = _fixtures(tmp_path, [{"case": "spac_merged", "key": {"ticker": "M00001"},
+                               "column": "sec_type", "expect": "common", "source": "hand"}])
+    r = build.build_table(SECURITY, tmp_path / "stage", tmp_path / "equity", _baseline(),
+                          build_id="b_spac_merged", fixtures_path=fx)
+    assert r.ok, _fail_names(r)
+    assert r.out_dir is not None
+    assert _query(r.out_dir, "SELECT ticker, sec_type, name_current FROM t WHERE ticker LIKE 'M%' "
+                             "ORDER BY 1") == [("M00001", "common", "가나바이오"),
+                                               ("M00002", "spac", "다라기업인수목적2호")]
+
+
 def test_어휘_밖_secugrp는_other로_행이_남는다(tmp_path: Path, make_stage_tree) -> None:
     stage_root = _vocab_stage(tmp_path, make_stage_tree)
     fx = _fixtures(tmp_path, [{"case": "other", "key": {"ticker": "T00014"},

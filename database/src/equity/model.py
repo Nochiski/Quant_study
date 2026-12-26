@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.43.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.48.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -386,6 +386,12 @@ RULES_VERSION = "e1.43.0"                # BuildRecord.rules_version 에 실린�
 #          파생 창이 '지정사유 추가' 안내 6종목만 남아 `admin_state` · `signal_admin` · `no_trade_reason` · `status` 가
 #          바뀌고(11-27 사본 34,754행) 2015-03 의 `adv20_rank_pct` 8,573행이 따라 바뀐다.
 #          `dataset_profile` 은 `universe.admin_state` 근거 문구가 바뀐다. (e1.38 ~ e1.42 는 열린 다른 PR 몫)
+# e1.48.0: 유니버스 세 갈래(N-121). ① `security.sec_type` 의 spac 을 가장 최근 행으로 정하고 `universe_daily.sec_type`
+#          은 그날 listing 행으로 정한다 - 스팩 합병 뒤 사업회사 130종목이 합병 다음 날부터 common(12-24 사본 253,894행).
+#          ② 거래가 있는 지정일은 `halt_state` 가 아니다(예고 정지 공시, 4,244행). ③ 정리매매 신호에 '정리매매(절차)
+#          재개' 를 더하고 보통주 신호를 같은 회사 우선주에 얹는다(`liquidation_window` 170행). 입력에 `corp_ticker` 가
+#          든다. 따라서 `status` · `no_trade_reason` · `adv20_rank_pct`(모집단이 커진다)가 바뀐다. 하류 격자(flow · short
+#          · credit)는 `status ∈ {listed, suspended}` ∧ `sec_type <> 'etf'` 라 행이 그대로다. (e1.44 ~ e1.47 은 열린 다른 PR 몫)
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -413,6 +419,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.37.0": frozenset({"corp_event"}),
     # 관리종목 신호에서 우려 · 예고 · 해소 안내를 뺀다(N-113)
     "e1.43.0": frozenset({"universe_daily", "dataset_profile"}),
+    # 스팩 합병 사업회사 · 예고 정지 · 정리매매 재개와 우선주(N-121)
+    "e1.48.0": frozenset({"security", "universe_daily"}),
 }
 
 

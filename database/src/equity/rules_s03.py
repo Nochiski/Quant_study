@@ -452,6 +452,12 @@ def eg3_universe(ctx: EquityGateContext) -> GateResult:
                  "ON u.ticker = s.ticker AND u.date = s.last_date "
                  "WHERE u.halt_state AND s.end_reason = 'delisted'"),
         "n_halt_days": _n(ctx, f"SELECT count(*) FROM {v} WHERE halt_state"),
+        # 거래가 있는 날의 정지(N-121) - 공시로 유도한 정지는 0 이어야 한다. 키움 마스터 측정값
+        # (2026-09-01~)은 아침 표식이라 장중 재개로 0 이 아닐 수 있어 기록만 한다
+        "n_halt_with_trade": _n(
+            ctx, f"SELECT count(*) FROM {v} u JOIN price_daily p "
+                 "ON p.ticker = u.ticker AND p.date = u.date "
+                 "WHERE u.halt_state AND p.volume_shr > 0"),
         "n_liquidation_days": _n(ctx, f"SELECT count(*) FROM {v} WHERE liquidation_window"),
         "n_admin_days_by_basis": {str(r[0]): int(str(r[1])) for r in ctx.con.execute(
             f"SELECT admin_state_basis, count(*) FROM {v} WHERE admin_state "
@@ -568,7 +574,7 @@ UNIVERSE_DAILY = register(EquityTable(
     # S03C 로 equity `adj_factor` 가 입력에 들어온다 — 순환 없음(adj_factor 는 universe_daily 를
     # 읽지 않는다). 빌드 순서 price_daily → corp_event → adj_factor → universe_daily.
     inputs=("security_span", "trading_calendar", "security", "price_daily", "adj_factor",
-            "stg_listing_daily", "stg_master_daily", "stg_disclosure"),
+            "corp_ticker", "stg_listing_daily", "stg_master_daily", "stg_disclosure"),
     partition_class="date_axis",
     partition_key_expr="year(date)",
     # build.py 가 연도 루프를 아직 지원하지 않는다(NotImplementedError). 서버는 security_span 의
@@ -585,10 +591,11 @@ UNIVERSE_DAILY = register(EquityTable(
                           "end_reason"),
         "trading_calendar": ("date",),
         "security": ("ticker", "sec_type"),
+        "corp_ticker": ("ticker", "common_ticker"),
         "price_daily": ("ticker", "date", "volume_shr", "value_krw", "mktcap_krw", "price_kind"),
         # factor_ok·event_type 은 산출에 안 쓴다(창은 ok 무관) — EG3_universe 기록형 metric 용
         "adj_factor": ("ticker", "apply_date", "factor_ok", "event_type"),
-        "stg_listing_daily": ("ticker", "date", "market", "sect_tp", "sect_available",
+        "stg_listing_daily": ("ticker", "date", "market", "sect_tp", "sect_available", "name",
                               "list_date"),
         "stg_master_daily": ("ticker", "date", "is_admin_issue", "is_trade_halt",
                              "is_liquidation"),

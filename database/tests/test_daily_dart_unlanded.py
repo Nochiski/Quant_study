@@ -48,3 +48,30 @@ def test_warns_when_more_filings_than_usual_were_given_up_today() -> None:
     check = {c.name: c for c in lh.check_dart(con, "20261224", True, NOW)}["dart.unlanded"]
     assert (check.level, check.status) == (lh.Level.WARN, lh.Status.FAIL)
     assert check.value == u.value()
+
+
+def test_counts_every_day_since_the_last_health_run_when_runs_skip_days() -> None:
+    """08:10 건전성은 확정판이 이미 있는 날(평소 일 · 월)에 돌지 않는다. 화요일 판정(D=월, 직전 거래일 금)은
+    지난 판정(토) 뒤에 창이 닫힌 사흘치를 함께 센다 - 아니면 수 · 목요일에 처음 본 공시가 한 번도 잡히지 않는다."""
+    week = [dt.datetime(2026, 12, 14) + dt.timedelta(days=i) for i in range(7)]       # 월 ~ 일 처음 본 날(KST)
+    filings = [(f"{day:%Y%m%d}000001", (day + dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S")) for day in week]
+    con = _db([])
+    con.executemany("INSERT INTO dart_disclosure VALUES (?,?,?,?,'005930','임원ㆍ주요주주특정증권등소유상황보고서',?)",
+                    [(rno, rno, rno[:8], C1, seen) for rno, seen in filings])
+    caught: set[str] = set()
+    for h in range(10, 10 + 21):                            # 창이 닫히는 첫 주부터 세 주의 판정일(KST 날짜)
+        run = dt.datetime(2026, 12, 14) + dt.timedelta(days=h)
+        if run.weekday() in (6, 0):                         # 일 · 월은 돌지 않는다
+            continue
+        days = 3 if run.weekday() == 1 else 1               # 화요일 판정의 D(월)와 직전 거래일(금) 사이
+        now = (run - dt.timedelta(hours=9)).strftime("%Y-%m-%dT%H:%M:%S")
+        caught |= set(du.count(con, now, days=days).sample)
+    assert caught == {rno for rno, _ in filings}
+
+
+def test_threshold_scales_with_the_days_counted() -> None:
+    con = _db([(f"2026121500{i:04d}", dd.LANDING_DAYS + 0.5) for i in range(du.GIVEUP_WARN + 1)])
+    assert du.count(con, NOW, days=3).ok
+    check = {c.name: c for c in lh.check_dart(con, "20261224", True, NOW, unlanded_days=3)}["dart.unlanded"]
+    assert check.status == lh.Status.PASS
+    assert check.value == du.count(con, NOW, days=3).value()

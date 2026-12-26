@@ -515,6 +515,8 @@ def _plain_cols(bucket: str, *cols: tuple[str, str, str, str]) -> tuple[RawCol, 
                  for k, label, unit, d in cols)
 
 
+# WISE 연간 PER · PBR · 배당수익률은 그 결산기 결산일 종가로 계산된 값이다(지금 주가가 아니다, N-120)
+FISCAL_CLOSE = "그 결산기 결산일 종가 기준 - 지금 주가가 아니다"
 # scope·v3_zscore 점수 표(contracts.V3_SCORE_COLUMNS) 원값 27열 + 표식 6열 — 엔진 값을 배율 없이
 # 그대로 싣는다. 순서 = 버킷 순서(momentum·revision·flow·quality·valuation) · 버킷 안 엔진 순서
 V3_RAW: tuple[RawCol, ...] = (
@@ -538,12 +540,34 @@ V3_RAW: tuple[RawCol, ...] = (
          "최근 21행 일간 수익률 표본 표준편차(낮을수록 좋다)")),
     *_plain_cols(
         "valuation",
-        ("val_per", "PER", TIMES, "최근 연간 확정 PER(WISE, 양수만 — 적자는 빈칸)"),
-        ("val_pbr", "PBR", TIMES, "최근 연간 확정 PBR(WISE, 양수만)"),
+        ("val_per", "PER", TIMES, f"최근 연간 확정 결산기 PER(WISE, {FISCAL_CLOSE}, 양수만 - 적자는 빈칸)"),
+        ("val_pbr", "PBR", TIMES, f"최근 연간 확정 결산기 PBR(WISE, {FISCAL_CLOSE}, 양수만)"),
         ("val_ev_ebitda", "EV/EBITDA", TIMES,
          "최근 연간 EV/EBITDA(WISE, 양수만). scope 는 가중에서 뺐다(점수에 안 씀, 10-02 결정)"),
-        ("val_dividend_yield", "배당수익률", PCT, "최근 연간 배당수익률(WISE 투자지표)")),
+        ("val_dividend_yield", "배당수익률", PCT,
+         f"최근 연간 확정 결산기 배당수익률(WISE 투자지표, {FISCAL_CLOSE})")),
 )
+# 결산기 값을 쓰는 밸류 원값 열 - 머리 칸 메모에 이 판의 실제 결산기를 덧붙인다(N-120)
+FISCAL_PERIOD_KEYS = ("val_per", "val_pbr", "val_dividend_yield")
+
+
+def fiscal_periods_text(view: DayView, fi: FiData, key: str) -> str:
+    """값이 있는 종목의 결산기(엔진이 쓰는 최근 연간 확정 행 = 가장 늦은 연간 기)와 종목 수 -
+    '이 판 결산기: 2025/12 598종목 · 2025/03 4종목'. 결산기가 회사마다 달라 한 날짜로 적지 않는다."""
+    if key not in FISCAL_PERIOD_KEYS:
+        return ""
+    count: dict[str, int] = {}
+    for row in view.rows:
+        t = ticker_of(row)
+        if _num(row.get(key)) is None:
+            continue
+        periods = [str(r["period"]) for r in fi.fins.get(t, ()) if r.get("period_type") == "annual"]
+        if periods:
+            count[max(periods)] = count.get(max(periods), 0) + 1
+    if not count:
+        return ""
+    ranked = sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))
+    return ". 이 판 결산기: " + " · ".join(f"{p} {n}종목" for p, n in ranked)
 
 
 def score_raw_columns(view: DayView) -> tuple[RawCol, ...]:
@@ -559,6 +583,8 @@ QUALITY_PL_KEYS = tuple(c.key for c in V3_RAW if c.bucket == "quality" and c.key
 # Score 비고 표지 — 짧게(확정 샘플 · 뜻은 Q7 머리 메모 범례)
 QUALITY_VOL_ONLY_NOTE = "퀄리티 변동성만"
 NET_REVENUE_NOTE = "매출 순액"
+# D 에 매매거래정지(fi_universe `is_halted`) - 점수 · 순위는 그대로 두고 표시만(N-120, 주인 결정)
+HALTED_NOTE = "거래정지"
 # Earnings YoY 가 연결/별도 범위가 다른 두 값을 견준 칸(재무 검토 #6 — 값은 두고 회색 글자)
 BASIS_MIXED_NOTE = "연결/별도 다름"
 
@@ -811,6 +837,7 @@ NOTE_LEGEND = (
     (BASIS_MIXED_NOTE, ("Earnings YoY 중 연결과 별도처럼 범위가 다른 두 값을 견준 칸이 있음"
                         "(회색 글자 — 성장률이 아님)")),
     (QUALITY_VOL_ONLY_NOTE, "퀄리티를 주가 변동성 하나로만 계산"),
+    (HALTED_NOTE, "오늘 매매거래정지 중(점수 · 순위는 그대로 받는다)"),
 )
 
 
@@ -850,6 +877,7 @@ def sheet_scores(wb: Workbook, view: DayView, fi: FiData, prev_rank: Mapping[str
                 "추정치 신선도(T2.11): 신선 · 유예 D+n(마지막 신선일부터 거래일 n) · 소멸")),
             # 표지는 짧게(애널 ≤3 등), 폭 17 고정 — 뜻은 머리 칸 메모 범례
             Col("note", "비고", "txt", None, fixed=17.0, definition=(
+                "오늘 매매거래정지면 맨 앞에 '거래정지'(점수 · 순위는 그대로) · "
                 "추정기관수(WISE 최근 3개월 투자의견을 낸 증권사 수): 0 = 최근 3개월 의견 없음 · "
                 "1~3 = 애널리스트 3명 이하 · 모름 = 애널리스트 수 미상 · 4 이상은 빈칸. "
                 "결산월이 12월이 아니면 'N월 결산'(Earnings 시트 연간 칸 = 결산기가 끝나는 연도) · "
@@ -900,7 +928,8 @@ def sheet_scores(wb: Workbook, view: DayView, fi: FiData, prev_rank: Mapping[str
         pr = prev_rank.get(t)
         mm = fi.fy_month(t)
         state = row.get("coverage_state", u.get("coverage_state"))
-        notes = (analyst_note(u.get("n_analysts")),
+        notes = (HALTED_NOTE if u.get("is_halted") else None,
+                 analyst_note(u.get("n_analysts")),
                  *grace_notes(grace, t, state, u.get("coverage_age_days")),
                  None if mm == "12" else f"{int(mm)}월 결산",
                  QUALITY_VOL_ONLY_NOTE if quality_vol_only(view, t) else None,
@@ -1076,7 +1105,8 @@ def sheet_raw(wb: Workbook, view: DayView, fi: FiData) -> Dictionary:
         groups.append(Group(name, tuple(
             Col(f"s:{c.key}", c.shown, "num", UNIT_FMT[c.unit], color=False, fit_label=c.fit_label,
                 fmt_all=UNIT_FMT[c.unit] if c.unit == RATIO else None,
-                definition=f"{c.key}: {c.definition}. 단위 {UNIT_TEXT[c.unit]}") if c.unit
+                definition=(f"{c.key}: {c.definition}. 단위 {UNIT_TEXT[c.unit]}"
+                            f"{fiscal_periods_text(view, fi, c.key)}")) if c.unit
             else Col(f"s:{c.key}", c.shown, "txt", None, 9.0, fit_label=c.fit_label,
                      definition=f"{c.key}: {c.definition}")
             for c in members), gap=members[0].bucket != prev_bucket))
@@ -1428,7 +1458,7 @@ def sheet_sectors(wb: Workbook, view: DayView, week: Mapping[str, float]) -> Dic
         lvl_key, rev_key, ret_key, r3_key = "val_per", "op_change_1m", "r1m", "r3m"
         metric_cols = (
             Col("per_med", "PER 중앙값\n(배)", "num", "#,##0.00",
-                definition="최근 연간 확정 PER(엔진 val_per, 양수만) 중앙값"),
+                definition=f"최근 연간 확정 결산기 PER(엔진 val_per, {FISCAL_CLOSE}, 양수만) 중앙값"),
             Col("rev_up", "리비전 상향\n비율(%)", "num", "#,##0.0", definition=(
                 "영업이익 추정 1M 변화(엔진 op_change_1m) > 0 종목 비율(값 있는 종목 중 — 현재값·"
                 "비교값이 없거나 비교값이 0이면 엔진 값이 0 이라 상향이 아니다, v3 규약)")),

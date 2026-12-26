@@ -1640,6 +1640,9 @@ def test_landing_recall_caps_units_fin_first_and_defers_the_rest(monkeypatch) ->
                        dd.Unit("audit", C1, "2026", "11014"))
     # 이미 부를 배당을 뺀 7유닛 가운데 상한 3 밖의 부속 4종은 다음 런으로 넘긴다
     assert (r.n_filings, r.n_deferred) == (2, 4)
+    # 오늘 처음 본 공시는 아직 묻지 않는다 - DART 는 다음 영업일 안에 반영한다
+    r = dd.landing_recall(sqlite3.connect(":memory:"), "x", seen_before="2026-12-16T00:30:00")
+    assert (r.units, r.n_filings) == ((dd.Unit("elestock", C2, "", ""),), 1)
 
 
 def test_run_asks_again_for_a_holder_report_dart_had_not_reflected(tmp_path, monkeypatch) -> None:
@@ -1682,6 +1685,26 @@ def test_run_keeps_the_day_verdict_when_asking_again_fails(tmp_path, monkeypatch
     inner = dd._exec
     monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd, timeout_s=None: (
         inner(cmd, cwd=cwd, timeout_s=timeout_s) or (1 if cmd[1].endswith("backfill_dart.py") else 0)))
+
+    r = dd.run(D, home=home)
+    assert (r.n_landing_recheck, r.status) == (1, dd.RunStatus.OK)
+    assert "다시 묻기 rc=[1]" in r.detail
+
+
+
+def test_run_judges_the_day_before_asking_its_own_filing_again(tmp_path, monkeypatch) -> None:
+    """같은 D 의 둘째 런(06:00): 어제 받음(ok)으로 적은 D 의 5% 보고가 표에 없어 다시 묻는데 그 호출이 실패해도,
+    판정은 다시 묻기 전에 낸다 - 받음을 먼저 지우면 판정이 GATE_FAILED 로 바뀌어 저녁 판이 전 거래일 공시로 나간다."""
+    rows = [("20260908000001", D, C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(1))]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(0.9))
+    con.commit()
+    con.close()
+    _fake_backfill(monkeypatch, home)
+    inner = dd._exec                     # 백필 호출이 통째로 실패한다(수집 기록도 남기지 못함)
+    monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd, timeout_s=None: (
+        1 if cmd[1].endswith("backfill_dart.py") else inner(cmd, cwd=cwd, timeout_s=timeout_s)))
 
     r = dd.run(D, home=home)
     assert (r.n_landing_recheck, r.status) == (1, dd.RunStatus.OK)

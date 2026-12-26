@@ -47,4 +47,4 @@ def test_warns_when_more_filings_than_usual_were_given_up_today() -> None:
     assert (u.given_up_new, u.ok) == (du.GIVEUP_WARN + 1, False)
     check = {c.name: c for c in lh.check_dart(con, "20261224", True, NOW)}["dart.unlanded"]
     assert (check.level, check.status) == (lh.Level.WARN, lh.Status.FAIL)
-    assert check.value["given_up_new"] == du.GIVEUP_WARN + 1  # type: ignore[index]
+    assert check.value == u.value()

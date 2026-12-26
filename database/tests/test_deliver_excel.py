@@ -2633,7 +2633,7 @@ def _halted(table: str, rows: list[dict[str, object]]) -> None:
 
 
 def test_halted_stock_is_noted_and_keeps_its_rank(tmp_path: Path) -> None:
-    """N-120 ② — 거래정지 종목도 점수와 순위는 그대로 받고(주인 결정: 그대로 두고 표시) Score 비고에
+    """N-120 ② - 거래정지 종목도 점수와 순위는 그대로 받고(주인 결정: 그대로 두고 표시) Score 비고에
     '거래정지' 가 붙는다. 비고 머리 칸 범례에도 뜻이 있다."""
     model_root, fi_root = tmp_path / "model", tmp_path / "fi"
     write_model_day(model_root, FRI, write_fi_day(fi_root, FRI))

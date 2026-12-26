@@ -280,7 +280,9 @@ def test_analyst_summary_no_opinion_contradicted_by_recent_broker_row_is_unknown
              _blob("035720", "c1010001", "",
                    _html(no_op, base="2027.03.15", broker=_broker_row("26/12/15"))),
              _blob("035420", "c1010001", "",
-                   _html(no_op, base="2027.05.31", broker=_broker_row("27/02/28")))]
+                   _html(no_op, base="2027.05.31", broker=_broker_row("27/02/28"))),
+             _blob("051910", "c1010001", "",
+                   _html(no_op, base="2027.05.31", broker=_broker_row("27/03/01")))]
     res = parsers.parse_analyst_summary(blobs)
     by = by_ticker(res)
     assert by["005930"]["analyst_count"] is None                  # 1일 앞 의견 → 모름
@@ -289,7 +291,8 @@ def test_analyst_summary_no_opinion_contradicted_by_recent_broker_row_is_unknown
     assert by["000660"]["analyst_count"] is None                  # 90일 앞, 3개월(9-24)보다 뒤 → 모름
     assert by["035720"]["analyst_count"] == "0"                   # 딱 3개월(90일) 앞 → 평소 화면
     assert by["035420"]["analyst_count"] == "0"                   # 5-31 의 3개월 앞은 2-28(달 끝)
-    assert res.metrics["n_no_opinion_contradicted"] == 2
+    assert by["051910"]["analyst_count"] is None                  # 그 하루 뒤(91일) → 모름
+    assert res.metrics["n_no_opinion_contradicted"] == 3
 
 
 def test_analyst_summary_skips_impossible_dates_instead_of_failing_the_build() -> None:

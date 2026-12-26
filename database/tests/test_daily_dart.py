@@ -100,6 +100,9 @@ def test_endpoint_names_match_backfill_dart_stages(tmp_path, monkeypatch) -> Non
     # 재무 재확인은 이 표 이름으로 저장된 재무 행을 읽는다(`fin_rcept_max`). 이름이 바뀌면
     # 받은 재무가 매 런 '행 없음' 으로 보여 전부 다시 불린다
     assert bf.SPEC["fin"]["tbl"] == "dart_fin_raw"
+    # 받았는지는 이 표들에 접수번호가 들어왔는지로 본다(N-117). 이름이 어긋나면 매 런 전부 다시 불린다
+    assert dd.ENDPOINT_TABLE == {n: bf.SPEC[n]["tbl"] for n in
+                                 (*dd.PERIODIC_ENDPOINTS, *dd.HOLDER_ENDPOINTS, *dd.MAJOR_ENDPOINTS)}
 
 
 # ── 픽스처 ──────────────────────────────────────────────────────────────────────
@@ -1259,7 +1262,9 @@ def test_run_skip_sweep_does_not_follow_late_filings(tmp_path, monkeypatch) -> N
     r = dd.run(D, home=home, skip_sweep=True)
     assert r.plan.n_late == 0 and r.plan.units == ()
     assert (r.late_since, r.late_source) == (None, "없음")
-    assert not [c for c in seen if c[1].endswith("backfill_dart.py")]
+    # 부르는 것은 표에 안 들어온 5% 보고의 그 엔드포인트 하나뿐이다(N-117) - 지분 2종 그룹이 아니다
+    backfills = [c for c in seen if c[1].endswith("backfill_dart.py")]
+    assert [c[c.index("--only") + 1] for c in backfills] == ["majorstock"]
 
 
 def test_dry_run_does_not_touch_ingest_log_or_runlog(tmp_path, monkeypatch) -> None:
@@ -1544,3 +1549,123 @@ def test_failing_to_record_the_bond_trust_warning_keeps_the_day_verdict(tmp_path
     assert r.exit_code == 0 and [x[:2] for x in _run_rows(home)] == [("dart", "ok")]
     out = capsys.readouterr().out
     assert "dart_bond_trust" in out and "database is locked" in out
+
+
+# ── 표에 들어왔는가 (N-117) ─────────────────────────────────────────────────────
+def _ago(days: float) -> str:
+    """지금(UTC)에서 `days` 전 - `run()` 은 실제 시계로 `LANDING_DAYS` 창을 잡는다."""
+    return (dt.datetime.now(dt.UTC) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _landed(con, endpoint, rcept_no, corp, year="", reprt=""):
+    """그 엔드포인트 원장 표에 접수번호 한 줄(`store()` 규약 가운데 판정에 쓰는 열만)."""
+    table = dd.ENDPOINT_TABLE[endpoint]
+    con.execute(f"CREATE TABLE IF NOT EXISTS {table} (row_hash TEXT PRIMARY KEY, rcept_no TEXT, "
+                "req_corp_code TEXT, req_bsns_year TEXT, req_reprt_code TEXT, collected_at TEXT NOT NULL)")
+    con.execute(f"INSERT INTO {table} VALUES (?,?,?,?,?,'t')",
+                (f"{corp}:{year}:{reprt}:{rcept_no}", rcept_no, corp, year, reprt))
+
+
+@pytest.mark.parametrize(("report_nm", "want"), [
+    ("임원ㆍ주요주주특정증권등소유상황보고서", ("elestock",)),
+    ("[기재정정]주식등의대량보유상황보고서(일반)", ("majorstock",)),
+    ("주요사항보고서(자기주식처분결정)", ("tsstkDpDecsn",)),
+    ("주요사항보고서(주식교환ᆞ이전 결정)", ("stkExtrDecsn",)),       # 띄어쓰기 · 가운데점 변형
+    ("[기재정정]주요사항보고서(신주인수권부사채권발행결정)", ("bdwtIsDecsn",)),
+    ("분기보고서 (2026.09)", dd.PERIODIC_ENDPOINTS),
+    # 줄이 생기지 않는 종류 - 영영 다시 묻지 않는다
+    ("[첨부정정]주요사항보고서(유상증자결정)", ()),
+    ("[첨부정정]반기보고서 (2026.06)", ()),
+    ("주요사항보고서(유상증자결정)(자회사의 주요경영사항)", ()),
+    ("주요사항보고서(타법인주식및출자증권양수결정)", ()),             # 받는 표가 없는 제목
+    ("분기보고서 (2025.06)", ()),                                   # 결산월 없이 못 푼 라벨
+    ("기타시장안내", ()),
+])
+def test_landing_endpoints_by_kind(report_nm, want) -> None:
+    assert dd.landing_endpoints(dd.classify(report_nm)) == want
+
+
+def test_major_titles_cover_every_major_endpoint_once() -> None:
+    assert sorted(dd.MAJOR_TITLE_ENDPOINT.values()) == sorted(dd.MAJOR_ENDPOINTS)
+
+
+def test_unlanded_judges_by_receipt_number_not_by_status(tmp_path) -> None:
+    """E-01 · E-02 · E-03 · F-03 · F-04 - 상태(ok · 013)가 아니라 접수번호가 그 표에 있는지로 가른다."""
+    seen = _ago(1)
+    rows = [("20261216000001", "20261216", C1, "005930", "주식등의대량보유상황보고서(일반)", seen),
+            ("20261216000002", "20261216", C1, "005930", "주식등의대량보유상황보고서(일반)", seen),
+            ("20261216000003", "20261216", C2, "005930", "주요사항보고서(유상증자결정)", seen),
+            ("20261216000004", "20261216", C2, "005930", "[기재정정]주요사항보고서(유상증자결정)", seen),
+            ("20261216000005", "20261216", C3, "005930", "주요사항보고서(자기주식처분결정)", seen),
+            ("20261216000007", "20261216", C3, "005930", "주요사항보고서(자기주식처분결정)", seen),
+            ("20261216000008", "20261216", C1, "005930", "[기재정정]분기보고서 (2026.09)", seen),
+            ("20261216000009", "20261216", C2, "005930", "분기보고서 (2026.09)", seen)]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    _landed(con, "majorstock", "20261216000002", C1)                 # 5% 보고는 둘째만 들어옴
+    _landed(con, "piicDecsn", "20261216000004", C2)                  # 정정본만 줌 → 원본도 받은 것
+    _landed(con, "tsstkDpDecsn", "20261216000007", C3)               # 둘째 결정만 - 첫째는 정정이 아님
+    _fin_rows(con, (C1, "2026", "11014", "20261116000001"))          # 정정 전 판에 머문 재무(F-03)
+    for ep in dd.PERIODIC_ENDPOINTS[1:]:
+        _landed(con, ep, "20261216000008", C1, "2026", "11014")
+    _fin_rows(con, (C2, "2026", "11014", "20261216000009"))          # 재무만 들어오고 부속 6종은 013(E-03)
+    con.commit()
+
+    got = {f.rcept_no: f.units for f in dd.unlanded(con, _ago(dd.LANDING_DAYS))}
+    assert got == {
+        "20261216000001": (dd.Unit("majorstock", C1, "", ""),),
+        "20261216000005": (dd.Unit("tsstkDpDecsn", C3, "", ""),),
+        "20261216000008": (dd.Unit("fin", C1, "2026", "11014"),),
+        "20261216000009": tuple(dd.Unit(ep, C2, "2026", "11014") for ep in dd.PERIODIC_ENDPOINTS[1:]),
+    }
+    con.close()
+
+
+def test_unlanded_stops_after_the_landing_window(tmp_path) -> None:
+    rows = [("20261201000001", "20261201", C1, "005930", "임원ㆍ주요주주특정증권등소유상황보고서",
+             _ago(dd.LANDING_DAYS + 1)),
+            ("20261216000001", "20261216", C2, "005930", "임원ㆍ주요주주특정증권등소유상황보고서", _ago(2))]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    assert [f.rcept_no for f in dd.unlanded(con, _ago(dd.LANDING_DAYS))] == ["20261216000001"]
+    con.close()
+
+
+def test_landing_recall_caps_units_fin_first_and_defers_the_rest(monkeypatch) -> None:
+    pending = [dd.Unlanded("20261216000001", "2026-12-16T01:00:00",
+                           tuple(dd.Unit(ep, C1, "2026", "11014") for ep in dd.PERIODIC_ENDPOINTS)),
+               dd.Unlanded("20261216000002", "2026-12-16T00:00:00", (dd.Unit("elestock", C2, "", ""),))]
+    monkeypatch.setattr(dd, "unlanded", lambda _con, _since: pending)
+    r = dd.landing_recall(sqlite3.connect(":memory:"), "x",
+                          already=[dd.Unit("dividend", C1, "2026", "11014")], max_units=3)
+    assert r.units == (dd.Unit("fin", C1, "2026", "11014"), dd.Unit("elestock", C2, "", ""),
+                       dd.Unit("audit", C1, "2026", "11014"))
+    # 이미 부를 배당을 뺀 7유닛 가운데 상한 3 밖의 부속 4종은 다음 런으로 넘긴다
+    assert (r.n_filings, r.n_deferred) == (2, 4)
+
+
+def test_run_asks_again_for_a_holder_report_dart_had_not_reflected(tmp_path, monkeypatch) -> None:
+    """E-01 재현 - 어제 런이 그 회사 지분 이력을 ok 로 받았지만 새 5% 보고가 빠져 있었다. 옛 코드는 ok 를 받음으로
+    보고 다시 묻지 않았다. 지금은 접수번호가 표에 없으니 그 엔드포인트만 다시 부르고, 들어오면 멈춘다."""
+    rows = [("20260908000001", D, C1, "005930", "기타시장안내"),
+            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(1))]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(0.9))      # 상태는 ok
+    _landed(con, "majorstock", "20261201000001", C2)                 # 옛 이력만 있음
+    con.commit()
+    con.close()
+    seen = _fake_backfill(monkeypatch, home)
+
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert [(c[c.index("--only") + 1], corps) for c, corps in seen] == [("majorstock", [C2])]
+    assert (r.n_landing_recheck, r.n_unlanded, r.status) == (1, 1, dd.RunStatus.OK)
+    assert "표 미반영 1, 넘김 0" in dd.report(r)
+
+    con = _con(home)
+    _landed(con, "majorstock", "20261216000001", C2)                 # DART 가 반영함
+    con.commit()
+    con.close()
+    seen.clear()
+    r = dd.run(D, home=home, skip_sweep=True)
+    assert (seen, r.n_landing_recheck) == ([], 0)

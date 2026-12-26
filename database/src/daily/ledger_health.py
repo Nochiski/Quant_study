@@ -27,6 +27,7 @@ from backfill_wise import (  # 종목당 일일 요청 수·실패 회복 규칙
 )
 from daily import calendar as _cal
 from daily import dart_list  # 공시 목록을 다 받았는지의 정본(일일 DART 게이트와 같은 판정)
+from daily import dart_unlanded  # 목록에는 있는데 표에 없는 공시(N-117)
 from doc_targets import TARGETS_ON_DATE_SQL  # 원문 대상 술어의 정본(수집기 · 일일 DART 게이트와 같은 술어)
 
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -473,6 +474,12 @@ def check_dart(con: sqlite3.Connection, d: str, trading_day: bool, kst_day_start
         out.append(Check("dart.key.kael", Level.HALT, Status.FAIL if kael > 0 else Status.PASS, kael, "0 (v3 프로덕션 키 사용 금지)"))
         ours = sum(v for k, v in by.items() if k != "kael")
         out.append(Check("dart.budget", Level.WARN, Status.PASS if ours <= 2500 else Status.FAIL, by, "k2+k3 <= 2,500/일 (평시 830~2,000)"))
+    if _has_table(con, "dart_disclosure"):
+        try:  # warn 검사 하나가 깨져도 필수 판정은 나가야 한다 - 오류는 그 검사의 FAIL 로 남긴다
+            u = dart_unlanded.count(con, kst_day_start_utc)
+            out.append(Check("dart.unlanded", Level.WARN, Status.PASS if u.ok else Status.FAIL, u.value(), dart_unlanded.EXPECTED))
+        except sqlite3.Error as e:
+            out.append(Check("dart.unlanded", Level.WARN, Status.FAIL, None, dart_unlanded.EXPECTED, f"{type(e).__name__}: {e}"))
     return out
 
 

@@ -24,7 +24,9 @@
 "백필 코드는 동결").
 같은 D 를 다시 돌 때(18:05 저녁 → 06:00 아침) 지우고 부르는 것은 **받지 않은 유닛**과 재무 반영
 지연 재확인, 재무 자료없음(013) 재확인뿐이다(`recall_targets()`, 배포 묶음 3 A-04) — 저녁
-실패분은 받지 않은 유닛이라 아침에 그대로 다시 불린다.
+실패분은 받지 않은 유닛이라 아침에 그대로 다시 불린다. 여기에 더해 처음 본 지 `LANDING_DAYS` 안인 공시 가운데
+접수번호가 아직 그 표에 없는 것은 D 와 상관없이 런마다 다시 부른다(`landing_recall()`, N-117) - DART 가 상세에
+늦게 반영한 공시를 013 이나 옛 이력으로 받고 끝내던 빈틈(11-13 ~ 지분 · 주요사항 · 3분기 부속 6종)이다.
 
 그 "당일" 의 정의는 접수일이 아니라 **처음 본 날**이다(플랜 v2 §3 Task A.2 Step 5). DART 목록에는
 접수일이 지난 공시가 뒤늦게 나타난다 — 09-10 스윕에서 08-25 접수 8건·09-03 2건·09-07 1건이
@@ -278,6 +280,9 @@ class DartDailyResult:
     n_missing: int = 0                      # 받지 않아 다시 부른 유닛 수(T13)
     n_fin_recheck: int = 0                  # 재무 반영 지연 재확인으로 다시 부른 유닛 수(N-23 ②)
     n_nodata_recheck: int = 0               # 재무 자료없음(013) 재확인으로 다시 부른 수(3.2 수정)
+    n_landing_recheck: int = 0              # 접수번호가 표에 안 들어와 다시 부른 유닛 수(N-117)
+    n_landing_deferred: int = 0             # 그 가운데 상한에 걸려 다음 런으로 넘긴 수
+    n_unlanded: int = 0                     # 처음 본 지 LANDING_DAYS 안인데 아직 표에 없는 공시 수
     fin_lagged: tuple[Unit, ...] = ()       # 재확인 뒤에도 계기보다 옛 판인 재무 유닛(N-24 3.10)
     late_since: str | None = None           # (b) 창 시작(UTC) — None 이면 (b) 는 빈 집합
     late_source: str = ""                   # 그 출처: 첫 런 시작 / 이번 런 시작 / 스윕 시작 / 없음
@@ -389,13 +394,11 @@ def _first_seen(con: sqlite3.Connection, dates: Sequence[str]) -> dict[str, str]
         f"WHERE rcept_dt IN ({marks}) GROUP BY rcept_no", list(dates))}
 
 
-def late_rows(con: sqlite3.Connection, date_yyyymmdd: str,
-              since_ts: str) -> list[tuple[str, str, str, str]]:
-    """접수일이 D 이전인데 `since_ts` 이후에 **처음 관측된** 상장사 공시 행
-    (rcept_no, corp_code, report_nm, 최초 관측 시각).
+def seen_since(con: sqlite3.Connection, since_ts: str) -> list[tuple[str, str, str, str, str]]:
+    """`since_ts` 이후에 **처음 관측된** 상장사 공시 (rcept_no, corp_code, report_nm, 접수일, 최초 관측 시각).
 
     두 걸음으로 나눈 이유는 비용이다. 원장은 실측 3.4M 행이고 `collected_at`·`rcept_dt` 에
-    인덱스가 없다. 1단계는 후보(보통 한 자리수)를 고르고, 2단계는 그 후보의 접수일에만
+    인덱스가 없다. 1단계는 그 뒤에 적재된 후보를 고르고, 2단계는 그 후보의 접수일에만
     걸어 `MIN(collected_at)` 을 잰다 — 전 원장을 rcept_no 로 묶으면 그룹이 300만 개가 된다.
     한 공시의 모든 행은 같은 `rcept_dt` 를 갖는다(같은 응답 필드라서) — 그래서 접수일로
     좁혀도 그 공시의 옛 행을 빠뜨리지 않는다. `IN` 에 들어가는 접수일 수는 재스윕 창
@@ -403,14 +406,31 @@ def late_rows(con: sqlite3.Connection, date_yyyymmdd: str,
     """
     cand = [(str(r[0]), str(r[1] or ""), str(r[2] or ""), str(r[3] or "")) for r in con.execute(
         "SELECT DISTINCT rcept_no, corp_code, report_nm, rcept_dt FROM dart_disclosure "
-        "WHERE collected_at >= ? AND rcept_dt < ? AND stock_code <> '' ORDER BY rcept_no",
-        (since_ts, date_yyyymmdd))]
+        "WHERE collected_at >= ? AND stock_code <> '' ORDER BY rcept_no", (since_ts,))]
     if not cand:
         return []
     first_seen = _first_seen(con, sorted({d for *_x, d in cand}))
     # `collected_at` 이 비어 있으면 "" < since_ts 라 옛 공시로 본다 — 안전한 쪽(재호출 안 함)
-    return [(rno, corp, nm, first_seen.get(rno, "")) for rno, corp, nm, _dt in cand
+    return [(rno, corp, nm, d, first_seen.get(rno, "")) for rno, corp, nm, d in cand
             if first_seen.get(rno, "") >= since_ts]
+
+
+def late_rows(con: sqlite3.Connection, date_yyyymmdd: str,
+              since_ts: str) -> list[tuple[str, str, str, str]]:
+    """접수일이 D 이전인데 `since_ts` 이후에 **처음 관측된** 상장사 공시 행
+    (rcept_no, corp_code, report_nm, 최초 관측 시각). 고르는 법은 `seen_since()`."""
+    return [(rno, corp, nm, seen) for rno, corp, nm, d, seen in seen_since(con, since_ts)
+            if d < date_yyyymmdd]
+
+
+def _with_acc_mt(c: Classified, acc_mt: str | None) -> Classified:
+    """분기보고서는 결산월이 있으면 그것으로 판정한다(보류분은 풀고, 비12월 결산은 월 규칙을 덮어쓴다)."""
+    if (c.kind is Kind.PERIODIC and c.bsns_year is not None and c.reprt_code not in ("11011", "11012")
+            and acc_mt and acc_mt != "12"):
+        fixed = resolve_with_acc_mt(c, acc_mt)
+        if fixed is not None:
+            return fixed
+    return c
 
 
 def plan(con: sqlite3.Connection, date_yyyymmdd: str, *,
@@ -450,14 +470,9 @@ def plan(con: sqlite3.Connection, date_yyyymmdd: str, *,
         rno, corp, nm = str(rcept_no), str(corp_code or ""), str(report_nm or "")
         c = classify(nm)
         if c.kind is Kind.PERIODIC and c.bsns_year is not None and c.reprt_code not in ("11011", "11012"):
-            # 분기보고서는 결산월이 있으면 그것으로 판정한다(보류분은 풀고, 비12월 결산은 월 규칙을 덮어쓴다)
             if acc_mt_by_corp is None:
                 acc_mt_by_corp = _acc_mt_by_corp(con)
-            acc_mt = acc_mt_by_corp.get(corp)
-            if acc_mt and acc_mt != "12":
-                fixed = resolve_with_acc_mt(c, acc_mt)
-                if fixed is not None:
-                    c = fixed
+            c = _with_acc_mt(c, acc_mt_by_corp.get(corp))
         counts[c.kind.value] += 1
         if c.kind in (Kind.OTHER, Kind.CORRECTION):
             continue
@@ -552,8 +567,11 @@ def _fin_key(u: Unit) -> tuple[str, str, str]:
 
 
 def fin_rcept_max(con: sqlite3.Connection, keys: set[tuple[str, str, str]], *,
-                  after_rowid: int | None = None) -> dict[tuple[str, str, str], str]:
+                  after_rowid: int | None = None,
+                  table: str = "dart_fin_raw") -> dict[tuple[str, str, str], str]:
     """재무 유닛 키 (corp, bsns_year, reprt_code) 별 저장된 재무 행의 rcept_no 최댓값.
+
+    `table` 을 주면 같은 요청축 열(`req_*`)을 쓰는 부속 6종 표에도 같은 질의를 건다(N-117).
 
     `dart_fin_raw`(실측 약 1,540만 행)에는 row_hash 외 색인이 없어 유닛마다 물으면 유닛 수만큼
     풀스캔이다. 그래서 한 번의 질의로 모은다 — 요청축 (연도, 보고서) 쌍으로만 거르고 회사는 여기서
@@ -561,7 +579,7 @@ def fin_rcept_max(con: sqlite3.Connection, keys: set[tuple[str, str, str]], *,
     `after_rowid` 를 주면 그 rowid 뒤에 적재된 행만 본다 — rowid 표라 새 행은 기존 최댓값 뒤에
     붙으므로 재호출 직후 확인은 풀스캔이 아니다.
     """
-    if not keys or not _has_table(con, "dart_fin_raw"):
+    if not keys or not _has_table(con, table):
         return {}
     pairs = sorted({(y, r) for _c, y, r in keys})
     where = " OR ".join("(req_bsns_year = ? AND req_reprt_code = ?)" for _ in pairs)
@@ -572,7 +590,7 @@ def fin_rcept_max(con: sqlite3.Connection, keys: set[tuple[str, str, str]], *,
     out: dict[tuple[str, str, str], str] = {}
     for c, y, r, m in con.execute(                 # WHERE 는 자리표시자만 조립한다
             "SELECT req_corp_code, req_bsns_year, req_reprt_code, MAX(rcept_no) "
-            f"FROM dart_fin_raw WHERE {where} GROUP BY 1, 2, 3", args):
+            f"FROM {table} WHERE {where} GROUP BY 1, 2, 3", args):
         key = (str(c), str(y), str(r))
         if key in keys:
             out[key] = str(m or "")
@@ -604,8 +622,8 @@ def recall_targets(con: sqlite3.Connection, daily_plan: DailyPlan) -> Recall:
 
     T13 · N-23 ② · N-24 3.2(10-07 수정)·3.10. 재호출 범위는 여기 한 곳에서 정한다 — 받지 않음은
     `received()` 의 `missing` 그대로, 자료없음(013)은 `received()` 의 `nodata` 가운데 재무만 다시
-    부른다. 부속 6종의 연도 축 013 은 받음으로만 둔다: N-23 ② '재무만 아침에 재확인' 과 같은 범위
-    이고, 서버 실측 부속 013 비율(사업보고서 13%대)로는 마감일 아침 재호출이 1천 건 넘게 늘 수 있다.
+    부른다. 부속 6종 · 지분 · 주요사항이 아직 반영되지 않은 것은 여기가 아니라 `landing_recall()` 이 접수번호로
+    가려 상한 안에서 다시 부른다(N-117 - 013 비율로 고르면 마감일 아침 재호출이 1천 건 넘게 는다).
     재무 재확인 = 응답이 있었던(ok) `fin` 유닛 중 저장된 재무 행의 rcept_no 최댓값이 계기 공시
     rcept_no 보다 작은 것. DART 재무 API 는 최신 판만 주므로(`backfill_dart.py:72-74`) 저녁 응답이
     계기 공시를 아직 반영하지 못했으면 다음 런에 다시 부른다. no_data 인 재무 유닛은 이미 자료없음
@@ -632,6 +650,194 @@ def fin_still_lagging(con: sqlite3.Connection, daily_plan: DailyPlan,
     new = fin_rcept_max(con, {_fin_key(u) for u in recheck}, after_rowid=after_rowid)
     return tuple(sorted(u for u in recheck
                         if new.get(_fin_key(u), "") < daily_plan.triggers[u].rcept_no))
+
+
+# ── 2-2. 표에 들어왔는가 (N-117) ─────────────────────────────────────────────────
+# DART 는 공시를 목록에 먼저 올리고 상세 API 에는 늦게 반영한다(공식 FAQ: 다음 영업일 안). 그사이 물으면 상세는
+# 013 이나 그 공시가 빠진 회사 이력을 주는데 둘 다 받음(`received()`)이다. 그래서 다시 부를지는 상태가 아니라
+# **그 공시의 접수번호가 그 표에 들어왔는가**로 정한다. 하루 판정(`check()`)은 지금처럼 `received()` 로 한다 -
+# 반영 지연을 FAIL 로 만들면 저녁 판이 전 거래일 공시로 나간다(N-24 3.2 ①과 같은 까닭).
+LANDING_DAYS = 10          # 처음 본 뒤 이 날수 동안 런마다 다시 묻는다. 넘으면 '끝내 못 받음'(`daily.dart_unlanded`)
+LANDING_MAX_UNITS = 1_500  # 한 런에서 이 까닭으로 다시 부를 유닛 상한(약 1,650콜 · 17분). 나머지는 다음 런이 부른다
+
+# 원장 표 이름(SoT = `backfill_dart.py` SPEC 의 tbl. 드리프트는 테스트가 잡는다)
+ENDPOINT_TABLE: dict[str, str] = {
+    "fin": "dart_fin_raw", "dividend": "dart_dividend", "shares": "dart_shares",
+    "capital": "dart_capital", "tesstk": "dart_tesstk", "hyslr": "dart_hyslr", "audit": "dart_audit",
+    "elestock": "dart_elestock", "majorstock": "dart_majorstock",
+    "tsstkAqDecsn": "dart_tsstk_aq_decsn", "piicDecsn": "dart_piic_decsn",
+    "cvbdIsDecsn": "dart_cvbd_is_decsn", "ctrcvsBgrq": "dart_ctrcvs_bgrq", "dfOcr": "dart_df_ocr",
+    "dsRsOcr": "dart_ds_rs_ocr", "bnkMngtPcbg": "dart_bnk_mngt_pcbg", "fricDecsn": "dart_fric_decsn",
+    "pifricDecsn": "dart_pifric_decsn", "crDecsn": "dart_cr_decsn", "cmpMgDecsn": "dart_cmp_mg_decsn",
+    "cmpDvDecsn": "dart_cmp_dv_decsn", "cmpDvmgDecsn": "dart_cmp_dvmg_decsn",
+    "stkExtrDecsn": "dart_stk_extr_decsn", "tsstkDpDecsn": "dart_tsstk_dp_decsn",
+    "bdwtIsDecsn": "dart_bdwt_is_decsn", "exbdIsDecsn": "dart_exbd_is_decsn",
+    "tsstkAqTrctrCnsDecsn": "dart_tsstk_aq_trctr_cns_decsn",
+    "tsstkAqTrctrCcDecsn": "dart_tsstk_aq_trctr_cc_decsn"}
+# 주요사항보고서 제목(괄호 안, 띄어쓰기 · 가운데점을 뺀 것) → 그 공시가 줄을 남기는 표. 여기 없는 제목(타법인주식
+# 양수 · 소송 · 자기전환사채 매도 등)은 받는 표가 없어 따라가지 않는다 - 9-01 ~ 12-24 상장사 목록에서 이 19개 밖의
+# 제목은 표에 들어온 것이 0건이었다. 부르는 범위(19종 전부)는 그대로다(findings B §8-2).
+MAJOR_TITLE_ENDPOINT: dict[str, str] = {
+    "자기주식취득결정": "tsstkAqDecsn", "유상증자결정": "piicDecsn", "전환사채권발행결정": "cvbdIsDecsn",
+    "회생절차개시신청": "ctrcvsBgrq", "부도발생": "dfOcr", "해산사유발생": "dsRsOcr",
+    "채권은행등의관리절차개시": "bnkMngtPcbg", "무상증자결정": "fricDecsn", "유무상증자결정": "pifricDecsn",
+    "감자결정": "crDecsn", "회사합병결정": "cmpMgDecsn", "회사분할결정": "cmpDvDecsn",
+    "회사분할합병결정": "cmpDvmgDecsn", "주식교환이전결정": "stkExtrDecsn", "자기주식처분결정": "tsstkDpDecsn",
+    "신주인수권부사채권발행결정": "bdwtIsDecsn", "교환사채권발행결정": "exbdIsDecsn",
+    "자기주식취득신탁계약체결결정": "tsstkAqTrctrCnsDecsn", "자기주식취득신탁계약해지결정": "tsstkAqTrctrCcDecsn"}
+# 표에 줄이 생기지 않는 공시. 첨부정정은 2015 ~ 2026 주요사항 2,134건 중 0건, 자회사 공시는 1,281건 중 11건이
+# 들어왔다(정기보고서 첨부정정도 9-01 뒤 5건 중 0건)
+NO_ROW_PREFIX = "첨부정정"
+NO_ROW_TOKENS: tuple[str, ...] = ("자회사의주요경영사항", "종속회사의주요경영사항")
+_TITLE_RE = re.compile(r"주요사항보고서\(([^)]*)\)")
+_SQUEEZE_RE = re.compile(r"[\s·ㆍᆞ]")
+_CHUNK = 500               # IN 자리표시자 묶음 크기
+
+
+def _squeeze(text: str) -> str:
+    return _SQUEEZE_RE.sub("", text)
+
+
+def major_title(c: Classified) -> str:
+    """주요사항보고서 제목을 띄어쓰기 · 가운데점 없이. 제목이 없으면 빈 문자열."""
+    m = _TITLE_RE.search(c.nm_clean)
+    return _squeeze(m.group(1)) if m else ""
+
+
+def landing_endpoints(c: Classified) -> tuple[str, ...]:
+    """이 공시가 줄을 남길 표의 엔드포인트. 줄이 생기지 않는 종류는 빈 튜플이다."""
+    if NO_ROW_PREFIX in c.prefixes or any(t in _squeeze(c.nm_clean) for t in NO_ROW_TOKENS):
+        return ()
+    if c.kind is Kind.PERIODIC:
+        return PERIODIC_ENDPOINTS if c.resolved else ()
+    if c.kind is Kind.HOLDER:
+        return ("majorstock",) if HOLDER_TOKENS[0] in _squeeze(c.nm_clean) else ("elestock",)
+    if c.kind is Kind.MAJOR:
+        ep = MAJOR_TITLE_ENDPOINT.get(major_title(c))
+        return (ep,) if ep else ()
+    return ()
+
+
+@dataclass(frozen=True)
+class Unlanded:
+    """처음 본 지 `LANDING_DAYS` 안인데 접수번호가 아직 표에 없는 공시 하나."""
+
+    rcept_no: str
+    first_seen: str
+    units: tuple[Unit, ...]          # 들어오지 않은 표의 유닛만
+
+
+def _rcept_present(con: sqlite3.Connection, table: str, rcept_nos: Iterable[str]) -> set[str]:
+    if not _has_table(con, table):
+        return set()
+    nos = sorted(set(rcept_nos))
+    out: set[str] = set()
+    for i in range(0, len(nos), _CHUNK):
+        part = nos[i:i + _CHUNK]
+        out |= {str(r[0]) for r in con.execute(           # IN 절은 자리표시자만 조립한다
+            f"SELECT DISTINCT rcept_no FROM {table} WHERE rcept_no IN ({','.join('?' * len(part))})", part)}
+    return out
+
+
+def _later_corrections(con: sqlite3.Connection, filings: Sequence[tuple[str, str, Classified]]
+                       ) -> dict[str, list[str]]:
+    """주요사항 공시마다 같은 회사 · 같은 제목의 더 늦은 `[기재정정]` 접수번호. DART 주요사항 API 는 마지막
+    기재정정 본만 주므로 원본 번호는 정정본이 나온 뒤로 영영 안 들어온다 - 정정본이 들어왔으면 받은 것이다.
+    정정이 아닌 새 결정(두 번째 유상증자)은 같은 건으로 묶지 않는다."""
+    if not filings:
+        return {}
+    since = min(rno for rno, _corp, _c in filings)[:8]
+    corps = {corp for _rno, corp, _c in filings}
+    later: dict[tuple[str, str], list[str]] = {}
+    for rno, corp, nm in con.execute(
+            "SELECT DISTINCT rcept_no, corp_code, report_nm FROM dart_disclosure "
+            "WHERE rcept_dt >= ? AND report_nm LIKE '%기재정정%' AND report_nm LIKE '%주요사항보고서%'",
+            (since,)):
+        if str(corp) in corps:
+            later.setdefault((str(corp), major_title(classify(str(nm)))), []).append(str(rno))
+    return {rno: [x for x in later.get((corp, major_title(c)), []) if x > rno] for rno, corp, c in filings}
+
+
+def unlanded(con: sqlite3.Connection, since_ts: str) -> list[Unlanded]:
+    """`since_ts` 이후 처음 본 상장사 공시 가운데 접수번호가 아직 표에 없는 것. 읽기만 한다.
+
+    들어왔다 = 지분(임원 · 5%)은 그 접수번호가 표에 있다. 주요사항은 그 번호나 같은 회사 · 같은 제목의 더 늦은
+    기재정정 번호가 표에 있다. 정기보고서는 그 (회사, 연도, 보고서) 행의 접수번호 최댓값이 공시 번호 이상이다 -
+    재무 API 는 마지막 판만 주므로(`recall_targets()` 의 재무 재확인과 같은 잣대) 부속 6종에도 같이 건다.
+    """
+    rows = seen_since(con, since_ts)
+    acc: dict[str, str] | None = None
+    filings: list[tuple[str, str, str, Classified, tuple[str, ...]]] = []
+    for rno, corp, nm, _d, seen in rows:
+        if not (len(corp) == 8 and corp.isdigit()):
+            continue
+        c = classify(nm)
+        if c.kind is Kind.PERIODIC and c.bsns_year is not None and c.reprt_code not in ("11011", "11012"):
+            if acc is None:
+                acc = _acc_mt_by_corp(con)
+            c = _with_acc_mt(c, acc.get(corp))
+        eps = landing_endpoints(c)
+        if eps:
+            filings.append((rno, corp, seen, c, eps))
+
+    corrections = _later_corrections(con, [(rno, corp, c) for rno, corp, _seen, c, _eps in filings
+                                           if c.kind is Kind.MAJOR])
+    present: dict[str, set[str]] = {}
+    for ep in sorted({*HOLDER_ENDPOINTS, *MAJOR_ENDPOINTS}):
+        nos = {x for rno, _corp, _seen, _c, eps in filings if ep in eps
+               for x in (rno, *corrections.get(rno, ()))}
+        present[ep] = _rcept_present(con, ENDPOINT_TABLE[ep], nos) if nos else set()
+    keys = {(corp, c.bsns_year or "", c.reprt_code or "") for _rno, corp, _seen, c, _eps in filings
+            if c.kind is Kind.PERIODIC}
+    stored = {ep: fin_rcept_max(con, keys, table=ENDPOINT_TABLE[ep]) for ep in PERIODIC_ENDPOINTS} if keys else {}
+
+    out: list[Unlanded] = []
+    for rno, corp, seen, c, eps in filings:
+        if c.kind is Kind.PERIODIC:
+            key = (corp, c.bsns_year or "", c.reprt_code or "")
+            units = tuple(Unit(ep, *key) for ep in eps if stored[ep].get(key, "") < rno)
+        else:
+            nos = {rno, *corrections.get(rno, ())}
+            units = tuple(Unit(ep, corp, "", "") for ep in eps if not nos & present[ep])
+        if units:
+            out.append(Unlanded(rno, seen, units))
+    return out
+
+
+def _landing_rank(u: Unit) -> int:
+    """상한에 걸릴 때 먼저 부를 순서 - 재무, 지분, 주요사항, 부속 6종."""
+    if u.endpoint == "fin":
+        return 0
+    if u.endpoint in HOLDER_ENDPOINTS:
+        return 1
+    return 2 if u.endpoint in MAJOR_ENDPOINTS else 3
+
+
+@dataclass(frozen=True)
+class LandingRecall:
+    """`landing_recall()` 의 결과 - 표에 안 들어와 이번 런에 다시 부를 유닛."""
+
+    units: tuple[Unit, ...]
+    n_filings: int                   # 처음 본 지 `LANDING_DAYS` 안인데 아직 안 들어온 공시 수
+    n_deferred: int                  # 상한에 걸려 다음 런으로 넘긴 유닛 수
+
+
+def landing_recall(con: sqlite3.Connection, since_ts: str, *, already: Iterable[Unit] = (),
+                   max_units: int = LANDING_MAX_UNITS) -> LandingRecall:
+    """표에 안 들어온 공시의 유닛을 다시 부를 목록으로. `already`(이번 런에 이미 부를 유닛)는 빼고 센다.
+
+    같은 날에도 런마다(낮 분할 수집 · 저녁 · 아침) 다시 묻는다 - 1 ~ 3시간 뒤에 부른 것도 빠진 예가 있다.
+    상한을 넘으면 재무 → 지분 → 주요사항 → 부속 순, 같은 순위는 먼저 본 공시부터 부르고 나머지는 다음 런이 부른다.
+    """
+    skip = set(already)
+    pending = unlanded(con, since_ts)
+    first: dict[Unit, str] = {}
+    for f in pending:
+        for u in f.units:
+            if u not in skip and (u not in first or f.first_seen < first[u]):
+                first[u] = f.first_seen
+    order = sorted(first, key=lambda u: (_landing_rank(u), first[u], u))
+    return LandingRecall(tuple(order[:max_units]), len(pending), max(0, len(order) - max_units))
 
 
 # ── 3. 종결 해제 ─────────────────────────────────────────────────────────────────
@@ -958,7 +1164,11 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             daily_plan = plan(con, date_yyyymmdd, since_ts=late_since)
             # 저녁 실패분은 받지 않은 유닛이라 여기서 그대로 다시 불린다 — 유일한 재시도 경로다
             recall = recall_targets(con, daily_plan)
-            targets = recall.units
+            # 접수번호가 아직 표에 없는 공시는 처음 본 뒤 LANDING_DAYS 동안 런마다 다시 묻는다(N-117)
+            landing_since = (dt.datetime.strptime(started_ts, "%Y-%m-%dT%H:%M:%S")
+                             - dt.timedelta(days=LANDING_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+            landing = landing_recall(con, landing_since, already=recall.units)
+            targets = sorted({*recall.units, *landing.units})
             groups = group_units(targets)
             if not dry_run:
                 n_unlocked = unlock(con, targets)
@@ -997,6 +1207,9 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
                 detail = f"{detail}; 주의 {notice}"
             if lagged:                           # 판정엔 넣지 않고 런 로그에만 남긴다(N-24 3.10)
                 detail = f"{detail}; 재무 반영 지연 {len(lagged)}건"
+            if landing.units or landing.n_deferred:   # 판정엔 넣지 않는다(N-117)
+                detail = (f"{detail}; 표 미반영 공시 {landing.n_filings}건 · 다시 부른 유닛 {len(landing.units)}"
+                          f" · 다음 런으로 넘김 {landing.n_deferred}")
             detail = f"{detail}; {_late_text(late_since, late_source)}"
             result = DartDailyResult(date_yyyymmdd, status, daily_plan, post, gates,
                                      rc_sweep, tuple(rc_backfill), rc_docs, n_unlocked,
@@ -1005,7 +1218,10 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
                                      n_fin_recheck=len(recall.fin_lag),
                                      n_nodata_recheck=len(recall.fin_nodata),
                                      fin_lagged=lagged, late_since=late_since,
-                                     late_source=late_source)
+                                     late_source=late_source,
+                                     n_landing_recheck=len(landing.units),
+                                     n_landing_deferred=landing.n_deferred,
+                                     n_unlanded=landing.n_filings)
         except BaseException as e:
             if run_id is not None:
                 runlog.finish(os.path.join(home, "data", "raw", "daily_run.db"), run_id,
@@ -1083,9 +1299,10 @@ def report(result: DartDailyResult) -> str:
              (f"  유닛 {len(p.units):,} · 콜 추정 {result.n_calls_est:,} · "
               f"해제 {result.n_unlocked:,} · 실제 콜 {result.n_calls:,}"),
              (f"  다시 부른 유닛 "
-              f"{result.n_missing + result.n_fin_recheck + result.n_nodata_recheck:,} "
+              f"{result.n_missing + result.n_fin_recheck + result.n_nodata_recheck + result.n_landing_recheck:,} "
               f"(받지 않음 {result.n_missing:,} · 재무 재확인 {result.n_fin_recheck:,} · "
-              f"재무 자료없음 재확인 {result.n_nodata_recheck:,})"),
+              f"재무 자료없음 재확인 {result.n_nodata_recheck:,} · "
+              f"표 미반영 {result.n_landing_recheck:,}, 넘김 {result.n_landing_deferred:,})"),
              f"  예산 {result.budget.describe()}"]
     if result.fin_lagged:
         # 재확인 뒤에도 계기 공시보다 옛 판 — 판정은 통과시키고 기록만 한다(N-24 3.10)

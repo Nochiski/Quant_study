@@ -45,7 +45,7 @@ from deliver.extra_common import (
     span,
 )
 from deliver.qpack import XRefs, new_workbook
-from deliver.sources import SourceMissing, Sources, connect, open_sources
+from deliver.sources import SourceMissing, Sources, connect, lit, open_sources
 from openpyxl import Workbook, load_workbook
 from openpyxl.comments import Comment
 from stage import manifest
@@ -190,20 +190,31 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
         "src": (S, [c[3] for c in cons]), "target_price_krw": (F, [c[1] for c in cons]),
         "analyst_count": (F, [c[2] for c in cons])})
     hl = holder_last or d1
-    hold = [  # (보고번호, src, 보고자, corp, 접수일, 직위, 등기, 사유, 주식 수 변동, 지분, 지분 변화)
-        ("H1", "elestock", "홍길동", "C2", hl, "이사", "등기임원", None, 1000.0, 0.1, 0.0),
-        ("H2", "elestock", "큰손", "C2", hl, "-", "-", None, 99999.0, 12.0, 1.0),       # 임원 아님
-        ("H5", "elestock", "최대주주씨", "C2", hl, "최대주주", "-", None, 5000.0, 30.0, 0.0),  # 임원 아님
-        ("H6", "elestock", "의장님", "C0", hl, "이사회 의장", "등기임원", None, -2000.0, 15.0, 0.0),
-        ("H3", "majorstock", "가나자산", "C1", hl, None, None, "단순  투자", None, 6.0, 1.5),
-        ("H4", "majorstock", "다라자산", "C1", hl, None, None, "담보 변경", None, 5.5, 0.0)]  # 변화 0
+    hold = [  # (보고번호, src, 보고자, corp, 접수일, 직위, 등기, 사유, 주식 수 변동, 지분, 지분 변화,
+              #  보고 뒤 주식 수, 직전 주식 수)
+        ("H1", "elestock", "홍길동", "C2", hl, "이사", "등기임원", None, 1000.0, 0.1, 0.0,
+         6000.0, 5000.0),
+        ("H2", "elestock", "큰손", "C2", hl, "-", "-", None, 99999.0, 12.0, 1.0,
+         99999.0, 0.0),                                                             # 임원 아님
+        ("H5", "elestock", "최대주주씨", "C2", hl, "최대주주", "-", None, 5000.0, 30.0, 0.0,
+         None, None),                                                               # 임원 아님
+        ("H6", "elestock", "의장님", "C0", hl, "이사회 의장", "등기임원", None, -2000.0, 15.0, 0.0,
+         8000.0, 10000.0),
+        # 첫 보고(직전 0 · 변동 = 보유 전체) - 순변동 합에서 떼어 따로 적는다(N-120)
+        ("H7", "elestock", "새이사", "C1", hl, "사내이사", "등기임원", None, 3000.0, 0.3, 0.3,
+         3000.0, 0.0),
+        ("H3", "majorstock", "가나자산", "C1", hl, None, None, "단순  투자", None, 6.0, 1.5,
+         None, None),
+        ("H4", "majorstock", "다라자산", "C1", hl, None, None, "담보 변경", None, 5.5, 0.0,
+         None, None)]  # 변화 0
     write_table(root, "holder_daily", {
         "rcept_no": (S, [h[0] for h in hold]), "src": (S, [h[1] for h in hold]),
         "repror": (S, [h[2] for h in hold]), "corp_code": (S, [h[3] for h in hold]),
         "rcept_dt": (DT, [h[4] for h in hold]), "ofcps": (S, [h[5] for h in hold]),
         "exec_rgist": (S, [h[6] for h in hold]), "report_resn": (S, [h[7] for h in hold]),
         "qty_change_shr": (F, [h[8] for h in hold]), "rate_pct": (F, [h[9] for h in hold]),
-        "rate_change_pct": (F, [h[10] for h in hold])})
+        "rate_change_pct": (F, [h[10] for h in hold]), "qty_shr": (F, [h[11] for h in hold]),
+        "qty_prev_shr": (F, [h[12] for h in hold])})
 
 
 ETFS = {"A00001": ("KODEX 200", "코스피 200"), "A00002": ("TIGER 미국S&P500", "S&P 500"),
@@ -718,6 +729,15 @@ def test_events_types_titles_holders_and_decisions(src: Sources, con) -> None:
     assert col_values(ws, r + 2, 1, 3) == [tick(2), tick(0), None]
     assert ws.cell(r + 2, 7).value == "홍길동(이사) +1,000주 · 1건"
     assert ws.cell(r + 3, 7).value == "의장님(이사회 의장) -2,000주 · 1건"
+    # 시총 대비 = 금액 ÷ 같은 날(종가 날) 시총(H-07 - 옛 코드는 모델 유니버스 시총으로 나눴다)
+    cd = max(x for x in DAYS if x <= D)
+    close2 = con.execute(f"SELECT close FROM {src.equity('price_daily')} WHERE ticker = '{tick(2)}' "
+                         f"AND date = {lit(cd)}").fetchone()[0]
+    assert ws.cell(r + 2, 6).value == pytest.approx(1000.0 * close2 / 1e12 * 100)
+    # 첫 보고는 순변동 표에 없고 따로 적는다(N-120)
+    r = row_of(ws, "임원 첫 보고: 1M 금액 상위 15")
+    assert col_values(ws, r + 2, 1, 2) == [tick(1), None]
+    assert ws.cell(r + 2, 7).value == "새이사(사내이사) +3,000주 · 1건"
     r = row_of(ws, "5% 대량보유 보고: 1W, 지분 변화 큰 순 30")
     assert ws.cell(r + 2, 7).value == "가나자산 · 단순 투자 · 지분 6.00%"
     assert ws.cell(r + 3, 1).value != tick(1)                          # 변화 0 보고는 뺐다

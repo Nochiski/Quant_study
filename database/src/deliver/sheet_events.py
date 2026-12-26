@@ -82,6 +82,9 @@ class Holder:
     rate: float | None                          # 보고 뒤 지분(%)
     rate_change: float | None                   # 지분 변화(%p)
     code: str
+    # 첫 보고 - 직전 보유 0 이고 변동이 보유 전체(N-120). DART 소유상황 보고에는 변동 사유 칸이 없어
+    # 새로 임원이 된 사람의 첫 보유 보고와 0주에서 실제로 산 것을 가를 수 없다
+    first: bool = False
 
 
 @dataclass
@@ -105,6 +108,19 @@ class Insider:
     pct: float | None = None
 
 
+def _insider_rows(holders: list[Holder], first: bool) -> dict[str, Insider]:
+    """임원(등기 · 비등기) 소유상황 보고를 종목마다 모은다 - `first` 면 첫 보고만, 아니면 첫 보고 뺀 것."""
+    ins: dict[str, Insider] = defaultdict(Insider)
+    for h in holders:
+        if h.src != "elestock" or h.qty_change is None or not h.officer or h.first != first:
+            continue
+        s = ins[h.code]
+        s.q += h.qty_change
+        s.n += 1
+        s.who[f"{h.repror}({h.ofcps or '주요주주'})"] += h.qty_change
+    return ins
+
+
 @dataclass
 class EventsData:
     cal: Calendar                               # 공시 목록 기준(4행)
@@ -115,6 +131,7 @@ class EventsData:
     decisions: list[Decision]                   # 표 순서(취득 · 처분 · 증자 · 사채) · 원장 순
     close_day: date
     close: dict[str, float | None]
+    mcap: dict[str, float | None] = field(default_factory=dict)   # 종가 날 시총(원, H-07)
 
 
 def _dart_day(d: object) -> str:
@@ -226,20 +243,24 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe
         f"SELECT m.corp_code, m.ticker FROM {src.stage('stg_corp_map')} m JOIN uc USING (ticker)"
     ).fetchall()}
     hseen: dict[tuple[str, str], Holder] = {}
-    for rn, sr, rep, cc, dt, ofc, reg, resn, qch, rate, rch in con.execute(f"""
+    for rn, sr, rep, cc, dt, ofc, reg, resn, qch, rate, rch, first in con.execute(f"""
             SELECT rcept_no, src, repror, corp_code, rcept_dt, ofcps, exec_rgist, report_resn,
-                   qty_change_shr, rate_pct, rate_change_pct
+                   qty_change_shr, rate_pct, rate_change_pct,
+                   coalesce(qty_prev_shr = 0 AND qty_shr > 0 AND qty_change_shr = qty_shr, false)
             FROM {hd}
             WHERE rcept_dt > {lit(hcal.win['1M'])} AND rcept_dt <= {lit(hcal.anchor)}""").fetchall():
         if cc in cmap:                  # 같은 보고 · 보고자는 마지막 행(원장 순)
             hseen[(text(rn), text(rep))] = Holder(
                 text(sr), text(rep), day_of(dt), None if ofc is None else text(ofc),
                 reg in OFFICERS, None if resn is None else text(resn), num(qch), num(rate),
-                num(rch), cmap[cc])
+                num(rch), cmap[cc], bool(first))
     cd = close_day(con, src, upto)
+    mcap = {text(t): num(m) for t, m in con.execute(
+        f"SELECT p.ticker, p.mktcap_krw FROM {src.equity('price_daily')} p JOIN uc USING (ticker) "
+        f"WHERE p.date = {lit(cd)}").fetchall()}
     return EventsData(cal, hcal, dcal, disc, list(hseen.values()),
                       _decisions(con, src, cmap, dcal.win["1M"], dcal.anchor), cd,
-                      closes(con, src, cd, list(uni)))
+                      closes(con, src, cd, list(uni)), mcap)
 
 
 def ev_kind(nm: str) -> str | None:
@@ -321,49 +342,64 @@ def write(wb: Workbook, e: EventsData, uni: Universe, refs: XRefs, d: date,
             (tail_cap(nm, 110), None, True)])
         r += 1
     close(r - 1, 7)
-    # 임원 보유 순변동(1M) — 임원(등기 · 비등기)만. 임원을 겸한 주요주주(이사회 의장 등)는 남는다
+    # 임원 보유 순변동(1M) - 임원(등기 · 비등기)만. 임원을 겸한 주요주주(이사회 의장 등)는 남는다.
+    # 첫 보고(직전 0 · 변동 = 보유 전체)는 매수와 가를 수 없어 순변동에서 떼어 다음 표에 따로 적는다(N-120)
     ho = [h for h in e.holder if h.code in uni]
-    ins: dict[str, Insider] = defaultdict(Insider)
-    for h in ho:
-        if h.src != "elestock" or h.qty_change is None or not h.officer:
-            continue
-        s = ins[h.code]
-        s.q += h.qty_change
-        s.n += 1
-        s.who[f"{h.repror}({h.ofcps or '주요주주'})"] += h.qty_change
-    for c, s in ins.items():
-        p, mcap = e.close.get(c), uni[c].mcap
+    ins, first = _insider_rows(ho, first=False), _insider_rows(ho, first=True)
+    for c, s in (*ins.items(), *first.items()):
+        p, mcap = e.close.get(c), e.mcap.get(c)
         s.amt = s.q * p / 1e8 if p else None
-        s.pct = s.amt / mcap * 100 if s.amt is not None and mcap else None
+        # 시총 대비 = 같은 날(종가 날) 시총으로 나눈다(H-07 - 모델 유니버스 시총은 날이 다를 수 있다)
+        s.pct = s.amt * 1e8 / mcap * 100 if s.amt is not None and mcap else None
+
+    def insider_rows(r: int, rows: dict[str, Insider], groups: list[list[str]]) -> int:
+        for grp in groups:
+            for c in grp:
+                s = rows[c]
+                amt = s.amt or 0.0
+                who = sorted(s.who.items(), key=lambda kv: -abs(kv[1]))
+                desc = (" · ".join(f"{k} {v:+,.0f}주" for k, v in who[:4])
+                        + (f" 외 {len(who) - 4}명" if len(who) > 4 else "") + f" · {s.n}건")
+                u = uni[c]
+                xs.stock(r, c, u.name, u.big, u.rank, [               # 10억원 미만만 소수 1자리
+                    (amt, F_PCT if abs(amt) < 10 else F_FL, False), (s.pct, "0.00;-0.00", False),
+                    (tail_cap(desc, 140), None, True)])
+                r += 1
+            if grp is not groups[-1] and r > t0 + 2:
+                close(r - 1, 7)
+        return r
     t0 = r + 1
     header(t0, [("A", f"임원 보유 순변동: 1M 순증 상위 15 · 순감 상위 15{until(hday, day)}"),
                 ("C", "분류"), ("E", "순변동")],
            ["코드", "이름", "대분류", "종합\n순위", "금액\n(억원)", "시총 대비\n(%)",
             "임원(직위) 주식 수 변동 · 보고 건수"])
-    r = t0 + 2
     amts = {c: s.amt for c, s in ins.items() if s.amt}
     pos = sorted([c for c, v in amts.items() if v > 0], key=lambda c: -amts[c])[:15]
     neg = sorted([c for c, v in amts.items() if v < 0], key=lambda c: amts[c])[:15]
-    for grp in (pos, neg):
-        for c in grp:
-            s, amt = ins[c], amts[c]
-            who = sorted(s.who.items(), key=lambda kv: -abs(kv[1]))
-            desc = (" · ".join(f"{k} {v:+,.0f}주" for k, v in who[:4])
-                    + (f" 외 {len(who) - 4}명" if len(who) > 4 else "") + f" · {s.n}건")
-            u = uni[c]
-            xs.stock(r, c, u.name, u.big, u.rank, [               # 10억원 미만만 소수 1자리
-                (amt, F_PCT if abs(amt) < 10 else F_FL, False), (s.pct, "0.00;-0.00", False),
-                (tail_cap(desc, 140), None, True)])
-            r += 1
-        if grp is pos and r > t0 + 2:
-            close(r - 1, 7)
+    r = insider_rows(t0 + 2, ins, [pos, neg])
     e3_end = r - 1
     close(e3_end, 7)
     cs(f"E{t0 + 2}:E{e3_end}")
     ws[f"E{t0 + 1}"].comment = x_note(
         f"금액(억원): 1M 안 임원(등기 · 비등기) 소유상황 보고의 주식 수 변동 합 × {cday} 종가. 장내 매매 · "
         "장외 · 증여 · 보상 주식을 모두 포함. 임원이 아닌 주요주주(최대주주 · 10% 이상 주주 · 특수관계인 등) "
-        "보고는 여러 달 변동을 한꺼번에 내거나 주식 병합 전 수량이 섞여 뺐다")
+        "보고는 여러 달 변동을 한꺼번에 내거나 주식 병합 전 수량이 섞여 뺐다. 첫 보고(직전 보유 0 · 변동 = "
+        "보유 전체)는 뺐다 - 다음 표. 시총 대비 = 금액 ÷ 같은 날 시총")
+    # 임원 첫 보고(1M) - 직전 보유 0 이고 변동이 보유 전체인 보고(N-120)
+    t0 = r + 1
+    header(t0, [("A", f"임원 첫 보고: 1M 금액 상위 15{until(hday, day)}"), ("C", "분류"),
+                ("E", "첫 보고")],
+           ["코드", "이름", "대분류", "종합\n순위", "금액\n(억원)", "시총 대비\n(%)",
+            "임원(직위) 첫 보고 주식 수 · 보고 건수"])
+    famts = {c: s.amt for c, s in first.items() if s.amt}
+    r = insider_rows(t0 + 2, first, [sorted(famts, key=lambda c: -abs(famts[c]))[:15]])
+    e4_end = r - 1
+    close(e4_end, 7)
+    cs(f"E{t0 + 2}:E{e4_end}")
+    ws[f"E{t0 + 1}"].comment = x_note(
+        f"금액(억원): 1M 안 임원 첫 보고(직전 보유 0 · 변동 = 보유 전체)의 주식 수 × {cday} 종가. 새로 "
+        "임원이 된 사람이 이미 가진 주식을 처음 알린 것이 대부분이지만, DART 소유상황 보고에는 변동 사유 "
+        "칸이 없어 0주에서 실제로 산 것과 가를 수 없다. 그래서 순변동에서 떼어 따로 적는다")
     # 5% 대량보유(1W) — 지분 변화 0(담보 계약 변경 등) 뺌
     t0 = r + 1
     header(t0, [("A", f"5% 대량보유 보고: 1W, 지분 변화 큰 순 30{until(hday, day)}"), ("C", "분류"),
@@ -403,7 +439,10 @@ def write(wb: Workbook, e: EventsData, uni: Universe, refs: XRefs, d: date,
              "사채 · 합병 · 공급계약 · 최대주주 · 지분 보고 등"),
             ("Events", "임원 보유 순변동",
              f"임원(등기 · 비등기) 소유상황 보고의 주식 수 변동 합 × {cday} 종가(장내 · 장외 · 증여 · 보상 "
-             "모두). 임원이 아닌 주요주주 보고는 뺌"),
+             "모두). 임원이 아닌 주요주주 보고 · 첫 보고는 뺌. 시총 대비 = 금액 ÷ 같은 날 시총"),
+            ("Events", "임원 첫 보고",
+             "직전 보유 0 이고 변동이 보유 전체인 임원 소유상황 보고 - 새 임원의 첫 보유 보고와 0주에서 "
+             "산 것을 DART 자료로 가를 수 없어 순변동과 따로 적음"),
             ("Events", "5% 대량보유 · 자사주 · 증자 · 사채",
              "대량보유 보고의 지분 변화(%p) · 사유, 주요사항 보고(자사주 취득 · 처분 결정 · 유상증자 · "
              "전환사채 등)의 금액 · 방법. 결정은 뒤에 정정된 판본을 빼고 정정본에 [정정]")]

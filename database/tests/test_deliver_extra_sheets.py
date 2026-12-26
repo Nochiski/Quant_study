@@ -750,7 +750,7 @@ def test_events_types_titles_holders_and_decisions(src: Sources, con) -> None:
     assert col_values(ws, r + 2, 1, 3) == [tick(2), tick(0), None]
     assert ws.cell(r + 2, 7).value == "홍길동(이사) +1,000주 · 1건"
     assert ws.cell(r + 3, 7).value == "의장님(이사회 의장) -2,000주 · 1건"
-    # 시총 대비 = 금액 ÷ 같은 날(종가 날) 시총(H-07 - 옛 코드는 모델 유니버스 시총으로 나눴다)
+    # 시총 대비 = 금액 ÷ 같은 날(종가 날) 시총(N-120 - 옛 코드는 모델 유니버스 시총으로 나눴다)
     cd = max(x for x in DAYS if x <= D)
     close2 = con.execute(f"SELECT close FROM {src.equity('price_daily')} WHERE ticker = '{tick(2)}' "
                          f"AND date = {lit(cd)}").fetchone()[0]

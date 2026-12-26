@@ -86,7 +86,7 @@ class ShortData:
 def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe) -> ShortData:
     sh, pv = src.equity("short_daily"), src.equity("price_daily")
     lt = latest_complete(con, sh, "date", upto, "short_value_kiwoom_krw IS NOT NULL "
-                         "OR lending_balance_kiwoom_krw IS NOT NULL", "키움 공매도 · 대차")
+                         "OR lending_balance_kiwoom_shr IS NOT NULL", "키움 공매도 · 대차")
     day = min(lt.day, latest(con, pv, "date", upto, "value_krw IS NOT NULL", "KRX 종목 일별 거래대금"))
     cal = krx_calendar(con, src, day, upto)
     d250, d25 = cal.back(HIST_DAYS), cal.back(STOCK_DAYS)

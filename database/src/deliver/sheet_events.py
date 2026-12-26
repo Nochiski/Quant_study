@@ -2,12 +2,13 @@
 
 원천: stage `stg_disclosure`(DART 공시 목록) · `stg_corp_map`(고유번호 → 종목코드) · `stg_event_*`
 (주요사항: 자사주 취득 · 처분 결정 · 유상증자 · 전환사채 등) · equity `holder_daily`(임원 · 주요주주 ·
-5% 대량보유 보고) · `price_daily`(종가). 기준일 = 공시 최신 접수일(4행), 지분 보고 · 주요사항 결정은
+5% 대량보유 보고) · `price_daily`(종가 · 시총). 기준일 = 공시 최신 접수일(4행), 지분 보고 · 주요사항 결정은
 그 원천의 최신 날짜로 따로 세고 다르면 표 제목에 적는다.
 공시 한 건 = 접수번호 하나. 같은 날 같은 제출인 · 같은 제목 안에서 뒤에 정정된 판본(DART 비고 '정')과
 그 뒤의 꼬리표 판본('[기재정정]' · '[첨부정정]' 등) 하나만 한 건으로 접는다(N-80).
 임원 보유 순변동은 임원(등기 · 비등기)만(임원이 아닌 주요주주 보고는 여러 달 변동을 한꺼번에 내거나
-주식 병합 전 수량이 섞여 뺀다), 5% 대량보유는 지분 변화가 있는 보고만. 주요사항 결정은 뒤에 정정 공시가
+주식 병합 전 수량이 섞여 뺀다). 첫 보고(직전 보유 0 · 변동 = 보유 전체)는 변동 사유가 없어 매수와 가를 수
+없으니 순변동에서 빼 '임원 첫 보고' 표에 따로 적는다(N-120). 5% 대량보유는 지분 변화가 있는 보고만. 주요사항 결정은 뒤에 정정 공시가
 나온 판본(DART 비고 '정')을 빼고 정정본에 '[정정]'.
 """
 from __future__ import annotations
@@ -131,7 +132,7 @@ class EventsData:
     decisions: list[Decision]                   # 표 순서(취득 · 처분 · 증자 · 사채) · 원장 순
     close_day: date
     close: dict[str, float | None]
-    mcap: dict[str, float | None] = field(default_factory=dict)   # 종가 날 시총(원, H-07)
+    mcap: dict[str, float | None] = field(default_factory=dict)   # 종가 날 시총(원) - 임원 시총 대비 분모(N-120)
 
 
 def _dart_day(d: object) -> str:
@@ -349,7 +350,7 @@ def write(wb: Workbook, e: EventsData, uni: Universe, refs: XRefs, d: date,
     for c, s in (*ins.items(), *first.items()):
         p, mcap = e.close.get(c), e.mcap.get(c)
         s.amt = s.q * p / 1e8 if p else None
-        # 시총 대비 = 같은 날(종가 날) 시총으로 나눈다(H-07 - 모델 유니버스 시총은 날이 다를 수 있다)
+        # 시총 대비 = 같은 날(종가 날) 시총으로 나눈다(N-120 - 모델 유니버스 시총은 날이 다를 수 있다)
         s.pct = s.amt * 1e8 / mcap * 100 if s.amt is not None and mcap else None
 
     def insider_rows(r: int, rows: dict[str, Insider], groups: list[list[str]]) -> int:

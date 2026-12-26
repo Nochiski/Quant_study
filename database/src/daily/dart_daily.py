@@ -620,10 +620,10 @@ class Recall:
 def recall_targets(con: sqlite3.Connection, daily_plan: DailyPlan) -> Recall:
     """다시 부를 유닛 = 받지 않음 + 재무 반영 지연 재확인 + 재무 자료없음 재확인. 읽기만 한다.
 
-    T13 · N-23 ② · N-24 3.2(10-07 수정)·3.10. 재호출 범위는 여기 한 곳에서 정한다 — 받지 않음은
+    T13 · N-23 ② · N-24 3.2(10-07 수정)·3.10. 그 D 의 재호출 범위는 여기서 정한다 - 받지 않음은
     `received()` 의 `missing` 그대로, 자료없음(013)은 `received()` 의 `nodata` 가운데 재무만 다시
-    부른다. 부속 6종 · 지분 · 주요사항이 아직 반영되지 않은 것은 여기가 아니라 `landing_recall()` 이 접수번호로
-    가려 상한 안에서 다시 부른다(N-117 - 013 비율로 고르면 마감일 아침 재호출이 1천 건 넘게 는다).
+    부른다. 접수번호가 아직 표에 없는 공시(재무 포함 - 처음 본 뒤 10일 창)는 `landing_recall()` 이 이것과
+    겹치지 않게 따로 가려 상한 안에서 다시 부른다(N-117 - 013 비율로 고르면 마감일 아침 재호출이 1천 건 넘게 는다).
     재무 재확인 = 응답이 있었던(ok) `fin` 유닛 중 저장된 재무 행의 rcept_no 최댓값이 계기 공시
     rcept_no 보다 작은 것. DART 재무 API 는 최신 판만 주므로(`backfill_dart.py:72-74`) 저녁 응답이
     계기 공시를 아직 반영하지 못했으면 다음 런에 다시 부른다. no_data 인 재무 유닛은 이미 자료없음
@@ -837,7 +837,8 @@ def landing_recall(con: sqlite3.Connection, since_ts: str, *, already: Iterable[
             if u not in skip and (u not in first or f.first_seen < first[u]):
                 first[u] = f.first_seen
     order = sorted(first, key=lambda u: (_landing_rank(u), first[u], u))
-    return LandingRecall(tuple(order[:max_units]), len(pending), max(0, len(order) - max_units))
+    n_filings = sum(1 for f in pending if any(u not in skip for u in f.units))
+    return LandingRecall(tuple(order[:max_units]), n_filings, max(0, len(order) - max_units))
 
 
 # ── 3. 종결 해제 ─────────────────────────────────────────────────────────────────
@@ -1103,9 +1104,10 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
         intraday: bool = False) -> DartDailyResult:
     """D일 증분 1회. 순서 = 스윕 → 계획 → 다시 부를 유닛 → 종결 해제 → 상세 재호출 → 문서 → 판정.
 
-    다시 부를 유닛은 받지 않은 유닛 + 재무 반영 지연 재확인 + 재무 자료없음 재확인뿐이다
-    (`recall_targets()`) — 같은 D 의 두 번째 런(06:00)이 저녁에 받은 유닛을 전량 다시 부르지 않는다
-    (배포 묶음 3 A-04).
+    다시 부를 유닛은 받지 않은 유닛 + 재무 반영 지연 재확인 + 재무 자료없음 재확인(`recall_targets()`)과,
+    처음 본 지 `LANDING_DAYS` 안인데 접수번호가 아직 표에 없는 공시의 유닛(`landing_recall()`, N-117 - 상한
+    `LANDING_MAX_UNITS`, 따로 실행해 rc 를 하루 판정에서 뺀다)이다. 같은 D 의 두 번째 런(06:00)이 저녁에 받은
+    유닛을 전량 다시 부르지 않는다(배포 묶음 3 A-04). `skip_sweep` 이면 뒤쪽은 부르지 않는다.
 
     `dry_run` 은 플랜 §4 공통 정의를 따른다 — 콜은 `limit` 만큼 실제로 하되 원장·`daily_run.db`
     에 쓰지 않는다. 여기서 "쓰지 않는다" 는 `unlock`(= `ingest_log` 삭제)과 runlog 기록을
@@ -1143,6 +1145,7 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
         rc_sweep: int | None = None
         rc_backfill: list[int] = []
         rc_bond_trust: list[int] = []        # 사채·자사주 신탁 4종의 실행 — 하루 판정 밖
+        rc_landing: list[int] = []           # 표 미반영 다시 묻기의 실행 - 하루 판정 밖(N-117)
         bond_trust_deadline: float | None = None
         rc_docs: int | None = None
         n_unlocked = 0
@@ -1164,23 +1167,31 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             daily_plan = plan(con, date_yyyymmdd, since_ts=late_since)
             # 저녁 실패분은 받지 않은 유닛이라 여기서 그대로 다시 불린다 — 유일한 재시도 경로다
             recall = recall_targets(con, daily_plan)
-            # 접수번호가 아직 표에 없는 공시는 처음 본 뒤 LANDING_DAYS 동안 런마다 다시 묻는다(N-117)
-            landing_since = (dt.datetime.strptime(started_ts, "%Y-%m-%dT%H:%M:%S")
-                             - dt.timedelta(days=LANDING_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
-            landing = landing_recall(con, landing_since, already=recall.units)
+            # 접수번호가 아직 표에 없는 공시는 처음 본 뒤 LANDING_DAYS 동안 런마다 다시 묻는다(N-117).
+            # `--skip-sweep`(손 재실행 · 날짜 연속 갭 메우기)은 그 D 만 본다 - 날짜마다 같은 유닛을 다시 부르지 않는다
+            landing = LandingRecall((), 0, 0)
+            if not skip_sweep:
+                landing_since = (dt.datetime.strptime(started_ts, "%Y-%m-%dT%H:%M:%S")
+                                 - dt.timedelta(days=LANDING_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+                landing = landing_recall(con, landing_since, already=recall.units)
             targets = sorted({*recall.units, *landing.units})
-            groups = group_units(targets)
+            # 표 미반영 다시 묻기는 따로 실행해 그 rc 를 하루 판정에서 뺀다(N-117 ⑤)
+            groups = ([(g, False) for g in group_units(sorted(recall.units))]
+                      + [(g, True) for g in group_units(sorted(landing.units))])
             if not dry_run:
                 n_unlocked = unlock(con, targets)
             fin_rowid = _fin_max_rowid(con)      # 재확인 뒤 새로 적재된 재무 행만 읽는 기준
 
             with tempfile.TemporaryDirectory(prefix="dart_daily_") as tmpdir:
-                for i, (year, reprt, eps, corps) in enumerate(groups):
+                for i, ((year, reprt, eps, corps), is_landing) in enumerate(groups):
                     use = corps[:limit] if dry_run else corps
                     if not use:
                         continue
                     path = _write_corps(tmpdir, f"{i:03d}", use)
                     cmd = _backfill_cmd(home, path, eps, year, reprt)
+                    if is_landing and eps[0] not in BOND_TRUST_ENDPOINTS:
+                        rc_landing.append(_exec(cmd, cwd=home))
+                        continue
                     if eps[0] not in BOND_TRUST_ENDPOINTS:
                         rc_backfill.append(_exec(cmd, cwd=home))
                         continue
@@ -1210,6 +1221,9 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
             if landing.units or landing.n_deferred:   # 판정엔 넣지 않는다(N-117)
                 detail = (f"{detail}; 표 미반영 공시 {landing.n_filings}건 · 다시 부른 유닛 {len(landing.units)}"
                           f" · 다음 런으로 넘김 {landing.n_deferred}")
+                bad_landing = [rc for rc in rc_landing if rc != 0]
+                if bad_landing:
+                    detail = f"{detail} · 다시 묻기 rc={bad_landing}"
             detail = f"{detail}; {_late_text(late_since, late_source)}"
             result = DartDailyResult(date_yyyymmdd, status, daily_plan, post, gates,
                                      rc_sweep, tuple(rc_backfill), rc_docs, n_unlocked,

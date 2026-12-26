@@ -1262,9 +1262,7 @@ def test_run_skip_sweep_does_not_follow_late_filings(tmp_path, monkeypatch) -> N
     r = dd.run(D, home=home, skip_sweep=True)
     assert r.plan.n_late == 0 and r.plan.units == ()
     assert (r.late_since, r.late_source) == (None, "없음")
-    # 부르는 것은 표에 안 들어온 5% 보고의 그 엔드포인트 하나뿐이다(N-117) - 지분 2종 그룹이 아니다
-    backfills = [c for c in seen if c[1].endswith("backfill_dart.py")]
-    assert [c[c.index("--only") + 1] for c in backfills] == ["majorstock"]
+    assert not [c for c in seen if c[1].endswith("backfill_dart.py")]   # 표 미반영 다시 묻기도 안 함(N-117)
 
 
 def test_dry_run_does_not_touch_ingest_log_or_runlog(tmp_path, monkeypatch) -> None:
@@ -1657,7 +1655,7 @@ def test_run_asks_again_for_a_holder_report_dart_had_not_reflected(tmp_path, mon
     con.close()
     seen = _fake_backfill(monkeypatch, home)
 
-    r = dd.run(D, home=home, skip_sweep=True)
+    r = dd.run(D, home=home)
     assert [(c[c.index("--only") + 1], corps) for c, corps in seen] == [("majorstock", [C2])]
     assert (r.n_landing_recheck, r.n_unlanded, r.status) == (1, 1, dd.RunStatus.OK)
     assert "표 미반영 1, 넘김 0" in dd.report(r)
@@ -1667,5 +1665,24 @@ def test_run_asks_again_for_a_holder_report_dart_had_not_reflected(tmp_path, mon
     con.commit()
     con.close()
     seen.clear()
-    r = dd.run(D, home=home, skip_sweep=True)
+    r = dd.run(D, home=home)
     assert (seen, r.n_landing_recheck) == ([], 0)
+
+
+def test_run_keeps_the_day_verdict_when_asking_again_fails(tmp_path, monkeypatch) -> None:
+    """다시 묻기는 따로 실행하고 그 rc 는 런 로그에만 남긴다 - 판정에 넣으면 저녁 판이 전 거래일 공시로 나간다."""
+    rows = [("20260908000001", D, C1, "005930", "기타시장안내"),
+            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(1))]
+    home = _make_home(tmp_path, rows=rows)
+    con = _con(home)
+    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(0.9))
+    con.commit()
+    con.close()
+    _fake_backfill(monkeypatch, home)
+    inner = dd._exec
+    monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd, timeout_s=None: (
+        inner(cmd, cwd=cwd, timeout_s=timeout_s) or (1 if cmd[1].endswith("backfill_dart.py") else 0)))
+
+    r = dd.run(D, home=home)
+    assert (r.n_landing_recheck, r.status) == (1, dd.RunStatus.OK)
+    assert "다시 묻기 rc=[1]" in r.detail

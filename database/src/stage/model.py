@@ -25,7 +25,9 @@ from datetime import UTC, datetime
 # 2.11.0: 문서층 `stg_doc_prelim` 추가 — 잠정실적 공정공시 서식 표(파서 p1.6, N-64). 다른 표 산출 불변
 # 2.12.0: `stg_rcept_dt_map` 접수일이 갈린 접수번호는 늦은 날짜 하나(N-82, `key_conflict_keep_max`). 갈린 키가
 #        없으면 산출 불변(12-11 원천 1행 정리 뒤 0건) — 공개일 참조표라 전파는 `rules.affected_between` 이 센다
-RULES_VERSION = "2.12.0"
+# 2.13.0: `stg_analyst_summary` 요약이 '3개월 의견 없음'인데 같은 화면 제공처별 표에 기준일 3달력월 전보다 뒤의 의견이 있으면
+#        추정기관수를 0 이 아니라 모름(NULL)으로 둔다(N-118). 9-01 ~ 12-25 에서 12-25 의 372행만 바뀐다
+RULES_VERSION = "2.13.0"
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a) — 판본을 올리면 여기 한 줄을 더한다(규율 테스트가 현재 판본이
 # 키에 있는지 본다). 건전성 C4·조용한 손실 검사는 판본이 바뀐 날 이 선언과 그 전파(공개일 참조표 `rules.affected_between`,
 # equity 는 표 입력)에 든 표만 '규칙 변경'으로 빼고 나머지는 판본을 넘어 대조한다. 맨 앞 판본이 선언 시작이다 —
@@ -37,6 +39,7 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
                          "stg_fin_wise_q"}),
     "2.11.0": frozenset({"stg_doc_prelim"}),
     "2.12.0": frozenset({"stg_rcept_dt_map"}),
+    "2.13.0": frozenset({"stg_analyst_summary"}),
 }
 # N-82 `key_conflict_keep_max` 표의 G3 기록형 지표 — 값이 갈려 최댓값 판을 고른 키 수(build 가 싣고 health C4 가 읽는다)
 KEY_CONFLICT_METRIC = "n_key_conflict_kept_max"

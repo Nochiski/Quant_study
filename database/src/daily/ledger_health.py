@@ -20,6 +20,8 @@ from dataclasses import asdict, dataclass, replace
 from enum import Enum
 
 from backfill_wise import (  # 종목당 일일 요청 수·실패 회복 규칙의 정본(커버는 런 날짜로 고른다)
+    REFETCH_RUN_MODE,
+    REFETCH_STATUS,
     REQ_NONE,
     SUPPLEMENT_RUN_MODE,
     last_call_status,
@@ -498,11 +500,12 @@ def check_wise(con: sqlite3.Connection, d_iso: str, next_iso: str) -> list[Check
     out: list[Check] = []
     if not _has_table(con, "ws_run_log"):
         return out
+    # 갱신 중 화면 다시 받기(N-118)의 런 로그 · 호출도 그날 수집이 아니라 세지 않는다
     sql = ("SELECT mode, n_stocks, n_req, n_ok, n_bad FROM ws_run_log "
-           "WHERE date(run_at, '+9 hours') = ? AND coalesce(mode, '') <> ?")
-    day, runs = d_iso, con.execute(sql, (d_iso, SUPPLEMENT_RUN_MODE)).fetchall()
+           "WHERE date(run_at, '+9 hours') = ? AND coalesce(mode, '') NOT IN (?, ?)")
+    day, runs = d_iso, con.execute(sql, (d_iso, SUPPLEMENT_RUN_MODE, REFETCH_RUN_MODE)).fetchall()
     if not runs:
-        day, runs = next_iso, con.execute(sql, (next_iso, SUPPLEMENT_RUN_MODE)).fetchall()
+        day, runs = next_iso, con.execute(sql, (next_iso, SUPPLEMENT_RUN_MODE, REFETCH_RUN_MODE)).fetchall()
     status = Status.SKIP if not runs else (Status.PASS if day == d_iso else Status.FAIL)
     out.append(Check("wise.snapshot_day", Level.WARN, status,
                      ("target_day" if day == d_iso else "next_morning") if runs else None,
@@ -529,8 +532,8 @@ def check_wise(con: sqlite3.Connection, d_iso: str, next_iso: str) -> list[Check
         none = n_stocks_day - cov
         src, basis = "call_log", "ws_call_log 호출 원장(cF3002 종목=covered)"
         last = last_call_status(con, day)
-        n_calls = _count(con, "SELECT COUNT(*) FROM ws_call_log WHERE date(ts, '+9 hours')=?",
-                         (day,))
+        n_calls = _count(con, "SELECT COUNT(*) FROM ws_call_log WHERE date(ts, '+9 hours')=? "
+                         "AND status NOT LIKE ?", (day, REFETCH_STATUS + "%"))
     elif _has_table(con, "ws_coverage"):
         # 전환기 폴백 — 호출 원장이 없던 옛 원장 사본. 그 런이 갱신한(checked_at = 스냅샷 날짜 KST) 행만 센다
         # (09-09 실측: 전체 808/1758 vs 당일 807/1756, n_req 15,617 은 후자와 일치).

@@ -6,6 +6,7 @@ ws_raw 본문 = zlib(`789C`) → 외부 JSON {chart1: <JSON 문자열>, chart2: 
 """
 from __future__ import annotations
 
+import calendar
 import html
 import json
 import re
@@ -13,6 +14,7 @@ import zlib
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 
 
@@ -462,6 +464,71 @@ def _broker_no_opinion_note(text: str) -> str | None:
     return None
 
 
+# '3개월 의견 없음' 요약과 제공처별 표가 어긋났다고 보는 창(N-118): 기준일의 3달력월 전보다 뒤. 평소 어긋남은
+# 딱 3개월 앞 의견이 표에 남은 것뿐이고(9-01 ~ 12-24, 92건 - 이 철에는 91 ~ 92일), 12-25 06:00 갱신 중 화면은
+# 1 ~ 87일 앞이었다. 날수로 가르지 않는다 - 3 ~ 5월에는 딱 3개월이 89 ~ 90일이다.
+_NO_OPINION_CONTRADICT_MONTHS = 3
+_BASE_DATE_RE = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})")
+_BROKER_DATE_RE = re.compile(r"(\d{2})/(\d{2})/(\d{2})")
+
+
+def _ymd(y: int, m: int, d: int) -> date | None:
+    """달력에 없는 날짜는 None - 그 행 · 기준일을 읽지 못한 것으로 본다(빌드를 멈추지 않는다)."""
+    try:
+        return date(y, m, d)
+    except ValueError:
+        return None
+
+
+def _months_before(ref: date, months: int) -> date:
+    """ref 의 months 달력월 전 같은 날(그 달에 없으면 달 끝)."""
+    y, m = divmod(ref.year * 12 + ref.month - 1 - months, 12)
+    return date(y, m + 1, min(ref.day, calendar.monthrange(y, m + 1)[1]))
+
+
+def _broker_opinion_after(text: str, since: date) -> bool:
+    """제공처별 표(cTB24)에 최종일자(YY/MM/DD)가 since 보다 뒤인 의견 행(7셀)이 있는가."""
+    m = _TB24_RE.search(text)
+    if m is None:
+        return False
+    body = _TBODY_RE.search(m.group(0))
+    for tr in _TR_RE.findall(body.group(1) if body else m.group(0)):
+        cells = [_cell_text(td) for td in _TD_RE.findall(tr)]
+        d = _BROKER_DATE_RE.fullmatch(cells[1]) if len(cells) == 7 else None
+        day = _ymd(2000 + int(d[1]), int(d[2]), int(d[3])) if d else None
+        if day is not None and day > since:
+            return True
+    return False
+
+
+def analyst_summary_contradicted(text: str, fetched_date: str) -> bool:
+    """c1010001 화면의 요약 표(cTB15)가 '3개월 의견 없음' 단일 셀인데 같은 화면의 제공처별 표에 기준일(없으면
+    수집일 YYYY-MM-DD)의 3달력월 전보다 뒤의 의견 행이 있는가 - WISE 가 갱신 중에 준 화면이다(N-118). 파서는 이 화면의
+    추정기관수를 0 이 아니라 모름으로 두고, 수집기는 그 종목만 다시 받는다."""
+    cells = _summary_cells(text)
+    if cells is None or len(cells) != 1 or not _NO_OPINION_3M_RE.search(cells[0]):
+        return False
+    base = _BASE_RE.search(text)
+    bd = _BASE_DATE_RE.search(base.group(1)) if base else None
+    ref = (_ymd(int(bd[1]), int(bd[2]), int(bd[3])) if bd else None) or date.fromisoformat(fetched_date)
+    return _broker_opinion_after(text, _months_before(ref, _NO_OPINION_CONTRADICT_MONTHS))
+
+
+def _summary_cells(text: str) -> list[str] | None:
+    """요약 표(cTB15) 마지막 행의 셀 글자. 표나 행이 없으면 None."""
+    m = _TB15_RE.search(text)
+    trs = _TR_RE.findall(m.group(0)) if m else []
+    return [_cell_text(td) for td in _TD_RE.findall(trs[-1])] if trs else None
+
+
+def analyst_summary_settled(text: str) -> bool:
+    """요약 표 마지막 행이 의견 행(5셀)인가 - 수집기가 다시 받은 화면으로 원장을 바꿔도 되는지 본다(N-118).
+    다시 받는 종목은 5분 전 화면에 3개월 안 의견이 있었다. 여전히 '의견 없음'이거나 표가 빠진 화면은 증권사 표가
+    함께 비었어도 풀린 것으로 보지 않는다 - 갱신 중 화면이 거짓 0 으로 원장에 들어가지 않게."""
+    cells = _summary_cells(text)
+    return cells is not None and len(cells) == 5
+
+
 def parse_analyst_summary(blobs: Iterable[RawBlob]) -> ParseResult:
     """c1010001 HTML: `id="cTB15"` 표 마지막 행 → (투자의견·목표주가·EPS·PER·추정기관수) 1행/blob.
 
@@ -472,9 +539,11 @@ def parse_analyst_summary(blobs: Iterable[RawBlob]) -> ParseResult:
     추정기관수 0(2026-10-05): '최근 3개월 … 의견이 없습니다' 가 보이면 추정기관수 = 0 이다 — 요약 표
     단일 셀 문구이거나, 요약 표의 기관수 칸이 비고 제공처별 표(cTB24)가 그 문구 한 행뿐일 때
     (10-01 scope 유니버스의 빈 값 77건 전부가 이 둘, 70건이 뒤쪽). 그 밖의 빈칸은 모름(NULL)으로 둔다
-    — 0 과 모름을 섞으면 수집 실패가 '의견 없음'으로 둔갑한다.
+    - 0 과 모름을 섞으면 수집 실패가 '의견 없음'으로 둔갑한다. 단, 요약 단일 셀이 그 문구인데 같은 화면의
+    제공처별 표에 기준일(없으면 수집일)의 3달력월 전보다 뒤의 의견 행이 있으면 WISE 가 갱신 중에 준 화면이라 모름으로 둔다
+    (N-118, `n_no_opinion_contradicted`).
     """
-    n_blobs = n_no_data = n_failed = n_no_opinion = n_dup = n_na = 0
+    n_blobs = n_no_data = n_failed = n_no_opinion = n_dup = n_na = n_contradicted = 0
     coords: dict[tuple[str, str], dict[str, str | None]] = {}
     for b in blobs:
         n_blobs += 1
@@ -500,7 +569,10 @@ def parse_analyst_summary(blobs: Iterable[RawBlob]) -> ParseResult:
             n_no_opinion += 1
             row["no_opinion_note"] = cells[0]
             if _NO_OPINION_3M_RE.search(cells[0]):
-                row["analyst_count"] = "0"
+                if analyst_summary_contradicted(text, b.fetched_date):
+                    n_contradicted += 1      # 갱신 중 화면: 같은 화면 안에서 어긋남 -> 모름(N-118)
+                else:
+                    row["analyst_count"] = "0"
         elif len(cells) == 5:
             n_na += sum(1 for td in _TD_RE.findall(trs[-1])
                         if _TAG_RE.sub("", td).strip() in _NA_TOKENS)
@@ -521,7 +593,8 @@ def parse_analyst_summary(blobs: Iterable[RawBlob]) -> ParseResult:
     return ParseResult(rows=out, columns=ANALYST_COLUMNS, metrics={
         "n_blobs": n_blobs, "n_no_data": n_no_data, "n_no_opinion": n_no_opinion,
         "n_rows_emitted": len(out), "n_parse_failed": n_failed, "n_value_mismatch": 0,
-        "n_dup_coords_folded": n_dup, "n_na_cells": n_na})
+        "n_dup_coords_folded": n_dup, "n_na_cells": n_na,
+        "n_no_opinion_contradicted": n_contradicted})
 
 
 BROKER_COLUMNS: tuple[str, ...] = (

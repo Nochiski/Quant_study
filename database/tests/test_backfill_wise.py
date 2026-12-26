@@ -371,3 +371,142 @@ def test_supplement_run_is_not_read_as_d_by_the_next_morning_fallback(tmp_path, 
     checks = _health(db)
     assert (checks["wise.run"].status is lh.Status.PASS) is passes, checks["wise.run"]
     assert checks["wise.snapshot_day"].value == ("next_morning" if passes else None)
+
+
+# ── 갱신 중 화면 다시 받기(N-118) ─────────────────────────────────────────────────────────────
+_NO_OP = "최근3개월 이내에 제시된 의견이 없습니다"
+
+
+def _summary_page(cells: str, broker_date: str = "26/10/05") -> bytes:
+    """c1010001 축약 화면 - 요약 표(cTB15) 마지막 행 + 제공처별 표(cTB24) 7셀 한 행. 검증을 넘는 크기."""
+    broker = "".join(f"<td>{c}</td>" for c in ["LS", broker_date, "1", "1", "0", "Buy", "Buy"])
+    return ("<html><p>[기준:2026.10.05]</p><table id=\"cTB15\"><tr><th>투자의견</th></tr>"
+            f"<tr>{cells}</tr></table><table id=\"cTB24\"><tbody><tr>{broker}</tr></tbody></table>"
+            + "x" * 5000 + "</html>").encode()
+
+
+_CONTRADICTED = _summary_page(f'<td colspan="5">{_NO_OP}</td>')
+_RESOLVED = _summary_page("".join(f"<td>{c}</td>" for c in ["4.00", "1,000", "10", "5.0", "3"]))
+_STALE_NO_OP = _summary_page(f'<td colspan="5">{_NO_OP}</td>', broker_date="26/06/01")   # 126일 앞 의견뿐
+
+
+def _refetch_world(monkeypatch, db, *, first, again):
+    """`first` = 06:00 런이 받은 c1010001 본문, `again(cmp_cd)` = 다시 받기 응답 (verdict, body)."""
+    calls: list[str] = []
+    phase = {"refetch": False}
+
+    def fail(cmp_cd, ep, pk):
+        if ep != "c1010001":
+            return None
+        if phase["refetch"]:
+            calls.append(cmp_cd)
+            return again(cmp_cd)
+        return ("ok", first.get(cmp_cd, _PAGE))
+
+    sleeps: list[float] = []
+
+    def sleep(s):
+        sleeps.append(s)
+        phase["refetch"] = True
+
+    monkeypatch.setattr(bw.time, "sleep", sleep)
+    monkeypatch.setattr(bw, "REFETCH_END_KST", "23:59")
+    return fail, calls, sleeps
+
+
+def _raw_page(db, cmp_cd):
+    with closing(sqlite3.connect(db)) as con:
+        return bytes(con.execute("SELECT body FROM ws_raw WHERE cmp_cd=? AND ep='c1010001'", (cmp_cd,)).fetchone()[0])
+
+
+def _superseded(db):
+    with closing(sqlite3.connect(db)) as con:
+        return [(r[0], bytes(r[1]), r[2]) for r in con.execute(
+            "SELECT cmp_cd, body, reason FROM ws_raw_superseded ORDER BY cmp_cd")]
+
+
+def test_refetch_replaces_a_resolved_page_and_keeps_the_first_one(tmp_path, monkeypatch):
+    """06:00 런에서 요약과 증권사 표가 어긋난 종목만 5분 뒤 다시 받는다. 풀린 응답이면 처음 원문을
+    ws_raw_superseded 에 그대로 옮기고 ws_raw 만 바꾼다. 어긋나지 않은 종목은 다시 받지 않는다."""
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, calls, sleeps = _refetch_world(monkeypatch, db, first={a: _CONTRADICTED, b: _STALE_NO_OP},
+                                         again=lambda c: ("ok", _RESOLVED))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
+    assert calls == [a] and sleeps and max(sleeps) <= bw.REFETCH_DELAY_S
+    assert zlib.decompress(_raw_page(db, a)) == _RESOLVED
+    assert [(c, zlib.decompress(body), why) for c, body, why in _superseded(db)] == [
+        (a, _CONTRADICTED, bw.REFETCH_REASON)]
+    assert zlib.decompress(_raw_page(db, b)) == _STALE_NO_OP        # 평소 0 은 건드리지 않는다
+    with closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT status FROM ws_call_log WHERE status LIKE 'refetch/%'").fetchall() == [
+            ("refetch/replaced",)]
+        row = con.execute("SELECT n_stocks, n_req, n_ok, n_bad, bad_summary FROM ws_run_log "
+                          "WHERE mode=?", (bw.REFETCH_RUN_MODE,)).fetchone()
+    assert row[:4] == (1, 1, 1, 0)
+    assert json.loads(row[4]) == {"contradicted": 1, "refetched": 1, "replaced": 1, "kept": 0, "deadline": 0}
+    checks = _health(db)                    # 새 표 · 다시 받기 호출 · 런 로그가 있어도 그날 wise.* 는 그대로
+    assert set(checks) == WISE_CHECKS and _not_pass(checks) == {}
+
+
+@pytest.mark.parametrize("again", [("ok", _CONTRADICTED), ("http503", b""), ("ok", "접속장애".encode()),
+                                   ("ok", ("<html>투자의견" + "x" * 6000 + "</html>").encode()),
+                                   ("ok", _summary_page(f'<td colspan="5">{_NO_OP}</td>').replace(
+                                       b'id="cTB24"', b'id="gone"'))],
+                         ids=["still_contradicted", "http_fail", "bad_page", "no_summary_table",
+                              "no_opinion_and_no_broker_table"])
+def test_refetch_leaves_ws_raw_alone_unless_resolved(tmp_path, monkeypatch, again):
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a = sorted(COVERED)[0]
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _CONTRADICTED}, again=lambda c: again)
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
+    assert calls == [a]
+    assert zlib.decompress(_raw_page(db, a)) == _CONTRADICTED and _superseded(db) == []
+    checks = _health(db)                    # 다시 받기 실패는 그날 수집 실패가 아니다
+    assert set(checks) == WISE_CHECKS and _not_pass(checks) == {}
+
+
+def test_refetch_runs_once_a_day_and_never_loses_the_first_page(tmp_path, monkeypatch):
+    """첫 다시 받기가 실패하고 같은 날 수집기를 다시 돌려도 다시 받기는 하루 한 번이다. 처음 원문은 ws_raw 에 남는다."""
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a = sorted(COVERED)[0]
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _CONTRADICTED},
+                                    again=lambda c: ("http503", b""))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
+    fail2, calls2, _ = _refetch_world(monkeypatch, db, first={}, again=lambda c: ("ok", _RESOLVED))
+    _collect(monkeypatch, db, "2026-10-05T21:40:00", fail=fail2, tickers=TICKERS + ["999999"])
+    assert calls == [a] and calls2 == []
+    assert zlib.decompress(_raw_page(db, a)) == _CONTRADICTED and _superseded(db) == []
+
+
+def test_refetch_stops_at_the_deadline_and_leaves_the_rest_unknown(tmp_path, monkeypatch):
+    db = tmp_path / "wisereport.db"
+    a = sorted(COVERED)[0]
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _CONTRADICTED},
+                                    again=lambda c: ("ok", _RESOLVED))
+    monkeypatch.setattr(bw, "REFETCH_END_KST", "06:00")          # 런 시각 06:01 KST - 이미 지남
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
+    assert calls == [] and _superseded(db) == []
+    with closing(sqlite3.connect(db)) as con:
+        summary = con.execute("SELECT bad_summary FROM ws_run_log WHERE mode=?",
+                              (bw.REFETCH_RUN_MODE,)).fetchone()[0]
+    assert json.loads(summary)["deadline"] == 1
+
+
+def test_refetch_does_not_ask_early_when_five_minutes_would_pass_the_deadline(tmp_path, monkeypatch):
+    """받은 지 5분이 끝 시각을 넘으면 일찍 다시 받지 않는다 - 하루 한 번의 기회를 갱신 중인 화면에 쓰지 않는다."""
+    db = tmp_path / "wisereport.db"
+    a = sorted(COVERED)[0]
+    fail, calls, sleeps = _refetch_world(monkeypatch, db, first={a: _CONTRADICTED},
+                                         again=lambda c: ("ok", _RESOLVED))
+    monkeypatch.setattr(bw, "REFETCH_END_KST", "06:03")          # 런 06:01 KST, 5분 뒤는 06:06
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
+    assert calls == [] and sleeps == [] and _superseded(db) == []
+    with closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT count(*) FROM ws_call_log WHERE status LIKE 'refetch/%'").fetchone() == (0,)
+        summary = con.execute("SELECT bad_summary FROM ws_run_log WHERE mode=?",
+                              (bw.REFETCH_RUN_MODE,)).fetchone()[0]
+    assert json.loads(summary)["deadline"] == 1

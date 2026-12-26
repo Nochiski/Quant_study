@@ -513,11 +513,12 @@ def _summary_cells(text: str) -> list[str] | None:
     return [_cell_text(td) for td in _TD_RE.findall(trs[-1])] if trs else None
 
 
-def analyst_summary_settled(text: str, fetched_date: str) -> bool:
-    """요약 표가 파서가 읽는 모양(5셀 또는 단일 셀 문구)이고 어긋나지 않았는가 - 수집기가 다시 받은 화면으로
-    원장을 바꿔도 되는지 본다(N-118). 표가 빠진 덜 그려진 화면은 풀린 것이 아니다."""
+def analyst_summary_settled(text: str) -> bool:
+    """요약 표 마지막 행이 의견 행(5셀)인가 - 수집기가 다시 받은 화면으로 원장을 바꿔도 되는지 본다(N-118).
+    다시 받는 종목은 5분 전 화면에 90일 안 의견이 있었다. 여전히 '의견 없음'이거나 표가 빠진 화면은 증권사 표가
+    함께 비었어도 풀린 것으로 보지 않는다 - 갱신 중 화면이 거짓 0 으로 원장에 들어가지 않게."""
     cells = _summary_cells(text)
-    return cells is not None and len(cells) in (1, 5) and not analyst_summary_contradicted(text, fetched_date)
+    return cells is not None and len(cells) == 5
 
 
 def parse_analyst_summary(blobs: Iterable[RawBlob]) -> ParseResult:

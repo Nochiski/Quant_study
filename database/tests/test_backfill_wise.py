@@ -451,8 +451,11 @@ def test_refetch_replaces_a_resolved_page_and_keeps_the_first_one(tmp_path, monk
 
 
 @pytest.mark.parametrize("again", [("ok", _CONTRADICTED), ("http503", b""), ("ok", "접속장애".encode()),
-                                   ("ok", ("<html>투자의견" + "x" * 6000 + "</html>").encode())],
-                         ids=["still_contradicted", "http_fail", "bad_page", "no_summary_table"])
+                                   ("ok", ("<html>투자의견" + "x" * 6000 + "</html>").encode()),
+                                   ("ok", _summary_page(f'<td colspan="5">{_NO_OP}</td>').replace(
+                                       b'id="cTB24"', b'id="gone"'))],
+                         ids=["still_contradicted", "http_fail", "bad_page", "no_summary_table",
+                              "no_opinion_and_no_broker_table"])
 def test_refetch_leaves_ws_raw_alone_unless_resolved(tmp_path, monkeypatch, again):
     import zlib
     db = tmp_path / "wisereport.db"
@@ -503,6 +506,7 @@ def test_refetch_does_not_ask_early_when_five_minutes_would_pass_the_deadline(tm
     _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
     assert calls == [] and sleeps == [] and _superseded(db) == []
     with closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT count(*) FROM ws_call_log WHERE status LIKE 'refetch/%'").fetchone() == (0,)
         summary = con.execute("SELECT bad_summary FROM ws_run_log WHERE mode=?",
                               (bw.REFETCH_RUN_MODE,)).fetchone()[0]
     assert json.loads(summary)["deadline"] == 1

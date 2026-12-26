@@ -70,9 +70,9 @@ REQ_NONE    = 4      # 무커버 종목: 목록 1 + cF5001 ×3 — 3개년을 �
 # 로그 한 줄만 이 값으로 남는다 — 건전성 wise.run 의 D+1 폴백(전환기 아침 스냅샷)이 휴일 보강 런을 D 의 정규
 # 수집으로 읽지 않게 가른다(ledger_health.check_wise)
 SUPPLEMENT_RUN_MODE = "supplement"
-# 갱신 중 화면 다시 받기(N-118). 06:00 런이 받은 c1010001 가운데 요약은 '3개월 의견 없음'인데 같은 화면 증권사 표에
+# 갱신 중 화면 다시 받기(N-118). `--limit` 없는 런(06:00 · 같은 날 손 재실행 · 주말 보강)이 받은 c1010001 가운데 요약은 '3개월 의견 없음'인데 같은 화면 증권사 표에
 # 90일 안 의견이 있는 종목(`stage.parsers.analyst_summary_contradicted`)만, 그 화면을 받은 지 5분 뒤 하루 한 번
-# 다시 받는다. 풀린 응답일 때만 처음 원문을 `ws_raw_superseded` 로 옮기고 `ws_raw` 를 바꾼다(지우지 않는다).
+# 다시 받는다. 풀린 응답(요약이 의견 행, `stage.parsers.analyst_summary_settled`)일 때만 처음 원문을 `ws_raw_superseded` 로 옮기고 `ws_raw` 를 바꾼다(지우지 않는다).
 # 끝낼 시각 상한은 07:00 한국투자 갈래 전이다 - 넘으면 남은 종목은 그날 모름(파서가 NULL)으로 둔다.
 # 12-25(372종목) 규모는 c1010001 평균 37ms + 지터, 10 스레드로 약 7초 - 대기 5분을 더해 06:13 안팎에 끝난다.
 REFETCH_DELAY_S = 300
@@ -355,7 +355,7 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
             if v == "ok":
                 bad = validate("c1010001", body)
                 v = f"bad/{bad}" if bad else v
-            resolved = v == "ok" and analyst_summary_settled(body.decode("utf-8", errors="replace"), today)
+            resolved = v == "ok" and analyst_summary_settled(body.decode("utf-8", errors="replace"))
             ts = now_utc()
             with con:                       # 옮겨 적기와 바꾸기는 한 트랜잭션
                 if resolved:

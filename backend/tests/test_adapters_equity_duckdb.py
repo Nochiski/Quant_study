@@ -154,6 +154,9 @@ ALL_FIELDS = (
     "financial.total_liabilities",
     "financial.book_equity",
     "consensus.forward_eps",
+    "consensus.forward_eps_period",
+    "consensus.forward_eps_fy2",
+    "consensus.forward_eps_fy2_period",
     "consensus.forward_sales",
     "consensus.eps_dispersion",
     "consensus.target_price",
@@ -955,6 +958,29 @@ def test_consensus_picks_the_nearest_target_period_and_the_measured_source(
     assert _field(result, date(2024, 1, 5), "005930:1", "consensus.analyst_count") == 28.0
     # wise 가 없는 날은 v3 를 쓴다(coverage_degraded — 프로필이 그렇게 말한다). 관측 01-09 → 01-10
     assert _field(result, date(2024, 1, 10), "005930:1", "consensus.target_price") == 97_000.0
+
+
+def test_consensus_exposes_fy1_period_and_the_next_fiscal_period_estimate(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """FY1 이 넘어가도 같은 결산기끼리 견줄 재료(N-119): FY1 결산기 · FY2 추정치와 그 결산기."""
+    result = _raw(adapter, start=date(2024, 1, 4), end=END, fields=ALL_FIELDS)
+
+    def seen(session: date) -> tuple[object, ...]:
+        return tuple(
+            _field(result, session, "005930:1", field_id)
+            for field_id in (
+                "consensus.forward_eps_period",
+                "consensus.forward_eps_fy2",
+                "consensus.forward_eps_fy2_period",
+            )
+        )
+
+    # 2023-12 관측점: FY1 202312, FY2 = 12개월 뒤 이후로 끝나는 가장 가까운 202412(6,000원)
+    assert seen(date(2024, 1, 5)) == (202312.0, 6_000.0, 202412.0)
+    # 2024-01 관측점(01-05 공개, 랙 1세션): FY1 이 202412 로 넘어가 창 처음의 FY2 와 같은 결산기다.
+    # 그 관측점에는 202501 이후로 끝나는 추정치가 없어 FY2 는 마지막 관측(12-29)을 이어 쓴다
+    assert seen(date(2024, 1, 8)) == (202412.0, 6_000.0, 202412.0)
 
 
 def test_event_fields_are_the_latest_filing_with_its_publication_date(

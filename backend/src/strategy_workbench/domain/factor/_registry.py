@@ -7,12 +7,18 @@ from enum import StrEnum
 from ._nodes import (
     BinaryNode,
     BinaryOperator,
+    ComparisonNode,
+    ConditionalNode,
+    ConstantNode,
     CrossSectionalNode,
     CrossSectionalOperator,
+    FactorComparisonOperator,
     FactorGraph,
     FieldNode,
     TimeSeriesNode,
     TimeSeriesOperator,
+    UnaryNode,
+    UnaryOperator,
 )
 from ._validation import required_field_ids
 
@@ -151,13 +157,7 @@ def _implemented_graphs() -> dict[str, FactorGraph]:
             ),
             output_node_id="rank",
         ),
-        "consensus.forward_eps_growth": FactorGraph(
-            nodes=(
-                FieldNode("eps", "consensus.forward_eps", "field"),
-                TimeSeriesNode("growth", TimeSeriesOperator.MOMENTUM, "eps", 20, "time_series"),
-            ),
-            output_node_id="growth",
-        ),
+        "consensus.forward_eps_growth": _forward_eps_change(20),
         "flow.foreign_net_buy_20d": FactorGraph(
             nodes=(
                 FieldNode("flow", "flow.foreign_net_buy", "field"),
@@ -185,6 +185,77 @@ def _implemented_graphs() -> dict[str, FactorGraph]:
         ),
         "event.earnings_surprise": _field_graph("event.earnings_surprise"),
     }
+
+
+# 선행 EPS(FY1)와 그 대상 결산기, 다음 결산기(FY2) 추정치와 그 대상 결산기(N-119).
+_FORWARD_EPS_FIELDS = (
+    "consensus.forward_eps",
+    "consensus.forward_eps_period",
+    "consensus.forward_eps_fy2",
+    "consensus.forward_eps_fy2_period",
+)
+
+
+def _forward_eps_change(window: int) -> FactorGraph:
+    """창 처음과 끝의 선행 EPS 변화율. 대상 결산기가 같은 추정치끼리만 견준다(N-119).
+
+    FY1 은 관측 달 이후로 끝나는 가장 가까운 결산기라 1월 관측부터 12월 결산 회사의 FY1 이 한 해
+    뒤로 넘어간다. 값만 이으면 그 창 동안 올해 대비 내년 추정치의 차이가 성장으로 잡힌다.
+    - 창 처음과 끝의 FY1 결산기가 같으면 끝 / 처음 - 처음 / 처음. 처음이 0 이 아니면 처음 / 처음
+      은 정확히 1 이라 MOMENTUM(끝 / 처음 - 1)과 비트까지 같고, 창 칸이 모두 숫자인지는 DELTA 로
+      가린다. MOMENTUM 노드를 바로 쓰지 않는 것은 조건 분기의 단위를 맞추려는 것이다(MOMENTUM
+      은 입력 단위를 그대로 싣는다).
+    - FY1 이 넘어갔으면 창 처음의 FY2 가 지금 FY1 과 같은 결산기일 때 같은 꼴로 그 FY2 와 견준다.
+    - 둘 다 아니면 빈칸이다. 0 / 0 이 결측이라는 나누기 규칙으로 만든다.
+    """
+    far = window - 1
+    return FactorGraph(
+        nodes=(
+            FieldNode("eps", _FORWARD_EPS_FIELDS[0], "field"),
+            FieldNode("period", _FORWARD_EPS_FIELDS[1], "field"),
+            FieldNode("next_eps", _FORWARD_EPS_FIELDS[2], "field"),
+            FieldNode("next_period", _FORWARD_EPS_FIELDS[3], "field"),
+            TimeSeriesNode("change", TimeSeriesOperator.DELTA, "eps", window, "time_series"),
+            UnaryNode("base", UnaryOperator.LAG, "eps", "unary", far),
+            ComparisonNode(
+                "window_full", FactorComparisonOperator.EQUAL, "change", "change", "comparison"
+            ),
+            BinaryNode("ratio", BinaryOperator.DIVIDE, "eps", "base", "binary"),
+            BinaryNode("one", BinaryOperator.DIVIDE, "base", "base", "binary"),
+            BinaryNode("same_exact", BinaryOperator.SUBTRACT, "ratio", "one", "binary"),
+            TimeSeriesNode(
+                "period_change", TimeSeriesOperator.DELTA, "period", window, "time_series"
+            ),
+            ConstantNode("zero", 0.0, "constant"),
+            ComparisonNode(
+                "same_period",
+                FactorComparisonOperator.EQUAL,
+                "period_change",
+                "zero",
+                "comparison",
+            ),
+            UnaryNode("next_base", UnaryOperator.LAG, "next_eps", "unary", far),
+            UnaryNode("next_base_period", UnaryOperator.LAG, "next_period", "unary", far),
+            ComparisonNode(
+                "rolled",
+                FactorComparisonOperator.EQUAL,
+                "period",
+                "next_base_period",
+                "comparison",
+            ),
+            BinaryNode("rolled_ratio", BinaryOperator.DIVIDE, "eps", "next_base", "binary"),
+            BinaryNode("next_one", BinaryOperator.DIVIDE, "next_base", "next_base", "binary"),
+            BinaryNode(
+                "rolled_growth", BinaryOperator.SUBTRACT, "rolled_ratio", "next_one", "binary"
+            ),
+            BinaryNode("flat", BinaryOperator.SUBTRACT, "eps", "eps", "binary"),
+            BinaryNode("none", BinaryOperator.DIVIDE, "flat", "flat", "binary"),
+            ConditionalNode("same_growth", "window_full", "same_exact", "none", "conditional"),
+            ConditionalNode("rolled_only", "rolled", "rolled_growth", "none", "conditional"),
+            ConditionalNode("growth", "same_period", "same_growth", "rolled_only", "conditional"),
+        ),
+        output_node_id="growth",
+    )
 
 
 _SEEDS = (
@@ -381,7 +452,7 @@ _SEEDS = (
         FactorCategory.CONSENSUS,
         FactorPreference.HIGH,
         "ratio",
-        ("consensus.forward_eps",),
+        _FORWARD_EPS_FIELDS,
         20,
     ),
     _CatalogSeed(
@@ -390,7 +461,7 @@ _SEEDS = (
         FactorCategory.CONSENSUS,
         FactorPreference.HIGH,
         "ratio",
-        ("consensus.forward_eps",),
+        _FORWARD_EPS_FIELDS,
         21,
     ),
     _CatalogSeed(

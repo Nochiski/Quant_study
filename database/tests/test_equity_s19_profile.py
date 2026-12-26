@@ -81,10 +81,10 @@ CHAIN: tuple[str, ...] = (
 # 레지스트리 가격 변화 팩터의 입력으로 삼았다) → field_map +1 · internal −1 · 어휘 +1.
 # Q-4 병합(e1.27.0): 두 변경의 합 — 84 = field_map 36 + internal 48, 어휘 46.
 # 2026-10-22 S26: WISE 13(내부 스코프) + `flow.private_fund_net_buy`(내부 스코프 1) → 98.
-N_FIELDS = 98                    # 선언 행수 — 코드가 정본이라 서버에서도 같다
-N_FIELD_MAP_SCOPE = 36           # FIELD_MAP §2 어휘 중 프로파일 행을 갖는 것
+N_FIELDS = 101                   # 선언 행수 — 코드가 정본이라 서버에서도 같다
+N_FIELD_MAP_SCOPE = 39          # FIELD_MAP §2 어휘 중 프로파일 행을 갖는 것
 N_INTERNAL_SCOPE = 62            # equity 내부 스코프(fin_std 계정·4B·유니버스·WISE …)
-N_FIELD_MAP_VOCAB = 46           # FIELD_MAP §2 표의 field_id 수 (check_field_map.py 와 같은 축)
+N_FIELD_MAP_VOCAB = 49          # FIELD_MAP §2 표의 field_id 수 (check_field_map.py 와 같은 축)
                                  # 2026-09-07: `flow.foreign_limit_exhaustion` 신설(F08 재료)
 PROFILE_GATES = ["EG0", "EG7", "EG1", "EG2", "EG13", "EG3", "EG2_dataset_profile", "EG9", "EG4",
                  "EG5a"]
@@ -438,6 +438,13 @@ ROW_FILTERED_FIELDS: dict[str, tuple[str, int, int, float, str, str]] = {
                                      "2019-02-12"),
     "consensus.eps_dispersion": ("grid_security", 5, 15, 33.333333, "2026-09-01", "2026-09-02"),
     "consensus.forward_eps": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-09-02"),
+    # N-119 의 FY2 와 두 결산기 - FY2 는 forward_eps 와 같은 열이고, 결산기는 값이 빈 eps 행에도
+    # 있어 eps 행이 있는 종목 7 이 분자다.
+    "consensus.forward_eps_fy2": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-09-02"),
+    "consensus.forward_eps_period": ("grid_security", 7, 15, 46.666667, "2026-04-03",
+                                     "2026-09-02"),
+    "consensus.forward_eps_fy2_period": ("grid_security", 7, 15, 46.666667, "2026-04-03",
+                                         "2026-09-02"),
     "consensus.forward_ni": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-08-04"),
     "consensus.forward_op": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-08-04"),
     "consensus.forward_sales": ("grid_security", 4, 15, 26.666667, "2026-04-03", "2026-09-02"),
@@ -541,8 +548,9 @@ def test_컨센서스_커버는_종목_축이라_일별_격자로_나누지_않�
     rows = _rows(r.out_dir, "SELECT field_id, coverage_basis, estimated_coverage_pct FROM dp "
                             "WHERE table_name IN ('consensus_daily', 'opinion_daily') ORDER BY 1")
     assert {b for _, b, _ in rows} == {"grid_security"}
-    # 절단본 유니버스 15종목 중 컨센서스·의견 커버 5 = 33.33%
-    assert {round(p, 2) for _, _, p in rows} == {33.33, 26.67}
+    # 절단본 유니버스 15종목 중 컨센서스·의견 커버 5 = 33.33%. 결산기(N-119)는 값이 빈 eps 행에도
+    # 있어 7 = 46.67%
+    assert {round(p, 2) for _, _, p in rows} == {33.33, 26.67, 46.67}
 
 
 def test_내부자_지분_필드는_롤링_2년_창을_coverage_from_으로_남긴다(built) -> None:

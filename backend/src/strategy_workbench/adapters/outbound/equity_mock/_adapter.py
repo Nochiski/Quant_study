@@ -581,6 +581,13 @@ def _factor_field_value(
         return -income if impaired else income
     if field_id == "consensus.forward_eps":
         return 2_000.0 + security_index * 350.0 + trend * 0.2
+    # 12월 결산처럼 FY1 이 해마다 1월에 넘어간다(N-119). FY2 는 FY1 다음 해다.
+    if field_id == "consensus.forward_eps_period":
+        return float(session.year * 100 + 12)
+    if field_id == "consensus.forward_eps_fy2_period":
+        return float((session.year + 1) * 100 + 12)
+    if field_id == "consensus.forward_eps_fy2":
+        return 2_300.0 + security_index * 400.0 + trend * 0.2
     if field_id in ("flow.foreign_ownership", "flow.foreign_limit_exhaustion"):
         # 원장과 같은 퍼센트 척도다. 날짜에 대한 결정론을 유지하며 0~100 안에 둔다.
         return 52.79 + (security_index % 3) + (session_index % 7) * 0.1

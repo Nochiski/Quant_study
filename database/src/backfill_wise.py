@@ -34,7 +34,6 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 from daily.universe import kiwoom_common
-from stage.parsers import analyst_summary_contradicted, analyst_summary_settled
 
 BASE_DIR = os.environ.get("QL_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB   = os.path.join(BASE_DIR, "data", "raw", "wisereport.db")
@@ -321,6 +320,9 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
 
     다시 받은 응답을 먼저 검사해 본문 검증을 넘고 어긋남이 풀렸을 때만, 한 트랜잭션에서 처음 원문 행을
     `ws_raw_superseded` 에 옮겨 적고 `ws_raw` 행을 새 원문으로 바꾼다. 실패했거나 여전히 어긋나면 `ws_raw` 는 그대로다."""
+    # 지연 import: 이 모듈은 건전성 · 장 마감 수집기도 상수 때문에 읽는다 - 그쪽에 stage 를 끌어오지 않는다
+    # (test_compat_evening_t `test_collector_import_stays_light`)
+    from stage.parsers import analyst_summary_contradicted, analyst_summary_settled
     if con.execute("SELECT 1 FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=?",
                    (REFETCH_RUN_MODE, today)).fetchone():
         return None

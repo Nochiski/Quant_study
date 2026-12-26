@@ -285,6 +285,17 @@ def test_analyst_summary_no_opinion_contradicted_by_recent_broker_row_is_unknown
     assert res.metrics["n_no_opinion_contradicted"] == 2
 
 
+def test_analyst_summary_skips_impossible_dates_instead_of_failing_the_build() -> None:
+    """달력에 없는 최종일자 · 기준일이 와도 표 빌드가 멈추지 않는다 - 읽을 수 없는 행은 의견으로 세지 않고,
+    읽을 수 없는 기준일은 수집일로 갈음한다(N-118 리뷰)."""
+    no_op = "최근3개월 이내에 제시된 의견이 없습니다"
+    blobs = [_blob("005930", "c1010001", "", _html(no_op, base="2026.12.24", broker=_broker_row("26/02/30"))),
+             _blob("000660", "c1010001", "", _html(no_op, base="2026.13.01", broker=_broker_row("26/12/23")))]
+    by = by_ticker(parsers.parse_analyst_summary(blobs))
+    assert by["005930"]["analyst_count"] == "0"
+    assert by["000660"]["analyst_count"] is None              # 수집일 기준으로도 1일 앞 의견
+
+
 # ── 선언 ─────────────────────────────────────────────────────────────────────────────────────
 def test_rules_wise_declares_all_thirteen_tables_per_design_section_4() -> None:
     names = {t.name for t in rules_wise.TABLES}

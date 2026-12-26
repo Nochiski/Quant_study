@@ -34,7 +34,7 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 from daily.universe import kiwoom_common
-from stage.parsers import analyst_summary_contradicted
+from stage.parsers import analyst_summary_contradicted, analyst_summary_settled
 
 BASE_DIR = os.environ.get("QL_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB   = os.path.join(BASE_DIR, "data", "raw", "wisereport.db")
@@ -77,7 +77,9 @@ SUPPLEMENT_RUN_MODE = "supplement"
 # 12-25(372종목) 규모는 c1010001 평균 37ms + 지터, 10 스레드로 약 7초 - 대기 5분을 더해 06:13 안팎에 끝난다.
 REFETCH_DELAY_S = 300
 REFETCH_END_KST = "06:55"
-REFETCH_RUN_MODE = "refetch"            # 런 로그 mode - 건전성 wise.* 와 06:00 체인 실패 콜 수가 세지 않는다
+# 런 로그 mode - 건전성 wise.* 와 06:00 체인 실패 콜 수가 세지 않는다. 이 줄의 칸 뜻은 다르다: n_stocks 어긋난 수 ·
+# n_req 다시 받은 수 · n_ok 바뀐 수 · n_bad 그대로 남은 수 · bad_summary 결과 수 JSON - 읽는 쪽은 mode 로 거른다
+REFETCH_RUN_MODE = "refetch"
 REFETCH_STATUS = "refetch/"             # 호출 원장 status 접두어 - `last_call_status` 가 세지 않는다
 REFETCH_REASON = "summary_contradicted_broker"
 
@@ -334,11 +336,12 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
     end = _kst_hhmm_utc(today, REFETCH_END_KST)
     ready = datetime.strptime(max(f for _c, f in targets), "%Y-%m-%dT%H:%M:%S") + timedelta(seconds=REFETCH_DELAY_S)
     wait = (ready - datetime.strptime(now_utc(), "%Y-%m-%dT%H:%M:%S")).total_seconds()
-    if 0 < wait and ready.strftime("%Y-%m-%dT%H:%M:%S") < end:
+    late = ready.strftime("%Y-%m-%dT%H:%M:%S") >= end   # 5분을 다 기다리면 끝 시각을 넘는다 - 일찍 묻지 않는다
+    if 0 < wait and not late:
         time.sleep(wait)
 
     def again(cmp_cd: str):
-        if now_utc() >= end:
+        if late or now_utc() >= end:
             return cmp_cd, None
         return cmp_cd, fetch(cmp_cd, "c1010001", "", f"{WISE}/v2/company/c1010001.aspx?cmp_cd={cmp_cd}&cn=")
 
@@ -352,7 +355,7 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
             if v == "ok":
                 bad = validate("c1010001", body)
                 v = f"bad/{bad}" if bad else v
-            resolved = v == "ok" and not analyst_summary_contradicted(body.decode("utf-8", errors="replace"), today)
+            resolved = v == "ok" and analyst_summary_settled(body.decode("utf-8", errors="replace"), today)
             ts = now_utc()
             with con:                       # 옮겨 적기와 바꾸기는 한 트랜잭션
                 if resolved:

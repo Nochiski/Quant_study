@@ -470,6 +470,14 @@ _BASE_DATE_RE = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})")
 _BROKER_DATE_RE = re.compile(r"(\d{2})/(\d{2})/(\d{2})")
 
 
+def _ymd(y: int, m: int, d: int) -> date | None:
+    """달력에 없는 날짜는 None - 그 행 · 기준일을 읽지 못한 것으로 본다(빌드를 멈추지 않는다)."""
+    try:
+        return date(y, m, d)
+    except ValueError:
+        return None
+
+
 def _broker_opinion_within(text: str, ref: date, days: int) -> bool:
     """제공처별 표(cTB24)에 ref 로부터 days 일 안의 의견 행(7셀, 최종일자 YY/MM/DD)이 있는가."""
     m = _TB24_RE.search(text)
@@ -479,7 +487,8 @@ def _broker_opinion_within(text: str, ref: date, days: int) -> bool:
     for tr in _TR_RE.findall(body.group(1) if body else m.group(0)):
         cells = [_cell_text(td) for td in _TD_RE.findall(tr)]
         d = _BROKER_DATE_RE.fullmatch(cells[1]) if len(cells) == 7 else None
-        if d and (ref - date(2000 + int(d[1]), int(d[2]), int(d[3]))).days <= days:
+        day = _ymd(2000 + int(d[1]), int(d[2]), int(d[3])) if d else None
+        if day is not None and (ref - day).days <= days:
             return True
     return False
 
@@ -488,15 +497,27 @@ def analyst_summary_contradicted(text: str, fetched_date: str) -> bool:
     """c1010001 화면의 요약 표(cTB15)가 '3개월 의견 없음' 단일 셀인데 같은 화면의 제공처별 표에 기준일(없으면
     수집일 YYYY-MM-DD)에서 90일 안의 의견 행이 있는가 - WISE 가 갱신 중에 준 화면이다(N-118). 파서는 이 화면의
     추정기관수를 0 이 아니라 모름으로 두고, 수집기는 그 종목만 다시 받는다."""
-    m = _TB15_RE.search(text)
-    trs = _TR_RE.findall(m.group(0)) if m else []
-    cells = [_cell_text(td) for td in _TD_RE.findall(trs[-1])] if trs else []
-    if len(cells) != 1 or not _NO_OPINION_3M_RE.search(cells[0]):
+    cells = _summary_cells(text)
+    if cells is None or len(cells) != 1 or not _NO_OPINION_3M_RE.search(cells[0]):
         return False
     base = _BASE_RE.search(text)
     bd = _BASE_DATE_RE.search(base.group(1)) if base else None
-    ref = date(int(bd[1]), int(bd[2]), int(bd[3])) if bd else date.fromisoformat(fetched_date)
+    ref = (_ymd(int(bd[1]), int(bd[2]), int(bd[3])) if bd else None) or date.fromisoformat(fetched_date)
     return _broker_opinion_within(text, ref, _NO_OPINION_CONTRADICT_DAYS)
+
+
+def _summary_cells(text: str) -> list[str] | None:
+    """요약 표(cTB15) 마지막 행의 셀 글자. 표나 행이 없으면 None."""
+    m = _TB15_RE.search(text)
+    trs = _TR_RE.findall(m.group(0)) if m else []
+    return [_cell_text(td) for td in _TD_RE.findall(trs[-1])] if trs else None
+
+
+def analyst_summary_settled(text: str, fetched_date: str) -> bool:
+    """요약 표가 파서가 읽는 모양(5셀 또는 단일 셀 문구)이고 어긋나지 않았는가 - 수집기가 다시 받은 화면으로
+    원장을 바꿔도 되는지 본다(N-118). 표가 빠진 덜 그려진 화면은 풀린 것이 아니다."""
+    cells = _summary_cells(text)
+    return cells is not None and len(cells) in (1, 5) and not analyst_summary_contradicted(text, fetched_date)
 
 
 def parse_analyst_summary(blobs: Iterable[RawBlob]) -> ParseResult:

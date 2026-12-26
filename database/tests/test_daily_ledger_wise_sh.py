@@ -95,7 +95,7 @@ if MODE == "refetch":
     import sqlite3
     con = sqlite3.connect(bw.DB)
     con.execute("INSERT INTO ws_run_log VALUES (?,?,?,?,?,?,?)", (bw.now_utc(), bw.REFETCH_RUN_MODE, 3, 3, 1, 2,
-                json.dumps({"still": 1, "deadline": 0, "failed": 1})))
+                json.dumps({"contradicted": 3, "refetched": 3, "replaced": 1, "kept": 2, "deadline": 0})))
     con.commit()
     con.close()
 if MODE == "badjson":

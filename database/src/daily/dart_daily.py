@@ -886,10 +886,12 @@ _RECEIVED_SQL = "status IN ('ok','no_data')"
 
 
 def hold_landing(con: sqlite3.Connection, units: Iterable[Unit]) -> int:
-    """다시 묻기 전에 받음(ok · no_data) 행을 `LANDING_SAVED` 에 옮겨 두고 상태를 `LANDING_MARK` 로 바꾼다. 바꾼 행수.
+    """다시 묻기 전에 받음(ok · no_data)이 있는 유닛의 행을 모두 `LANDING_SAVED` 에 옮겨 두고 받음 행의 상태만
+    `LANDING_MARK` 로 바꾼다. 바꾼 행수.
 
     한 트랜잭션이라 중간에 죽으면 아무것도 바뀌지 않는다. 행은 지우지 않는다 - `unlock()` 과 달리 행 수가 그대로다.
-    키는 `unlock()` 과 같은 4튜플(`fs_div` 무시)이다."""
+    키는 `unlock()` 과 같은 4튜플(`fs_div` 무시)이다. 받지 않음 행(fin 의 다른 `fs_div` 오류 등)도 함께 옮겨 두어야
+    되돌릴 때 다시 묻기 전 행을 그대로 되살린다."""
     con.execute(f"CREATE TABLE IF NOT EXISTS {LANDING_SAVED} ("
                 "name TEXT NOT NULL, corp_code TEXT NOT NULL, bsns_year TEXT NOT NULL DEFAULT '', "
                 "reprt_code TEXT NOT NULL DEFAULT '', fs_div TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, "
@@ -899,8 +901,9 @@ def hold_landing(con: sqlite3.Connection, units: Iterable[Unit]) -> int:
     try:
         for u in units:
             k = (u.endpoint, u.corp_code, u.bsns_year, u.reprt_code)
-            con.execute(f"INSERT OR REPLACE INTO {LANDING_SAVED} SELECT * FROM ingest_log "
-                        f"WHERE {_KEY4} AND {_RECEIVED_SQL}", k)
+            if con.execute(f"SELECT 1 FROM ingest_log WHERE {_KEY4} AND {_RECEIVED_SQL}", k).fetchone() is None:
+                continue
+            con.execute(f"INSERT OR REPLACE INTO {LANDING_SAVED} SELECT * FROM ingest_log WHERE {_KEY4}", k)
             n += con.execute(f"UPDATE ingest_log SET status=? WHERE {_KEY4} AND {_RECEIVED_SQL}",
                              (LANDING_MARK, *k)).rowcount
         con.commit()
@@ -911,24 +914,26 @@ def hold_landing(con: sqlite3.Connection, units: Iterable[Unit]) -> int:
 
 
 def restore_landing(con: sqlite3.Connection) -> int:
-    """`hold_landing()` 이 옮겨 둔 받음을 되돌린다. 되돌린 유닛 수. 한 트랜잭션이고 몇 번 불러도 같다.
+    """`hold_landing()` 이 옮겨 둔 행을 되돌린다. 되돌린 유닛 수. 한 트랜잭션이고 몇 번 불러도 같다.
 
-    다시 물어 받음(ok · no_data)이 온 유닛은 그 답을 두고, 표시만 남은 행은 원래 행으로 되돌린다(행 수 그대로, 최종 행은
-    새 답). 답이 안 온 유닛(실패 · 마감 · 중단)은 원래 행을 그대로 되살린다 - 그 호출이 다른 `fs_div` 로 남긴 실패 행은
-    지운다. 남겨 두면 최종 행이 실패라 그 유닛이 받지 않음(`received()`)으로 보여 같은 D 의 판정이 바뀐다."""
+    다시 물어 받음(ok · no_data)이 온 유닛은 그 답을 두고, 표시만 남은 행은 원래 행으로 되돌린다(행을 지우지 않는다,
+    최종 행은 새 답). 답이 안 온 유닛(실패 · 마감 · 중단)은 옮겨 둔 행을 모두 그대로 되살리고, 그 호출이 다른 `fs_div`
+    로 새로 남긴 행만 지운다 - 남겨 두면 최종 행이 실패라 그 유닛이 받지 않음(`received()`)으로 보여 같은 D 의 판정이
+    바뀐다. 그래서 행 수는 다시 묻기 전보다 줄지 않는다."""
     if not _has_table(con, LANDING_SAVED):
         return 0
     try:
         keys = con.execute(f"SELECT DISTINCT name, corp_code, bsns_year, reprt_code FROM {LANDING_SAVED}").fetchall()
         for k in keys:
             saved = con.execute(f"SELECT * FROM {LANDING_SAVED} WHERE {_KEY4}", k).fetchall()
-            if con.execute(f"SELECT 1 FROM ingest_log WHERE {_KEY4} AND {_RECEIVED_SQL}", k).fetchone() is None:
+            answered = con.execute(f"SELECT 1 FROM ingest_log WHERE {_KEY4} AND {_RECEIVED_SQL}", k).fetchone()
+            if answered is None:
                 fs = [r[4] for r in saved]
                 con.execute(f"DELETE FROM ingest_log WHERE {_KEY4} AND fs_div NOT IN ({','.join('?' * len(fs))})",
                             (*k, *fs))
             for row in saved:
                 cur = con.execute(f"SELECT status FROM ingest_log WHERE {_KEY4} AND fs_div=?", (*k, row[4])).fetchone()
-                if cur is None or cur[0] not in ("ok", "no_data"):
+                if answered is None or cur is None or cur[0] == LANDING_MARK:
                     con.execute(f"INSERT OR REPLACE INTO ingest_log VALUES ({','.join('?' * len(row))})", row)
             con.execute(f"DELETE FROM {LANDING_SAVED} WHERE {_KEY4}", k)
         con.commit()

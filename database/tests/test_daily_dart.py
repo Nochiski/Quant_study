@@ -1926,3 +1926,52 @@ def test_bond_trust_shares_one_three_minute_limit_with_the_day_part(tmp_path, mo
 
     dd.run(D, home=home, landing_budget_s=dd.LANDING_MORNING_BUDGET_S)
     assert limits == [(C1, dd.BOND_TRUST_TIMEOUT_S), (C2, dd.BOND_TRUST_TIMEOUT_S - 150)]
+
+
+def _fin_log(con, rows):
+    """fin 한 유닛(C1 2026 11014)의 수집 기록 - rows = [(fs_div, status, ts)]."""
+    con.executemany("INSERT OR REPLACE INTO ingest_log VALUES ('fin',?,'2026','11014',?,?,1,NULL,?)",
+                    [(C1, fs, st, ts) for fs, st, ts in rows])
+
+
+def _fin_state(con):
+    return sorted(con.execute("SELECT fs_div, status, ts FROM ingest_log WHERE name='fin'").fetchall())
+
+
+@pytest.mark.parametrize(("before", "written", "after"), [
+    # 옛 CFS 오류 + OFS 받음, 다시 물은 호출이 아무것도 못 씀 - 두 행 그대로(옛 코드는 CFS 오류 행을 지웠다)
+    ([("CFS", "error", "t1"), ("OFS", "ok", "t2")], [], [("CFS", "error", "t1"), ("OFS", "ok", "t2")]),
+    # 옛 CFS 받음 + OFS 오류(최종 행 = 받지 않음), 다시 물은 호출이 OFS 오류 - 받지 않음이 받음으로 바뀌지 않는다
+    ([("CFS", "ok", "t1"), ("OFS", "error", "t2")], [("OFS", "error", "t9")],
+     [("CFS", "ok", "t1"), ("OFS", "error", "t2")]),
+    # 받음 하나, 다시 물은 호출이 다른 fs_div 로 오류를 새로 남김 - 그 새 행만 지운다(다시 묻기 전 행 수)
+    ([("CFS", "ok", "t1")], [("OFS", "error", "t9")], [("CFS", "ok", "t1")]),
+    # 다른 fs_div 로 답이 옴 - 새 답을 두고 옛 받음도 되살린다(행을 지우지 않는다)
+    ([("CFS", "ok", "t1")], [("OFS", "no_data", "t9")], [("CFS", "ok", "t1"), ("OFS", "no_data", "t9")]),
+])
+def test_restore_landing_never_drops_a_row_that_was_there_before(before, written, after) -> None:
+    con = sqlite3.connect(":memory:")
+    con.execute(_DDL[1])
+    _fin_log(con, before)
+    con.commit()
+    dd.hold_landing(con, [dd.Unit("fin", C1, "2026", "11014")])
+    assert len(_fin_state(con)) == len(before)                       # 표시만 바꿨다
+    _fin_log(con, written)
+    con.commit()
+    dd.restore_landing(con)
+    assert _fin_state(con) == after
+    assert con.execute(f"SELECT COUNT(*) FROM {dd.LANDING_SAVED}").fetchone()[0] == 0
+
+
+def test_run_start_restores_what_a_killed_run_left(tmp_path, monkeypatch) -> None:
+    """다시 묻다 죽은 런이 남긴 표시는 다음 dart 런이 시작하며 되돌린다(08:10 빌드 앞 되돌리기와 같은 함수)."""
+    home = _landing_home(tmp_path)
+    n0, st0 = _log_rows(home)
+    con = _con(home)
+    dd.hold_landing(con, [dd.Unit("majorstock", C2, "", "")])
+    con.close()
+    assert _log_rows(home)[1]["majorstock"] == dd.LANDING_MARK
+    seen = []
+    monkeypatch.setattr(dd, "_exec", lambda cmd, *, cwd, timeout_s=None: (seen.append(cmd), 0)[1])
+    dd.run(D, home=home, skip_sweep=True)
+    assert _log_rows(home) == (n0, st0)

@@ -728,6 +728,11 @@ _FIN_DISCLOSURE = "DART 정기보고서 접수일(rcept_no 의 rcept_dt) — 정
 # 격자 3테이블(S08~S10) 필드의 빈 셀 문장. 결측 어휘가 셀 종류로 옮겨지는 규칙은
 # `SourceSpec.omitted_is_zero` 와 FIELD_MAP §1 「결측 어휘」가 정본이다.
 _BLANK_NOT_ZERO = "값이 없는 날은 0 이 아니라 빈 값입니다."
+# 투자자별 순매수 · 공매도는 KRX 거래만 센다(AW-01)
+_KRX_ONLY = "KRX 거래만이고 넥스트레이드(NXT) 거래는 들어 있지 않습니다."
+# 거래량 · 거래대금은 20시 애프터마켓까지 센 하루 값이다(AK-01)
+_AFTER_MARKET = "20시 애프터마켓 거래까지 들어 있습니다."
+_AFTER_MARKET_DISCLOSURE = "20시 애프터마켓 마감 뒤 확정"
 
 # 정기보고서 표(S15 · S16) 필드의 공통 문장
 _REPORT_DISCLOSURE = "DART 사업보고서 접수일(rcept_dt) 다음 거래일"
@@ -749,6 +754,8 @@ _WISE_DISCLOSURE = (
 )
 _WISE_METRIC_NAMES = {"op": "영업이익", "ni": "순이익"}
 _WISE_LOOKBACK_NAMES = {"1w": "1주 전", "1m": "1개월 전", "3m": "3개월 전"}
+# 컨센서스 순이익은 지배주주 몫이다(AW-06)
+_WISE_METRIC_NOTES = {"op": "", "ni": "순이익은 지배주주 몫입니다. "}
 
 
 def _wise_matrix_field(metric: str, lookback: str) -> FieldSpec:
@@ -769,6 +776,7 @@ def _wise_matrix_field(metric: str, lookback: str) -> FieldSpec:
         description=(
             f"그날 수집 달 이후로 끝나는 가장 가까운 결산기의 {name} 컨센서스(억원)입니다. "
             + extra
+            + _WISE_METRIC_NOTES[metric]
             + _WISE_SINCE
         ),
         disclosure_basis=_WISE_DISCLOSURE,
@@ -868,8 +876,10 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         label="거래량(원거래량)",
         unit="shares",
         value_type=FieldValueType.COUNT,
-        description="KRX 거래량(주)입니다. 분할·병합을 반영하지 않은 원거래량입니다.",
-        disclosure_basis="정규장 종가 확정 시점",
+        description=(
+            "KRX 거래량(주)입니다. 분할·병합을 반영하지 않은 원거래량입니다. " + _AFTER_MARKET
+        ),
+        disclosure_basis=_AFTER_MARKET_DISCLOSURE,
         evidence="price_daily.volume_shr ← stage 값 무수정 (price_kind='reference' 행은 0)",
     ),
     # 우선주를 합친 법인 시총은 원장 v_firm_mktcap 이 따로 낸다.
@@ -914,8 +924,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         label="거래대금",
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
-        description="KRX 거래대금(원)입니다.",
-        disclosure_basis="정규장 종가 확정 시점",
+        description="KRX 거래대금(원)입니다. " + _AFTER_MARKET,
+        disclosure_basis=_AFTER_MARKET_DISCLOSURE,
         evidence="price_daily.value_krw ← stg_price_daily ∪ stg_etf_price_daily",
     ),
     # ── 카탈로그 매크로 (원장 field_scope=field_map) ─────────────────────────
@@ -1127,8 +1137,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="score",
         value_type=FieldValueType.RATIO,
         description=(
-            "애널리스트 투자의견 컨센서스 점수입니다. 원천이 매긴 점수 그대로이고 보통주에만 "
-            "있습니다."
+            "애널리스트 투자의견 컨센서스 점수입니다. 클수록 매수 쪽입니다. 원천이 매긴 점수 "
+            "그대로이고 보통주에만 있습니다."
         ),
         disclosure_basis="WISE 화면 수집일(measured) / v3 관측일(default, degraded)",
         evidence="opinion_daily.opinion_score ← stg_analyst_summary ∪ stg_v3_analyst_opinions",
@@ -1141,7 +1151,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         label="추정기관 수",
         unit="count",
         value_type=FieldValueType.COUNT,
-        description="컨센서스에 참여한 추정기관 수입니다. 보통주에만 있습니다.",
+        description="최근 3개월 안에 투자의견을 낸 증권사 수입니다. 보통주에만 있습니다.",
         disclosure_basis="WISE 화면 수집일(measured) / v3 관측일(default, degraded)",
         evidence="opinion_daily.analyst_count ← stg_analyst_summary ∪ stg_v3_analyst_opinions",
     ),
@@ -1153,7 +1163,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         label="외국인 순매수(대금)",
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
-        description=("외국인 순매수 대금(원)입니다. " + _BLANK_NOT_ZERO),
+        description=("외국인 순매수 대금(원)입니다. " + _KRX_ONLY + " " + _BLANK_NOT_ZERO),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
             "flow_daily.frgnr_invsr_krw ← stg_flow_daily_kiwoom(ka10060) ∪ "
@@ -1170,8 +1180,11 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
         description=(
-            "기관 순매수 대금(원)입니다. 원장의 기관 합계 값이라 기관 세부 주체를 더한 값과 다를 "
-            "수 있습니다. " + _BLANK_NOT_ZERO
+            "기관 순매수 대금(원)입니다. 금융투자 · 보험 · 투신 · 기타금융 · 은행 · 연기금등 · "
+            "사모펀드 · 국가 여덟 주체의 합이고, 2012-07-13 까지는 국가가 빠져 있습니다. "
+            + _KRX_ONLY
+            + " "
+            + _BLANK_NOT_ZERO
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence="flow_daily.orgn_krw ← 키움 orgn_krw ∪ KIS orgn_ntby_tr_pbmn_krw",
@@ -1183,7 +1196,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         label="개인 순매수(대금)",
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
-        description=("개인 순매수 대금(원)입니다. " + _BLANK_NOT_ZERO),
+        description=("개인 순매수 대금(원)입니다. " + _KRX_ONLY + " " + _BLANK_NOT_ZERO),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence="flow_daily.ind_invsr_krw ← 키움 ind_invsr_krw ∪ KIS prsn_ntby_tr_pbmn_krw",
     ),
@@ -1223,7 +1236,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.AMOUNT,
         description=(
             "연기금등 순매수 대금(원)입니다. 키움 원천만 사용하며 "
-            "다른 원천만 있는 날은 빈 값입니다."
+            "다른 원천만 있는 날은 빈 값입니다. " + _KRX_ONLY
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence="키움 ka10060 penfnd_etc_krw만 선택한 원장 열; KIS 폴백·재환산 금지",
@@ -1237,6 +1250,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.AMOUNT,
         description=(
             "사모펀드 순매수 대금(원)입니다. 기관 합계를 이루는 세부 주체 가운데 하나입니다. "
+            + _KRX_ONLY
+            + " "
             + _BLANK_NOT_ZERO
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
@@ -1254,7 +1269,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.COUNT,
         description=(
             "공매도 거래량(주)입니다. 키움 원천만 사용합니다. 원천이 뺀 날은 0이고, 수집하지 못한"
-            " 날은 빈 값입니다."
+            " 날은 빈 값입니다. " + _KRX_ONLY
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence="키움 ka10014; 결측 사유는 fill_kind_short_kiwoom",
@@ -1268,7 +1283,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.AMOUNT,
         description=(
             "공매도 거래대금(원)입니다. 한 원천(키움)만 써서 시계열에 원천이 섞이지 않습니다. "
-            "원천이 뺀 날은 공매도가 없던 날이라 0 이고, 수집하지 못한 날은 빈 값입니다."
+            "원천이 뺀 날은 공매도가 없던 날이라 0 이고, 수집하지 못한 날은 빈 값입니다. "
+            + _KRX_ONLY
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
@@ -1376,8 +1392,10 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "임원·주요주주 지분 증감(주, 최근 보고)입니다. 원천이 최근 2년치만 줘서 그 전 기간은 "
-            "비어 있습니다. 같은 날 여러 보고는 합하고 다음 보고 전까지 값이 이어집니다."
+            "임원·주요주주 지분 증감(주, 최근 보고)입니다. 새로 임원 · 주요주주가 되어 처음 낸 "
+            "보유 보고도 증가로 들어 있어 실제 매수만 뜻하지는 않습니다. 원천이 최근 2년치만 "
+            "줘서 그 전 기간은 비어 있습니다. 같은 날 여러 보고는 합하고 다음 보고 전까지 값이 "
+            "이어집니다."
         ),
         disclosure_basis="DART 소유보고 접수일(rcept_dt)",
         evidence="holder_daily.qty_change_shr (src='elestock'), 법인→티커는 corp_ticker",
@@ -1534,7 +1552,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
             description=(
                 f"그날 WISE 수집분에 실린 올해 12월 결산 {_WISE_METRIC_NAMES[metric]} 추정"
                 "(억원)입니다. 그날 추정이 없으면 빈 값이라 추정치를 지금 갖고 있는지 가를 때 "
-                "씁니다. " + _WISE_SINCE
+                "씁니다. " + _WISE_METRIC_NOTES[metric] + _WISE_SINCE
             ),
             disclosure_basis=_WISE_DISCLOSURE,
             evidence=(

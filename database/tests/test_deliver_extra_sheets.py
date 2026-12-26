@@ -14,7 +14,7 @@ import logging
 import re
 import shutil
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -98,11 +98,13 @@ S, F, DT, B = pa.string(), pa.float64(), pa.date32(), pa.bool_()
 def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
                  flow_partial: bool = False, holder_last: date | None = None,
                  saturday_fetch: bool = False, index_last: date | None = None,
-                 volumes: Mapping[tuple[str, date], float | None] | None = None) -> None:
+                 volumes: Mapping[tuple[str, date], float | None] | None = None,
+                 no_close: Collection[tuple[str, date]] = ()) -> None:
     """합성 equity. flow_last = 키움 수급 마지막 날(지수보다 늦게 끝나게), flow_partial = 마지막 날
     수급이 한 종목뿐(일부 수집), holder_last = 지분 보고 마지막 날, saturday_fetch = 토요일 의견 수집,
     index_last = KRX 지수만 `last` 보다 늦게 끝나게(D+1 아침 체인 뒤 생성 — 지수는 current 판,
-    나머지는 fi 판에 고정된 하루 늦은 판), volumes = (종목, 날짜)별 거래량(없으면 1,000주)."""
+    나머지는 fi 판에 고정된 하루 늦은 판), volumes = (종목, 날짜)별 거래량(없으면 1,000주),
+    no_close = 거래대금은 있고 종가만 빈 (종목, 날짜)."""
     days = [x for x in DAYS if x <= last]
     idx_rows, price, uni, flow, short, credit = [], [], [], [], [], []
     for i, dd in enumerate(x for x in DAYS if x <= max(last, index_last or last)):
@@ -114,7 +116,8 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
     for i, dd in enumerate(days):
         for t, mkt in MARKET.items():
             c = close_of(t, i)
-            price.append({"ticker": t, "date": dd, "open": c, "high": c, "low": c, "close": c,
+            price.append({"ticker": t, "date": dd, "open": c, "high": c, "low": c,
+                          "close": None if (t, dd) in no_close else c,
                           "volume_shr": (volumes or {}).get((t, dd), 1000.0), "price_kind": "krx", "basis": "krx",
                           "corp_action_pending": False, "value_krw": 1e9, "mktcap_krw": 1e12})
             uni.append({"date": dd, "ticker": t, "sec_type": "common", "market": mkt})
@@ -618,6 +621,24 @@ def test_short_credit_lag_and_weeks(src: Sources, con) -> None:
     assert ws["A8"].value == "09-25 (신용 09-22)"                   # 이번 주 끝 · 신용 날짜
     assert ws["E8"].value == pytest.approx(10.0)                   # 공매도 ÷ 거래대금 = 1e8 ÷ 1e9
     assert len(ws._charts) == 4
+
+
+@pytest.mark.parametrize(("case", "missing", "day"), [
+    ("E1 종가 모두 있음", (), D),
+    ("E2 그날 종가가 모두 빔", tuple(MARKET), DAYS[-2]),
+    ("E3 그날 종가가 일부 종목만", (tick(0), tick(1)), DAYS[-2]),
+])
+def test_short_day_needs_krx_closes(tmp_path: Path, con, case: str, missing: tuple[str, ...],
+                                    day: date) -> None:
+    """대차 금액은 그날 종가에 기대므로 기준일은 거래대금과 종가가 함께 있는 완전한 날이다(N-120 검토).
+    종가가 비거나 일부 종목만 있는 날을 쓰면 시장 합이 경고 없이 0 원이나 일부로 나간다."""
+    eq = tmp_path / "equity"
+    build_equity(eq, no_close={(t, D) for t in missing})
+    s = sheet_short.load(con, Sources(eq, None, {}), D, UNI)
+    assert s.cal.day == day, case
+    i = DAYS.index(day)
+    assert s.mkt_short[-1].day == day
+    assert s.mkt_short[-1].lb == pytest.approx(sum(1e7 * close_of(t, i) for t in MARKET))
 
 
 def test_short_lending_amount_is_shares_times_krx_close(src: Sources, con) -> None:

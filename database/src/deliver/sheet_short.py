@@ -31,7 +31,6 @@ from .extra_common import (
     base_text,
     common_markets,
     krx_calendar,
-    latest,
     latest_complete,
     md,
 )
@@ -87,7 +86,10 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe
     sh, pv = src.equity("short_daily"), src.equity("price_daily")
     lt = latest_complete(con, sh, "date", upto, "short_value_kiwoom_krw IS NOT NULL "
                          "OR lending_balance_kiwoom_shr IS NOT NULL", "키움 공매도 · 대차")
-    day = min(lt.day, latest(con, pv, "date", upto, "value_krw IS NOT NULL", "KRX 종목 일별 거래대금"))
+    # 대차 금액은 그날 종가에 기댄다 - 거래대금과 종가가 함께 있는 완전한 날만 쓴다(종가가 비거나 일부
+    # 종목만 있는 날은 시장 합이 경고 없이 0 원이나 일부로 나간다, N-120 검토)
+    day = min(lt.day, latest_complete(con, pv, "date", upto, "value_krw IS NOT NULL AND close IS NOT NULL",
+                                      "KRX 종목 일별 거래대금 · 종가").day)
     cal = krx_calendar(con, src, day, upto)
     d250, d25 = cal.back(HIST_DAYS), cal.back(STOCK_DAYS)
     common_markets(con, src, day)

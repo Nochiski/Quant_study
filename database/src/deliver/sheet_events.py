@@ -84,7 +84,8 @@ class Holder:
     rate_change: float | None                   # 지분 변화(%p)
     code: str
     # 첫 보고 - 직전 보유 0 이고 변동이 보유 전체(N-120). DART 소유상황 보고에는 변동 사유 칸이 없어
-    # 새로 임원이 된 사람의 첫 보유 보고와 0주에서 실제로 산 것을 가를 수 없다
+    # 새로 임원이 된 사람의 첫 보유 보고와 0주에서 실제로 산 것을 가를 수 없다. 같은 사람의 바로 앞
+    # 임원 보고가 0주였으면(다 판 뒤 재매수) 첫 보고가 아니다
     first: bool = False
 
 
@@ -255,6 +256,21 @@ def load(con: duckdb.DuckDBPyConnection, src: Sources, upto: date, uni: Universe
                 text(sr), text(rep), day_of(dt), None if ofc is None else text(ofc),
                 reg in OFFICERS, None if resn is None else text(resn), num(qch), num(rate),
                 num(rch), cmap[cc], bool(first))
+    # 첫 보고 가운데 같은 사람의 바로 앞 임원 보고(1M 창 밖까지)가 0주였던 것은 다 판 뒤 다시 산 것이다 -
+    # 순변동에 넣는다. 앞 보고에 보유가 있었는데 직전 0 이라고 적은 보고는 같은 날 두 번 낸 것이나 종류가
+    # 다른 수량이라 매수로 볼 근거가 없어 첫 보고로 둔다(N-120 검토)
+    rebuy = {(text(rn), text(rep)) for rn, rep in con.execute(f"""
+            WITH e AS (
+                SELECT corp_code, repror, rcept_no, min(rcept_dt) AS dt, bool_and(qty_shr = 0) AS zero
+                FROM {hd} WHERE src = 'elestock' AND rcept_dt <= {lit(hcal.anchor)} GROUP BY ALL),
+            p AS (
+                SELECT rcept_no, repror, dt,
+                       lag(zero) OVER (PARTITION BY corp_code, repror ORDER BY dt, rcept_no) AS prev_zero
+                FROM e)
+            SELECT rcept_no, repror FROM p WHERE prev_zero AND dt > {lit(hcal.win['1M'])}""").fetchall()}
+    for k, h in hseen.items():
+        if h.first and k in rebuy:
+            h.first = False
     cd = close_day(con, src, upto)
     mcap = {text(t): num(m) for t, m in con.execute(
         f"SELECT p.ticker, p.mktcap_krw FROM {src.equity('price_daily')} p JOIN uc USING (ticker) "
@@ -385,7 +401,8 @@ def write(wb: Workbook, e: EventsData, uni: Universe, refs: XRefs, d: date,
         f"금액(억원): 1M 안 임원(등기 · 비등기) 소유상황 보고의 주식 수 변동 합 × {cday} 종가. 장내 매매 · "
         "장외 · 증여 · 보상 주식을 모두 포함. 임원이 아닌 주요주주(최대주주 · 10% 이상 주주 · 특수관계인 등) "
         "보고는 여러 달 변동을 한꺼번에 내거나 주식 병합 전 수량이 섞여 뺐다. 첫 보고(직전 보유 0 · 변동 = "
-        "보유 전체)는 뺐다 - 다음 표. 시총 대비 = 금액 ÷ 같은 날 시총")
+        "보유 전체)는 뺐다 - 다음 표. 다만 같은 사람의 바로 앞 보고가 0주였으면 다 판 뒤 다시 산 것이라 "
+        "여기 넣는다. 시총 대비 = 금액 ÷ 같은 날 시총")
     # 임원 첫 보고(1M) - 직전 보유 0 이고 변동이 보유 전체인 보고(N-120)
     t0 = r + 1
     header(t0, [("A", f"임원 첫 보고: 1M 금액 상위 15{until(hday, day)}"), ("C", "분류"),
@@ -400,7 +417,8 @@ def write(wb: Workbook, e: EventsData, uni: Universe, refs: XRefs, d: date,
     ws[f"E{t0 + 1}"].comment = x_note(
         f"금액(억원): 1M 안 임원 첫 보고(직전 보유 0 · 변동 = 보유 전체)의 주식 수 × {cday} 종가. 새로 "
         "임원이 된 사람이 이미 가진 주식을 처음 알린 것이 대부분이지만, DART 소유상황 보고에는 변동 사유 "
-        "칸이 없어 0주에서 실제로 산 것과 가를 수 없다. 그래서 순변동에서 떼어 따로 적는다")
+        "칸이 없어 0주에서 실제로 산 것과 가를 수 없다. 그래서 순변동에서 떼어 따로 적는다. 같은 사람의 "
+        "바로 앞 보고가 0주였던 것(다 판 뒤 재매수)은 여기 없고 순변동에 있다")
     # 5% 대량보유(1W) — 지분 변화 0(담보 계약 변경 등) 뺌
     t0 = r + 1
     header(t0, [("A", f"5% 대량보유 보고: 1W, 지분 변화 큰 순 30{until(hday, day)}"), ("C", "분류"),
@@ -440,10 +458,12 @@ def write(wb: Workbook, e: EventsData, uni: Universe, refs: XRefs, d: date,
              "사채 · 합병 · 공급계약 · 최대주주 · 지분 보고 등"),
             ("Events", "임원 보유 순변동",
              f"임원(등기 · 비등기) 소유상황 보고의 주식 수 변동 합 × {cday} 종가(장내 · 장외 · 증여 · 보상 "
-             "모두). 임원이 아닌 주요주주 보고 · 첫 보고는 뺌. 시총 대비 = 금액 ÷ 같은 날 시총"),
+             "모두). 임원이 아닌 주요주주 보고 · 첫 보고는 뺌(바로 앞 보고가 0주인 재매수는 넣음). 시총 대비 = "
+             "금액 ÷ 같은 날 시총"),
             ("Events", "임원 첫 보고",
              "직전 보유 0 이고 변동이 보유 전체인 임원 소유상황 보고 - 새 임원의 첫 보유 보고와 0주에서 "
-             "산 것을 DART 자료로 가를 수 없어 순변동과 따로 적음"),
+             "산 것을 DART 자료로 가를 수 없어 순변동과 따로 적음. 같은 사람의 바로 앞 보고가 0주면 다 판 뒤 "
+             "재매수라 순변동에 넣음"),
             ("Events", "5% 대량보유 · 자사주 · 증자 · 사채",
              "대량보유 보고의 지분 변화(%p) · 사유, 주요사항 보고(자사주 취득 · 처분 결정 · 유상증자 · "
              "전환사채 등)의 금액 · 방법. 결정은 뒤에 정정된 판본을 빼고 정정본에 [정정]")]

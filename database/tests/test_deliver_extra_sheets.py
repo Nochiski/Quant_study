@@ -14,7 +14,7 @@ import logging
 import re
 import shutil
 import zipfile
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -99,12 +99,13 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
                  flow_partial: bool = False, holder_last: date | None = None,
                  saturday_fetch: bool = False, index_last: date | None = None,
                  volumes: Mapping[tuple[str, date], float | None] | None = None,
-                 no_close: Collection[tuple[str, date]] = ()) -> None:
+                 no_close: Collection[tuple[str, date]] = (),
+                 hold_extra: Sequence[tuple[object, ...]] = ()) -> None:
     """합성 equity. flow_last = 키움 수급 마지막 날(지수보다 늦게 끝나게), flow_partial = 마지막 날
     수급이 한 종목뿐(일부 수집), holder_last = 지분 보고 마지막 날, saturday_fetch = 토요일 의견 수집,
     index_last = KRX 지수만 `last` 보다 늦게 끝나게(D+1 아침 체인 뒤 생성 — 지수는 current 판,
     나머지는 fi 판에 고정된 하루 늦은 판), volumes = (종목, 날짜)별 거래량(없으면 1,000주),
-    no_close = 거래대금은 있고 종가만 빈 (종목, 날짜)."""
+    no_close = 거래대금은 있고 종가만 빈 (종목, 날짜), hold_extra = holder_daily 에 더할 보고."""
     days = [x for x in DAYS if x <= last]
     idx_rows, price, uni, flow, short, credit = [], [], [], [], [], []
     for i, dd in enumerate(x for x in DAYS if x <= max(last, index_last or last)):
@@ -211,7 +212,7 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
         ("H3", "majorstock", "가나자산", "C1", hl, None, None, "단순  투자", None, 6.0, 1.5,
          None, None),
         ("H4", "majorstock", "다라자산", "C1", hl, None, None, "담보 변경", None, 5.5, 0.0,
-         None, None)]  # 변화 0
+         None, None), *hold_extra]  # 변화 0
     write_table(root, "holder_daily", {
         "rcept_no": (S, [h[0] for h in hold]), "src": (S, [h[1] for h in hold]),
         "repror": (S, [h[2] for h in hold]), "corp_code": (S, [h[3] for h in hold]),
@@ -621,6 +622,36 @@ def test_short_credit_lag_and_weeks(src: Sources, con) -> None:
     assert ws["A8"].value == "09-25 (신용 09-22)"                   # 이번 주 끝 · 신용 날짜
     assert ws["E8"].value == pytest.approx(10.0)                   # 공매도 ÷ 거래대금 = 1e8 ÷ 1e9
     assert len(ws._charts) == 4
+
+
+def test_first_report_excludes_rebuy_after_selling_out(tmp_path: Path, con) -> None:
+    """첫 보고(직전 0 · 변동 = 보유 전체) 가운데 같은 사람의 바로 앞 임원 보고가 0주였으면 다 판 뒤 다시 산
+    것이라 순변동에 넣는다(N-120 검토). 앞 보고는 1M 창 밖에서도 찾는다. 앞 보고에 보유가 있었거나 앞
+    보고가 없으면 첫 보고로 남는다. 두 표에 겹치거나 빠지는 보고는 없다."""
+    old = DAYS[-60]                                                   # 1M 창 밖
+    hl = DAYS[-2]
+    extra = [
+        ("R1", "elestock", "재매수씨", "C0", old, "상무", "비등기임원", None, -500.0, 0.0, -0.1,
+         0.0, 500.0),                                                 # 다 팔았다
+        ("R2", "elestock", "재매수씨", "C0", hl, "상무", "비등기임원", None, 400.0, 0.1, 0.1,
+         400.0, 0.0),                                                 # 다시 샀다 → 순변동
+        ("K1", "elestock", "보유씨", "C0", old, "전무", "비등기임원", None, 100.0, 0.2, 0.0,
+         700.0, 600.0),
+        ("K2", "elestock", "보유씨", "C0", hl, "전무", "비등기임원", None, 300.0, 0.1, 0.1,
+         300.0, 0.0)]                                                 # 앞 보유 있음 → 첫 보고
+    eq = tmp_path / "equity"
+    build_equity(eq, hold_extra=extra)
+    st = tmp_path / "stage"
+    build_stage(st)
+    e = sheet_events.load(con, Sources(eq, st, {}), D, UNI)
+    first = {h.repror: h.first for h in e.holder if h.src == "elestock"}
+    assert (first["재매수씨"], first["보유씨"], first["새이사"]) == (False, True, True)
+    ho = [h for h in e.holder if h.code in UNI]
+    net, fst = sheet_events._insider_rows(ho, False), sheet_events._insider_rows(ho, True)
+    officers = [h for h in ho if h.src == "elestock" and h.officer and h.qty_change is not None]
+    assert sum(s.n for s in net.values()) + sum(s.n for s in fst.values()) == len(officers)
+    assert net[tick(0)].who["재매수씨(상무)"] == 400.0 and "보유씨(전무)" not in net[tick(0)].who
+    assert fst[tick(0)].who["보유씨(전무)"] == 300.0 and "재매수씨(상무)" not in fst[tick(0)].who
 
 
 @pytest.mark.parametrize(("case", "missing", "day"), [

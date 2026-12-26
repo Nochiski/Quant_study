@@ -438,7 +438,7 @@ ROW_FILTERED_FIELDS: dict[str, tuple[str, int, int, float, str, str]] = {
                                      "2019-02-12"),
     "consensus.eps_dispersion": ("grid_security", 5, 15, 33.333333, "2026-09-01", "2026-09-02"),
     "consensus.forward_eps": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-09-02"),
-    # N-119 의 FY2 와 두 결산기 — FY2 는 forward_eps 와 같은 열이고, 결산기는 값이 빈 eps 행에도
+    # N-119 의 FY2 와 두 결산기 - FY2 는 forward_eps 와 같은 열이고, 결산기는 값이 빈 eps 행에도
     # 있어 eps 행이 있는 종목 7 이 분자다.
     "consensus.forward_eps_fy2": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-09-02"),
     "consensus.forward_eps_period": ("grid_security", 7, 15, 46.666667, "2026-04-03",

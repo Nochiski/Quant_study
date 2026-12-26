@@ -1123,7 +1123,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         description=(
             "관측 달에서 12개월 뒤 이후로 끝나는 가장 가까운 회계연도(FY2)의 EPS 컨센서스 "
             "평균(원)입니다. 12월 결산 회사는 FY1 다음 해 추정치이고, 1월에 FY1 이 넘어가면 "
-            "그 전 FY2 와 같은 결산기입니다."
+            "그 전 FY2 와 같은 결산기입니다. 새 관측 달에 FY2 추정치가 없으면 마지막 FY2 값을 "
+            "이어 쓰니, 결산기가 FY1 과 같거나 묵은 값일 수 있습니다."
         ),
         disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
         evidence="equity.duckdb v_consensus(as_of).est_mean (metric='eps', FY2 행)",

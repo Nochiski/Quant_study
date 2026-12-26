@@ -500,8 +500,8 @@ FIELDS_CONSENSUS: tuple[FieldProfile, ...] = (
                  f"{CONSENSUS_CONVENTION}",
         coverage_axis="grid_security", row_filter="metric = 'eps'", axis_columns=_CONS_AXIS),
     # FY1 의 대상 결산기와 FY2(N-119) - 1월에 FY1 이 한 해 뒤로 넘어가도 같은 결산기의 추정치끼리
-    # 변화율을 내려는 비교 재료다. 고르는 규칙(FY2 = 관측 달 12개월 뒤 이후로 끝나는 가장 가까운
-    # 기간)은 소비층 어댑터 몫이고, 이 선언은 열과 랙만 정한다. 값은 consensus_daily 그대로다.
+    # 변화율을 내려는 비교 재료다. FY1 · FY2 를 고르는 규칙은 소비층 어댑터 몫이고, 이 선언은 열과
+    # 랙만 정한다. 값은 consensus_daily 그대로다.
     FieldProfile(
         field_id="consensus.forward_eps_period", columns=("target_period",),
         label="컨센서스 EPS 대상 결산기(FY1, 연월)", unit="", value_type="count",
@@ -513,9 +513,9 @@ FIELDS_CONSENSUS: tuple[FieldProfile, ...] = (
         coverage_axis="grid_security", row_filter="metric = 'eps'",
         axis_columns=_CONS_AXIS),
     _cons("consensus.forward_eps_fy2", ("est_mean",), "eps", "컨센서스 EPS 추정치(FY2)", "원",
-          "consensus_daily.est_mean WHERE metric='eps' 의 FY2 행 - 관측 달 12개월 뒤 이후로 "
-          "끝나는 가장 가까운 결산기. 1월에 FY1 이 넘어가도 20세션 전 FY2 와 같은 결산기라 "
-          "변화율을 이어 낸다(N-119)."),
+          "consensus_daily.est_mean WHERE metric='eps' 의 FY2 행 - FY1 이 넘어간 뒤에도 같은 "
+          "결산기의 추정치끼리 변화율을 잇는 비교 재료다(N-119). 고르는 규칙은 v_consensus 를 "
+          "읽는 소비층 몫이다."),
     FieldProfile(
         field_id="consensus.forward_eps_fy2_period", columns=("target_period",),
         label="컨센서스 EPS 대상 결산기(FY2, 연월)", unit="", value_type="count",

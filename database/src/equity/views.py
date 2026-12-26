@@ -1167,7 +1167,7 @@ FROM bal
     #   PIT: 공백 사건 대부분은 원장상 적용일 다음 세션에 공개되지만, 적용일의 KRX 기준가 재설정은
     #   그날 가격 데이터(랙 0)에 이미 보인다. 그래서 공개일을 기다리지 않고 as_of 는 적용일 절단으로만
     #   작용한다. 예외: 그날 보이는 재설정 가운데 무엇을 싣는지는 다음 세션 정보(늦은 공시·주식수
-    #   랙 1)로 갈린다 — 소비자마다 영향 범위를 적는다. ③ 은 신주 상장(최대 received_step_window_sessions
+    #   랙 1)로 갈린다 - 소비자마다 영향 범위를 적는다. ③ 은 신주 상장(최대 received_step_window_sessions
     #   세션 뒤)을 보고서야 정해지는 행이 있다 - 수량 조정은 포지션의 회계라 전략 판단이 읽지 않는다.
     "v_unfolded_event": """
 SELECT ticker, apply_date, bool_or(factor_ok) AS factor_ok

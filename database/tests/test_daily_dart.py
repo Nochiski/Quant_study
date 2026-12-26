@@ -1649,10 +1649,10 @@ def test_run_asks_again_for_a_holder_report_dart_had_not_reflected(tmp_path, mon
     """E-01 재현 - 어제 런이 그 회사 지분 이력을 ok 로 받았지만 새 5% 보고가 빠져 있었다. 옛 코드는 ok 를 받음으로
     보고 다시 묻지 않았다. 지금은 접수번호가 표에 없으니 그 엔드포인트만 다시 부르고, 들어오면 멈춘다."""
     rows = [("20260908000001", D, C1, "005930", "기타시장안내"),
-            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(1))]
+            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(2))]
     home = _make_home(tmp_path, rows=rows)
     con = _con(home)
-    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(0.9))      # 상태는 ok
+    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(1.5))      # 상태는 ok
     _landed(con, "majorstock", "20261201000001", C2)                 # 옛 이력만 있음
     con.commit()
     con.close()
@@ -1662,6 +1662,9 @@ def test_run_asks_again_for_a_holder_report_dart_had_not_reflected(tmp_path, mon
     assert [(c[c.index("--only") + 1], corps) for c, corps in seen] == [("majorstock", [C2])]
     assert (r.n_landing_recheck, r.n_unlanded, r.status) == (1, 1, dd.RunStatus.OK)
     assert "표 미반영 1, 넘김 0" in dd.report(r)
+    seen.clear()
+    r = dd.run(D, home=home)                                         # 오늘 이미 물었다 - 하루 한 번
+    assert (seen, r.n_landing_recheck) == ([], 0)
 
     con = _con(home)
     _landed(con, "majorstock", "20261216000001", C2)                 # DART 가 반영함
@@ -1675,10 +1678,10 @@ def test_run_asks_again_for_a_holder_report_dart_had_not_reflected(tmp_path, mon
 def test_run_keeps_the_day_verdict_when_asking_again_fails(tmp_path, monkeypatch) -> None:
     """다시 묻기는 따로 실행하고 그 rc 는 런 로그에만 남긴다 - 판정에 넣으면 저녁 판이 전 거래일 공시로 나간다."""
     rows = [("20260908000001", D, C1, "005930", "기타시장안내"),
-            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(1))]
+            ("20261216000001", "20261216", C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(2))]
     home = _make_home(tmp_path, rows=rows)
     con = _con(home)
-    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(0.9))
+    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(1.5))
     con.commit()
     con.close()
     _fake_backfill(monkeypatch, home)
@@ -1695,10 +1698,10 @@ def test_run_keeps_the_day_verdict_when_asking_again_fails(tmp_path, monkeypatch
 def test_run_judges_the_day_before_asking_its_own_filing_again(tmp_path, monkeypatch) -> None:
     """같은 D 의 둘째 런(06:00): 어제 받음(ok)으로 적은 D 의 5% 보고가 표에 없어 다시 묻는데 그 호출이 실패해도,
     판정은 다시 묻기 전에 낸다 - 받음을 먼저 지우면 판정이 GATE_FAILED 로 바뀌어 저녁 판이 전 거래일 공시로 나간다."""
-    rows = [("20260908000001", D, C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(1))]
+    rows = [("20260908000001", D, C2, "005930", "주식등의대량보유상황보고서(일반)", _ago(2))]
     home = _make_home(tmp_path, rows=rows)
     con = _con(home)
-    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(0.9))
+    _log(con, _per_corp(dd.HOLDER_ENDPOINTS, C2), ts=_ago(1.5))
     con.commit()
     con.close()
     _fake_backfill(monkeypatch, home)
@@ -1709,3 +1712,27 @@ def test_run_judges_the_day_before_asking_its_own_filing_again(tmp_path, monkeyp
     r = dd.run(D, home=home)
     assert (r.n_landing_recheck, r.status) == (1, dd.RunStatus.OK)
     assert "다시 묻기 rc=[1]" in r.detail
+    # 다시 묻기가 받음을 지우고 실패했으면 그 기록을 되돌린다 - 같은 D 의 다음 런도 판정이 그대로다
+    r = dd.run(D, home=home)
+    assert (r.n_landing_recheck, r.status) == (1, dd.RunStatus.OK)
+
+
+def test_asking_again_for_bond_trust_keeps_the_three_minute_limit(tmp_path, monkeypatch) -> None:
+    """사채 · 신탁 4종은 다시 묻기에서도 N-91 의 3분 상한 안에서 끊는다 - 장애일에 저녁 판이 늦지 않게."""
+    rows = [("20260908000001", D, C1, "005930", "기타시장안내"),
+            ("20261216000001", "20261216", C2, "005930", "주요사항보고서(신주인수권부사채권발행결정)", _ago(2))]
+    home = _make_home(tmp_path, rows=rows)
+    _fake_backfill(monkeypatch, home)
+    inner = dd._exec
+    limits: list[tuple[str, float | None]] = []
+
+    def _exec(cmd, *, cwd, timeout_s=None):
+        if cmd[1].endswith("backfill_dart.py"):
+            limits.append((cmd[cmd.index("--only") + 1], timeout_s))
+        return inner(cmd, cwd=cwd, timeout_s=timeout_s)
+    monkeypatch.setattr(dd, "_exec", _exec)
+
+    r = dd.run(D, home=home)
+    assert r.status is dd.RunStatus.OK
+    assert [(ep, lim is not None and 0 < lim <= dd.BOND_TRUST_TIMEOUT_S) for ep, lim in limits] == [
+        ("bdwtIsDecsn", True)]

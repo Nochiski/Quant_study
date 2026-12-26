@@ -827,12 +827,17 @@ def landing_recall(con: sqlite3.Connection, since_ts: str, *, already: Iterable[
                    max_units: int = LANDING_MAX_UNITS) -> LandingRecall:
     """표에 안 들어온 공시의 유닛을 다시 부를 목록으로. `already`(이번 런에 이미 부를 유닛)는 빼고 센다.
 
-    `seen_before`(런은 오늘 KST 자정)보다 먼저 본 공시만 고른다 - DART 는 다음 영업일 안에 반영하고, 9-01 ~ 12-24
-    의 늦은 반영은 모두 하루 넘게 뒤의 호출에서 들어왔다. 같은 날 다시 물어 봐야 호출만 늘고 저녁 판이 늦는다.
-    그 뒤로는 런마다(낮 분할 수집 · 저녁 · 아침) 다시 묻는다. 상한을 넘으면 재무 → 지분 → 주요사항 → 부속 순,
+    `seen_before`(런은 오늘 KST 자정)보다 먼저 본 공시만 고르고, 그 뒤로 받음 기록(`ingest_log`)이 남은 유닛은
+    빼서 유닛마다 하루 한 번만 묻는다 - DART 는 다음 영업일 안에 반영하고, 9-01 ~ 12-24 의 늦은 반영은 모두 하루
+    넘게 뒤의 호출에서 들어왔다. 같은 날 다시 물어 봐야 호출만 늘고 저녁 판이 늦는다. 다시 묻다 실패한 유닛은
+    `ask_again()` 이 옛 기록을 되돌리므로 다음 런이 또 묻는다. 상한을 넘으면 재무 → 지분 → 주요사항 → 부속 순,
     같은 순위는 먼저 본 공시부터 부르고 나머지는 다음 런이 부른다.
     """
     skip = set(already)
+    if seen_before is not None and _has_table(con, "ingest_log"):
+        skip |= {Unit(*r) for r in con.execute(
+            "SELECT DISTINCT name, corp_code, bsns_year, reprt_code FROM ingest_log WHERE ts >= ?",
+            (seen_before,))}
     pending = [f for f in unlanded(con, since_ts) if seen_before is None or f.first_seen < seen_before]
     first: dict[Unit, str] = {}
     for f in pending:
@@ -861,6 +866,41 @@ def unlock(con: sqlite3.Connection, units: Iterable[Unit]) -> int:
         n += cur.rowcount
     con.commit()
     return n
+
+
+def ask_again(con: sqlite3.Connection, home: str, units: Sequence[Unit], *, dry_run: bool,
+              limit: int) -> tuple[list[int], int]:
+    """표 미반영 다시 묻기(N-117 ⑦) - (실행마다 rc, 푼 `ingest_log` 행수). 하루 판정을 낸 뒤에 부른다.
+
+    푸는 받음(ok · no_data) 기록은 떼어 두었다가, 다시 묻기가 받음을 남기지 못한 유닛에 되돌린다 - 그래야 같은 D 의
+    다음 런이 그 유닛을 못 받음으로 보고 판정을 바꾸지 않는다. 사채 · 신탁 4종은 N-91 처럼 합쳐 3분에서 끊는다."""
+    keys = [(u.endpoint, u.corp_code, u.bsns_year, u.reprt_code) for u in units]
+    where = "name=? AND corp_code=? AND bsns_year=? AND reprt_code=?"
+    saved = {k: con.execute(f"SELECT * FROM ingest_log WHERE {where} AND status IN ('ok','no_data')",
+                            k).fetchall() for k in keys}
+    n_unlocked = 0 if dry_run else unlock(con, units)
+    rcs: list[int] = []
+    deadline: float | None = None
+    with tempfile.TemporaryDirectory(prefix="dart_landing_") as tmpdir:
+        for i, (year, reprt, eps, corps) in enumerate(group_units(sorted(units))):
+            use = corps[:limit] if dry_run else corps
+            if not use:
+                continue
+            timeout_s = None
+            if eps[0] in BOND_TRUST_ENDPOINTS:
+                now = time.monotonic()
+                deadline = now + BOND_TRUST_TIMEOUT_S if deadline is None else deadline
+                timeout_s = max(0.0, deadline - now)
+            path = _write_corps(tmpdir, f"{i:03d}", use)
+            rcs.append(_exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home, timeout_s=timeout_s))
+    if not dry_run:
+        for k, rows in saved.items():
+            if rows and con.execute(f"SELECT 1 FROM ingest_log WHERE {where} AND status IN ('ok','no_data')",
+                                    k).fetchone() is None:
+                con.execute(f"DELETE FROM ingest_log WHERE {where}", k)
+                con.executemany(f"INSERT INTO ingest_log VALUES ({','.join('?' * len(rows[0]))})", rows)
+        con.commit()
+    return rcs, n_unlocked
 
 
 # ── 4. 예산 ──────────────────────────────────────────────────────────────────────
@@ -1105,7 +1145,7 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
         sweep_from: str | None = None, max_docs: int = DEFAULT_MAX_DOCS,
         dry_run: bool = False, limit: int = 5, trading_day: bool = True,
         intraday: bool = False) -> DartDailyResult:
-    """D일 증분 1회. 순서 = 스윕 → 계획 → 다시 부를 유닛 → 종결 해제 → 상세 재호출 → 문서 → 판정.
+    """D일 증분 1회. 순서 = 스윕 → 계획 → 다시 부를 유닛 → 종결 해제 → 상세 재호출 → 문서 → 판정 → 표 미반영 다시 묻기.
 
     다시 부를 유닛은 받지 않은 유닛 + 재무 반영 지연 재확인 + 재무 자료없음 재확인(`recall_targets()`)과,
     어제까지 처음 본 지 `LANDING_DAYS` 안인데 접수번호가 아직 표에 없는 공시의 유닛(`landing_recall()`, N-117 -
@@ -1208,17 +1248,14 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
                           swept_since=sweep_started_ts)
             lagged = fin_still_lagging(con, daily_plan, recall.fin_lag, after_rowid=fin_rowid)
 
-            # 표 미반영 다시 묻기는 판정을 낸 뒤 따로 풀고 부른다 - 그 실패가 그 D 의 받음을 지워 판정을 바꾸지
-            # 않게(N-117 ⑤ ⑦). 사채 · 신탁 4종도 여기서는 시간 상한 없이 같은 길로 부른다
+            # 표 미반영 다시 묻기는 판정을 낸 뒤에 부른다(N-117 ⑤ ⑦)
+            landing_error = ""
             if landing.units:
-                if not dry_run:
-                    n_unlocked += unlock(con, landing.units)
-                with tempfile.TemporaryDirectory(prefix="dart_landing_") as tmpdir:
-                    for i, (year, reprt, eps, corps) in enumerate(group_units(sorted(landing.units))):
-                        use = corps[:limit] if dry_run else corps
-                        if use:
-                            path = _write_corps(tmpdir, f"{i:03d}", use)
-                            rc_landing.append(_exec(_backfill_cmd(home, path, eps, year, reprt), cwd=home))
+                try:
+                    rc_landing, n_landing_unlocked = ask_again(con, home, landing.units, dry_run=dry_run, limit=limit)
+                    n_unlocked += n_landing_unlocked
+                except (sqlite3.Error, OSError) as e:   # 판정은 이미 냈다 - 런을 error 로 덮지 않는다
+                    landing_error = f"{type(e).__name__}: {e}"
             n_calls = int(con.execute("SELECT COUNT(*) FROM dart_call_log WHERE ts > ?",
                                       (started_ts,)).fetchone()[0])
             bad_rc = [rc for rc in (rc_sweep, rc_docs, *rc_backfill) if rc not in (None, 0)]
@@ -1234,6 +1271,8 @@ def run(date_yyyymmdd: str, *, home: str, skip_sweep: bool = False,
                 bad_landing = [rc for rc in rc_landing if rc != 0]
                 if bad_landing:
                     detail = f"{detail} · 다시 묻기 rc={bad_landing}"
+                if landing_error:
+                    detail = f"{detail} · 다시 묻기 중단 {landing_error}"
             detail = f"{detail}; {_late_text(late_since, late_source)}"
             result = DartDailyResult(date_yyyymmdd, status, daily_plan, post, gates,
                                      rc_sweep, tuple(rc_backfill), rc_docs, n_unlocked,

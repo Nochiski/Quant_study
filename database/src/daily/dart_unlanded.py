@@ -1,7 +1,7 @@
 """목록에는 있는데 표에 없는 DART 공시를 센다(N-117). 08:10 원장 건전성(`daily.ledger_health`)이 매일 부른다.
 
-들어왔는지 판정과 다시 묻는 범위는 `daily.dart_daily.unlanded()` 한 곳이 정한다. 여기서는 그 결과를 처음 본
-시각으로 나눠 센다 - 런이 아직 다시 묻는 중(`LANDING_DAYS` 안)과 그 창이 닫혔는데도 없는 '끝내 못 받음'.
+들어왔는지 판정은 `daily.dart_daily.unlanded()` 한 곳이 정하고(다시 묻는 범위는 그 위의 `landing_recall()`),
+여기서는 그 결과를 처음 본 시각으로 나눠 센다 - 런이 아직 다시 묻는 중(`LANDING_DAYS` 안)과 그 창이 닫혔는데도 없는 '끝내 못 받음'.
 읽기만 한다.
 """
 from __future__ import annotations

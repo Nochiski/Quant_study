@@ -657,7 +657,7 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         requires=(CREDIT_TABLE, EVENT_TABLE, CREDIT_MACRO),
         frequency=FieldFrequency.DAILY,
         kind_expr="fill_kind['kind']",
-        masked_expr="bonus_window",
+        masked_expr="scale_window",
     ),
     SourceSpec(
         name="insider",

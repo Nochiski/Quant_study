@@ -47,12 +47,25 @@ grid AS (
     FROM universe_daily u
     WHERE u.status IN ('listed', 'suspended') AND u.sec_type <> 'etf'
 ),
+-- 비운 날(N-126): 선언표 `_kiwoom_flow_void`(rules_s08.KIWOOM_FLOW_VOID_DATES)의 날은 키움 13주체가 원천 응답부터
+--   틀려 빈 값으로 낸다. 행은 남겨 measured 이고 외국인 보유 칸은 따로 받는 원천이라 그대로다.
 kiwoom AS (
     SELECT k.date, k.ticker, 'kiwoom' AS src,
-           k.ind_invsr_krw, k.frgnr_invsr_krw, k.orgn_krw, k.fnnc_invt_krw, k.insrnc_krw,
-           k.invtrt_krw, k.etc_fnnc_krw, k.bank_krw, k.penfnd_etc_krw, k.samo_fund_krw,
-           k.natn_krw, k.etc_corp_krw, k.natfor_krw
+           CASE WHEN v.date IS NULL THEN k.ind_invsr_krw END AS ind_invsr_krw,
+           CASE WHEN v.date IS NULL THEN k.frgnr_invsr_krw END AS frgnr_invsr_krw,
+           CASE WHEN v.date IS NULL THEN k.orgn_krw END AS orgn_krw,
+           CASE WHEN v.date IS NULL THEN k.fnnc_invt_krw END AS fnnc_invt_krw,
+           CASE WHEN v.date IS NULL THEN k.insrnc_krw END AS insrnc_krw,
+           CASE WHEN v.date IS NULL THEN k.invtrt_krw END AS invtrt_krw,
+           CASE WHEN v.date IS NULL THEN k.etc_fnnc_krw END AS etc_fnnc_krw,
+           CASE WHEN v.date IS NULL THEN k.bank_krw END AS bank_krw,
+           CASE WHEN v.date IS NULL THEN k.penfnd_etc_krw END AS penfnd_etc_krw,
+           CASE WHEN v.date IS NULL THEN k.samo_fund_krw END AS samo_fund_krw,
+           CASE WHEN v.date IS NULL THEN k.natn_krw END AS natn_krw,
+           CASE WHEN v.date IS NULL THEN k.etc_corp_krw END AS etc_corp_krw,
+           CASE WHEN v.date IS NULL THEN k.natfor_krw END AS natfor_krw
     FROM stg_flow_daily_kiwoom k
+    LEFT JOIN _kiwoom_flow_void v ON v.date = k.date
 ),
 kis AS (
     SELECT f.date, f.ticker, 'kis' AS src,

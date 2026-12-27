@@ -2878,7 +2878,7 @@ def test_price_mask_body_change_invalidates_contract_without_rebuilding_sources(
     ).kind is CellKind.MASKED
 
 
-# 035420 의 유상증자 권리락(N-127) - 01-05 에 기준가가 앞 종가 ÷ 1.25 로 내려간다
+# 035420 의 유상증자 권리락(N-127) 적용일과 기준가 비 B
 WB_RIGHTS_EX, WB_RIGHTS_B = date(2024, 1, 5), 1.25
 
 
@@ -2925,8 +2925,7 @@ def test_rights_offering_ex_date_values_long_and_short_at_the_adjusted_return(
 ) -> None:
     """유상증자 권리락 날(N-127): 어댑터가 수량을 기준가 비 B 배로 늘리는 사건을 싣고, 엔진
     포트폴리오로 보유 평가액을 재면 그날 수익이 수정주가 수익(종가 ÷ 기준가)과 같다 - 롱은 가짜
-    손실이, 숏은 가짜 이익이 없다. 전에는 사건이 없어 그날 수익이 종가 ÷ 앞 종가(B 만큼 낮음)
-    였다."""
+    손실이, 숏은 가짜 이익이 없다."""
     import duckdb
 
     from backtest_engine.engine.portfolio import Portfolio

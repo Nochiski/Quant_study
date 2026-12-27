@@ -6,10 +6,10 @@
 --   base_price_krw · shares_out — S06-2 KRX 기준가 원천) · stg_event_cr(감자 결정공시 본문 cr_mth·cr_rs —
 --   유·무상 축) · security(sec_type — ETF 는 기준가 원천 밖 · corp_code — 신규 행) · security_span(구간
 --   첫날 - 재상장 첫 행은 직전 행이 옛 구간이라 기준가 후보 밖 · 마지막 날 · end_reason - ⑥ 폐지 판정) ·
---   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common - ⑦ 보통주 축, 주당 배당 뷰와 같다) ·
+--   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common - ⑦ 보통주 축, 주당 배당 뷰와 같다 · corp_code - ⑨) ·
 --   선언표 `_declared_share_ratio`(⑥ 한 건 선언, rules_s06.install_declared_share_ratios) ·
 --   stg_disclosure(report_nm · available_date - ⑧ 주식배당 · 무상 · 유상 결정 공시 제목, 공개일은 stage 가 고친 날 ·
---   corp_code - ⑨ 우선주가 같은 회사 공시를 읽는다) · corp_ticker.corp_code(⑨).
+--   corp_code - ⑨ 우선주가 같은 회사 공시를 읽는다).
 --
 -- 계수 정의 (결정 6 · 원칙 ②): 이벤트 **후** 기준으로 이전 가격·거래량을 맞추는 곱셈 계수.
 --   share_factor = corp_event.ratio (= 이벤트 후 주식수 / 전 주식수)  · price_factor = 1 / ratio
@@ -216,15 +216,15 @@
 --                             종목의 앞선 기준가 재설정이 있다). 유무상에서 무상 권리락일은 유상 신주 상장 직전에
 --                             오고(첫 계단이 7 ~ 10 세션 뒤), 첫 계단이 그보다 멀면 그날은 유상 권리락일이다.
 --     shares_step           : 주식배당 · 무상 · 유상 공시가 모두 없고 첫 계단이 B 와 맞는다(공시 목록 전 구간).
---   그 밖(유상 권리락 · 인적분할 · 근거가 엇갈린 행)은 NULL 이다 - 권리 가치는 이번 범위 밖이다.
+--   그 밖(유상 권리락 · 인적분할 · 근거가 엇갈린 행)은 NULL 이다 - 유상 권리락은 ⑨ `rights_offering_basis` 가 적는다.
 --   어느 재설정이 받은 사건인지는 신주 상장일(계단)을 보고서야 정해지는 행이 있다(bonus_* · shares_step ·
 --   유상 공시가 겹친 stock_dividend_notice) - ⑦ 주당 배당 배수는 전략이 읽으므로 그 공개일은 그 계단 날이다.
 --   보유 수량 조정은 들고 있는 포지션의 회계라 전략 판단이 읽지 않는다(views.v_unfolded_event 의 PIT 예외).
 -- ── ⑨ 유상증자 권리락 `rights_offering_basis` (e1.53.0, N-127) ─────────────────────────────
 --   ⑧ 이 받음으로 세지 않은 unknown_price_only 계수 행 가운데 B > 1 이고 유상증자 권리락 근거가 있는 행.
---   보유자는 B - 1 만큼의 값을 신주인수권으로 받는다. v_unfolded_event 가 이 행을 실어 어댑터가 적용일에
---   보유 수량을 B 배로 늘린다 - 권리를 그날 기준가에 팔아 같은 종목을 더 산 셈이다(권리 값을 현금으로 넣는
---   길은 엔진 판을 바꿔 이번 범위 밖이다). 받은 주식이 아니라 ⑦ 주당 배당 축은 이 열을 읽지 않는다.
+--   보유자는 1주당 기준가의 B - 1 배 값을 신주인수권으로 받는다. v_unfolded_event 가 이 행을 실어 어댑터가 적용일에
+--   보유 수량을 B 배로 늘린다 - 권리를 그날 기준가에 팔아 같은 종목을 더 산 셈이다(권리 값을 현금으로 넣지
+--   않는다 - 엔진 판을 바꾸는 일이라 N-127 범위 밖이다). 받은 주식이 아니라 ⑦ 주당 배당 축은 이 열을 읽지 않는다.
 --   근거(앞이 이긴다, 모두 공개일 available_date <= 기준일):
 --     (무상 · 주식배당 안내)  : 기준일 전 rights_exchange_notice_days 일 안 「권리락(무상증자)」 · 「배당락(주식배당)」
 --                              안내가 있으면 비운다(⑧ 과 같은 정의).
@@ -945,7 +945,6 @@ rxb AS (
 ),
 -- ── ⑨ 유상증자 권리락 `rights_offering_basis` (머리말 ⑨, N-127) ───────────────────────────
 rgb AS (
-    -- ⑧ 받음이 아닌 unknown_price_only 계수 행 가운데 B > 1 인 행의 근거 하나
     SELECT r.event_id,
            CASE WHEN EXISTS (SELECT 1 FROM stg_disclosure d
                              WHERE d.ticker = r.ticker AND d.available_date <= r.apply_date

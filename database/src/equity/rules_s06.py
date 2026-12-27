@@ -142,7 +142,7 @@ RECEIVED_CONSTS: tuple[str, ...] = ("received_step_window_sessions", "received_n
 # ⑧ 근거 어휘(`shares_received_basis`). NULL 은 받지 않았거나 근거가 엇갈린 행
 RECEIVED_BASIS_VOCAB: tuple[str, ...] = ("exchange_notice", "stock_dividend_notice", "bonus_notice",
                                          "bonus_rights_notice", "shares_step")
-# ⑨ 유상증자 권리락(N-127, e1.53.0) - 결정 공시 창 · 거래소 안내 창. 정의는 `sql/adj_factor.sql` 머리말 ⑨.
+# ⑨ 유상증자 권리락(N-127). 정의는 `sql/adj_factor.sql` 머리말 ⑨.
 RIGHTS_CONSTS: tuple[str, ...] = ("rights_notice_window_days", "rights_exchange_notice_days")
 # ⑨ 근거 어휘(`rights_offering_basis`). NULL 은 유상 권리락 근거가 없는 행
 RIGHTS_BASIS_VOCAB: tuple[str, ...] = ("exchange_notice", "decision_notice")
@@ -844,13 +844,10 @@ def _received(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]
 
 
 def _rights(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]]:
-    """⑨ 유상증자 권리락(N-127, e1.53.0) 불변식(폐기형) + 기록형 + 행 수 급변 경보.
+    """⑨ 유상증자 권리락(N-127) 불변식(폐기형) + 기록형 + 행 수 급변 경보(판정 밖).
 
-    근거 열은 닫힌 어휘이고 ⑤ 계수 행 가운데 사유가 unknown_price_only 인 정상 아님 행에만 있으며(그래야
-    `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 가진다) ⑧ 받음 행과 겹치지 않는다. 표시된 행 수가
-    직전 커밋 빌드의 `n_rights` 보다 `rights_count_change_rel_warn` 넘게 바뀌면 판정은 통과로 두고
-    metrics.warn 을 켠다 - 공시 stage 가 비거나 제목 형식이 바뀐 날을 사람이 보게 한다. 직전 기록이나
-    상수가 없으면 견주지 않는다."""
+    근거 열은 `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 갖도록 unknown_price_only 계수 행에만
+    있다. 경보는 공시 stage 가 비거나 제목 형식이 바뀐 날을 사람이 보게 한다."""
     v = _q(ctx.out_view)
     (n_vocab, n_not_carrier, n_both, n_unmarked) = _row(ctx, f"""
         SELECT

@@ -30,6 +30,7 @@ from equity import build, rules_s01, rules_s02, rules_s04, rules_s05, rules_s06
 from equity.baseline import Baseline, load
 from equity.gates import GateStatus
 from equity.model import EquityTable
+from stage.manifest import BuildRecord
 
 STAGE_SLICE = Path(__file__).parent / "fixtures" / "stage_slice"
 ADJ = rules_s06.ADJ_FACTOR
@@ -643,7 +644,7 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
             sql: str | None = None, delisted: set[str] | None = None,
             declared: list[tuple[str, date]] | None = None,
             disclosures: list[tuple[str, date, str]] | None = None,
-            previous: object | None = None):
+            previous: BuildRecord | None = None):
     """같은 합성 입력 위에서 산출을 `out_pq` 로 올리고 `EG3_adj_factor` 만 돌린다. `tamper` 는
     산출을 올린 뒤 실행할 변조 SQL, `sql` 은 산출 SQL 변형(둘 다 부정 픽스처). `previous` 는 직전 빌드
     기록(BuildRecord) - ⑨ 행 수 급변 경보가 읽는다."""
@@ -670,7 +671,7 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
         ctx = EquityGateContext(con=con, rule=ADJ, out_view="out_pq", reject_view=None,
                                 pinned={}, n_out=int(n_out), n_reject=0, reject_by_reason={},
                                 inputs={}, partition_hashes={}, baseline=bl,
-                                previous=previous)  # type: ignore[arg-type]
+                                previous=previous)
         return rules_s06.eg3_adj_factor(ctx)
     finally:
         con.close()
@@ -2739,8 +2740,7 @@ def test_N127_기준가가_오른_날과_무상_안내_받음_행은_유상이_�
 
 def test_N127_같은_날_다른_계수_행이_있어도_미접힘_사건은_한_번이다() -> None:
     """유상 권리락 날에 계수를 못 낸 무상 결정 행(ratio_null)이 같이 있어도 `v_unfolded_event` 는
-    (종목, 적용일) 하나만 낸다 - 어댑터가 그 한 행을 기준가 비 하나로 싣는다(사본 001795 2010-03-19 ·
-    078140 2011-03-30 꼴)."""
+    (종목, 적용일) 하나만 낸다 - 어댑터가 그 한 행을 기준가 비 하나로 싣는다."""
     from equity import views
 
     cal = sessions(200)
@@ -2788,9 +2788,7 @@ def test_N127_EG3는_근거_열이_계수_행_밖이거나_받음과_겹치면_�
 
 def test_N127_EG3는_유상_권리락_행_수가_직전_빌드보다_크게_바뀌면_경보만_한다() -> None:
     """직전 커밋 빌드의 `n_rights` 와 견줘 `rights_count_change_rel_warn` 보다 크게 바뀌면 metrics.warn 이 참이고
-    판정은 통과다. 직전 기록이 없으면(첫 빌드 · 규칙 판본 교체 직후) 견주지 않는다."""
-    from stage.manifest import BuildRecord
-
+    판정은 통과다. 직전 기록에 `n_rights` 가 없으면(첫 빌드 · ⑨ 를 넣기 전 판본의 빌드) 견주지 않는다."""
     cal = sessions(200)
     px = _rights_px("A00146", cal)
     disc = [("A00146", cal[39], "권리락(유상증자)")]

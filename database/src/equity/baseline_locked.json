@@ -4,7 +4,7 @@
     "security.backfill_end": "규칙 e1.15.0 에서 **유도값으로 전환**. `security.sql` 이 자기 거래일 축(td = stg_index_daily distinct date)의 max 를 쓴다. trading_calendar 쪽과 같은 날짜임은 EG17 이 증명한다.",
     "trading_calendar.backfill_end": "규칙 e1.15.0 에서 **유도값으로 전환**(플랜 v2 §4 B.2 · v1 §8 Task 5.1). EG17 이 `max(trading_calendar.date) == max(stg_price_daily.date)` 와 `>= 직전 빌드 max`(퇴행 금지) 두 술어로 대신 본다. 상수로 두면 거래일이 하루 늘 때마다 사람이 올려야 하고 안 올리면 매일 빌드가 폐기된다."
   },
-  "_lock": "S22 확정본 (2026-09-06). 서버 data/equity/baseline.json 과 **바이트 동일**해야 한다 - 검사는 database/scripts/check_baseline_lock.py, 설치는 이 파일을 그대로 scp 로 덮어쓰기. baseline_seed_s*.json 은 슬라이스별 제안 시드이고 정본이 아니다. _measured[] 는 등재된 상수 전건의 근거이며 server_evidence 는 그 표의 커밋된 current_build 게이트 metrics 에서 그대로 읽은 값이다. 2026-09-11(규칙 e1.15.0 · 플랜 v2 §4 B.2): 날짜 상수 3건(trading_calendar.backfill_end · security.backfill_end · adj_factor.asof_for_jump_check)을 **등재 해제**하고 유도값으로 바꿨다 - 사유는 _derived[] 에 남긴다. price_daily 에 저녁 잠정판 상수 3건(evening_jump_abs_max · recent_session_window · recent_session_row_ratio_min)을 새로 등재했다. server_evidence 는 첫 서버 빌드 뒤 오케스트레이터가 채운다. 2026-09-19(감사 수정): EG21(최신 구간 행수 완결성, DEFECT-C06) 상수 16건을 flow_daily·short_daily·credit_daily·opinion_daily 에, fin_std 에 `fin_std_inferred_recent_ratio_max`(DEFECT-F01) 를 새로 등재했다 - **서버 data/equity/baseline.json 을 이 파일로 덮어써야 EG21·EG3_fin_std 가 skip(no_baseline) 를 벗어난다**. 2026-10-28(연구 DB S1-c, equity e1.32.0): fin_std 에 `unit_scale_log10_min`(2.0)·`unit_scale_min_rows`(3) 을 새로 등재했다 - e1.32.0 코드는 이 둘을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**(없으면 fin_std 빌드가 `baseline constant not found` 로 멈춘다). 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다. 2026-12-25(N-110, equity e1.46.0): adj_factor 에 `halt_delist_window_sessions`(10) · `halt_share_integer_tol_rel`(1e-05) · `dps_ratio_tol_rel`(0.02) 을 새로 등재했다 - e1.46.0 코드는 이 셋을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**(없으면 adj_factor 빌드가 `baseline constant not found` 로 멈춘다). 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다. 2026-12-27(N-122, equity e1.49.0): adj_factor 에 `received_step_window_sessions`(120) · `received_notice_window_days`(120) · `received_effect_tol_rel`(0.2) · `received_tol_abs`(0.002) · `received_exchange_notice_days`(6) · `received_bonus_first_step_sessions`(15) 를 새로 등재했다 - e1.49.0 코드는 이 여섯을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**. 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다.",
+  "_lock": "S22 확정본 (2026-09-06). 서버 data/equity/baseline.json 과 **바이트 동일**해야 한다 - 검사는 database/scripts/check_baseline_lock.py, 설치는 이 파일을 그대로 scp 로 덮어쓰기. baseline_seed_s*.json 은 슬라이스별 제안 시드이고 정본이 아니다. _measured[] 는 등재된 상수 전건의 근거이며 server_evidence 는 그 표의 커밋된 current_build 게이트 metrics 에서 그대로 읽은 값이다. 2026-09-11(규칙 e1.15.0 · 플랜 v2 §4 B.2): 날짜 상수 3건(trading_calendar.backfill_end · security.backfill_end · adj_factor.asof_for_jump_check)을 **등재 해제**하고 유도값으로 바꿨다 - 사유는 _derived[] 에 남긴다. price_daily 에 저녁 잠정판 상수 3건(evening_jump_abs_max · recent_session_window · recent_session_row_ratio_min)을 새로 등재했다. server_evidence 는 첫 서버 빌드 뒤 오케스트레이터가 채운다. 2026-09-19(감사 수정): EG21(최신 구간 행수 완결성, DEFECT-C06) 상수 16건을 flow_daily·short_daily·credit_daily·opinion_daily 에, fin_std 에 `fin_std_inferred_recent_ratio_max`(DEFECT-F01) 를 새로 등재했다 - **서버 data/equity/baseline.json 을 이 파일로 덮어써야 EG21·EG3_fin_std 가 skip(no_baseline) 를 벗어난다**. 2026-10-28(연구 DB S1-c, equity e1.32.0): fin_std 에 `unit_scale_log10_min`(2.0)·`unit_scale_min_rows`(3) 을 새로 등재했다 - e1.32.0 코드는 이 둘을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**(없으면 fin_std 빌드가 `baseline constant not found` 로 멈춘다). 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다. 2026-12-25(N-110, equity e1.46.0): adj_factor 에 `halt_delist_window_sessions`(10) · `halt_share_integer_tol_rel`(1e-05) · `dps_ratio_tol_rel`(0.02) 을 새로 등재했다 - e1.46.0 코드는 이 셋을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**(없으면 adj_factor 빌드가 `baseline constant not found` 로 멈춘다). 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다. 2026-12-27(N-122, equity e1.49.0): adj_factor 에 `received_step_window_sessions`(120) · `received_notice_window_days`(120) · `received_effect_tol_rel`(0.2) · `received_tol_abs`(0.002) · `received_exchange_notice_days`(6) · `received_bonus_first_step_sessions`(15) 를 새로 등재했다 - e1.49.0 코드는 이 여섯을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**. 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다. 2026-12-27(N-127, equity e1.53.0): adj_factor 에 `rights_notice_window_days`(120) · `rights_exchange_notice_days`(6) · `rights_count_change_rel_warn`(0.05) 를 새로 등재했다 - e1.53.0 코드는 앞의 둘을 `_const` 로 읽으므로 **배포와 같은 날 다음 체인 전에 서버 data/equity/baseline.json 을 이 파일로 덮어써야 한다**. 셋째는 게이트만 읽고 없으면 견주지 않는다. 옛 코드는 새 키를 읽지 않아 먼저 설치해도 해가 없다.",
   "_locked_at": "2026-09-11",
   "_measured": [
     {
@@ -1348,6 +1348,39 @@
       "table": "adj_factor",
       "used_by": "sql/adj_factor.sql ⑧ shares_received_basis · ⑦ dps_share_factor(⑧ 단위) · EG3_adj_factor n_received_*",
       "value": 15
+    },
+    {
+      "growing": false,
+      "kind": "convention",
+      "metric": "rights_notice_window_days",
+      "seed": "baseline_seed_s06.json",
+      "seed_note": "2026-12-27 N-127 으로 신설. convention - 유상증자결정 · 유무상증자결정 공시(같은 회사, 종속 · 자회사 · 철회 제목 제외)를 찾는 기준일 전 달력 일수. ⑧ received_notice_window_days 와 같은 값이다. 12-24 사본에서 90 · 120 · 180 일 창의 판정이 같았다(근거 없는 행 1,034 가운데 결정 공시 근거 565). 바꾸면 adj_factor 재빌드.",
+      "sql": "-- sql/adj_factor.sql ⑨ rgb (rights_offering_basis, N-127)",
+      "table": "adj_factor",
+      "used_by": "sql/adj_factor.sql ⑨ rights_offering_basis · EG3_adj_factor n_rights_*",
+      "value": 120
+    },
+    {
+      "growing": false,
+      "kind": "convention",
+      "metric": "rights_exchange_notice_days",
+      "seed": "baseline_seed_s06.json",
+      "seed_note": "2026-12-27 N-127 으로 신설. convention - 거래소 「권리락(유상증자)」 · 「권리락(무상증자)」 · 「배당락(주식배당)」 안내를 찾는 기준일 전 달력 일수. 안내는 기준일 전 거래일에 나오고 연휴를 넘기는 6 일을 둔다(⑧ received_exchange_notice_days 와 같은 값). 12-24 사본 445 행. 바꾸면 adj_factor 재빌드.",
+      "sql": "-- sql/adj_factor.sql ⑨ rgb (rights_offering_basis, N-127)",
+      "table": "adj_factor",
+      "used_by": "sql/adj_factor.sql ⑨ rights_offering_basis · EG3_adj_factor n_rights_*",
+      "value": 6
+    },
+    {
+      "growing": false,
+      "kind": "convention",
+      "metric": "rights_count_change_rel_warn",
+      "seed": "baseline_seed_s06.json",
+      "seed_note": "2026-12-27 N-127 으로 신설. convention - 게이트 전용(SQL 은 읽지 않는다). EG3_adj_factor 가 유상 권리락 행 수(n_rights)를 직전 커밋 빌드와 견줘 이 비율보다 크게 바뀌면 metrics.warn 을 켠다(판정은 통과). 12-24 사본 1,010 행, 2020 이후 해마다 약 60 행이 늘어 하루 판에서 5% 는 공시 stage 결손 · 제목 형식 변화 같은 일이다. 바꿔도 재빌드는 필요 없다.",
+      "sql": "-- rules_s06._rights (EG3_adj_factor 경보, N-127)",
+      "table": "adj_factor",
+      "used_by": "rules_s06._rights · EG3_adj_factor warn",
+      "value": 0.05
     }
   ],
   "_pending": {
@@ -1374,7 +1407,10 @@
     "received_exchange_notice_days": 6,
     "received_notice_window_days": 120,
     "received_step_window_sessions": 120,
-    "received_tol_abs": 0.002
+    "received_tol_abs": 0.002,
+    "rights_count_change_rel_warn": 0.05,
+    "rights_exchange_notice_days": 6,
+    "rights_notice_window_days": 120
   },
   "audit_opinion": {
     "thresholds": {

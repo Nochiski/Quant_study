@@ -204,7 +204,7 @@ def test_max_판본을_고르면_EG6가_폐기한다(tmp_path: Path) -> None:
     """FX-N-005 — 선택을 max(fetched_date) 로 바꾸면 값이 덮어쓴 판본이 되고 EG6 가 FAIL 한다."""
     eq = tmp_path / "equity"
     assert _build_chain(eq).ok
-    sql = _body().replace("ORDER BY w.fetched_date = v.pick_fetch DESC, w.fetched_date, w.obs_date",
+    sql = _body().replace("ORDER BY w.fetched_date, w.obs_date",
                           "ORDER BY w.fetched_date DESC, w.obs_date")
     assert sql != _body()
     r = build.build_table(_variant(tmp_path, "consensus_daily_max", sql), STAGE_SLICE, eq, SEED,
@@ -459,15 +459,20 @@ def test_v_consensus_는_available_date_로만_자른다(
     assert pit is not None and int(str(pit[0])) < naive[0][0]
 
 
-def test_v_consensus_는_겹치는_키를_한_행으로_접는다(published: catalog.CatalogResult) -> None:
-    """소비자가 같은 관측점을 두 번 세지 않도록 먼저 알 수 있던 행(min(available_date))만 남긴다."""
+def test_v_consensus_는_겹치는_키를_원천_하나로_접는다(published: catalog.CatalogResult) -> None:
+    """소비자가 같은 관측점을 두 번 세지 않도록 먼저 알 수 있던 원천(그 원천의 min(available_date))만 남긴다.
+    한 행은 (키, available_date) 이고(같은 원천의 판본 행은 접지 않는다, N-125) 한 키에 두 원천이 섞이지 않는다."""
     con = duckdb.connect(str(published.path), read_only=True)
     try:
-        dup, srcs = con.execute("""
+        dup, srcs, mixed = con.execute("""
             SELECT (SELECT count(*) FROM (
-                        SELECT ticker, obs_month, target_period, metric, count(*) c
+                        SELECT ticker, obs_month, target_period, metric, available_date, count(*) c
                         FROM v_consensus(DATE '2026-08-20') GROUP BY ALL HAVING c > 1)),
-                   (SELECT count(DISTINCT src) FROM v_consensus(DATE '2026-08-20'))""").fetchone()
+                   (SELECT count(DISTINCT src) FROM v_consensus(DATE '2026-08-20')),
+                   (SELECT count(*) FROM (
+                        SELECT ticker, obs_month, target_period, metric
+                        FROM v_consensus(DATE '2026-09-02') GROUP BY ALL
+                        HAVING count(DISTINCT src) > 1))""").fetchone()
         one = con.execute("""
             SELECT src, available_date FROM v_consensus(DATE '2026-08-20')
             WHERE ticker = '005930' AND obs_month = DATE '2026-08-01'
@@ -475,6 +480,7 @@ def test_v_consensus_는_겹치는_키를_한_행으로_접는다(published: cat
     finally:
         con.close()
     assert int(str(dup)) == 0 and int(str(srcs)) == 1              # 절단본 캘린더는 08-20 까지
+    assert int(str(mixed)) == 0
     assert one == [("v3", date(2026, 8, 4))]        # wise(09-01)보다 먼저 알 수 있던 행
 
 
@@ -518,7 +524,7 @@ def test_컨센서스_규약이_미결_셋을_닫는다() -> None:
 
     막고 있던 것은 두 원천의 **값 불일치가 아니었다** — 겹친 구간의 wise·v3 값은 전부 일치했고
     (DESIGN §10 P37) EG8 이 매 빌드 그것을 다시 잰다. 남아 있던 미결은 셋뿐이라 셋을 규약으로
-    못박고 플래그를 껐다: ① 겹치는 달은 v3 우선(뷰가 이미 그렇게 접는다) · ② 단위는 행의
+    못박고 플래그를 껐다: ① 겹치는 달은 v3 우선(뷰가 키마다 원천 하나를 고른다) · ② 단위는 행의
     `unit` 컬럼이 정본(추정 손익은 억원) · ③ 대상기간은 관측월 이후로 끝나는 가장 가까운
     회계기간(FY1)이고 12개월 선행 합성은 팩터층 몫.
     """
@@ -538,7 +544,7 @@ def test_컨센서스_규약이_미결_셋을_닫는다() -> None:
 
 def test_규약의_원천_우선순위가_뷰_본문과_같다() -> None:
     """규약 ① 은 새 동작이 아니라 `v_consensus` 가 이미 하던 것을 사양으로 올린 것이다."""
-    assert "ORDER BY c.available_date, c.src" in views.TEMPLATES["v_consensus"]
+    assert "ORDER BY v.src_first, v.src" in views.TEMPLATES["v_consensus"]
     # 동률이면 사전순인데 'v3' < 'wise' 라 그때도 v3 가 이긴다 — 규약과 어긋나지 않는다
     assert min(rules_s17.SRC_VOCAB) == "v3"
 
@@ -561,7 +567,8 @@ def test_필드마다_쓸_수_있는_이력_길이를_적는다() -> None:
 
 def test_wise_관측일이_빈_행은_묶음_판본_고르기에서_빠지고_제_첫_판본으로_남는다() -> None:
     """stage 가 관측 라벨을 읽지 못해 관측일을 비운 wise 행은 관측월 묶음이 없다. N-125 전처럼 제 첫 판본으로
-    내고, 같은 종목의 다음 관측월 첫 수집일 계산에 끼지 않아 앞 달 묶음의 판본을 바꾸지 않는다(N-125 리뷰)."""
+    내고, 같은 종목의 다음 관측월 첫 수집일 계산에 끼지 않아 앞 달 묶음이 값이 온 판본 행(09-10)을 그대로 더한다
+    (N-125 리뷰)."""
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE stg_consensus_monthly AS SELECT * FROM (VALUES "
                 "('A00011', NULL::DATE, '202612', 'eps', DATE '2026-09-05', '원', 1::DECIMAL(20,4), "
@@ -576,14 +583,17 @@ def test_wise_관측일이_빈_행은_묶음_판본_고르기에서_빠지고_�
                 "revenue DECIMAL, op DECIMAL, ni DECIMAL, eps DECIMAL, bps DECIMAL, per DECIMAL, pbr DECIMAL, "
                 "roe_pct DECIMAL, coverage_degraded BOOLEAN, available_date DATE, available_basis VARCHAR)")
     got = con.execute(f"SELECT obs_month, est_mean, available_date FROM ({_body()}) "
-                      "WHERE src = 'wise' ORDER BY obs_month NULLS LAST").fetchall()
+                      "WHERE src = 'wise' ORDER BY obs_month NULLS LAST, available_date").fetchall()
     con.close()
-    assert got == [(date(2026, 8, 1), Decimal(5), date(2026, 9, 10)), (None, Decimal(1), date(2026, 9, 5))]
+    assert got == [(date(2026, 8, 1), None, date(2026, 9, 1)), (date(2026, 8, 1), Decimal(5), date(2026, 9, 10)),
+                   (None, Decimal(1), date(2026, 9, 5))]
 
 
-def test_wise_는_그_달_첫_판본이_비면_묶음마다_값이_처음_온_판본을_고르고_EG6_가_같게_고른다() -> None:
+def test_wise_는_그_달_첫_판본이_비면_묶음마다_값이_처음_온_판본_행을_더하고_EG6_가_같게_고른다() -> None:
     """그 달 첫 판본이 빈칸이면 한 달 내내 비던 것을, (종목, 관측월, 지표) 묶음마다 결산기 하나라도 값이 처음 온
-    판본으로 고른다(N-125). 가용일은 그 판본을 받은 날이다. 다음 관측월이 처음 온 날 뒤에 찬 옛 달 값과, 다른
+    판본의 행을 더해 그날부터 값이 보이게 한다(N-125). 첫 판본 행은 지우지 않는다 - 지우면 값이 오기 전 며칠 동안
+    소비자가 앞 관측월 값을 읽어 "뒤에 값이 온다"가 앞 날짜에 샌다(N-125 독립 검토). 더한 행의 가용일은 그 판본을
+    받은 날이다. 다음 관측월이 처음 온 날 뒤에 찬 옛 달 값과, 다른
     결산기는 첫 판본에 값이 있던 묶음에서 늦게 찬 먼 결산기 값은 받지 않는다 - 홀로 늦은 가용일을 가지면
     소비자가 그날 그 행을 가장 가까운 결산기의 최신 추정으로 읽는다. 같은 까닭으로 값이 처음 온 판본에 그때까지 나온
     가장 가까운 결산기 행이 없으면 옮기지 않고, 뒤 판본으로 넘어가지도 않는다(넘어가면 값이 빈칸이 될 수 있다).
@@ -629,16 +639,22 @@ def test_wise_는_그_달_첫_판본이_비면_묶음마다_값이_처음_온_�
                 "roe_pct DECIMAL, coverage_degraded BOOLEAN, available_date DATE, available_basis VARCHAR)")
     con.execute(f"CREATE TEMP TABLE cd AS {_body()}")
     got = con.execute("SELECT ticker, target_period, est_mean, available_date FROM cd "
-                      "WHERE obs_month = DATE '2026-08-01' ORDER BY ticker, target_period").fetchall()
+                      "WHERE obs_month = DATE '2026-08-01' ORDER BY ticker, target_period, available_date").fetchall()
     eg6 = rules_s17.eg6_consensus_daily(SimpleNamespace(con=con, out_view="cd"))  # type: ignore[arg-type]  # 게이트가 읽는 두 필드만 둔 가짜 문맥
+    # 첫 판본 행을 지우면(값이 오기 전 며칠이 앞 관측월로 내려가는 꼴) EG6 이 관측점의 행 수로 잡는다
+    con.execute("DELETE FROM cd WHERE ticker = 'A00001' AND available_date = DATE '2026-09-01'")
+    eg6_drop = rules_s17.eg6_consensus_daily(SimpleNamespace(con=con, out_view="cd"))  # type: ignore[arg-type]  # 위와 같은 가짜 문맥
     con.close()
-    assert got == [("A00001", "202612", Decimal(5), date(2026, 9, 10)),
+    assert got == [("A00001", "202612", None, date(2026, 9, 1)),
+                   ("A00001", "202612", Decimal(5), date(2026, 9, 10)),
                    ("A00002", "202612", None, date(2026, 9, 1)),
                    ("A00003", "202612", Decimal(3), date(2026, 9, 1)),
                    ("A00004", "202612", None, date(2026, 9, 1)),
                    ("A00005", "202612", Decimal(2), date(2026, 9, 1)),
                    ("A00005", "202712", None, date(2026, 9, 1)),
+                   ("A00006", "202612", None, date(2026, 9, 1)),
                    ("A00006", "202612", Decimal(1), date(2026, 9, 10)),
+                   ("A00006", "202712", None, date(2026, 9, 1)),
                    ("A00006", "202712", None, date(2026, 9, 10)),
                    ("A00007", "202612", None, date(2026, 9, 1)),
                    ("A00007", "202712", None, date(2026, 9, 1)),
@@ -650,3 +666,51 @@ def test_wise_는_그_달_첫_판본이_비면_묶음마다_값이_처음_온_�
                    ("A00010", "202612", None, date(2026, 9, 5)),
                    ("A00010", "202712", None, date(2026, 9, 1))]
     assert eg6.status is GateStatus.PASS, eg6.detail
+    assert eg6_drop.status is GateStatus.FAIL
+    assert eg6_drop.metrics["n_wise_row_count_mismatch"] == 1 and eg6_drop.metrics["n_wise_pick_mismatch"] == 0
+
+
+def test_v_consensus_는_값이_온_판본_전에는_빈칸_그날부터_값을_내고_끝내_안_온_묶음은_빈칸이다() -> None:
+    """N-125 독립 검토 심각 1 의 재현. 관측월 08 의 첫 판본(09-01)이 비고 값이 09-10 에 온 종목(A00001)은 09-01 ~
+    09-09 에 08 관측의 빈칸을, 09-10 부터 값을 낸다 - 앞 관측월(07) 값을 내면 "뒤에 값이 온다"가 앞 날짜에 샌다.
+    끝내 값이 안 온 종목(A00002)은 계속 빈칸이다. 원천은 그 원천이 처음 보인 날로 고른다 - v3 가 그 사이(09-05)에
+    보여도 먼저 보인 wise 를 그대로 고르고 v3 행은 내지 않는다(A00003). 뷰는 판본 행을 접지 않으므로(어댑터가 질의
+    창 끝 날짜로 한 번 부르고 가용일마다 고른다) 기준일 하나에서는 키마다 가용일이 가장 늦은 행이 그날 값이다."""
+    con = duckdb.connect()
+    rows = [  # (종목, 관측일, 수집일, 값)
+        ("A00001", "2026-07-31", "2026-08-03", "4"), ("A00001", "2026-08-31", "2026-09-01", "NULL"),
+        ("A00001", "2026-08-31", "2026-09-10", "5"),
+        ("A00002", "2026-07-31", "2026-08-03", "4"), ("A00002", "2026-08-31", "2026-09-01", "NULL"),
+        ("A00003", "2026-08-31", "2026-09-01", "NULL"), ("A00003", "2026-08-31", "2026-09-10", "6"),
+    ]
+    con.execute("CREATE TEMP TABLE stg_consensus_monthly AS SELECT * FROM (VALUES " + ", ".join(
+        f"('{t}', DATE '{od}', '202612', 'eps', DATE '{fd}', '원', {v}::DECIMAL(20,4), NULL::DECIMAL(20,4), "
+        f"NULL::DECIMAL(20,4), DATE '{fd}', 'measured')" for t, od, fd, v in rows)
+        + ") t(ticker, obs_date, target_period, metric, fetched_date, unit, consensus, consensus_min, consensus_max, "
+        "available_date, available_basis)")
+    con.execute("CREATE TEMP TABLE stg_v3_revision_daily AS SELECT * FROM (VALUES ('A00003', DATE '2026-08-03', "
+                "'2026/12', NULL::DECIMAL, NULL::DECIMAL, NULL::DECIMAL, 7::DECIMAL, NULL::DECIMAL, NULL::DECIMAL, "
+                "NULL::DECIMAL, NULL::DECIMAL, FALSE, DATE '2026-09-05', 'measured')) t(ticker, date, target_period, "
+                "revenue, op, ni, eps, bps, per, pbr, roe_pct, coverage_degraded, available_date, available_basis)")
+    con.execute(f"CREATE TEMP TABLE cd AS {_body()}")
+    con.execute("CREATE TEMP TABLE cal AS SELECT CAST(d AS DATE) AS date FROM range(DATE '2026-08-01', "
+                "DATE '2026-09-16', INTERVAL 1 DAY) r(d)")
+    views.install_temp_macros(con, {"consensus_daily": "cd", "trading_calendar": "cal"}, names=("v_consensus",))
+
+    def latest(as_of: str) -> dict[str, object]:
+        """종목마다 가장 최근 관측월 · 그 키의 가장 늦은 판본 행의 값 - 화면이 읽는 자리."""
+        return {str(r[0]): r[1] for r in con.execute(
+            f"SELECT ticker, est_mean FROM v_consensus(DATE '{as_of}') "
+            "QUALIFY obs_month = max(obs_month) OVER (PARTITION BY ticker) "
+            "AND available_date = max(available_date) OVER (PARTITION BY ticker, obs_month)").fetchall()}
+
+    got = {d: latest(d) for d in ("2026-08-31", "2026-09-01", "2026-09-09", "2026-09-10", "2026-09-15")}
+    a3 = con.execute("SELECT src, est_mean, available_date FROM v_consensus(DATE '2026-09-15') "
+                     "WHERE ticker = 'A00003' ORDER BY available_date").fetchall()
+    con.close()
+    assert a3 == [("wise", None, date(2026, 9, 1)), ("wise", Decimal(6), date(2026, 9, 10))]
+    assert got["2026-08-31"] == {"A00001": Decimal(4), "A00002": Decimal(4)}
+    for d in ("2026-09-01", "2026-09-09"):
+        assert got[d] == {"A00001": None, "A00002": None, "A00003": None}, d
+    for d in ("2026-09-10", "2026-09-15"):
+        assert got[d] == {"A00001": Decimal(5), "A00002": None, "A00003": Decimal(6)}, d

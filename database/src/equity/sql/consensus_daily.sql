@@ -1,20 +1,23 @@
 -- consensus_daily (S17) — 컨센서스 관측점별 최초 관측. DESIGN v1.2 §4-6 · GATES v1.0 §3 ⑲ ·
 -- EG6-P01/P02 · EG8-P07 · EG9-P05 · FX-5-001…006.
--- grain (ticker, obs_month, target_period, metric, src) · 파티션 year(obs_month)(PIT 축 아님).
+-- grain (ticker, obs_month, target_period, metric, src, available_date) · 파티션 year(obs_month)(PIT 축 아님).
+-- 관측점 하나에 행이 둘일 수 있는 것은 wise 의 첫 판본이 빈칸이고 값이 뒤 판본에 온 묶음뿐이다(N-125, 아래 PIT 절).
 --
 -- 두 원천을 접지 않고 나란히 싣는다(src 가 grain 에 있다, FX-5-004):
 --   wise = stg_consensus_monthly  — 월말 관측(obs_date) × 수집 판본(fetched_date). 같은 관측점을
 --          여러 fetched_date 가 덮어쓰므로 그 달 첫 판본이 PIT (HANDOFF §3 규약, EG6-P01 - 첫 판본이
---          빈칸일 때의 예외는 아래 PIT 절, N-125). 뒤 판본이 값을 바꿔도 최초 관측은 바뀌지 않는다 — 그것이 이 테이블의 존재
+--          빈칸일 때 더하는 행은 아래 PIT 절, N-125). 뒤 판본이 값을 바꿔도 최초 관측은 바뀌지 않는다 — 그것이 이 테이블의 존재
 --          이유다(메모리 "consensus-revision-db": v3 는 2027E·2028E 이력을 매일 덮어쓴다).
 --   v3   = stg_v3_revision_daily  — 일별 wide 스냅샷(동결 사본 2026-04-03~09-02). 8지표로 unpivot
 --          하고 그 달에 그 지표가 처음 관측된 날(min date)의 행을 고른다(EG6-P02).
 --
 -- PIT: 두 원천 모두 stage 가 이미 낸 available_date/available_basis 를 그대로 나른다.
---   wise: available_date = fetched_date(measured). 그 달 첫 판본이 빈칸이면 값이 처음 온 판본을 고른다(N-125,
---         v3 의 "그 지표가 처음 관측된 날"과 같은 뜻) - 판본은 결산기마다가 아니라 (ticker, obs_month, metric)
---         묶음에 하나이고 다음 관측월이 처음 온 날 앞까지만 본다(wise_ver). 가용일은 그 판본을 받은 날이다.
---         EG6-P01 이 stage 에서 같은 규칙으로 다시 고른다.
+--   wise: available_date = fetched_date(measured). 그 달 첫 판본이 빈칸이면 값이 처음 온 판본의 행을 **더한다**
+--         (N-125, v3 의 "그 지표가 처음 관측된 날"과 같은 뜻) - 판본은 결산기마다가 아니라 (ticker, obs_month,
+--         metric) 묶음에 하나이고 다음 관측월이 처음 온 날 앞까지만 본다(wise_ver). 더한 행의 가용일은 그 판본을
+--         받은 날이고, 첫 판본 행(빈칸)은 그대로 둔다 - 지우면 값이 오기 전 며칠 동안 소비자가 앞 관측월 값을 읽어
+--         "뒤에 값이 온다"가 앞 날짜에 샌다(N-125 독립 검토). 소비자 `v_consensus` 는 기준일까지 보인 판본 가운데
+--         늦은 것을 고른다. EG6-P01 이 stage 에서 같은 규칙으로 다시 고른다.
 --   v3  : available_date = collected_date(measured), NULL 이면 date(default) + coverage_degraded
 --         (stage AvailableRule.fallback_column, FX-5-005). equity 는 재계산하지 않는다.
 --
@@ -97,15 +100,13 @@ v3_obs AS (
 ),
 -- ==== eg1: 여기까지가 모집단 정의다. rules_s17.population_sql() 이 이 앞부분을 그대로 재사용해
 --           EG1 우변(원천별 distinct 키 수)을 센다 — 모집단 정의를 두 곳에 두지 않는다.
--- 그 달 판본 하나(N-125): (ticker, obs_month, metric) 묶음마다 결산기 가운데 하나라도 값이 처음 온 판본(vstar)을 고른다.
+-- 값이 온 판본(N-125): (ticker, obs_month, metric) 묶음마다 결산기 가운데 하나라도 값이 처음 온 판본(vstar)을 고른다.
 -- 다음 관측월 행이 처음 온 날 이후의 판본은 보지 않는다 - 그 뒤에 찬 옛 달 값은 새 달 값보다 늦은 가용일을 얻어
 -- 소비자(가용일마다 가장 가까운 결산기 한 행)가 지난 달 추정을 최신으로 읽는다. 결산기마다 따로 고르지 않는 것도
 -- 같은 이유다 - 늦게 찬 먼 결산기 행만 홀로 늦은 가용일을 가지면 그날은 그 행이 가장 가까운 결산기로 읽힌다.
 -- 같은 까닭으로 vstar 에는 vstar 까지 나온 관측월 이후 결산기 가운데 가장 가까운 것(near)의 행이 있어야 한다 - 없으면
--- 그 달 첫 판본이다(N-125 전과 같다). vstar 뒤 판본으로 넘어가지 않는다 - 넘어가면 vstar 에 값이 있던 결산기가
--- 뒤 판본의 빈칸을 받을 수 있다. vstar 앞 판본은 모두 빈칸이라 이 규칙은 값을 빈칸으로 바꾸지 않는다.
--- vstar 앞 판본에만 있던 먼 결산기 행은 제 첫 판본(앞 가용일)에 남을 수 있다 - 늘 빈칸이라 값은 잘못 읽히지
--- 않지만 그 며칠 소비자가 고르는 결산기가 달라진다(이 규칙이 막지 않는다).
+-- 그 달 첫 판본이다(행을 더하지 않는다). vstar 뒤 판본으로 넘어가지 않는다 - 넘어가면 vstar 에 값이 있던 결산기가
+-- 뒤 판본의 빈칸을 받을 수 있다. vstar 앞 판본은 모두 빈칸이라 더한 행이 보인 뒤에도 값이 빈칸으로 바뀌지 않는다.
 wise_ver AS (
     SELECT n.ticker, n.obs_month, n.metric,
            CASE WHEN n.vstar IS NULL THEN n.first_fetch
@@ -134,15 +135,33 @@ wise_ver AS (
           JOIN wise_obs w USING (ticker, obs_month, metric)
           GROUP BY v.ticker, v.obs_month, v.metric, v.first_fetch, v.vstar) n
 ),
--- 결산기 행은 고른 판본의 행이다. 그 판본에 없는 결산기와 관측일이 빈 행(묶음이 없다)은 제 첫 판본(N-125 전과 같다).
-wise_pick AS (
+-- 첫 판본 행: 결산기마다 처음 온 행(N-125 전과 같다). 관측일이 빈 행(묶음이 없다)도 여기서 나간다.
+wise_first AS (
+    SELECT * EXCLUDE (rn) FROM (
+        SELECT w.*, row_number() OVER (
+                   PARTITION BY w.ticker, w.obs_month, w.target_period, w.metric
+                   ORDER BY w.fetched_date, w.obs_date) AS rn
+        FROM wise_obs w)
+    WHERE rn = 1
+),
+-- 값이 온 판본 행: 그 판본에 있는 결산기마다 한 행을 더한다. 첫 판본 행과 같은 판본이면(고른 판본이 첫 판본이거나
+-- 그 결산기가 그 판본에 처음 왔으면) 더하지 않는다. 그 판본에 없는 결산기는 첫 판본 행 하나뿐이다.
+-- 그 판본에서 빈칸인 결산기 행도 더한다 - 빼면 그날 묶음에서 가장 가까운 결산기가 빠져 먼 결산기 값이 FY1 로 읽힌다.
+wise_val AS (
     SELECT * EXCLUDE (rn, pick_fetch) FROM (
         SELECT w.*, v.pick_fetch, row_number() OVER (
                    PARTITION BY w.ticker, w.obs_month, w.target_period, w.metric
-                   ORDER BY w.fetched_date = v.pick_fetch DESC, w.fetched_date, w.obs_date) AS rn
+                   ORDER BY w.obs_date) AS rn
         FROM wise_obs w
-        LEFT JOIN wise_ver v USING (ticker, obs_month, metric))
+        JOIN wise_ver v USING (ticker, obs_month, metric)
+        WHERE w.fetched_date = v.pick_fetch)
     WHERE rn = 1
+),
+wise_pick AS (
+    SELECT * FROM wise_first
+  UNION ALL
+    SELECT l.* FROM wise_val l
+    ANTI JOIN wise_first f USING (ticker, obs_month, target_period, metric, fetched_date)
 ),
 v3_pick AS (
     SELECT * EXCLUDE (rn) FROM (

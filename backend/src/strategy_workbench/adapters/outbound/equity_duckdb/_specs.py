@@ -1069,7 +1069,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
         evidence=(
             "equity.duckdb v_consensus(as_of) ← consensus_daily(metric='eps'), 겹치는 달은 먼저 "
-            "알 수 있던 한 행으로 접힌다"
+            "알 수 있던 원천 하나의 행만 남는다"
         ),
     ),
     # 스케일 변환은 소비자 몫이다(FIELD_MAP §2 S17 표). FY1 선택은 forward_eps 와 같다.

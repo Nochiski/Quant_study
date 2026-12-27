@@ -50,7 +50,9 @@ as-of 규칙 (DESIGN §5): `v_cum_adj(as_of, lag_override := NULL)` —
 
 컨센서스 (S17, DESIGN §5 "관측점별 최초 관측, target_period 노출"):
   `v_consensus(as_of, lag_override := NULL)` — `consensus_daily` 를 `available_date <= cutoff` 로
-  자르고 겹치는 달의 wise·v3 2행을 먼저 알 수 있었던 한 행으로 접는다. `obs_month` 로는 자르지
+  자르고 겹치는 달의 wise·v3 는 먼저 알 수 있었던 원천의 행만 남긴다. 같은 원천의 두 판본(N-125)은 접지 않아
+  한 행은 (ticker, obs_month, target_period, metric, available_date) 이고, 기준일 하나만 보는 소비자는 키마다
+  가용일이 가장 늦은 행을 고른다. `obs_month` 로는 자르지
   않는다(DESIGN §4-6 "obs_month 날짜 축 금지"). `_asof/`·EG11·EG5c 대상이 아니다 — 그 표본 규약은
   키가 (as_of, ticker, **date**)인데(`catalog.sample_sql`·`eg5c_asof_invariance`) 이 뷰에는 일별
   date 축이 없고, `obs_month` 를 `date` 로 이름만 바꿔 실으면 금지한 날짜 축을 카탈로그 산출물에
@@ -832,14 +834,19 @@ WHERE p.date = d AND p.mktcap_krw IS NOT NULL
 GROUP BY coalesce(ct.common_ticker, ct.ticker), p.date
 """,
     # 관측점별 최초 관측 (DESIGN §5, S17). `consensus_daily` 는 이미 관측점(월)마다 최초 관측
-    # 한 행이므로 뷰가 하는 일은 둘뿐이다:
+    # 한 행이다 - 다만 wise 의 첫 판본이 빈칸이고 값이 뒤 판본에 온 관측점은 두 판본 행이 함께 있다(N-125).
+    # 그래서 이 뷰의 한 행은 (ticker, obs_month, target_period, metric, available_date) 이다. 기준일 하나만 보는
+    # 소비자는 키마다 가용일이 가장 늦은 행을 고른다. 어댑터는 이 뷰를 질의 창 끝 날짜로 한 번 부르고
+    # (종목, 가용일) 묶음마다 고르므로(`_latest_sql`), 여기서 첫 판본 행을 접으면 값이 오기 전 며칠이 앞
+    # 관측월로 내려간다 - 판본 행은 접지 않는다. 뷰가 하는 일은 둘이다:
     #   ① PIT 절단 — `available_date <= cutoff`. **`obs_month` 로 자르지 않는다**(DESIGN §4-6
     #      "obs_month 날짜 축 금지"): wise 판본은 2026-09-01 에야 알 수 있는데 obs_month 는
     #      2025-08 이라 obs_month 로 자르면 1년치 look-ahead 가 열린다(EG-C ⑨).
     #   ② 원천 해소 — 겹치는 달의 같은 키(ticker, obs_month, target_period, metric)는 테이블에
-    #      wise·v3 2행이다(FX-5-004). 소비자가 두 번 세지 않도록 **먼저 알 수 있었던 행**
-    #      (min(available_date), 동률이면 src 사전순)만 남긴다. available_date 는 행마다 고정이라
-    #      as_of 가 커져도 한 번 고른 행이 바뀌지 않는다(단조).
+    #      wise·v3 2행이다(FX-5-004). 소비자가 두 번 세지 않도록 **먼저 알 수 있었던 원천**
+    #      (그 원천의 첫 available_date, 동률이면 src 사전순)만 남긴다. 원천의 첫 available_date 는
+    #      as_of 가 커져도 바뀌지 않아 한 번 고른 원천이 바뀌지 않는다(단조). 고른 원천의 행만 내고 두 원천의
+    #      행을 섞지 않는다.
     # obs_month 는 자르지 않고 **그대로 노출**한다 — 여러 관측점이 보여야 리비전 팩터(G05)를
     # 팩터층이 계산할 수 있다. 12M forward 합성도 팩터층 몫이다(FIELD_MAP §2 consensus.*).
     # 랙 기본값 0 세션(CONSENSUS_LAG_SESSIONS): available_date 가 이미 '그날 알 수 있었던 날'
@@ -853,17 +860,22 @@ WITH cut AS (
     WHERE k.n = coalesce(lag_override, {lag_consensus})
 ),
 vis AS (
-    SELECT c.*, row_number() OVER (
-               PARTITION BY c.ticker, c.obs_month, c.target_period, c.metric
-               ORDER BY c.available_date, c.src) AS rn
+    SELECT c.*, min(c.available_date) OVER (
+               PARTITION BY c.ticker, c.obs_month, c.target_period, c.metric, c.src) AS src_first
     FROM {consensus_daily} c
     WHERE c.available_date <= (SELECT cutoff FROM cut)
+),
+one AS (
+    SELECT v.*, dense_rank() OVER (
+               PARTITION BY v.ticker, v.obs_month, v.target_period, v.metric
+               ORDER BY v.src_first, v.src) AS rk
+    FROM vis v
 )
 SELECT ticker, obs_month, target_period, metric, src, obs_date,
        est_mean, est_min, est_max, unit, coverage_degraded,
        available_date, available_basis
-FROM vis
-WHERE rn = 1
+FROM one
+WHERE rk = 1
 """,
     # 재무 판본 뷰 (DESIGN §5, S21 본판). 접는 축은 **판본과 재무제표 구분 둘뿐**이고 기간 축
     # (`period_end`)은 남긴다 — "latest" 는 vintage·fs_div 의 latest 다. as_of 로 기간을 하나로

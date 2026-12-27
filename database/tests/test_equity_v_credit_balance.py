@@ -138,6 +138,15 @@ def test_분할_병합_감자는_기준가로_정한_적용일_앞_창만_가린
     assert bonus == (0,)
 
 
+def test_계수가_격리된_분할도_적용일_앞_창을_가린다() -> None:
+    """KRX 기준가는 바뀌었는데 주식수 비와 맞지 않아 계수가 격리된 사건(`factor_ok` 거짓 ·
+    krx_base_inconsistent)도 적용일에 단위가 바뀌므로 가린다(N-126 리뷰)."""
+    apply = _EX + 20
+    con = _connect([], {}, [("S", "split", _SESSIONS[apply], "krx_base_price")])
+    con.execute("UPDATE adj_factor SET factor_ok = FALSE, factor_source = 'krx_base_inconsistent'")
+    assert _masked(_rows(con, "S")) == list(_SESSIONS[apply - _S:apply])
+
+
 def test_명목일로_정한_적용일과_다른_유형의_계수는_가리지_않는다() -> None:
     apply = _SESSIONS[_EX + 20]
     con = _connect([], {}, [("N", "split", apply, "nominal"), ("U", "unknown_krx", apply, "krx_base_price"),

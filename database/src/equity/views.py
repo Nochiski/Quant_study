@@ -1094,8 +1094,8 @@ LEFT JOIN (SELECT rcept_no, first_correction_dt FROM {disclosure_version}) d
     #      보므로 as_of 에 무관하고, as_of 는 행 절단으로만 작용한다(`v_adj_price_fwd` 와 같은 규약).
     #      분할 · 병합 · 감자 창은 공시를 보지 않고 뒤에 서는 적용일로 정한다 - 다시 지은 원장에서만
     #      가려지고, 앞날 정보가 새지 않는다는 근거는 코드가 아니라 위 사본 측정(거래정지 날이거나
-    #      결정 공시가 먼저 있음)이다. 계수가 격리된 사건(`factor_ok` 거짓, krx_base_inconsistent
-    #      145건)도 적용일에 단위가 바뀌므로 함께 가린다.
+    #      결정 공시가 먼저 있음)이다. 계수가 격리된 사건(`factor_ok` 거짓, 12-24 사본 분할 · 병합 · 감자
+    #      krx_base_inconsistent adj_factor 145행)도 적용일에 단위가 바뀌므로 함께 가린다.
     #   ② 가린 행은 값 NULL · `fill_kind.kind` 'empty_response'(워크벤치 어댑터는 `scale_window`
     #      로 MASKED, #298)이고 evidence 는 둔다 — 잔고 이상 격리 셀(`sql/credit_daily.sql`
     #      balance_over_shares)과 같은 어휘다(`FILL_KINDS` 를 늘리지 않는다). 값이 원래 없던 셀은

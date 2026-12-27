@@ -1200,7 +1200,8 @@ WITH wise AS (
     CASE m.metric WHEN 'revenue' THEN r.revenue WHEN 'op' THEN r.op WHEN 'ni' THEN r.ni
                   WHEN 'eps' THEN r.eps WHEN 'per' THEN r.per WHEN 'bps' THEN r.bps
                   WHEN 'pbr' THEN r.pbr WHEN 'roe_pct' THEN r.roe_pct END IS NOT NULL)
-SELECT (SELECT count(*) FROM consensus_daily)
+-- e1.51.0(N-125): wise 관측점 하나에 행이 둘일 수 있어 좌변은 가용일을 뺀 관측점 수다
+SELECT (SELECT count(*) FROM (SELECT DISTINCT ticker, obs_month, target_period, metric, src FROM consensus_daily))
      - (((SELECT count(*) FROM wise) + (SELECT count(*) FROM v3)) - eg1_tail('consensus_daily'))
        AS delta;
 ```

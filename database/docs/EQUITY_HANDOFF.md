@@ -93,7 +93,7 @@
 | 20 | `shares_outstanding` | corp_code, bsns_year, reprt_code, se | receipt_axis | 5·7 | 1 | 71,044 |
 | 21 | `treasury_stock` | corp_code, bsns_year, reprt_code, acqs_mth1~3, stock_knd | receipt_axis | — | 1 | 260,980 |
 | 22 | `dividend_event` | corp_code, bsns_year, reprt_code, stock_knd | receipt_axis | — | 1 | 54,939 |
-| 23 | `consensus_daily` | ticker, obs_month, target_period, metric, src | date_axis | 4 | 2 | 145,316 |
+| 23 | `consensus_daily` | ticker, obs_month, target_period, metric, src, available_date | date_axis | 4 | 2 | 145,316 |
 | 24 | `opinion_daily` | ticker, obs_date, src | date_axis | 3·4 | 3 | 256,537 |
 | 25 | `opinion_broker_daily` | ticker, fetched_date, broker, opinion_date | date_axis | 3·4 | 1 | 9,717 |
 | 26 | `dataset_profile` | field_id | whole | **1~25 + 9b 전부(26표)** | 0 | 72 |

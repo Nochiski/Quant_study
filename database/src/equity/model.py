@@ -388,8 +388,8 @@ RULES_VERSION = "e1.51.0"                # BuildRecord.rules_version 에 실린�
 # e1.51.0: 값이 없다는 뜻의 0 과 묵은 빈칸(N-125). `consensus_matrix` 는 비교 시점 0 규칙을 1년 전까지 넓히고, 현재값
 #          매출 · 영업이익 · 순이익 · EPS 0 은 같은 날 연간 표(stg_consensus_annual 추정 열)의 그 칸이 비었으면 빈 값으로
 #          낸다(입력에 stg_consensus_annual 이 는다). `fin_ratio_wise` 는 PBR 0 인데 같은 열 PER 이 빈 칸을 빈 값으로.
-#          `consensus_daily` wise 는 묶음(ticker · 관측월 · 지표)마다 다음 관측월 전에 값이 처음 온 판본(가장
-#          가까운 결산기 행이 있을 때만)을 고른다(가용일 = 그 판본 수집일). 행 수는 그대로다.
+#          `consensus_daily` wise 는 묶음(ticker · 관측월 · 지표)마다 다음 관측월 전에 값이 처음 온 판본(그 판본까지
+#          나온 가장 가까운 결산기 행이 있을 때만, 없으면 첫 판본)을 고른다(가용일 = 그 판본 수집일). 행 수는 그대로다.
 #          `dataset_profile` 은 근거 문구가 바뀐다. (e1.45 ~ e1.50 은 열린 다른 PR 몫)
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.

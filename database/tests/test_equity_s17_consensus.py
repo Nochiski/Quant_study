@@ -559,6 +559,28 @@ def test_필드마다_쓸_수_있는_이력_길이를_적는다() -> None:
         "consensus.forward_eps"]
 
 
+def test_wise_관측일이_빈_행은_묶음_판본_고르기에서_빠지고_제_첫_판본으로_남는다() -> None:
+    """stage 가 관측 라벨을 읽지 못해 관측일을 비운 wise 행은 관측월 묶음이 없다. N-125 전처럼 제 첫 판본으로
+    내고, 같은 종목의 다음 관측월 첫 수집일 계산에 끼지 않아 앞 달 묶음의 판본을 바꾸지 않는다(N-125 리뷰)."""
+    con = duckdb.connect()
+    con.execute("CREATE TEMP TABLE stg_consensus_monthly AS SELECT * FROM (VALUES "
+                "('A00011', NULL::DATE, '202612', 'eps', DATE '2026-09-05', '원', 1::DECIMAL(20,4), "
+                "NULL::DECIMAL(20,4), NULL::DECIMAL(20,4), DATE '2026-09-05', 'measured'), "
+                "('A00011', DATE '2026-08-31', '202612', 'eps', DATE '2026-09-01', '원', NULL, NULL, NULL, "
+                "DATE '2026-09-01', 'measured'), "
+                "('A00011', DATE '2026-08-31', '202612', 'eps', DATE '2026-09-10', '원', 5, NULL, NULL, "
+                "DATE '2026-09-10', 'measured')"
+                ") t(ticker, obs_date, target_period, metric, fetched_date, unit, consensus, consensus_min, "
+                "consensus_max, available_date, available_basis)")
+    con.execute("CREATE TEMP TABLE stg_v3_revision_daily (ticker VARCHAR, date DATE, target_period VARCHAR, "
+                "revenue DECIMAL, op DECIMAL, ni DECIMAL, eps DECIMAL, bps DECIMAL, per DECIMAL, pbr DECIMAL, "
+                "roe_pct DECIMAL, coverage_degraded BOOLEAN, available_date DATE, available_basis VARCHAR)")
+    got = con.execute(f"SELECT obs_month, est_mean, available_date FROM ({_body()}) "
+                      "WHERE src = 'wise' ORDER BY obs_month NULLS LAST").fetchall()
+    con.close()
+    assert got == [(date(2026, 8, 1), Decimal(5), date(2026, 9, 10)), (None, Decimal(1), date(2026, 9, 5))]
+
+
 def test_wise_는_그_달_첫_판본이_비면_묶음마다_값이_처음_온_판본을_고르고_EG6_가_같게_고른다() -> None:
     """그 달 첫 판본이 빈칸이면 한 달 내내 비던 것을, (종목, 관측월, 지표) 묶음마다 결산기 하나라도 값이 처음 온
     판본으로 고른다(N-125). 가용일은 그 판본을 받은 날이다. 다음 관측월이 처음 온 날 뒤에 찬 옛 달 값과, 다른

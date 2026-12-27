@@ -104,6 +104,8 @@ v3_obs AS (
 -- 같은 까닭으로 vstar 에는 vstar 까지 나온 관측월 이후 결산기 가운데 가장 가까운 것(near)의 행이 있어야 한다 - 없으면
 -- 그 달 첫 판본이다(N-125 전과 같다). vstar 뒤 판본으로 넘어가지 않는다 - 넘어가면 vstar 에 값이 있던 결산기가
 -- 뒤 판본의 빈칸을 받을 수 있다. vstar 앞 판본은 모두 빈칸이라 이 규칙은 값을 빈칸으로 바꾸지 않는다.
+-- vstar 앞 판본에만 있던 먼 결산기 행은 제 첫 판본(앞 가용일)에 남을 수 있다 - 늘 빈칸이라 값은 잘못 읽히지
+-- 않지만 그 며칠 소비자가 고르는 결산기가 달라진다(이 규칙이 막지 않는다).
 wise_ver AS (
     SELECT n.ticker, n.obs_month, n.metric,
            CASE WHEN n.vstar IS NULL THEN n.first_fetch
@@ -126,20 +128,20 @@ wise_ver AS (
                                  PARTITION BY ticker, metric ORDER BY obs_month
                                  ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS next_first
                       FROM (SELECT ticker, obs_month, metric, min(fetched_date) AS first_fetch
-                            FROM wise_obs GROUP BY ALL)) g
+                            FROM wise_obs WHERE obs_month IS NOT NULL GROUP BY ALL)) g
                 JOIN wise_obs w USING (ticker, obs_month, metric)
                 GROUP BY g.ticker, g.obs_month, g.metric, g.first_fetch) v
           JOIN wise_obs w USING (ticker, obs_month, metric)
           GROUP BY v.ticker, v.obs_month, v.metric, v.first_fetch, v.vstar) n
 ),
--- 결산기 행은 고른 판본의 행이다. 그 판본에 없는 결산기는 제 첫 판본(N-125 전과 같다).
+-- 결산기 행은 고른 판본의 행이다. 그 판본에 없는 결산기와 관측일이 빈 행(묶음이 없다)은 제 첫 판본(N-125 전과 같다).
 wise_pick AS (
     SELECT * EXCLUDE (rn, pick_fetch) FROM (
         SELECT w.*, v.pick_fetch, row_number() OVER (
                    PARTITION BY w.ticker, w.obs_month, w.target_period, w.metric
                    ORDER BY w.fetched_date = v.pick_fetch DESC, w.fetched_date, w.obs_date) AS rn
         FROM wise_obs w
-        JOIN wise_ver v USING (ticker, obs_month, metric))
+        LEFT JOIN wise_ver v USING (ticker, obs_month, metric))
     WHERE rn = 1
 ),
 v3_pick AS (

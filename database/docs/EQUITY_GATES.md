@@ -511,7 +511,7 @@ WHERE p.corp_code IS NOT NULL          -- 새로 나타난 행이 아니라 값�
 
 | ID | 대상 | 술어 | 상수 |
 |---|---|---|---|
-| EG6-P01 | `consensus_daily`(wise) | 선택 행의 `fetched_date` = 그 달 첫 판본, 첫 판본이 빈칸이면 (ticker, obs_month, metric) 묶음마다 다음 관측월이 처음 온 날 앞에서 결산기 하나라도 값이 처음 온 판본(e1.51.0 · N-125) | — |
+| EG6-P01 | `consensus_daily`(wise) | 선택 행의 `fetched_date` = 그 달 첫 판본, 첫 판본이 빈칸이면 (ticker, obs_month, metric) 묶음마다 다음 관측월이 처음 온 날 앞에서 결산기 하나라도 값이 처음 온 판본(첫 판본의 가장 가까운 결산기 행이 있는 판본만, e1.51.0 · N-125) | — |
 | EG6-P02 | `consensus_daily`(v3) | 선택 행의 관측일 = 월 내 min(`date`) | — |
 | EG6-P03 | 전 대상 | `is_latest`·`is_current` 류 컬럼 부재 | — |
 | EG6-P04 | `corp`·`security` | first_write_wins: `observed_date` 최소 판본 채택 | — |
@@ -2937,7 +2937,8 @@ metrics 는 그대로 실린다(묶음 지표는 판정 밖).
   `stg_consensus_annual` 추정 열의 같은 결산기 칸이 비었으면 빈다(입력에 그 표가 는다). 새 게이트 축은 없다 - 행 수(EG1)와
   가용일 재계산(EG3)은 그대로다.
 - `fin_ratio_wise`: PBR 0 인데 같은 수집분 · 같은 열 PER 이 빈 칸은 빈다. 새 게이트 축은 없다.
-- `consensus_daily`(wise): 그 달 첫 판본이 빈칸이면 값이 처음 온 판본을 고른다. EG6-P01 의 독립 재선택도 같은 순서
-  (`consensus IS NULL`, `fetched_date`, `obs_date`)로 고른다. 가용일은 고른 판본의 수집일이라 앞당겨지는 행은 없다.
+- `consensus_daily`(wise): 그 달 첫 판본이 빈칸이면 값이 처음 온 판본을 고른다. 판본은 (ticker, obs_month, metric) 묶음에
+  하나이고 다음 관측월 행이 처음 온 날 앞의 판본, 그 가운데 첫 판본의 가장 가까운 결산기 행이 있는 판본만 본다. EG6-P01 의 독립 재선택도 같은 규칙(묶음 판본 먼저, `fetched_date`,
+  `obs_date`)으로 고른다. 가용일은 고른 판본의 수집일이라 앞당겨지는 행은 없다.
 - **판 대 판 diff**: `docs/equity_diff/expect_e1_51_consensus_matrix.json` · `expect_e1_51_fin_ratio_wise.json` ·
   `expect_e1_51_consensus_daily.json`.

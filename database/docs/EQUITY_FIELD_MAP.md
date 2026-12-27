@@ -122,7 +122,7 @@
 
 ### `consensus.*` — S17 판정 (2026-09-06, `consensus_daily`·`v_consensus`)
 
-`consensus_daily` 는 (`ticker`, `obs_month`, `target_period`, `metric`, `src`) 격자에 **관측점별 최초 관측**을 싣는다(wise 는 그 달 첫 판본 - 첫 판본이 빈칸이면 (ticker, obs_month, metric) 묶음마다 다음 관측월이 처음 온 날 앞에서 값이 처음 온 판본이고 가용일은 그 판본을 받은 날이다, N-125). 어댑터는 `v_consensus(as_of)` 를 부르고, 그 뷰는 `available_date ≤ cutoff` 로만 자른 뒤 겹치는 달의 wise·v3 2행을 먼저 알 수 있던 한 행으로 접는다(DESIGN §5).
+`consensus_daily` 는 (`ticker`, `obs_month`, `target_period`, `metric`, `src`) 격자에 **관측점별 최초 관측**을 싣는다(wise 는 그 달 첫 판본 - 첫 판본이 빈칸이면 (ticker, obs_month, metric) 묶음마다 다음 관측월이 처음 온 날 앞에서 값이 처음 온 판본(첫 판본의 가장 가까운 결산기 행이 있는 판본만)이고 가용일은 그 판본을 받은 날이다, N-125). 어댑터는 `v_consensus(as_of)` 를 부르고, 그 뷰는 `available_date ≤ cutoff` 로만 자른 뒤 겹치는 달의 wise·v3 2행을 먼저 알 수 있던 한 행으로 접는다(DESIGN §5).
 
 | field_id | `metric` | 단위 | 판정(S17 뒤) |
 |---|---|---|---|

@@ -101,21 +101,33 @@ v3_obs AS (
 -- 다음 관측월 행이 처음 온 날 이후의 판본은 보지 않는다 - 그 뒤에 찬 옛 달 값은 새 달 값보다 늦은 가용일을 얻어
 -- 소비자(가용일마다 가장 가까운 결산기 한 행)가 지난 달 추정을 최신으로 읽는다. 결산기마다 따로 고르지 않는 것도
 -- 같은 이유다 - 늦게 찬 먼 결산기 행만 홀로 늦은 가용일을 가지면 그날은 그 행이 가장 가까운 결산기로 읽힌다.
--- 그런 판본이 없으면 그 달 첫 판본이다(N-125 전과 같다).
+-- 같은 까닭으로 고른 판본에는 첫 판본의 가장 가까운 결산기(관측월 이후, near_first) 행이 있어야 한다 - 없으면 그
+-- 결산기는 제 첫 판본에 남고 먼 결산기만 옮겨 간다. 그런 판본이 없으면 그 달 첫 판본이다(N-125 전과 같다).
 wise_ver AS (
     SELECT g.ticker, g.obs_month, g.metric,
            coalesce(min(w.fetched_date) FILTER (
                         WHERE w.est_mean IS NOT NULL
-                          AND (g.next_first IS NULL OR w.fetched_date < g.next_first)),
+                          AND (g.next_first IS NULL OR w.fetched_date < g.next_first)
+                          AND (g.near_first IS NULL OR EXISTS (
+                                SELECT 1 FROM wise_obs h
+                                WHERE h.ticker = w.ticker AND h.obs_month = w.obs_month
+                                  AND h.metric = w.metric AND h.fetched_date = w.fetched_date
+                                  AND h.target_period = g.near_first))),
                     g.first_fetch) AS pick_fetch
-    FROM (SELECT ticker, obs_month, metric, first_fetch,
+    FROM (SELECT ticker, obs_month, metric, first_fetch, near_first,
                  min(first_fetch) OVER (
                      PARTITION BY ticker, metric ORDER BY obs_month
                      ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS next_first
-          FROM (SELECT ticker, obs_month, metric, min(fetched_date) AS first_fetch
-                FROM wise_obs GROUP BY ALL)) g
+          FROM (SELECT ticker, obs_month, metric, min(fetched_date) AS first_fetch,
+                       min(target_period) FILTER (
+                           WHERE fetched_date = ff
+                             AND target_period >= strftime(obs_month, '%Y%m')) AS near_first
+                FROM (SELECT *, min(fetched_date) OVER (
+                                    PARTITION BY ticker, obs_month, metric) AS ff
+                      FROM wise_obs)
+                GROUP BY ticker, obs_month, metric)) g
     JOIN wise_obs w USING (ticker, obs_month, metric)
-    GROUP BY g.ticker, g.obs_month, g.metric, g.first_fetch, g.next_first
+    GROUP BY g.ticker, g.obs_month, g.metric, g.first_fetch, g.near_first, g.next_first
 ),
 -- 결산기 행은 고른 판본의 행이다. 그 판본에 없는 결산기는 제 첫 판본(N-125 전과 같다).
 wise_pick AS (

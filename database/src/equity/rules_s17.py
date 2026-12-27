@@ -258,8 +258,8 @@ def eg6_consensus_daily(ctx: EquityGateContext) -> GateResult:
     """EG6-P01(wise 그 달 판본, N-125) · EG6-P02(v3 월 내 최초 관측) — stage 에서 독립 재선택.
 
     EG6-P01 의 판본은 (ticker, 관측월, 지표) 묶음에 하나다: 다음 관측월 행이 처음 온 날 앞의 판본 가운데
-    결산기 하나라도 값이 처음 온 판본, 없으면 그 달 첫 판본. 결산기 행은 그 판본의 행이고 그 판본에
-    없는 결산기는 제 첫 판본이다.
+    결산기 하나라도 값이 처음 온 판본(첫 판본의 가장 가까운 결산기 행이 있는 판본만), 없으면 그 달 첫 판본.
+    결산기 행은 그 판본의 행이고 그 판본에 없는 결산기는 제 첫 판본이다.
 
     산출 CTE 를 재호출하지 않는다(§5-C 항진명제 금지): 같은 규칙을 stage 뷰 위에서 다시 실행해
     (`ORDER BY … LIMIT 1`) 고른 행이 산출 행과 같은지 본다. `arg_min`/`min_by` 를 쓰지 않는 이유는
@@ -288,7 +288,28 @@ def eg6_consensus_daily(ctx: EquityGateContext) -> GateResult:
                                                 WHERE n.ticker = c.ticker AND n.metric = c.metric
                                                   AND strftime(n.obs_date, '%Y-%m')
                                                       > strftime(c.obs_month, '%Y-%m')),
-                                              DATE '9999-12-31')),
+                                              DATE '9999-12-31')
+                                          AND NOT EXISTS (
+                                                SELECT 1 FROM (
+                                                    SELECT min(f.target_period) AS near
+                                                    FROM stg_consensus_monthly f
+                                                    WHERE f.ticker = c.ticker AND f.metric = c.metric
+                                                      AND strftime(f.obs_date, '%Y-%m')
+                                                          = strftime(c.obs_month, '%Y-%m')
+                                                      AND f.target_period >= strftime(c.obs_month, '%Y%m')
+                                                      AND f.fetched_date = (
+                                                            SELECT min(e.fetched_date)
+                                                            FROM stg_consensus_monthly e
+                                                            WHERE e.ticker = c.ticker AND e.metric = c.metric
+                                                              AND strftime(e.obs_date, '%Y-%m')
+                                                                  = strftime(c.obs_month, '%Y-%m'))) nf
+                                                WHERE nf.near IS NOT NULL AND NOT EXISTS (
+                                                    SELECT 1 FROM stg_consensus_monthly h
+                                                    WHERE h.ticker = c.ticker AND h.metric = c.metric
+                                                      AND strftime(h.obs_date, '%Y-%m')
+                                                          = strftime(c.obs_month, '%Y-%m')
+                                                      AND h.fetched_date = g.fetched_date
+                                                      AND h.target_period = nf.near))),
                                     min(g.fetched_date))
                            FROM stg_consensus_monthly g
                            WHERE g.ticker = c.ticker AND g.metric = c.metric

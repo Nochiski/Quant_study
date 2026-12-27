@@ -888,7 +888,8 @@ def merge_tr(con: sqlite3.Connection, spec: TrSpec, date: str, dry_run: bool) ->
 def record_corrections(con: sqlite3.Connection, spec: TrSpec, incoming: str, cols: Sequence[str],
                        compared: Sequence[str], date: str) -> int:
     """incoming 의 `dt <= date` 행 가운데 본 표(처음 본 값)와도, 그 (ticker, dt) 의 마지막 정정과도 다른 행만
-    정정 표에 넣는다(N-126 AW-03). 같은 정정이 매일 다시 와도 한 번만 남는다. 다름은 `merge_tr` 의 `changed`
+    정정 표에 넣는다(N-126 AW-03). 같은 정정이 매일 다시 와도 한 번만 남는다. 처음 값으로 되돌아온 정정은 남기지 않으므로 마지막 정정이
+    지금 원천 값과 다를 수 있다. 다름은 `merge_tr` 의 `changed`
     와 같은 비교이되 장후 종가 · 전일대비만 다른 행은 빼고 본다. 실패해도 그날 머지는 멈추지 않는다 - 로그에
     남기고 0 을 돌려준다. 넣은 행 수를 돌려준다."""
     table = CORRECTION_TABLES[spec.api_id]

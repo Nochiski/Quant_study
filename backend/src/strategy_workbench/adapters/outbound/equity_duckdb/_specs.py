@@ -8,9 +8,10 @@
 
 `GRID`  (ticker, session) 격자 위의 일별 행 — `price_daily`·`price_adj_daily`(조정 공백 적용일을
         가린 카탈로그 뷰 `v_adj_close` 로 읽는다, #220) · 격자 3테이블
-        `flow_daily`·`short_daily`·`credit_daily`(무상증자 척도 창을 가린 카탈로그 뷰
-        `v_credit_balance` 로 읽는다, #249). 랙 n 은 **정확히 n 세션 전 행**이고 그 세션에
-        행이 없으면 셀을 내지 않는다(합성 금지 — 재상장 구간 첫날이 직전 구간 값을 물지 않는다).
+        `flow_daily`·`short_daily`·`credit_daily`(무상증자 · 분할 · 병합 · 감자 척도 창을
+        가린 카탈로그 뷰 `v_credit_balance` 로 읽는다, #249 · N-126). 랙 n 은 **정확히 n 세션
+        전 행**이고 그 세션에 행이 없으면 셀을 내지 않는다(합성 금지 — 재상장 구간 첫날이 직전
+        구간 값을 물지 않는다).
         격자 3테이블은 `fill_kind`(STRUCT(kind, evidence)) 로 결측 사유를 함께 주고
         (`SourceSpec.kind_expr`), 어댑터는 그것을 `CellKind` 로 옮긴다.
 `LATEST` `available_date` 축의 관측 — 재무·컨센서스·의견·배당·자사주·임원지분. 셀 값은 **컷오프
@@ -639,9 +640,9 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
     SourceSpec(
         name="credit",
         dataset_id=CREDIT_TABLE,
-        # 무상증자 척도 창을 가린 잔고를 원장 뷰에서 읽는다(#249). 창 판정은 뷰 몫이라 여기
-        # 다시 적지 않는다. 카탈로그가 없거나 낡으면 재무·컨센서스처럼 이 원천도 빠진다 — 표로
-        # 돌아가 읽으면 가린 창이 조용히 다시 열린다.
+        # 무상증자 · 분할 · 병합 · 감자 척도 창을 가린 잔고를 원장 뷰에서 읽는다(#249 · N-126).
+        # 창 판정은 뷰 몫이라 여기 다시 적지 않는다. 카탈로그가 없거나 낡으면 재무·컨센서스처럼
+        # 이 원천도 빠진다 — 표로 돌아가 읽으면 가린 창이 조용히 다시 열린다.
         relation=CREDIT_MACRO,
         is_macro=True,
         mode=SourceMode.GRID,
@@ -654,7 +655,7 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         pick_order=None,
         lag_sessions=3,
         lag_basis=_CREDIT_LAG_BASIS,
-        requires=(CREDIT_TABLE, EVENT_TABLE, CREDIT_MACRO),
+        requires=(CREDIT_TABLE, EVENT_TABLE, FACTOR_TABLE, CREDIT_MACRO),
         frequency=FieldFrequency.DAILY,
         kind_expr="fill_kind['kind']",
         masked_expr="scale_window",
@@ -1306,8 +1307,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "신용융자 잔고(주)입니다. 무상증자 권리락 뒤 한동안은 잔고 단위가 섞여 빈 값이고 결측 "
-            "처리로도 채우지 않습니다(공시가 늦은 일부 사건은 가리지 못합니다). 잔고가 "
+            "신용융자 잔고(주)입니다. 무상증자 권리락 뒤 한동안과 분할 · 병합 · 감자 "
+            "적용일 앞 5거래일은 잔고 단위가 섞여 빈 값이고 결측 처리로도 채우지 않습니다"
+            "(공시가 늦은 일부 사건은 가리지 못합니다). 잔고가 "
             "상장주식수를 넘는 이상 행도 빈 값입니다. " + _BLANK_NOT_ZERO
         ),
         disclosure_basis=(
@@ -1317,7 +1319,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         ),
         evidence=(
             "equity.duckdb v_credit_balance(as_of) ← credit_daily.whol_loan_rmnd_stcn_shr ← "
-            "stg_credit_daily(KIS 신용잔고) 무수정, 무상증자 척도 창만 corp_event(bonus)로 가린다"
+            "stg_credit_daily(KIS 신용잔고) 무수정, 무상증자 척도 창은 corp_event(bonus), "
+            "분할 · 병합 · 감자 창은 adj_factor(KRX 기준가 적용일 앞 5세션)로 가린다"
         ),
     ),
     # ── 사건 (FIELD_MAP §2 event.*) ──────────────────────────────────────────

@@ -1089,9 +1089,13 @@ LEFT JOIN (SELECT rcept_no, first_correction_dt FROM {disclosure_version}) d
     # 거래정지(`price_kind='reference'`) 날이며 4,656 은 400일 안에 결정 공시가 먼저 있다 - 공시 없이 거래된
     # 날은 0 이라 앞날 정보가 새지 않는다. 일일 실행에서는 적용일이 아직 원장에 없어(계수는 적용일에 선다)
     # 그 며칠은 가려지지 않고, 적용일 뒤 다시 지으면 가려진다.
-    #   ① PIT: 공시 전에는 가릴 근거가 없다 — 공시 접수일(`available_date`) **다음** 행부터만
-    #      가린다(접수 시각이 없어 당일은 아직 쓸 수 없다). 판정이 그 행과 그 전 공시만 보므로
-    #      as_of 에 무관하고, as_of 는 행 절단으로만 작용한다(`v_adj_price_fwd` 와 같은 규약).
+    #   ① PIT: 무상증자 창은 공시 전에는 가릴 근거가 없다 — 공시 접수일(`available_date`) **다음**
+    #      행부터만 가린다(접수 시각이 없어 당일은 아직 쓸 수 없다). 판정이 그 행과 그 전 공시만
+    #      보므로 as_of 에 무관하고, as_of 는 행 절단으로만 작용한다(`v_adj_price_fwd` 와 같은 규약).
+    #      분할 · 병합 · 감자 창은 공시를 보지 않고 뒤에 서는 적용일로 정한다 - 다시 지은 원장에서만
+    #      가려지고, 앞날 정보가 새지 않는다는 근거는 코드가 아니라 위 사본 측정(거래정지 날이거나
+    #      결정 공시가 먼저 있음)이다. 계수가 격리된 사건(`factor_ok` 거짓, krx_base_inconsistent
+    #      145건)도 적용일에 단위가 바뀌므로 함께 가린다.
     #   ② 가린 행은 값 NULL · `fill_kind.kind` 'empty_response'(워크벤치 어댑터는 `scale_window`
     #      로 MASKED, #298)이고 evidence 는 둔다 — 잔고 이상 격리 셀(`sql/credit_daily.sql`
     #      balance_over_shares)과 같은 어휘다(`FILL_KINDS` 를 늘리지 않는다). 값이 원래 없던 셀은
@@ -1276,6 +1280,7 @@ __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_
            "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
            "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
            "QUARTER_GAP_MAX_DAYS",
-           "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES", "TTM_SPAN_MAX_DAYS",
+           "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "SPLIT_SCALE_WINDOW_SESSIONS", "TEMPLATES",
+           "TTM_SPAN_MAX_DAYS",
            "TTM_SPAN_MIN_DAYS", "install_temp_macros", "kind_class_sql", "parquet_source", "render_body",
            "render_macros"]

@@ -73,6 +73,12 @@ WINDOW_RELATIVE_COLS: frozenset[str] = frozenset({"ovr_shrts_qty"})
 # acc_trde_prica 는 거래대금(백만원) — 다시 받은 과거 행이 매일 약 25만 건 '정정'으로 찍혔다. 읽는 쪽 규칙은
 # stage `rules_kiwoom` volume_shr(fallback_src)
 FIELD_MOVES: dict[str, tuple[str, str]] = {"ka10060": ("acc_trde_qty", "acc_trde_prica")}
+# 원천 정정을 따로 쌓는 TR → 정정 표(N-126 AW-03). 본 표는 처음 본 값을 지키고, 정정 표는 받은 날마다 달라진 판을
+# 받은 시각(`collected_at`)과 함께 남긴다. ka10008 은 날짜 인자 없이 최근 50거래일이 매일 다시 와 T-1 외국인 보유
+# 정정이 여기서만 보인다. 화면 · 엑셀 · stage 는 아직 본 표(처음 본 값)를 읽는다.
+CORRECTION_TABLES: dict[str, str] = {"ka10008": "ka10008_foreign_holdings_corrections"}
+# 정정으로 치지 않는 열 - 장후 거래(16:00~20:00)로 종가 · 전일대비만 바뀐 행은 원천 정정이 아니다(결정 11).
+AFTER_MARKET_COLS: frozenset[str] = frozenset({"close_pric", "pred_pre"})
 FETCH_SOURCE = "kiwoom_fetch"
 MERGE_SOURCE = "kiwoom_merge"
 COVER_SOURCE = "kiwoom_cover"   # 06:00 보강 판정(T-13) — 다시 받은 fetch 자체는 FETCH_SOURCE 에 따로 남는다
@@ -804,14 +810,14 @@ _NUMERIC_CHARS = "-.0123456789"
 CHANGE_SAMPLE = 20          # 로그에 싣는 정정 표본 상한
 
 
-def _changed_sql(col: str) -> str:
+def _changed_sql(col: str, new: str = "i", old: str = "m") -> str:
     """`i.<col>` 과 `m.<col>` 이 **값으로** 다른가. 원천 표기차는 정정이 아니다(DEFECT-A02).
 
     `"+0.00"` vs `"0"`, `"1,000"` vs `"1000"` 같은 표기차가 changed 를 오염시켜 9/17~9/19 사흘 내내
     같은 `changed=4` 가 찍혔다. 둘 다 순수 수치 표기일 때만 수치로 비교하고, 그 밖에는 문자열 그대로 본다
     (빈 문자열은 수치로 치지 않는다 — 결측과 0 은 다른 사실이다).
     """
-    a, b = f'i."{col}"', f'm."{col}"'
+    a, b = f'{new}."{col}"', f'{old}."{col}"'
     na = f"REPLACE(REPLACE({a}, '+', ''), ',', '')"
     nb = f"REPLACE(REPLACE({b}, '+', ''), ',', '')"
     same_number = (f"({a} IS NOT NULL AND {b} IS NOT NULL AND {a} <> '' AND {b} <> '' "
@@ -869,12 +875,55 @@ def merge_tr(con: sqlite3.Connection, spec: TrSpec, date: str, dry_run: bool) ->
               f"상위 {len(sample)}건)")
         for tk, dd, col, old_v, new_v in sample:
             print(f"    {tk} dt={dd} {col}: {old_v!r} → {new_v!r}")
+    if n_changed and spec.api_id in CORRECTION_TABLES:
+        record_corrections(con, spec, incoming, cols, compared, date)
     before = con.total_changes
     con.execute(f'INSERT OR IGNORE INTO "{spec.table}" ({names}) '
                 f'SELECT {names} FROM "{incoming}" WHERE dt <= ?', (date,))
     n_new = con.total_changes - before
     con.commit()
     return TrMerge(spec.api_id, n_take, n_future, n_new, n_changed)
+
+
+def record_corrections(con: sqlite3.Connection, spec: TrSpec, incoming: str, cols: Sequence[str],
+                       compared: Sequence[str], date: str) -> int:
+    """incoming 의 `dt <= date` 행 가운데 본 표(처음 본 값)와도, 그 (ticker, dt) 의 마지막 정정과도 다른 행만
+    정정 표에 넣는다(N-126 AW-03). 같은 정정이 매일 다시 와도 한 번만 남는다. 처음 값으로 되돌아온 정정은
+    남기지 않으므로 마지막 정정이 지금 원천 값과 다를 수 있다. 다름은 `merge_tr` 의 `changed` 와 같은 비교이되 장후 종가 · 전일대비만 다른 행은 빼고 본다. 실패해도 그날 머지는 멈추지 않는다 - 로그에
+    남기고 0 을 돌려준다. 넣은 행 수를 돌려준다."""
+    table = CORRECTION_TABLES[spec.api_id]
+    keyed = [c for c in compared if c not in AFTER_MARKET_COLS]
+    if not keyed:
+        return 0
+    names = ",".join(f'"{c}"' for c in ["ticker", *cols, "src_api", "collected_at"])
+    picked = ",".join(f'i."{c}"' for c in ["ticker", *cols, "src_api", "collected_at"])
+    vs_first = " OR ".join(_changed_sql(c) for c in keyed)
+    vs_last = " OR ".join(_changed_sql(c, old="l") for c in keyed)
+    try:
+        if not _table_exists(con, table):
+            ddl = ",\n  ".join(f'"{c}" TEXT' for c in [*cols, "src_api", "collected_at"])
+            con.execute(f'CREATE TABLE "{table}" (\n  "ticker" TEXT NOT NULL,\n  {ddl},\n'
+                        '  PRIMARY KEY ("ticker", "dt", "collected_at")\n)')
+        have = set(_columns(con, table))
+        for c in cols:
+            if c not in have:
+                con.execute(f'ALTER TABLE "{table}" ADD COLUMN "{c}" TEXT')
+        before = con.total_changes
+        con.execute(
+            f'INSERT OR IGNORE INTO "{table}" ({names}) SELECT {picked} '
+            f'FROM "{incoming}" i JOIN "{spec.table}" m ON m.ticker = i.ticker AND m.dt = i.dt '
+            f'LEFT JOIN "{table}" l ON l.ticker = i.ticker AND l.dt = i.dt AND l.collected_at = ('
+            f'SELECT MAX(x.collected_at) FROM "{table}" x WHERE x.ticker = i.ticker AND x.dt = i.dt) '
+            f'WHERE i.dt <= ? AND ({vs_first}) AND (l.ticker IS NULL OR {vs_last})', (date,))
+        n = con.total_changes - before
+        con.commit()
+    except sqlite3.Error as e:
+        con.rollback()
+        print(f"[kw_daily] 정정 표 저장 실패 {table} date={date}: {type(e).__name__}: {e} "
+              f"(그날 머지는 이어 간다)")
+        return 0
+    print(f"[kw_daily] 정정 표 {table} 새 판 {n}행 date={date}")
+    return n
 
 
 def merge(*, date: str, db_path: str, krx_db: str, dry_run: bool = False) -> MergeResult:

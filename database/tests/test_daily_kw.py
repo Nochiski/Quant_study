@@ -896,3 +896,63 @@ def test_call_tr_counts_non_json_response_as_error_instead_of_raising(monkeypatc
     out = kw_daily.call_tr(types.SimpleNamespace(kiwoom=timeout), spec, "005930", "20260923")
     assert out.status is kw_daily.CallStatus.ERROR and "transport" in out.detail
 
+
+
+# ── 외국인 보유 정정 표 (N-126 AW-03) ─────────────────────────────────────────
+_CORR = kw_daily.CORRECTION_TABLES["ka10008"]
+
+
+def _ka10008_ledger(ledger: list[tuple]) -> sqlite3.Connection:
+    """ka10008 본 표를 직접 세운다. 행 = (ticker, dt, close_pric, pred_pre, poss_stkcnt) - 처음 본 값."""
+    con = sqlite3.connect(":memory:")
+    spec = kw_daily.TRS["ka10008"]
+    kw_daily.ensure_table(con, spec.table, ["dt", "close_pric", "pred_pre", "poss_stkcnt"])
+    con.executemany(f'INSERT INTO "{spec.table}" (ticker, dt, close_pric, pred_pre, poss_stkcnt, src_api, '
+                    'collected_at) VALUES (?,?,?,?,?,?,?)', [r + ("ka10008", "c0") for r in ledger])
+    return con
+
+
+def _ka10008_day(con: sqlite3.Connection, rows: list[tuple], stamp: str) -> kw_daily.TrMerge:
+    """그날 받은 incoming 을 세우고 `merge_tr` 를 부른다. 행 모양은 `_ka10008_ledger` 와 같다."""
+    inc = kw_daily.INCOMING_PREFIX + "ka10008"
+    con.execute(f'DROP TABLE IF EXISTS "{inc}"')
+    con.execute(f'CREATE TABLE "{inc}" (ticker TEXT, dt TEXT, close_pric TEXT, pred_pre TEXT, poss_stkcnt TEXT, '
+                'src_api TEXT, collected_at TEXT)')
+    con.executemany(f'INSERT INTO "{inc}" VALUES (?,?,?,?,?,?,?)', [r + ("ka10008", stamp) for r in rows])
+    return kw_daily.merge_tr(con, kw_daily.TRS["ka10008"], D, dry_run=False)
+
+
+def test_정정_표는_처음_값과도_마지막_정정과도_다를_때만_받은_시각과_함께_쌓인다():
+    con = _ka10008_ledger([("005930", D_PREV, "100", "1", "10"), ("000660", D_PREV, "200", "2", "20")])
+    _ka10008_day(con, [("005930", D_PREV, "100", "1", "11"), ("000660", D_PREV, "205", "7", "20")], "c1")
+    _ka10008_day(con, [("005930", D_PREV, "100", "1", "11")], "c2")     # 같은 정정이 다시 왔다
+    _ka10008_day(con, [("005930", D_PREV, "100", "1", "10")], "c3")     # 처음 값으로 돌아왔다
+    _ka10008_day(con, [("005930", D_PREV, "100", "1", "12")], "c4")     # 새 정정
+    got = con.execute(f'SELECT ticker, poss_stkcnt, collected_at FROM "{_CORR}" ORDER BY collected_at').fetchall()
+    first = con.execute('SELECT ticker, close_pric, poss_stkcnt, collected_at FROM ka10008_foreign_holdings '
+                        'ORDER BY ticker').fetchall()
+    con.close()
+    # 000660 은 장후 종가 · 전일대비만 달라 정정이 아니다
+    assert got == [("005930", "11", "c1"), ("005930", "12", "c4")]
+    assert first == [("000660", "200", "20", "c0"), ("005930", "100", "10", "c0")]   # 본 표는 처음 본 값
+
+
+def test_정정_표를_처음_쓰는_날은_최근_50거래일_정정이_그날_받은_시각으로_한꺼번에_온다():
+    days = [f"2026-{m:02d}-{d:02d}" for m in (10, 11) for d in range(1, 26)]
+    con = _ka10008_ledger([("005930", dt, "100", "1", "10") for dt in days])
+    r = _ka10008_day(con, [("005930", dt, "100", "1", "11") for dt in days], "c1")
+    got = con.execute(f'SELECT count(*), count(DISTINCT dt), min(collected_at), max(collected_at) FROM "{_CORR}"'
+                      ).fetchone()
+    con.close()
+    assert r.n_changed == 50
+    assert got == (50, 50, "c1", "c1")
+
+
+def test_정정_표_저장이_실패해도_그날_머지는_이어_가고_로그에_남는다(capsys):
+    con = _ka10008_ledger([("005930", D_PREV, "100", "1", "10")])
+    con.execute(f'CREATE VIEW "{_CORR}" AS SELECT 1 AS x')     # 같은 이름의 뷰가 있어 표를 만들 수 없다
+    r = _ka10008_day(con, [("005930", D_PREV, "100", "1", "11"), ("000660", D_PREV, "200", "2", "20")], "c1")
+    n = con.execute("SELECT count(*) FROM ka10008_foreign_holdings").fetchone()[0]
+    con.close()
+    assert (r.n_new, r.n_changed, n) == (1, 1, 2)
+    assert "정정 표 저장 실패" in capsys.readouterr().out

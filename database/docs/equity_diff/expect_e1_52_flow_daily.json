@@ -1,0 +1,93 @@
+{
+ "_note": [
+  "e1.52.0 - 키움 투자자별 순매수가 원천 응답부터 틀린 이틀(DECISIONS N-126 ①, 원장 전수조사 B-01). rules_s08.KIWOOM_FLOW_VOID_DATES 의 날은 키움 13주체와 거기서 나오는 연기금 칸을 빈 값으로 낸다.",
+  "바뀌는 것은 그 이틀 src = 'kiwoom' 행의 값 → 빈 값뿐이다. 행 수 · fill_kind · 공개일 · 외국인 보유 칸(ka10008, 따로 받는 원천) · KIS 행은 그대로다. 허용오차는 0(--tol 0)으로 돌린다.",
+  "신용(v_credit_balance)의 분할 · 병합 · 감자 가림은 뷰라 판 대 판 diff 대상이 아니다(N-126 ②)."
+ ],
+ "expect": [
+  {
+   "column": "ind_invsr_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "frgnr_invsr_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "orgn_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "fnnc_invt_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "insrnc_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "invtrt_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "etc_fnnc_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "bank_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "penfnd_etc_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "samo_fund_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "natn_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "etc_corp_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "natfor_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  },
+  {
+   "column": "pension_net_buy_kiwoom_krw",
+   "kind": "value_to_null",
+   "where": "src = 'kiwoom' AND date IN (DATE '2024-01-02', DATE '2024-01-03')",
+   "note": "N-126 ① B-01 원천이 틀린 날 비우기"
+  }
+ ]
+}

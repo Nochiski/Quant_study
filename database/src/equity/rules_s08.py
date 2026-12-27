@@ -40,6 +40,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import duckdb
+
 from stage.gates import GateResult, GateStatus
 from stage.rules_kiwoom import STG_FLOW_DAILY_KIWOOM
 
@@ -93,6 +95,21 @@ if tuple(c for c, _ in KIS_MAPPING) != KIWOOM_INVESTOR_COLUMNS:      # 선언 �
 _GRID_PREDICATE = "u.status IN ('listed', 'suspended') AND u.sec_type <> 'etf'"
 """격자 술어(DESIGN §4-3). `.sql` 과 게이트가 같은 문자열을 쓰되 게이트는 산출을 재계산하지
 않고 `universe_daily` 를 직접 다시 읽는다."""
+
+# 키움 ka10060 투자자별 순매수가 통째로 틀린 날(N-126, 원장 전수조사 B-01). 외국인 순매수와 외국인 보유 변화
+# (ka10008, 따로 받는 원천)의 부호 일치율이 해마다 96~99% 인데 이 이틀만 48% 이고, 거래량 0 인데 순매수가 있거나
+# 거래대금이 큰데 네 주체가 모두 0 인 행이 있다. 같은 응답의 종가 · 거래량은 KRX 와 같아 옮기다 생긴 것이 아니다.
+# 원장 · stage 행은 지우지 않고 `flow_daily` 가 이 날의 키움 13주체(와 거기서 나오는 연기금 칸)를 빈 값으로 낸다.
+# 행 · `fill_kind` · 외국인 보유 칸은 그대로다. `.sql` 과 EG3 는 선언표 `_kiwoom_flow_void` 로 이 목록 하나를 읽는다.
+KIWOOM_FLOW_VOID_DATES: tuple[str, ...] = ("2024-01-02", "2024-01-03")
+
+
+def install_declarations(con: duckdb.DuckDBPyConnection, rule: EquityTable) -> None:
+    """`_kiwoom_flow_void` 를 올린다 - `.sql` 은 이 표로 날짜를 거르고 EG3 값 대조도 같은 표를 쓴다."""
+    con.execute("CREATE OR REPLACE TEMP TABLE _kiwoom_flow_void (date DATE)")
+    if KIWOOM_FLOW_VOID_DATES:              # duckdb executemany 는 빈 목록을 받지 않는다
+        con.executemany("INSERT INTO _kiwoom_flow_void VALUES (CAST(? AS DATE))",
+                        [(d,) for d in KIWOOM_FLOW_VOID_DATES])
 
 
 def _row(ctx: EquityGateContext, sql: str) -> tuple[object, ...]:
@@ -180,9 +197,12 @@ eg1_ledger.gate_name = "EG1_ledger"             # type: ignore[attr-defined]
 # ── EG3_flow_daily — 어휘 · 단위 · 항등식 ────────────────────────────────────
 
 def _kiwoom_mismatch_sql(out: str) -> str:
-    diff = " OR ".join(f"o.{_q(c)} IS DISTINCT FROM k.{_q(c)}" for c in KIWOOM_INVESTOR_COLUMNS)
+    # 비운 날(`KIWOOM_FLOW_VOID_DATES`)은 원장 값 대신 빈 값과 맞댄다(N-126)
+    diff = " OR ".join(f"o.{_q(c)} IS DISTINCT FROM (CASE WHEN v.date IS NULL THEN k.{_q(c)} END)"
+                       for c in KIWOOM_INVESTOR_COLUMNS)
     return (f"SELECT count(*) FROM {out} o JOIN stg_flow_daily_kiwoom k "
             f"ON k.ticker = o.ticker AND k.date = o.date "
+            f"LEFT JOIN _kiwoom_flow_void v ON v.date = o.date "
             f"WHERE o.src = 'kiwoom' AND {_measured('o')} AND ({diff})")
 
 
@@ -551,6 +571,7 @@ FLOW_DAILY = register(EquityTable(
         "WHERE NOT EXISTS (SELECT 1 FROM universe_daily u "
         "WHERE u.date = l.date AND u.ticker = l.ticker AND " + _GRID_PREDICATE + "))"),
     sql_path=SQL_DIR / "flow_daily.sql",
+    declarations=install_declarations,
     input_columns={
         "stg_flow_daily_kiwoom": ("ticker", "date", *KIWOOM_INVESTOR_COLUMNS),
         "stg_flow_split_daily": ("ticker", "date",

@@ -91,8 +91,9 @@ SHARD_OMITTED_BY_TICKER = {"036220": 1570, "101970": 648}
 UNIT_OK_BY_TICKER = {"000030": 1037, "900050": 1916, "900060": 938}
 NOT_COLLECTED_TICKERS = {"003545", "003547", "005935"}
 INVESTOR_SUM_ABS_MAX = 4_000_000
-N_INVESTOR_SUM_NONZERO = 10219
-N_ORGN_NE_MEMBER_SUM = 10783
+N_INVESTOR_SUM_NONZERO = 10210      # N-126 전 10,219 - 비운 날(2024-01-02 · 03) 키움 행은 합이 빈 값이라 빠진다
+N_ORGN_NE_MEMBER_SUM = 10783 - 6     # 같은 까닭으로 6행 빠진다
+N_KIWOOM_VOID = 10                   # 절단본에서 비운 날의 키움 measured 행
 ORGN_DEV_MAX = 283_440_000_000
 
 
@@ -350,9 +351,15 @@ def test_측정값은_원장_그대로다(built: build.BuildResult) -> None:
     assert built.out_dir is not None
     diff = " OR ".join(f'f."{c}" IS DISTINCT FROM k."{c}"'
                        for c in rules_s08.KIWOOM_INVESTOR_COLUMNS)
+    void = ", ".join(f"DATE '{d}'" for d in rules_s08.KIWOOM_FLOW_VOID_DATES)
     assert _query(built.out_dir, f"""
         SELECT count(*) FROM f JOIN stg_flow_daily_kiwoom k USING (ticker, date)
-        WHERE {diff}""") == [(0,)]
+        WHERE date NOT IN ({void}) AND ({diff})""") == [(0,)]
+    # 비운 날(N-126)은 절단본에도 있다 - 키움 13주체가 모두 빈 값이다
+    cols = ", ".join(rules_s08.KIWOOM_INVESTOR_COLUMNS)
+    assert _query(built.out_dir, f"""
+        SELECT count(*), count(coalesce({cols})) FROM f
+        WHERE src = 'kiwoom' AND date IN ({void})""") == [(N_KIWOOM_VOID, 0)]
     assert _gate(built, "EG3_flow_daily").metrics["n_kiwoom_value_mismatch"] == 0
     # 골든 셀 — 005930 2018-05-04(50:1 분할일) 외국인 순매수 = 원장 −53,845 백만원 ×1e6
     assert _query(built.out_dir, "SELECT frgnr_invsr_krw, ind_invsr_krw, natfor_krw, src "
@@ -375,7 +382,7 @@ def test_12주체_합_항등식(built: build.BuildResult) -> None:
     assert m["n_investor_sum_violation"] == 0
     assert m["investor_sum_abs_max_krw"] == INVESTOR_SUM_ABS_MAX
     assert m["investor_sum_tol_krw"] == SEED.get(FLOW.name, "investor_sum_tol_krw")
-    assert m["n_investor_sum_excluded_null"] == 0
+    assert m["n_investor_sum_excluded_null"] == N_KIWOOM_VOID
     assert len(rules_s08.INVESTOR_SUM_COLUMNS) == 12
 
 
@@ -572,8 +579,10 @@ def test_fill_kind_어휘_밖이면_EG3가_잡는다(built: build.BuildResult, t
 
 
 def test_미수집을_0으로_채우면_EG4가_잡는다(built: build.BuildResult, tmp_path: Path,
-                                           stage_root: Path) -> None:
-    """GATES EG9-P04 의 취지 — 값 없는 셀에 0 을 넣으면 골든 픽스처 FX-3-014 가 깨진다."""
+                                           stage_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """GATES EG9-P04 의 취지 — 값 없는 셀에 0 을 넣으면 골든 픽스처 FX-3-014 가 깨진다.
+    비운 날(N-126)을 두면 그날 0 을 EG3 값 대조가 먼저 잡아 EG4 를 못 보므로 비운 날 없이 짓는다."""
+    monkeypatch.setattr(rules_s08, "KIWOOM_FLOW_VOID_DATES", ())
     r = _variant(built, tmp_path, stage_root, "flow_zero_fill",
                  "SELECT * REPLACE (coalesce(ind_invsr_krw, 0) AS ind_invsr_krw) "
                  "FROM ({body}) t")
@@ -673,3 +682,54 @@ def test_연기금은_키움_행에만_실리고_KIS_행은_결측이다(kis_har
     # src='kis' 행에 값이 실린 곳은 하나도 없다
     assert _query(r.out_dir, "SELECT count(pension_net_buy_kiwoom_krw) FROM f "
                              "WHERE src = 'kis'", stage_root) == [(0,)]
+
+
+# ── 원천이 틀린 날 비우기 (N-126, 원장 전수조사 B-01) ──────────────────────────
+
+def test_원천이_틀린_날은_키움_13주체만_비우고_행과_외국인_보유는_둔다(
+        built: build.BuildResult, tmp_path: Path, stage_root: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """`KIWOOM_FLOW_VOID_DATES` 의 날은 키움 13주체 · 연기금 칸이 빈 값이고 measured 행 · 외국인 보유는 그대로다.
+    EG3 값 대조는 그날을 빈 값과 맞대 통과한다. 절단본에 있고 EG4 손계산 고정점에 없는 날(005930 50:1 분할 전날)로 바꿔 본다."""
+    monkeypatch.setattr(rules_s08, "KIWOOM_FLOW_VOID_DATES", ("2018-05-03",))
+    r = _variant(built, tmp_path, stage_root, "flow_void", "{body}")
+    assert r.ok, _fails(r)
+    assert r.out_dir is not None
+    cols = ", ".join(rules_s08.KIWOOM_INVESTOR_COLUMNS)
+    got = _query(r.out_dir, f"""
+        SELECT count(*), count(*) FILTER (WHERE coalesce({cols}, pension_net_buy_kiwoom_krw) IS NOT NULL),
+               count(*) FILTER (WHERE fill_kind['kind'] <> 'measured'),
+               count(*) FILTER (WHERE foreign_poss_shr IS NOT NULL)
+        FROM f WHERE src = 'kiwoom' AND date = DATE '2018-05-03'""")
+    base = _query(built.out_dir, """
+        SELECT count(*), count(*) FILTER (WHERE foreign_poss_shr IS NOT NULL)
+        FROM f WHERE src = 'kiwoom' AND date = DATE '2018-05-03'""")
+    assert got[0][0] == base[0][0] > 0
+    assert got[0][1:] == (0, 0, base[0][1])
+    assert _gate(r, "EG3_flow_daily").metrics["n_kiwoom_value_mismatch"] == 0
+    # 다른 날은 원장 그대로다
+    assert _query(r.out_dir, "SELECT frgnr_invsr_krw FROM f WHERE ticker = '005930' "
+                             "AND date = DATE '2018-05-04' AND src = 'kiwoom'") == \
+        _query(built.out_dir, "SELECT frgnr_invsr_krw FROM f WHERE ticker = '005930' "
+                              "AND date = DATE '2018-05-04' AND src = 'kiwoom'")
+
+
+def test_원천이_틀린_날_값이_새면_EG3가_잡는다(
+        built: build.BuildResult, tmp_path: Path, stage_root: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """`.sql` 이 비운 날을 거르지 않으면 EG3 가 그날 행을 값 불일치로 센다."""
+    monkeypatch.setattr(rules_s08, "KIWOOM_FLOW_VOID_DATES", ("2018-05-03",))
+    body = FLOW.sql_path.read_text(encoding="utf-8")
+    leaked = body.replace("CASE WHEN v.date IS NULL THEN k.frgnr_invsr_krw END", "k.frgnr_invsr_krw")
+    assert leaked != body
+    p = tmp_path / "flow_void_leak.sql"
+    p.write_text(leaked, encoding="utf-8")
+    rule = EquityTable(**{**FLOW.__dict__, "name": "flow_void_leak", "sql_path": p})
+    assert built.out_dir is not None
+    r = build.build_table(rule, stage_root, built.out_dir.parents[1], _seed_as("flow_void_leak"),
+                          build_id="b_flow_void_leak", fixtures_path=FLOW.sql_path.parent.parent
+                          / "fixtures" / "flow_daily.json")
+    n_day = _query(built.out_dir, "SELECT count(*) FROM f WHERE src = 'kiwoom' AND date = DATE '2018-05-03' "
+                                  "AND frgnr_invsr_krw IS NOT NULL")[0][0]
+    g = _gate(r, "EG3_flow_daily")
+    assert g.status is GateStatus.FAIL and g.metrics["n_kiwoom_value_mismatch"] == n_day > 0

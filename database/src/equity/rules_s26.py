@@ -1,7 +1,7 @@
 """S26 WISE 컨센서스·재무비율 — `consensus_matrix` · `consensus_annual` · `fin_ratio_wise`
 (플랜 `2026-10-22-equity-wise-fields` T1, 사용자 10-22 "리비전 데이터는 공개 데이터잖아" · #608).
 
-세 표 모두 stage WISE 표 하나씩을 읽어 1단계 산출을 읽지 않는다(원장 → stage → 여기, 백필 없음 — 2026-09-01 부터).
+세 표 모두 stage WISE 표를 읽어(매트릭스는 현재값 0 을 가리려고 같은 날 연간 표도 읽는다, N-125) 1단계 산출을 읽지 않는다(원장 → stage → 여기, 백필 없음 — 2026-09-01 부터).
 TECH_DEBT B-23 의 equity 쪽 첫걸음이다 — fi·compat 가 '한시 예외'로 stage 를 직접 읽던 같은 원천을 equity 에 둔다
 (그 둘의 읽기 전환은 이 범위 밖).
 

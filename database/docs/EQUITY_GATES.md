@@ -511,7 +511,7 @@ WHERE p.corp_code IS NOT NULL          -- 새로 나타난 행이 아니라 값�
 
 | ID | 대상 | 술어 | 상수 |
 |---|---|---|---|
-| EG6-P01 | `consensus_daily`(wise) | 선택 행의 `fetched_date` = 그 키 그룹에서 값 있는 판본의 min(모두 빈칸이면 그룹의 min, e1.51.0 · N-125) | — |
+| EG6-P01 | `consensus_daily`(wise) | 선택 행의 `fetched_date` = 그 달 첫 판본, 첫 판본이 빈칸이면 (ticker, obs_month, metric) 묶음마다 다음 관측월이 처음 온 날 앞에서 결산기 하나라도 값이 처음 온 판본(e1.51.0 · N-125) | — |
 | EG6-P02 | `consensus_daily`(v3) | 선택 행의 관측일 = 월 내 min(`date`) | — |
 | EG6-P03 | 전 대상 | `is_latest`·`is_current` 류 컬럼 부재 | — |
 | EG6-P04 | `corp`·`security` | first_write_wins: `observed_date` 최소 판본 채택 | — |
@@ -522,6 +522,8 @@ WHERE p.corp_code IS NOT NULL          -- 새로 나타난 행이 아니라 값�
 
 ```sql
 -- EG6-P01 : "max 선택 0" 을 구현과 독립적으로 재계산해 확인한다(§5-C5 항진명제 해소)
+-- ★ e1.51.0(N-125) 부터 판본 규칙이 바뀌었다 - 첫 판본이 빈칸인 묶음은 아래 min 과 다르다. 지금 식의 정본은
+--   rules_s17.eg6_consensus_daily 다.
 SELECT count(*) AS n
 FROM consensus_daily c
 WHERE c.src = 'wise'

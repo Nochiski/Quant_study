@@ -7,7 +7,7 @@ grain (`ticker`, `obs_month`, `target_period`, `metric`, `src`) · 파티션 `ye
 2027E·2028E 컨센서스를 매일 덮어써 과거 관측을 지운다. 그래서 equity 는 관측점(월)마다 **최초
 관측 한 행**만 남긴다 —
   wise(`stg_consensus_monthly`) : 같은 (ticker, obs_month, target_period, metric) 을 여러
-    `fetched_date` 가 덮어쓴다 → **값 있는 판본 가운데 min(fetched_date) 판본**(N-125)(HANDOFF §3 "리비전 팩터는 (ticker, obs)
+    `fetched_date` 가 덮어쓴다 → **그 달 첫 판본**(첫 판본이 빈칸이면 묶음마다 값이 처음 온 판본, N-125)(HANDOFF §3 "리비전 팩터는 (ticker, obs)
     의 min(fetched_date) 행이 PIT", EG6-P01). 절단본 실측: 같은 키에 09-01·09-02 두 판본이 있고
     값이 실제로 바뀐 키가 있다(000660 2026-08 202812 eps 458131.68 → 450128.71).
   v3(`stg_v3_revision_daily`)   : 일별 wide 스냅샷 → 지표 8로 unpivot 하고 **그 달에 그 지표가 처음
@@ -255,7 +255,11 @@ eg3_consensus_daily.gate_name = "EG3_consensus_daily"       # type: ignore[attr-
 # ── EG6 판본 선택 ────────────────────────────────────────────────────────────
 
 def eg6_consensus_daily(ctx: EquityGateContext) -> GateResult:
-    """EG6-P01(wise 값 있는 판본의 min(fetched_date), N-125) · EG6-P02(v3 월 내 최초 관측) — stage 에서 독립 재선택.
+    """EG6-P01(wise 그 달 판본, N-125) · EG6-P02(v3 월 내 최초 관측) — stage 에서 독립 재선택.
+
+    EG6-P01 의 판본은 (ticker, 관측월, 지표) 묶음에 하나다: 다음 관측월 행이 처음 온 날 앞의 판본 가운데
+    결산기 하나라도 값이 처음 온 판본, 없으면 그 달 첫 판본. 결산기 행은 그 판본의 행이고 그 판본에
+    없는 결산기는 제 첫 판본이다.
 
     산출 CTE 를 재호출하지 않는다(§5-C 항진명제 금지): 같은 규칙을 stage 뷰 위에서 다시 실행해
     (`ORDER BY … LIMIT 1`) 고른 행이 산출 행과 같은지 본다. `arg_min`/`min_by` 를 쓰지 않는 이유는
@@ -275,7 +279,21 @@ def eg6_consensus_daily(ctx: EquityGateContext) -> GateResult:
                 WHERE m.ticker = c.ticker AND m.target_period = c.target_period
                   AND m.metric = c.metric
                   AND strftime(m.obs_date, '%Y-%m') = strftime(c.obs_month, '%Y-%m')
-                ORDER BY m.consensus IS NULL, m.fetched_date, m.obs_date
+                ORDER BY m.fetched_date = (
+                           SELECT coalesce(
+                                    min(g.fetched_date) FILTER (
+                                        WHERE g.consensus IS NOT NULL
+                                          AND g.fetched_date < coalesce((
+                                                SELECT min(n.fetched_date) FROM stg_consensus_monthly n
+                                                WHERE n.ticker = c.ticker AND n.metric = c.metric
+                                                  AND strftime(n.obs_date, '%Y-%m')
+                                                      > strftime(c.obs_month, '%Y-%m')),
+                                              DATE '9999-12-31')),
+                                    min(g.fetched_date))
+                           FROM stg_consensus_monthly g
+                           WHERE g.ticker = c.ticker AND g.metric = c.metric
+                             AND strftime(g.obs_date, '%Y-%m') = strftime(c.obs_month, '%Y-%m')) DESC,
+                         m.fetched_date, m.obs_date
                 LIMIT 1)),
           (SELECT count(*) FROM {v} c
             WHERE c.src = 'v3' AND (c.obs_date, c.est_mean, c.available_date, c.available_basis)

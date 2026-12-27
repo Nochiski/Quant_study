@@ -20,6 +20,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import duckdb
 import pytest
@@ -203,8 +204,8 @@ def test_max_판본을_고르면_EG6가_폐기한다(tmp_path: Path) -> None:
     """FX-N-005 — 선택을 max(fetched_date) 로 바꾸면 값이 덮어쓴 판본이 되고 EG6 가 FAIL 한다."""
     eq = tmp_path / "equity"
     assert _build_chain(eq).ok
-    sql = _body().replace("ORDER BY w.est_mean IS NULL, w.fetched_date, w.obs_date",
-                          "ORDER BY w.est_mean IS NULL, w.fetched_date DESC, w.obs_date")
+    sql = _body().replace("ORDER BY w.fetched_date = v.pick_fetch DESC, w.fetched_date, w.obs_date",
+                          "ORDER BY w.fetched_date DESC, w.obs_date")
     assert sql != _body()
     r = build.build_table(_variant(tmp_path, "consensus_daily_max", sql), STAGE_SLICE, eq, SEED,
                           build_id="b_s17_max")
@@ -558,24 +559,47 @@ def test_필드마다_쓸_수_있는_이력_길이를_적는다() -> None:
         "consensus.forward_eps"]
 
 
-def test_wise_는_그_달_값_있는_첫_판본을_고르고_가용일은_그_판본_수집일이다() -> None:
-    """그 달 첫 판본이 빈칸이면 한 달 내내 비던 것을, 값이 처음 온 판본으로 고른다(N-125). 가용일은 그 판본을
-    받은 날이라 그 전 날짜에는 그 달 행이 보이지 않는다. 판본이 모두 빈칸이면 첫 판본을 남긴다."""
+def test_wise_는_그_달_첫_판본이_비면_묶음마다_값이_처음_온_판본을_고르고_EG6_가_같게_고른다() -> None:
+    """그 달 첫 판본이 빈칸이면 한 달 내내 비던 것을, (종목, 관측월, 지표) 묶음마다 결산기 하나라도 값이 처음 온
+    판본으로 고른다(N-125). 가용일은 그 판본을 받은 날이다. 다음 관측월이 처음 온 날 뒤에 찬 옛 달 값과, 다른
+    결산기는 첫 판본에 값이 있던 묶음에서 늦게 찬 먼 결산기 값은 받지 않는다 - 홀로 늦은 가용일을 가지면
+    소비자가 그날 그 행을 가장 가까운 결산기의 최신 추정으로 읽는다. EG6 의 독립 재선택이 같은 행을 고른다."""
     con = duckdb.connect()
-    rows = [  # (종목, 수집일, 값)
-        ("A00001", "2026-09-01", "NULL"), ("A00001", "2026-09-10", "5"), ("A00001", "2026-09-20", "6"),
-        ("A00002", "2026-09-01", "NULL"), ("A00002", "2026-09-10", "NULL"),
-        ("A00003", "2026-09-01", "3"), ("A00003", "2026-09-10", "4"),
+    rows = [  # (종목, 관측일, 결산기, 수집일, 값)
+        ("A00001", "2026-08-31", "202612", "2026-09-01", "NULL"), ("A00001", "2026-08-31", "202612", "2026-09-10", "5"),
+        ("A00001", "2026-08-31", "202612", "2026-09-20", "6"),
+        ("A00002", "2026-08-31", "202612", "2026-09-01", "NULL"), ("A00002", "2026-08-31", "202612", "2026-09-10", "NULL"),
+        ("A00003", "2026-08-31", "202612", "2026-09-01", "3"), ("A00003", "2026-08-31", "202612", "2026-09-10", "4"),
+        # 옛 달 값이 다음 관측월(09-30 관측, 10-01 수집) 뒤에 찼다 - 받지 않는다
+        ("A00004", "2026-08-31", "202612", "2026-09-01", "NULL"), ("A00004", "2026-09-30", "202612", "2026-10-01", "7"),
+        ("A00004", "2026-08-31", "202612", "2026-10-05", "8"),
+        # 가까운 결산기는 첫 판본에 값이 있었고 먼 결산기만 늦게 찼다 - 먼 결산기도 첫 판본(빈칸)
+        ("A00005", "2026-08-31", "202612", "2026-09-01", "2"), ("A00005", "2026-08-31", "202712", "2026-09-01", "NULL"),
+        ("A00005", "2026-08-31", "202712", "2026-09-10", "9"),
+        # 두 결산기 모두 첫 판본이 비었다 - 하나라도 값이 처음 온 09-10 판본을 둘 다 쓴다
+        ("A00006", "2026-08-31", "202612", "2026-09-01", "NULL"), ("A00006", "2026-08-31", "202712", "2026-09-01", "NULL"),
+        ("A00006", "2026-08-31", "202612", "2026-09-10", "1"), ("A00006", "2026-08-31", "202712", "2026-09-10", "NULL"),
+        ("A00006", "2026-08-31", "202712", "2026-09-20", "2"),
     ]
     con.execute("CREATE TEMP TABLE stg_consensus_monthly AS SELECT * FROM (VALUES " + ", ".join(
-        f"('{t}', DATE '2026-08-31', '202612', 'eps', DATE '{fd}', '원', {v}::DECIMAL(20,4), NULL::DECIMAL(20,4), "
-        f"NULL::DECIMAL(20,4), DATE '{fd}', 'measured')" for t, fd, v in rows)
+        f"('{t}', DATE '{od}', '{tp}', 'eps', DATE '{fd}', '원', {v}::DECIMAL(20,4), NULL::DECIMAL(20,4), "
+        f"NULL::DECIMAL(20,4), DATE '{fd}', 'measured')" for t, od, tp, fd, v in rows)
         + ") t(ticker, obs_date, target_period, metric, fetched_date, unit, consensus, consensus_min, consensus_max, "
         "available_date, available_basis)")
     con.execute("CREATE TEMP TABLE stg_v3_revision_daily (ticker VARCHAR, date DATE, target_period VARCHAR, "
                 "revenue DECIMAL, op DECIMAL, ni DECIMAL, eps DECIMAL, bps DECIMAL, per DECIMAL, pbr DECIMAL, "
                 "roe_pct DECIMAL, coverage_degraded BOOLEAN, available_date DATE, available_basis VARCHAR)")
-    got = con.execute(f"SELECT ticker, est_mean, available_date FROM ({_body()}) ORDER BY ticker").fetchall()
+    con.execute(f"CREATE TEMP TABLE cd AS {_body()}")
+    got = con.execute("SELECT ticker, target_period, est_mean, available_date FROM cd "
+                      "WHERE obs_month = DATE '2026-08-01' ORDER BY ticker, target_period").fetchall()
+    eg6 = rules_s17.eg6_consensus_daily(SimpleNamespace(con=con, out_view="cd"))  # type: ignore[arg-type]  # 게이트가 읽는 두 필드만 둔 가짜 문맥
     con.close()
-    assert got == [("A00001", Decimal(5), date(2026, 9, 10)), ("A00002", None, date(2026, 9, 1)),
-                   ("A00003", Decimal(3), date(2026, 9, 1))]
+    assert got == [("A00001", "202612", Decimal(5), date(2026, 9, 10)),
+                   ("A00002", "202612", None, date(2026, 9, 1)),
+                   ("A00003", "202612", Decimal(3), date(2026, 9, 1)),
+                   ("A00004", "202612", None, date(2026, 9, 1)),
+                   ("A00005", "202612", Decimal(2), date(2026, 9, 1)),
+                   ("A00005", "202712", None, date(2026, 9, 1)),
+                   ("A00006", "202612", Decimal(1), date(2026, 9, 10)),
+                   ("A00006", "202712", None, date(2026, 9, 10))]
+    assert eg6.status is GateStatus.PASS, eg6.detail

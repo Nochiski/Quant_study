@@ -730,9 +730,13 @@ _FIN_DISCLOSURE = "DART 정기보고서 접수일(rcept_no 의 rcept_dt) — 정
 _BLANK_NOT_ZERO = "값이 없는 날은 0 이 아니라 빈 값입니다."
 # 투자자별 순매수 · 공매도는 KRX 거래만 센다(AW-01)
 _KRX_ONLY = "KRX 거래만이고 넥스트레이드(NXT) 거래는 들어 있지 않습니다."
-# 거래량 · 거래대금은 20시 애프터마켓까지 센 하루 값이다(AK-01)
-_AFTER_MARKET = "20시 애프터마켓 거래까지 들어 있습니다."
-_AFTER_MARKET_DISCLOSURE = "20시 애프터마켓 마감 뒤 확정"
+# 거래량 · 거래대금은 그날 KRX 거래 전부다. KRX 는 2026-09-14 부터 16:00 ~ 20:00 애프터마켓을
+# 연다(AK-01, 결정 장부 N-35). 넥스트레이드 거래는 없다
+_AFTER_MARKET = (
+    "그날 KRX 거래 전부이고, 2026-09-14 부터는 20시에 끝나는 KRX 애프터마켓 거래도 들어 있습니다. "
+    + _KRX_ONLY
+)
+_AFTER_MARKET_DISCLOSURE = "그날 KRX 거래가 모두 끝난 뒤 확정(2026-09-14 부터 20시)"
 
 # 정기보고서 표(S15 · S16) 필드의 공통 문장
 _REPORT_DISCLOSURE = "DART 사업보고서 접수일(rcept_dt) 다음 거래일"
@@ -1181,10 +1185,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.AMOUNT,
         description=(
             "기관 순매수 대금(원)입니다. 금융투자 · 보험 · 투신 · 기타금융 · 은행 · 연기금등 · "
-            "사모펀드 · 국가 여덟 주체의 합이고, 2012-07-13 까지는 국가가 빠져 있습니다. "
-            + _KRX_ONLY
-            + " "
-            + _BLANK_NOT_ZERO
+            "사모펀드 · 국가 여덟 주체의 합(키움 값 기준)이고, 2012-07-13 까지는 국가가 빠져 "
+            "있습니다. " + _KRX_ONLY + " " + _BLANK_NOT_ZERO
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence="flow_daily.orgn_krw ← 키움 orgn_krw ∪ KIS orgn_ntby_tr_pbmn_krw",

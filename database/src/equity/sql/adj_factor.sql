@@ -226,15 +226,16 @@
 --   보유 수량을 B 배로 늘린다 - 권리를 그날 기준가에 팔아 같은 종목을 더 산 셈이다(권리 값을 현금으로 넣지
 --   않는다 - 엔진 판을 바꾸는 일이라 N-127 범위 밖이다). 받은 주식이 아니라 ⑦ 주당 배당 축은 이 열을 읽지 않는다.
 --   근거(앞이 이긴다, 모두 공개일 available_date <= 기준일):
---     (무상 · 주식배당 안내)  : 기준일 전 rights_exchange_notice_days 일 안 「권리락(무상증자)」 · 「배당락(주식배당)」
---                              안내가 있으면 비운다(⑧ 과 같은 정의).
---     exchange_notice        : 같은 창 안 「권리락(유상증자)」 안내(종목에 붙는다).
+--     (무상 · 주식배당 안내)  : ⑧ rxn 의 ex_free(기준일 전 received_exchange_notice_days 일 안 「권리락(무상증자)」 ·
+--                              「배당락(주식배당)」 안내)면 비운다.
+--     exchange_notice        : ⑧ rxn 의 ex_paid(같은 창 안 「권리락(유상증자)」 안내, 종목에 붙는다).
 --     decision_notice        : 기준일 전 rights_notice_window_days 일 안 같은 회사(corp_ticker.corp_code - 우선주도
 --                              보통주 회사의 공시를 읽는다)의 「유상증자결정」 · 「유무상증자결정」 공시. 종속회사 ·
 --                              자회사 · 철회 제목은 아니다. 제3자배정 · 일반공모는 권리락이 없어 기준가 재설정이
 --                              생기지 않는다 - 배정 방식 stage(piic)는 공시 일부만 담아 거르는 데 쓰지 않는다.
---   인적분할 재상장은 정지 뒤 첫 거래일이라 ⑤ 의 (c) 재발견으로 이 계수 행이 되지 않는다. 신주 계단을 보지
---   않아 판정 시점 예외가 없다.
+--   인적분할 재상장은 정지 뒤 첫 거래일이라 ⑤ 의 (c) 재발견으로 이 계수 행이 되지 않는다. ⑨ 근거는 그날까지
+--   공개된 안내 · 공시만 읽는다. 다만 ⑧ 이 뒤의 신주 계단을 보고 받음으로 정하면 그 행은 ⑨ 에서 ⑧ 로 옮겨
+--   간다 - 뷰에 실리는지(⑧ 또는 ⑨)는 그대로다.
 -- 숫자 리터럴은 0·1·2 만 쓴다(test_sql파일에_상수_하드코딩_없음) — 창 폭·허용치는 _const 로만 들어온다.
 WITH RECURSIVE
 cal AS (
@@ -259,8 +260,7 @@ k AS (
            CAST(received_tol_abs AS DOUBLE)              AS rcv_abs,
            CAST(received_exchange_notice_days AS INTEGER) AS rcv_ex_days,
            CAST(received_bonus_first_step_sessions AS INTEGER) AS rcv_um_win,
-           CAST(rights_notice_window_days AS INTEGER)    AS rt_days,        -- ⑨ (N-127)
-           CAST(rights_exchange_notice_days AS INTEGER)  AS rt_ex_days
+           CAST(rights_notice_window_days AS INTEGER)    AS rt_days          -- ⑨ (N-127)
     FROM _const
 ),
 cr_paid AS (
@@ -945,23 +945,14 @@ rxb AS (
 ),
 -- ── ⑨ 유상증자 권리락 `rights_offering_basis` (머리말 ⑨, N-127) ───────────────────────────
 rgb AS (
-    SELECT r.event_id,
-           CASE WHEN EXISTS (SELECT 1 FROM stg_disclosure d
-                             WHERE d.ticker = r.ticker AND d.available_date <= r.apply_date
-                               AND d.available_date >= r.apply_date - k.rt_ex_days
-                               AND ((replace(d.report_nm, ' ', '') LIKE '%권리락(%무상증자)%'
-                                     AND replace(d.report_nm, ' ', '') NOT LIKE '%유무상%')
-                                    OR replace(d.report_nm, ' ', '') LIKE '%배당락(주식배당)%'))
-                    THEN NULL
-                WHEN EXISTS (SELECT 1 FROM stg_disclosure d
-                             WHERE d.ticker = r.ticker AND d.available_date <= r.apply_date
-                               AND d.available_date >= r.apply_date - k.rt_ex_days
-                               AND replace(d.report_nm, ' ', '') LIKE '%권리락(%유상증자)%')
-                    THEN 'exchange_notice'
+    -- 거래소 안내는 ⑧ rxn 의 판정(ex_free · ex_paid)을 그대로 읽는다
+    SELECT x.event_id,
+           CASE WHEN coalesce(n.ex_free, FALSE) THEN NULL
+                WHEN coalesce(n.ex_paid, FALSE) THEN 'exchange_notice'
                 WHEN EXISTS (SELECT 1 FROM corp_ticker ct
                              JOIN stg_disclosure d ON d.corp_code = ct.corp_code
-                             WHERE ct.ticker = r.ticker AND d.available_date <= r.apply_date
-                               AND d.available_date >= r.apply_date - k.rt_days
+                             WHERE ct.ticker = x.ticker AND d.available_date <= x.d
+                               AND d.available_date >= x.d - k.rt_days
                                AND (replace(d.report_nm, ' ', '') LIKE '%유상증자결정%'
                                     OR replace(d.report_nm, ' ', '') LIKE '%유무상증자결정%')
                                AND replace(d.report_nm, ' ', '') NOT LIKE '%종속회사%'
@@ -969,10 +960,10 @@ rgb AS (
                                AND replace(d.report_nm, ' ', '') NOT LIKE '%철회%')
                     THEN 'decision_notice'
            END                                                                    AS basis
-    FROM res r CROSS JOIN k
-    WHERE r.factor_source = 'unknown_price_only' AND r.price_resolution = 'price_only'
-      AND r.price_only_factor > 0 AND r.price_only_factor < 1
-      AND NOT EXISTS (SELECT 1 FROM rxb x WHERE x.event_id = r.event_id)
+    FROM rx x CROSS JOIN k
+    LEFT JOIN rxn n ON n.event_id = x.event_id
+    WHERE x.b > 1
+      AND NOT EXISTS (SELECT 1 FROM rxb r WHERE r.event_id = x.event_id)
 ),
 -- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (머리말 ⑦, N-110) ─────────
 dpx AS (

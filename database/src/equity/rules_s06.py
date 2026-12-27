@@ -143,7 +143,7 @@ RECEIVED_CONSTS: tuple[str, ...] = ("received_step_window_sessions", "received_n
 RECEIVED_BASIS_VOCAB: tuple[str, ...] = ("exchange_notice", "stock_dividend_notice", "bonus_notice",
                                          "bonus_rights_notice", "shares_step")
 # ⑨ 유상증자 권리락(N-127). 정의는 `sql/adj_factor.sql` 머리말 ⑨.
-RIGHTS_CONSTS: tuple[str, ...] = ("rights_notice_window_days", "rights_exchange_notice_days")
+RIGHTS_CONSTS: tuple[str, ...] = ("rights_notice_window_days",)
 # ⑨ 근거 어휘(`rights_offering_basis`). NULL 은 유상 권리락 근거가 없는 행
 RIGHTS_BASIS_VOCAB: tuple[str, ...] = ("exchange_notice", "decision_notice")
 # ⑥ (나) 한 건짜리 선언 - 규칙으로 일반화하지 않는다(N-110 ④). 행마다 (ticker, 날, 근거).
@@ -847,7 +847,8 @@ def _rights(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]]:
     """⑨ 유상증자 권리락(N-127) 불변식(폐기형) + 기록형 + 행 수 급변 경보(판정 밖).
 
     근거 열은 `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 갖도록 unknown_price_only 계수 행에만
-    있다. 경보는 공시 stage 가 비거나 제목 형식이 바뀐 날을 사람이 보게 한다."""
+    있다. 경보는 공시 stage 가 비거나 제목 형식이 바뀐 날을 빌드 기록(metrics.warn · detail)에 남긴다 -
+    알림으로 보내는 길은 없어 배포 뒤 사람이 기록을 본다."""
     v = _q(ctx.out_view)
     (n_vocab, n_not_carrier, n_both, n_unmarked) = _row(ctx, f"""
         SELECT

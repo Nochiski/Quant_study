@@ -489,7 +489,7 @@ _CONST = {"near_dup_window_days": 5, "price_match_tol_rel": 0.15, "price_match_t
           "received_effect_tol_rel": 0.2, "received_tol_abs": 0.002,
           "received_exchange_notice_days": 6, "received_bonus_first_step_sessions": 15,
           # ⑨ (N-127, seed 값)
-          "rights_notice_window_days": 120, "rights_exchange_notice_days": 6}
+          "rights_notice_window_days": 120}
 _EV_DEFAULT = {"corp_code": "C0000001", "effective_basis": "disclosure_body", "rcept_no": None,
                "announce_date": date(2019, 12, 2)}
 

@@ -4,7 +4,7 @@
   "원장 사본 12-24 판에서 #781 판과 견준 결과: value 값 → 빈 220,290칸(1년 전 219,363 · 현재값 927). 운영 판에는 그 뒤 수집분이 더 있어 늘 수 있다."
  ],
  "expect": [
-  {"column": "value", "kind": "value_to_null", "where": "lookback = '1y' AND acc_cd IN ('121000', '121500', '122710')", "note": "1년 전 시점에 컨센서스가 없던 묶음의 0"},
-  {"column": "value", "kind": "value_to_null", "where": "lookback = 'current' AND acc_cd IN ('121000', '121500', '122710', '312000')", "note": "같은 날 연간 표 추정 칸이 빈 현재값 0"}
+  {"column": "value", "kind": "value_to_null", "where": "lookback = '1y' AND acc_cd IN ('121000', '121500', '122710') AND before_value = 0", "note": "1년 전 시점에 컨센서스가 없던 묶음의 0"},
+  {"column": "value", "kind": "value_to_null", "where": "lookback = 'current' AND acc_cd IN ('121000', '121500', '122710', '312000') AND before_value = 0", "note": "같은 날 연간 표 추정 칸이 빈 현재값 0"}
  ]
 }

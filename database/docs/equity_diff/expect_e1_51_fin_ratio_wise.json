@@ -4,6 +4,6 @@
   "원장 사본 12-24 판에서 #781 판과 견준 결과: value 값 → 빈 25,436칸(179종목)."
  ],
  "expect": [
-  {"column": "value", "kind": "value_to_null", "where": "accode = '382500'", "note": "PBR 0 이고 같은 열 PER 이 빈 칸"}
+  {"column": "value", "kind": "value_to_null", "where": "accode = '382500' AND before_value = 0", "note": "PBR 0 이고 같은 열 PER 이 빈 칸"}
  ]
 }

@@ -7,7 +7,7 @@
   {"column": "est_mean", "kind": "null_to_value", "where": "src = 'wise'", "note": "그 달 첫 판본이 빈칸이던 관측점"},
   {"column": "est_min", "kind": "null_to_value", "where": "src = 'wise'", "note": "같은 판본"},
   {"column": "est_max", "kind": "null_to_value", "where": "src = 'wise'", "note": "같은 판본"},
-  {"column": "available_date", "kind": "value_changed", "where": "src = 'wise'", "note": "값이 처음 온 판본의 수집일"},
-  {"column": "obs_date", "kind": "value_changed", "where": "src = 'wise'", "note": "값이 처음 온 판본의 관측일"}
+  {"column": "available_date", "kind": "value_changed", "where": "src = 'wise' AND available_date > before_available_date", "note": "값이 처음 온 판본의 수집일"},
+  {"column": "obs_date", "kind": "value_changed", "where": "src = 'wise' AND obs_date > before_obs_date", "note": "값이 처음 온 판본의 관측일"}
  ]
 }

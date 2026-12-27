@@ -39,11 +39,13 @@ def _connect(events: list[tuple[str, str, date, date]],
                 "effective_date DATE, available_date DATE)")
     if events:
         con.executemany("INSERT INTO corp_event VALUES (?, ?, ?, ?)", events)
-    # adj_factor 만 읽는 다른 매크로(`v_unfolded_event`)도 함께 깔리므로 그 매크로가 읽는 열을 둔다
+    # adj_factor 만 읽는 다른 매크로(`v_unfolded_event`)도 함께 깔리므로 그 매크로가 읽는 열을 둔다. 끝의 두 열은
+    # 그 매크로가 #790(N-122) · #794(N-127) 뒤에 읽는 열이다 - 없으면 그 둘과 합친 뒤 이 시험이 깨진다
     con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, event_type VARCHAR, apply_date DATE, "
-                "apply_basis VARCHAR, factor_ok BOOLEAN, available_date DATE, factor_source VARCHAR)")
+                "apply_basis VARCHAR, factor_ok BOOLEAN, available_date DATE, factor_source VARCHAR, "
+                "shares_received_basis VARCHAR, rights_offering_basis VARCHAR)")
     if factors:
-        con.executemany("INSERT INTO adj_factor VALUES (?, ?, ?, ?, TRUE, ?, 'mktcap_neutral')",
+        con.executemany("INSERT INTO adj_factor VALUES (?, ?, ?, ?, TRUE, ?, 'mktcap_neutral', NULL, NULL)",
                         [(*f, f[2]) for f in factors])
     con.execute("CREATE TEMP TABLE credit_daily (date DATE, ticker VARCHAR, "
                 "whol_loan_rmnd_stcn_shr DECIMAL(10,0), "

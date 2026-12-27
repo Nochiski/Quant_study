@@ -118,6 +118,7 @@ from tests.equity_fixture import (
     WB_SPLIT_DATE,
     WB_WISE_FIELDS,
     build_workbench_root,
+    consensus_table,
     fin_std_table,
     snapshot_id,
     table_builds,
@@ -955,6 +956,55 @@ def test_consensus_picks_the_nearest_target_period_and_the_measured_source(
     assert _field(result, date(2024, 1, 5), "005930:1", "consensus.analyst_count") == 28.0
     # wise 가 없는 날은 v3 를 쓴다(coverage_degraded — 프로필이 그렇게 말한다). 관측 01-09 → 01-10
     assert _field(result, date(2024, 1, 10), "005930:1", "consensus.target_price") == 97_000.0
+
+
+def test_consensus_keeps_the_blank_first_version_until_the_valued_version_is_known(
+    tmp_path: Path,
+) -> None:
+    """원장 N-125: wise 첫 판본(F)이 빈칸이면 첫 판본 행을 두고 값이 온 판본(V) 행을 더한다.
+
+    어댑터는 `v_consensus` 를 질의 창 끝 날짜로 한 번 부르고 가용일마다 고른다. 그래서 뷰가
+    키마다 한 행으로 접으면 창 끝에 V 만 남아 F ~ V 세션이 V 값을 미리 읽거나(뒤 판본을
+    남길 때), V 뒤에도 빈칸으로 남는다(앞 판본을 남길 때). 창 끝은 V 뒤에 둔다.
+    """
+    root = build_workbench_root(tmp_path / "equity")
+    first, valued = date(2024, 1, 3), date(2024, 1, 9)
+    rows = [
+        # 앞 관측월(2023-12)의 FY1 = 202412(6,000원)
+        ("005930", date(2023, 12, 1), "202412", "eps", "wise", date(2023, 12, 28),
+         6_000, 5_000, 7_000, False),
+        # 이번 관측월(2024-01) 첫 판본은 빈칸(F), 값은 뒤 판본(V)에 온다
+        ("005930", date(2024, 1, 1), "202412", "eps", "wise", date(2024, 1, 2),
+         None, None, None, False),
+        ("005930", date(2024, 1, 1), "202412", "eps", "wise", date(2024, 1, 2),
+         6_500, 6_000, 7_200, False),
+    ]
+    write_equity_table(
+        root,
+        "consensus_daily",
+        consensus_table(rows, [date(2023, 12, 28), first, valued]),
+        build_id="b_cons_n125",
+        year_column="obs_month",
+    )
+    write_catalog(root)
+    result = _raw(
+        EquityDuckdbAdapter(root),
+        start=date(2024, 1, 2),
+        end=END,
+        fields=("consensus.forward_eps",),
+    )
+
+    def seen(session: date) -> tuple[object, date | None]:
+        cell = _cell(result, session, "005930:1", "consensus.forward_eps")
+        return cell.value, cell.available_date
+
+    # 랙 1세션: F(01-03)는 01-04 부터, V(01-09)는 01-10 부터 보인다
+    for session in (date(2024, 1, 2), date(2024, 1, 3)):
+        assert seen(session) == (6_000.0, date(2023, 12, 28)), session
+    for session in (date(2024, 1, 4), date(2024, 1, 5), date(2024, 1, 8), date(2024, 1, 9)):
+        assert seen(session) == (None, first), session
+    for session in (date(2024, 1, 10), END):
+        assert seen(session) == (6_500.0, valued), session
 
 
 def test_event_fields_are_the_latest_filing_with_its_publication_date(

@@ -94,6 +94,11 @@ BONUS_SCALE_WINDOW_SESSIONS = 25
 # 한꺼번에 상환된 것이다. 12-24 사본: 1.1 · 1.2 · 1.3 배가 섞인 1,408행 가운데 1,398 · 1,377 · 1,347 을 덮고
 # 54,588칸(1.2 배)을 가린다.
 HALT_CREDIT_JUMP_RATIO = 1.2
+# 정지 구간 첫날의 앞 값을 찾는 정지 전 세션 수(재검토 12-28) - 정지 직전 거래일 잔고가 원천 공백으로 비면 그
+# 앞 이 세션 수 안의 마지막 빈 값 아닌 잔고와 견준다. 하루 이틀 비는 원천 공백을 넘기면 되고, 길게 잡으면
+# 그 사이 상환 · 신규로 바뀐 옛 잔고와 견주게 되어 한 주(5세션)로 둔다. 12-24 사본에서 직전 거래일 잔고가 빈
+# 구간은 2개이고 둘 다 하루 공백이다.
+HALT_CREDIT_PREV_SESSIONS = 5
 
 # 매크로 이름 → (시그니처, 읽는 테이블). 시그니처는 catalog._MACRO_NAME_RE 규약.
 SIGNATURES: dict[str, str] = {
@@ -1086,7 +1091,7 @@ LEFT JOIN (SELECT rcept_no, first_correction_dt FROM {disclosure_version}) d
     # 분할·병합·감자는 원천이 새 단위로 바뀌는 날이 적용일보다 앞선다(거래정지 동안 잔고가 새 단위로 오는데
     # 상장주식수는 적용일에 바뀐다). 그날 보이는 것만으로 가린다(N-126 AK-02/03, 협업자 검토 12-28): 거래정지
     # 구간(`price_daily.price_kind = 'reference'` 인 이어진 날) 안에서 0 이 아닌 잔고가 바로 앞 값(빈 값은
-    # 건너뛰고 정지 직전 거래일 값도 든다)의 `HALT_CREDIT_JUMP_RATIO` 배를 넘거나 1/그 배 아래로 하루에 뛴
+    # 건너뛰고 정지 전 `HALT_CREDIT_PREV_SESSIONS` 세션 안의 마지막 잔고도 든다)의 `HALT_CREDIT_JUMP_RATIO` 배를 넘거나 1/그 배 아래로 하루에 뛴
     # 날이 있으면, 그날부터 그 정지 구간이 끝날 때까지 0 이 아닌 잔고를 가린다. 정지 중에는 새 신용 매수가
     # 없어 그런 뜀은 단위가 바뀐 것이거나 한꺼번에 상환된 것이다. 적용일(뒤에 서는 adj_factor)이나 결정
     # 공시(stage 에만 있다 - 카탈로그는 equity 표만 읽는다)를 보지 않는다. 한계: 거래된 날에 섞인 행과 배율
@@ -1120,14 +1125,16 @@ hr AS (
     FROM hp h JOIN {credit_daily} r ON r.ticker = h.ticker AND r.date = h.date
 ),
 hs AS (
-    -- 정지 구간 첫날 바로 앞 세션(정지 직전 거래일)의 잔고
-    SELECT s.ticker, s.g, r.whol_loan_rmnd_stcn_shr AS v0
+    -- 정지 구간 첫날 앞 {halt_prev} 세션 안의 마지막 빈 값 아닌 잔고(정지 직전 거래일이 원천 공백이어도 견준다)
+    SELECT s.ticker, s.g, arg_max(r.whol_loan_rmnd_stcn_shr, c.i) AS v0
     FROM (SELECT ticker, g, min(i) AS i0 FROM hr GROUP BY 1, 2) s
-    JOIN cal c ON c.i = s.i0 - 1
+    JOIN cal c ON c.i BETWEEN s.i0 - {halt_prev} AND s.i0 - 1
     JOIN {credit_daily} r ON r.ticker = s.ticker AND r.date = c.date
+    WHERE r.whol_loan_rmnd_stcn_shr IS NOT NULL
+    GROUP BY s.ticker, s.g
 ),
 hj AS (
-    -- 바로 앞 값: 구간 안 앞 행 가운데 마지막 빈 값 아닌 잔고, 없으면 정지 직전 거래일 잔고
+    -- 바로 앞 값: 구간 안 앞 행 가운데 마지막 빈 값 아닌 잔고, 없으면 hs 의 정지 전 잔고
     SELECT h.*, coalesce(last_value(h.v IGNORE NULLS) OVER (
                PARTITION BY h.ticker, h.g ORDER BY h.i
                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), s.v0)         AS prev_v
@@ -1236,6 +1243,7 @@ def render_body(name: str, sources: dict[str, str], template: str | None = None)
                        quarter_gap_min=QUARTER_GAP_MIN_DAYS,
                        quarter_gap_max=QUARTER_GAP_MAX_DAYS,
                        bonus_window=BONUS_SCALE_WINDOW_SESSIONS, halt_jump=HALT_CREDIT_JUMP_RATIO,
+                       halt_prev=HALT_CREDIT_PREV_SESSIONS,
                        **fill).strip()
 
 
@@ -1303,7 +1311,7 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 
 __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
-           "FIN_LAG_SESSIONS", "HALT_CREDIT_JUMP_RATIO", "MACRO_DEPENDS",
+           "FIN_LAG_SESSIONS", "HALT_CREDIT_JUMP_RATIO", "HALT_CREDIT_PREV_SESSIONS", "MACRO_DEPENDS",
            "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
            "QUARTER_GAP_MAX_DAYS",
            "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES",

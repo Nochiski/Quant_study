@@ -174,6 +174,21 @@ def test_정지_첫날에_뛰어도_정지_직전_거래일_값과_견준다() -
     assert rows[_SESSIONS[_H0 + 1]] == (None, "not_collected", "unit_ok", False)
 
 
+def test_정지_직전_거래일_잔고가_비면_그_앞_몇_세션_안의_마지막_잔고와_견준다() -> None:
+    """재검토 12-28. 정지 직전 거래일의 원천 잔고가 비어도(원천 공백) 정지 첫날 뜀을 놓치지 않는다 - 정지 전
+    `HALT_CREDIT_PREV_SESSIONS` 세션 안의 마지막 빈 값 아닌 잔고와 견준다. 그보다 오래 비면 견주지 않는다
+    (첫날 뒤로는 새 단위끼리 견주어 구간 전체를 놓친다 - 한계)."""
+    n = views.HALT_CREDIT_PREV_SESSIONS
+    assert n >= 2
+    jumped = {("S", _SESSIONS[i]): (5 * (1_000 + i), "measured") for i in range(_H0, len(_SESSIONS))}
+    near = {("S", _SESSIONS[_H0 - 1]): (None, "not_collected")}
+    far = {("S", _SESSIONS[i]): (None, "not_collected") for i in range(_H0 - n, _H0)}
+    con = _connect([], jumped | near, halted=_halt("S"))
+    assert _masked(_rows(con, "S")) == list(_SESSIONS[_H0:_H1 + 1])
+    con = _connect([], jumped | far, halted=_halt("S"))
+    assert _masked(_rows(con, "S")) == []
+
+
 def test_잔고_0_과_거래된_날의_뜀과_배율_안쪽_변화는_그대로다() -> None:
     """거래된 날 잔고가 5배가 돼도(정지 아님) · 정지 중 0 으로 상환돼도 · 정지 중 배율 안쪽(×1.1)으로
     바뀌어도 가리지 않는다. 0 다음 날 값이 돌아와도 앞 값이 0 이라 견주지 않는다."""

@@ -863,6 +863,97 @@ PowerShell 7이나 bash에서는 `npm run dev -- …`도 된다.
 보조값까지 같으면 기존 종목 ID 순서를 유지한다. 보조 팩터 카드의 가중치와 방향 대신
 포트폴리오의 **동점 해소 방향**을 쓴다. 설정을 바꾼 뒤 **미리보기 새로고침**으로 결과를 확인한다.
 
+### 청산 규칙을 진입 조건과 따로 적기
+
+기본 동작은 리밸런싱마다 종목을 다시 고르고 목록에서 빠진 보유 종목을 모두 파는 것이다. 문서에
+`exit` 구역을 적으면 **보유 유지 모드**가 된다. 보유 종목은 청산 규칙에 걸릴 때까지 들고 가고(진입
+조건이 풀려도 팔지 않는다), 빈 자리만 그날의 상위 후보로 채운다. 보유 종목의 비중은 다시 맞추지 않는다.
+
+```yaml
+schema_version: "1.2"
+title: "모멘텀 진입 · 손절 청산"
+factors:
+  - factor_id: momentum_60 # 진입 점수(알파)
+    label: "60일 모멘텀"
+    direction: high
+    graph:
+      nodes:
+        - kind: field
+          node_id: adj_close
+          field_id: price.adj_close
+        - kind: time_series
+          node_id: momentum
+          operator: momentum
+          input_node_id: adj_close
+          window: 60
+      output_node_id: momentum
+  - factor_id: mark_price # 손익을 재는 가격. 점수 합산에서 빠진다
+    label: "수정 종가"
+    direction: high
+    graph:
+      nodes:
+        - kind: field
+          node_id: adj_close
+          field_id: price.adj_close
+      output_node_id: adj_close
+portfolio:
+  selection_count: 20
+  rebalance: every_n_sessions
+  rebalance_every_n_sessions: 1
+risk:
+  max_name_weight: 0.05
+exit:
+  price_factor_id: mark_price
+  stop_loss: 0.08
+  take_profit: 0.2
+  max_holding_sessions: 20
+  reentry_cooldown_sessions: 5
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `price_factor_id` | 손익과 체결 확인에 쓰는 가격 팩터. 규칙을 하나라도 적으면 꼭 적는다 |
+| `entry_price_factor_id` | 체결한 날의 이 팩터 값을 진입 기준가로 쓴다. 비우면 진입을 정한 날의 가격 팩터 값이다 |
+| `stop_loss` | 가격이 진입 기준가보다 이 비율 이상 내리면 판다(`0.08`이 8%) |
+| `take_profit` | 가격이 진입 기준가보다 이 비율 이상 오르면 판다 |
+| `trailing_stop` | 가격이 진입 뒤 가장 높았던 값보다 이 비율 이상 내리면 판다 |
+| `max_holding_sessions` | 체결한 날을 첫날로 세어 이 거래일 수만큼 보유하면 판다 |
+| `hold_factor_id` · `hold_minimum` | 이 팩터 값이 기준값보다 낮거나 없으면 판다. 둘을 함께 적는다 |
+| `reentry_cooldown_sessions` | 청산 주문을 낸 종목을 그 뒤 이 거래일 수 동안 다시 사지 않는다 |
+
+규칙 칸(`stop_loss` · `take_profit` · `trailing_stop` · `max_holding_sessions` · `hold_factor_id`)을 하나도
+적지 않으면 구역은 꺼져 있고 전략은 예전과 똑같이 돈다. 나머지 칸만 적은 문서는 읽히지 않는 설정이라
+오류다. `exit` 가 가리키는 팩터는 동점 해소 팩터처럼 점수 합산에서 빠지므로 진입 점수를 낼 팩터를 따로
+남긴다.
+
+알아 둘 것:
+
+- **매 거래일 판정한다.** 보유 유지 모드는 `rebalance: every_n_sessions` · `rebalance_every_n_sessions: 1`,
+  롱 전용, 같은 비중(`weighting: equal`), 상위 개수 선정(`selection_method: top_n`)에서만 쓴다. 회전 완충 ·
+  최소 거래 비중 · 섹터 중립과는 함께 쓸 수 없다. 맞지 않으면 그 칸에 오류가 뜬다.
+- **종가로 판정하고 다음 거래일 시가에 판다.** 그날 종가 뒤의 값으로 규칙을 보고 다음 거래일에 주문한다.
+  장중 고가 · 저가는 보지 않으므로 장중에 손절선을 지났다가 종가에 돌아온 날은 팔지 않는다.
+- **손익은 체결가가 아니라 가격 팩터 값으로 잰다.** 진입 기준가는 진입을 정한 날의 종가라 실제 체결가
+  (다음 거래일 시가 ± 슬리피지)와 다르다. 체결한 날의 수정 시가(`price.adj_close × price.open ÷ price.close`)를
+  내는 팩터를 `entry_price_factor_id` 로 주면 시가 체결과 맞는다.
+- **가격 팩터는 빈 칸을 채우지 않은 가격이어야 한다.** 주문을 낸 다음 거래일에 가격 팩터 값이 있으면 체결된
+  것으로 본다. 값이 없으면(거래정지 등) 진입은 되돌리고, 청산은 값이 다시 보일 때까지 매도 주문을 다시
+  낸다. `fill` 로 빈 칸을 채운 팩터를 쓰면 이 확인이 틀어진다. 값이 0 이하인 팩터는 가격이 아니라고 보고
+  오류로 멈춘다.
+- **유지 조건 값이 없으면 판다.** 들고 가려면 그 팩터의 그래프에서 `fill` 로 값을 채운다.
+- **비중은 진입할 때 정한 값이다.** 진입 비중은 `gross_exposure ÷ selection_count` 와 `max_name_weight` 중
+  작은 값이고, 그 뒤로는 가격이 움직여도 맞추지 않는다. 화면의 목표 비중은 진입 때의 값이라 실제 비중과
+  다를 수 있다. 섹터 한도는 진입할 때만 본다.
+- **재진입 대기를 적지 않으면 판 종목을 바로 다시 살 수 있다.** 손절한 종목이 진입 조건을 그대로 만족하면
+  다음 거래일에 다시 후보가 된다. 가격 규칙을 쓰는 전략은 `reentry_cooldown_sessions` 를 함께 적는 것이 보통이다.
+- 여러 규칙이 같은 날 걸리면 사유는 손절 → 고점 대비 하락 → 익절 → 유지 조건 → 보유 기간 순으로 하나만
+  남는다. 유니버스에서 빠진 보유 종목도 판다. 사유는 중간 결과 추적의 탈락 사유 칸에서 본다.
+- **알려진 한계 — 체결을 가격 값으로 짐작한다.** 주문 다음 거래일에 가격 값이 있으면 전량 체결된 것으로
+  본다. 그래서 참여율 한도에 걸려 일부만 팔린 매도의 남은 수량은 다시 팔지 않고, 일부만 산 매수도 채우지
+  않는다. 운용 금액이 거래량에 비해 크면 결과의 보유 종목과 매매 내역을 함께 확인한다. 상장폐지처럼 그
+  종목의 값이 더는 나오지 않는 보유 종목은 계좌에서는 정산되지만 자리를 계속 차지한다.
+- 연속 계좌 평가와 추적의 시작 보유 입력은 보유 유지 모드를 받지 않는다.
+
 ### 그래프만으로 만드는 다섯 가지 전략
 
 **새 전략**의 기본 **그래프** 탭에서 시작한다. 위 **문서 속성**에 전략 이름을 적고,

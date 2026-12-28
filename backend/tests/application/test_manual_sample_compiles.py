@@ -45,3 +45,22 @@ def test_manual_first_sample_compiles_cleanly_on_the_current_schema() -> None:
     assert list(compiled.diagnostics) == []
     assert compiled.spec is not None
     assert compiled.schema_version == CURRENT_SCHEMA_VERSION
+
+
+def test_manual_exit_rules_sample_compiles_and_only_reports_the_excluded_price_factor() -> None:
+    """청산 규칙 절의 예시 문서도 낡지 않게 묶는다 — 오류가 없고 안내는 합성 제외 하나다."""
+    blocks = re.findall(r"```yaml\n(.*?)```", MANUAL.read_text(encoding="utf-8"), re.S)
+    (sample,) = [block for block in blocks if "\nexit:\n" in block]
+    service = StrategyAuthoringService(
+        RuamelDocumentCodec(),
+        factor_registry_version="manual-test",
+        dataset_snapshot_id=lambda: "manual-test",
+    )
+
+    compiled = service.compile(CompileRequest(sample, SourceFormat.YAML))
+
+    assert [(item.code, item.pointer) for item in compiled.diagnostics] == [
+        ("strategy.exit.factor_excluded", "/exit/price_factor_id")
+    ]
+    assert compiled.spec is not None
+    assert compiled.spec.exit.reentry_cooldown_sessions == 5

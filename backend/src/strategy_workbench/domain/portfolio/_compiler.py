@@ -486,6 +486,16 @@ class _SideSelection:
     buffer_retained: set[str]
 
 
+@dataclass(frozen=True)
+class _RankedFrame:
+    """한 프레임의 후보 판정과 순위. 선정·비중은 아직 정하지 않았다."""
+
+    decisions: list[CandidateDecision]
+    ranked: list[CandidateDecision]
+    observations_by_id: dict[str, PortfolioObservation]
+    contributions_by_id: dict[str, tuple[FactorContributionTrace, ...]]
+
+
 def _rank_candidates(
     spec: StrategySpec,
     decisions: Iterable[CandidateDecision],
@@ -592,18 +602,14 @@ def _select_sides(
     return _SideSelection(long_ids, short_ids, buffer_retained)
 
 
-def _compile_frame(
+def _rank_frame(
     spec: StrategySpec,
-    signal_as_of: date,
-    execution_on: date,
     observations: tuple[PortfolioObservation, ...],
-    previous_weights: Mapping[str, float],
     *,
-    trace_security_ids: set[str] | None = None,
-    include_order_delta: bool = False,
-    checkpoint: Callable[[], None] = _noop_checkpoint,
-) -> _FrameCompilation:
-    """One rebalance. `previous_weights` is the book carried in, never read off observations."""
+    trace_security_ids: set[str] | None,
+    checkpoint: Callable[[], None],
+) -> _RankedFrame:
+    """후보마다 eligibility·합성 점수를 판정하고 순위를 매긴다."""
     # 정규화는 후보 하나로 판단할 수 없는 횡단면 사실이라 점수 계산보다 먼저 프레임 전체에서 센다.
     normalized_signals = _cross_sectional_signals(spec, observations, checkpoint=checkpoint)
     scored = [
@@ -633,10 +639,36 @@ def _compile_frame(
         item.security_id: index
         for index, item in _checkpointed(enumerate(ranked, start=1), checkpoint)
     }
-    decisions = [
-        replace(decision, rank=rank_by_id.get(decision.security_id))
-        for decision in _checkpointed(decisions, checkpoint)
-    ]
+    return _RankedFrame(
+        decisions=[
+            replace(decision, rank=rank_by_id.get(decision.security_id))
+            for decision in _checkpointed(decisions, checkpoint)
+        ],
+        ranked=ranked,
+        observations_by_id=observations_by_id,
+        contributions_by_id=contributions_by_id,
+    )
+
+
+def _compile_frame(
+    spec: StrategySpec,
+    signal_as_of: date,
+    execution_on: date,
+    observations: tuple[PortfolioObservation, ...],
+    previous_weights: Mapping[str, float],
+    *,
+    trace_security_ids: set[str] | None = None,
+    include_order_delta: bool = False,
+    checkpoint: Callable[[], None] = _noop_checkpoint,
+) -> _FrameCompilation:
+    """One rebalance. `previous_weights` is the book carried in, never read off observations."""
+    ranked_frame = _rank_frame(
+        spec, observations, trace_security_ids=trace_security_ids, checkpoint=checkpoint
+    )
+    decisions = ranked_frame.decisions
+    ranked = ranked_frame.ranked
+    observations_by_id = ranked_frame.observations_by_id
+    contributions_by_id = ranked_frame.contributions_by_id
     rule = (
         short_sale_rule(execution_on)
         if spec.portfolio.side is PortfolioSide.LONG_SHORT

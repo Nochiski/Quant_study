@@ -2718,7 +2718,10 @@ def _two_years(make_stage_tree, tmp_path: Path, prev: list[_TagLine], cur: list[
     (-89.0, None, "unmapped"),         # 11 이 남는다 - 10% 밖
     (-109.0, 0, "none_in_bs"),         # 9 를 더 갚았다 - 10% 안(반올림 · 이자 섞임)
     (-111.0, None, "unmapped"),        # 11 을 더 갚았다 - 기초 잔액과 맞지 않는다
-], ids=["다_갚음", "남음", "남음_10%_안", "남음_10%_밖", "더_갚음_10%_안", "더_갚음_10%_밖"])
+    (-90.0, 0, "none_in_bs"),          # 정확히 10 이 남는다 - 경계는 안쪽이다
+    (-110.0, 0, "none_in_bs"),         # 정확히 10 을 더 갚았다 - 경계는 안쪽이다
+], ids=["다_갚음", "남음", "남음_10%_안", "남음_10%_밖", "더_갚음_10%_안", "더_갚음_10%_밖",
+        "남음_정확히_10%", "더_갚음_정확히_10%"])
 def test_빚_줄_없이_상환만_있으면_기초_잔액과_견줘_0_을_정한다(make_stage_tree, tmp_path: Path, repaid: float,
                                                           total: int | None, basis: str) -> None:
     row = _two_years(make_stage_tree, tmp_path,

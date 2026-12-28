@@ -81,6 +81,7 @@ ADJ_TABLE = "price_adj_daily"
 CONSENSUS_MACRO = "v_consensus"
 FIN_MACRO = "v_fin_latest"
 CREDIT_MACRO = "v_credit_balance"
+SHORT_MACRO = "v_short_merged"
 ADJ_MACRO = "v_adj_close"
 # 정기보고서 표의 그날 최근 사업보고서 한 줄(N-93) — 줄 고르기 규칙은 원장 뷰가 정한다
 HOLDER_ANNUAL_MACRO = "v_holder_annual"
@@ -597,10 +598,13 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         kind_expr="fill_kind['kind']",
     ),
     SourceSpec(
-        name="short_kiwoom",
+        # 폐지 종목의 키움 빈칸을 KIS 로 채운 값을 원장 뷰에서 읽는다(N-105). 어느 원천을 쓰는지는
+        # 뷰가 정한다. 카탈로그에 뷰가 없으면 이 원천이 빠진다 — 표로 돌아가면 폐지 종목이 조용히
+        # 빈다.
+        name="short",
         dataset_id=SHORT_TABLE,
-        relation=SHORT_TABLE,
-        is_macro=False,
+        relation=SHORT_MACRO,
+        is_macro=True,
         mode=SourceMode.GRID,
         axis=SourceAxis.TICKER,
         key_column="ticker",
@@ -611,17 +615,17 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         pick_order=None,  # grain (date, ticker) — 격자 셀당 1행
         lag_sessions=1,
         lag_basis=_GRID_LAG_BASIS,
-        requires=(SHORT_TABLE,),
+        requires=(SHORT_TABLE, SHORT_MACRO),
         frequency=FieldFrequency.DAILY,
-        kind_expr="fill_kind_short_kiwoom['kind']",
+        kind_expr="fill_kind_short['kind']",
         # 키움 공매도 샤드가 그 종목·그날을 처리하고 행을 뺐으면 그날 공매도가 없었다(FX-3-001)
         omitted_is_zero=True,
     ),
     SourceSpec(
-        name="lending_kiwoom",
+        name="lending",
         dataset_id=SHORT_TABLE,
-        relation=SHORT_TABLE,
-        is_macro=False,
+        relation=SHORT_MACRO,
+        is_macro=True,
         mode=SourceMode.GRID,
         axis=SourceAxis.TICKER,
         key_column="ticker",
@@ -632,9 +636,9 @@ SOURCE_SPECS: tuple[SourceSpec, ...] = (
         pick_order=None,
         lag_sessions=1,
         lag_basis=_GRID_LAG_BASIS,
-        requires=(SHORT_TABLE,),
+        requires=(SHORT_TABLE, SHORT_MACRO),
         frequency=FieldFrequency.DAILY,
-        kind_expr="fill_kind_lending_kiwoom['kind']",
+        kind_expr="fill_kind_lending['kind']",
     ),
     SourceSpec(
         name="credit",
@@ -1243,56 +1247,57 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         evidence="flow_daily.samo_fund_krw ← 키움 samo_fund_krw ∪ KIS pe_fund_ntby_tr_pbmn_krw",
     ),
     # ── short_daily (FIELD_MAP §2 short.*) ───────────────────────────────────
-    # 원천은 키움(ka10014) 하나로 고정한다 — 표는 두 원천을 나란히 두고, 키움이 커버가
-    # 넓다(절단본 18,265 대 KIS 3,891). 폴백 병합은 원천을 섞으므로 하지 않는다(DESIGN §4-3).
+    # 표는 키움 · KIS 를 나란히 두고, 뷰가 키움을 먼저 쓰되 키움이 주지 않는 폐지 종목만 KIS 로
+    # 채운다(N-105, DESIGN §4-3). 두 원천이 함께 값을 가진 칸은 없다.
     FieldSpec(
         field_id="short.short_sale_volume",
-        source="short_kiwoom",
-        expr="short_volume_kiwoom_shr",
-        label="공매도 거래량(키움)",
+        source="short",
+        expr="short_volume_shr",
+        label="공매도 거래량",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "공매도 거래량(주)입니다. 키움 원천만 사용합니다. 원천이 뺀 날은 0이고, 수집하지 못한"
-            " 날은 빈 값입니다."
+            "공매도 거래량(주)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 "
+            "한국투자증권 값을 씁니다. 공매도가 없던 날은 0이고, 수집하지 못한 날은 빈 값입니다."
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
-        evidence="키움 ka10014; 결측 사유는 fill_kind_short_kiwoom",
+        evidence="v_short_merged.short_volume_shr ← 키움 ka10014, 폐지 종목은 KIS(N-105)",
     ),
     FieldSpec(
         field_id="short.short_sale_value",
-        source="short_kiwoom",
-        expr="short_value_kiwoom_krw",
-        label="공매도 거래대금(키움)",
+        source="short",
+        expr="short_value_krw",
+        label="공매도 거래대금",
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
         description=(
-            "공매도 거래대금(원)입니다. 한 원천(키움)만 써서 시계열에 원천이 섞이지 않습니다. "
-            "원천이 뺀 날은 공매도가 없던 날이라 0 이고, 수집하지 못한 날은 빈 값입니다."
+            "공매도 거래대금(원)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 "
+            "한국투자증권 값을 씁니다. 공매도가 없던 날은 0이고, 수집하지 못한 날은 빈 값입니다."
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
-            "short_daily.short_value_kiwoom_krw ← stg_short_daily_kiwoom.shrts_trde_prica_krw "
-            "(unit_scale=1e3), 결측 사유는 fill_kind_short_kiwoom"
+            "v_short_merged.short_value_krw ← stg_short_daily_kiwoom.shrts_trde_prica_krw"
+            "(unit_scale=1e3), 폐지 종목은 stg_short_daily_kis.ssts_tr_pbmn_krw(N-105)"
         ),
     ),
     # GAP-04 종결(S09-2)로 원천이 키움(ka20068)이다. 단위는 원장 항등식으로 주 단위를
-    # 확정했고(금액축 ÷ 잔고 = 종가), 폴백 병합은 하지 않는다. KIS 축은 별도 열이다.
+    # 확정했고(금액축 ÷ 잔고 = 종가), 폐지 종목은 뷰가 KIS 로 채운다(N-105).
     FieldSpec(
         field_id="short.borrowed_quantity",
-        source="lending_kiwoom",
-        expr="lending_balance_kiwoom_shr",
-        label="대차잔고(주식수, 키움)",
+        source="lending",
+        expr="lending_balance_shr",
+        label="대차잔고(주식수)",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "대차잔고(주)입니다. 한 원천(키움)만 쓰고, 원천이 준 음수 잔고도 그대로 둡니다. "
+            "대차잔고(주)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 한국투자증권 "
+            "값을 씁니다. 원천이 준 음수 잔고도 그대로 둡니다. "
             + _BLANK_NOT_ZERO
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
-            "short_daily.lending_balance_kiwoom_shr ← stg_lending_daily.rmnd, 결측 "
-            "사유는 fill_kind_lending_kiwoom(금액축 lending_balance_kiwoom_krw 는 내부 스코프)"
+            "v_short_merged.lending_balance_shr ← stg_lending_daily.rmnd, 폐지 종목은 "
+            "stg_loan_daily_kis.rmnd_stcn_shr(N-105)"
         ),
     ),
     # ── credit_daily (FIELD_MAP §2 credit.*) ─────────────────────────────────

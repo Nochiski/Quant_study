@@ -88,10 +88,12 @@ QUARTER_GAP_MIN_DAYS, QUARTER_GAP_MAX_DAYS = 80, 100
 # 변화가 5세션쯤 위로 튄다(상위 1% 점유 4~8%). 잔고 행 25개를 가리면 워크벤치 기본 graph(잔고 랙 3 ·
 # 20세션 창)가 권리락 3세션 뒤부터 46세션 뒤까지 결측이 되어 p95 사건의 상장 뒤 24세션까지 덮는다.
 BONUS_SCALE_WINDOW_SESSIONS = 25
-# 분할 · 병합 · 감자 적용일 앞 가림 창의 길이(세션, N-126 AK-02/03) - `v_credit_balance` 가 KRX 기준가로 정한
-# 적용일 앞 이만큼의 신용잔고 행을 가린다. 원천(KIS) 잔고 주식수가 적용일 전부터 새 단위로 바뀌어 옛 단위
-# 상장주식수와 섞이는 행이 적용일 앞 1 ~ 5세션에 몰린다(12-24 사본: 섞인 1,408행 가운데 1,381행이 덮인다).
-SPLIT_SCALE_WINDOW_SESSIONS = 5
+# 거래정지 중 신용잔고가 하루에 뛴 배율(N-126 AK-02/03, 협업자 검토 12-28) - `v_credit_balance` 는 정지 구간
+# 안에서 0 이 아닌 잔고가 바로 앞 값의 이 배를 넘거나 1/이 배 아래로 뛴 날부터 그 정지 구간 끝까지 잔고를
+# 가린다. 정지 중에는 새 신용 매수가 없어 그런 뜀은 원천(KIS) 잔고 단위가 분할 · 병합 · 감자로 바뀐 것이거나
+# 한꺼번에 상환된 것이다. 12-24 사본: 1.1 · 1.2 · 1.3 배가 섞인 1,408행 가운데 1,398 · 1,377 · 1,347 을 덮고
+# 54,588칸(1.2 배)을 가린다.
+HALT_CREDIT_JUMP_RATIO = 1.2
 
 # 매크로 이름 → (시그니처, 읽는 테이블). 시그니처는 catalog._MACRO_NAME_RE 규약.
 SIGNATURES: dict[str, str] = {
@@ -122,7 +124,7 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_adj_volume_fwd": ("price_daily", "adj_factor", "trading_calendar", "security_span"),
     "v_consensus": ("consensus_daily", "trading_calendar"),
     "v_fin_latest": ("fin_std", "disclosure_version", "trading_calendar"),
-    "v_credit_balance": ("credit_daily", "corp_event", "adj_factor", "trading_calendar"),
+    "v_credit_balance": ("credit_daily", "corp_event", "price_daily", "trading_calendar"),
     "v_unfolded_event": ("adj_factor",),
     "v_adj_close": ("price_adj_daily", "adj_factor"),
     "v_sector": ("sector_snapshot",),
@@ -1081,26 +1083,23 @@ LEFT JOIN (SELECT rcept_no, first_correction_dt FROM {disclosure_version}) d
     # 상장일에 꺾이고 옛 단위 융자가 상환되며 되돌아온다. 척도를 되돌릴 계수가 없으므로
     # 권리락일(`corp_event.effective_date`, 거래일)부터 `BONUS_SCALE_WINDOW_SESSIONS` 세션의 잔고를
     # 결측으로 낸다.
-    # 분할·병합·감자는 원천이 새 단위로 바뀌는 날이 적용일보다 앞서(거래정지 동안 잔고가 새 단위로 오는데
-    # 상장주식수는 적용일에 바뀐다) KRX 기준가로 정한 적용일(`adj_factor.apply_basis = 'krx_base_price'`)
-    # 앞 `SPLIT_SCALE_WINDOW_SESSIONS` 세션을 가린다(N-126 AK-02/03). 감자는 `corp_event.effective_date` 가
-    # 감자 기준일이라 적용일보다 13 ~ 28일 이르므로 적용일을 쓴다. 12-24 사본: 사건 933건 · 가린 행 4,661,
-    # 섞인 행 1,408 가운데 1,381 을 덮고(나머지는 적용일 미정 또는 6세션 넘게 앞), 가린 행 4,542 는
-    # 거래정지(`price_kind='reference'`) 날이며 4,656 은 400일 안에 결정 공시가 먼저 있다 - 공시 없이 거래된
-    # 날은 0 이라 앞날 정보가 새지 않는다. 일일 실행에서는 적용일이 아직 원장에 없어(계수는 적용일에 선다)
-    # 그 며칠은 가려지지 않고, 적용일 뒤 다시 지으면 가려진다.
+    # 분할·병합·감자는 원천이 새 단위로 바뀌는 날이 적용일보다 앞선다(거래정지 동안 잔고가 새 단위로 오는데
+    # 상장주식수는 적용일에 바뀐다). 그날 보이는 것만으로 가린다(N-126 AK-02/03, 협업자 검토 12-28): 거래정지
+    # 구간(`price_daily.price_kind = 'reference'` 인 이어진 날) 안에서 0 이 아닌 잔고가 바로 앞 값(빈 값은
+    # 건너뛰고 정지 직전 거래일 값도 든다)의 `HALT_CREDIT_JUMP_RATIO` 배를 넘거나 1/그 배 아래로 하루에 뛴
+    # 날이 있으면, 그날부터 그 정지 구간이 끝날 때까지 0 이 아닌 잔고를 가린다. 정지 중에는 새 신용 매수가
+    # 없어 그런 뜀은 단위가 바뀐 것이거나 한꺼번에 상환된 것이다. 적용일(뒤에 서는 adj_factor)이나 결정
+    # 공시(stage 에만 있다 - 카탈로그는 equity 표만 읽는다)를 보지 않는다. 한계: 거래된 날에 섞인 행과 배율
+    # 안쪽의 작은 단위 변화는 못 가리고, 정지 중 큰 상환도 함께 가린다.
     #   ① PIT: 무상증자 창은 공시 전에는 가릴 근거가 없다 — 공시 접수일(`available_date`) **다음**
-    #      행부터만 가린다(접수 시각이 없어 당일은 아직 쓸 수 없다). 판정이 그 행과 그 전 공시만
-    #      보므로 as_of 에 무관하고, as_of 는 행 절단으로만 작용한다(`v_adj_price_fwd` 와 같은 규약).
-    #      분할 · 병합 · 감자 창은 공시를 보지 않고 뒤에 서는 적용일로 정한다 - 다시 지은 원장에서만
-    #      가려지고, 앞날 정보가 새지 않는다는 근거는 코드가 아니라 위 사본 측정(거래정지 날이거나
-    #      결정 공시가 먼저 있음)이다. 계수가 격리된 사건(`factor_ok` 거짓, 12-24 사본 분할 · 병합 · 감자
-    #      krx_base_inconsistent adj_factor 145행)도 적용일에 단위가 바뀌므로 함께 가린다.
+    #      행부터만 가린다(접수 시각이 없어 당일은 아직 쓸 수 없다). 정지 중 뜀 창은 그날과 그 전 행만
+    #      본다. 판정이 그 행과 그 전 사실만 보므로 as_of 에 무관하고, as_of 는 행 절단으로만 작용한다
+    #      (`v_adj_price_fwd` 와 같은 규약) - 매일 돌린 원장과 나중에 다시 지은 원장이 같은 칸을 가린다.
     #   ② 가린 행은 값 NULL · `fill_kind.kind` 'empty_response'(워크벤치 어댑터는 `scale_window`
     #      로 MASKED, #298)이고 evidence 는 둔다 — 잔고 이상 격리 셀(`sql/credit_daily.sql`
     #      balance_over_shares)과 같은 어휘다(`FILL_KINDS` 를 늘리지 않는다). 값이 원래 없던 셀은
-    #      사유를 그대로 둔다. 가림 여부는 `scale_window`(무상증자 창 `bonus_window` 또는 분할 · 병합 ·
-    #      감자 적용일 앞 창)가 나른다.
+    #      사유를 그대로 둔다. 가림 여부는 `scale_window`(무상증자 창 `bonus_window` 또는 정지 중 뜀
+    #      창)가 나른다. 정지 중 뜀 창은 0 이 아닌 잔고만 가린다 - 빈 값 · 0 은 그대로다.
     "v_credit_balance": """
 WITH cal AS (
     SELECT date, row_number() OVER (ORDER BY date) AS i FROM {trading_calendar}
@@ -1110,10 +1109,38 @@ win AS (
     FROM {corp_event} e JOIN cal c ON c.date = e.effective_date
     WHERE e.event_type = 'bonus'
 ),
-split_win AS (
-    SELECT DISTINCT a.ticker, c.i AS apply_i
-    FROM {adj_factor} a JOIN cal c ON c.date = a.apply_date
-    WHERE a.event_type IN ('split', 'reverse_split', 'capred') AND a.apply_basis = 'krx_base_price'
+hp AS (
+    -- 정지 날(참고가 행)과 정지 구간 열쇠 g - 이어진 세션의 정지 날은 같은 g 다
+    SELECT p.ticker, p.date, c.i, c.i - row_number() OVER (PARTITION BY p.ticker ORDER BY c.i) AS g
+    FROM {price_daily} p JOIN cal c ON c.date = p.date
+    WHERE p.price_kind = 'reference' AND p.date <= as_of
+),
+hr AS (
+    SELECT h.ticker, h.date, h.i, h.g, r.whol_loan_rmnd_stcn_shr AS v
+    FROM hp h JOIN {credit_daily} r ON r.ticker = h.ticker AND r.date = h.date
+),
+hs AS (
+    -- 정지 구간 첫날 바로 앞 세션(정지 직전 거래일)의 잔고
+    SELECT s.ticker, s.g, r.whol_loan_rmnd_stcn_shr AS v0
+    FROM (SELECT ticker, g, min(i) AS i0 FROM hr GROUP BY 1, 2) s
+    JOIN cal c ON c.i = s.i0 - 1
+    JOIN {credit_daily} r ON r.ticker = s.ticker AND r.date = c.date
+),
+hj AS (
+    -- 바로 앞 값: 구간 안 앞 행 가운데 마지막 빈 값 아닌 잔고, 없으면 정지 직전 거래일 잔고
+    SELECT h.*, coalesce(last_value(h.v IGNORE NULLS) OVER (
+               PARTITION BY h.ticker, h.g ORDER BY h.i
+               ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), s.v0)         AS prev_v
+    FROM hr h LEFT JOIN hs s ON s.ticker = h.ticker AND s.g = h.g
+),
+hm AS (
+    -- 정지 중 뜀 창: 구간 안에서 뛴 날부터 구간 끝까지의 0 이 아닌 잔고
+    SELECT ticker, date
+    FROM (SELECT *, bool_or(v > 0 AND prev_v > 0
+                            AND (v > prev_v * {halt_jump} OR v < prev_v / {halt_jump})) OVER (
+                        PARTITION BY ticker, g ORDER BY i ROWS UNBOUNDED PRECEDING) AS hit
+          FROM hj)
+    WHERE hit AND v > 0
 ),
 bal AS (
     SELECT r.ticker, r.date, r.whol_loan_rmnd_stcn_shr, r.fill_kind, r.available_date,
@@ -1121,19 +1148,18 @@ bal AS (
            EXISTS (SELECT 1 FROM win w
                    WHERE w.ticker = r.ticker AND w.available_date < r.date
                      AND c.i BETWEEN w.first_i AND w.first_i + {bonus_window} - 1) AS bonus_window,
-           EXISTS (SELECT 1 FROM split_win s
-                   WHERE s.ticker = r.ticker
-                     AND c.i BETWEEN s.apply_i - {split_window} AND s.apply_i - 1) AS split_window
+           m.ticker IS NOT NULL                                               AS halt_jump_window
     FROM {credit_daily} r LEFT JOIN cal c ON c.date = r.date
+    LEFT JOIN hm m ON m.ticker = r.ticker AND m.date = r.date
     WHERE r.date <= as_of
 )
 SELECT ticker, date,
-       CASE WHEN NOT (bonus_window OR split_window) THEN whol_loan_rmnd_stcn_shr END
+       CASE WHEN NOT (bonus_window OR halt_jump_window) THEN whol_loan_rmnd_stcn_shr END
                                                                   AS whol_loan_rmnd_stcn_shr,
-       CASE WHEN (bonus_window OR split_window) AND fill_kind.kind = 'measured'
+       CASE WHEN (bonus_window OR halt_jump_window) AND fill_kind.kind = 'measured'
             THEN struct_pack(kind := 'empty_response', evidence := fill_kind.evidence)
             ELSE fill_kind END                                    AS fill_kind,
-       bonus_window, bonus_window OR split_window AS scale_window, available_date, available_basis
+       bonus_window, bonus_window OR halt_jump_window AS scale_window, available_date, available_basis
 FROM bal
 """,
     # 보유 수량 축에서 원장이 접지 못한 사건(#220·#369). 백테스트 데이터 포트는
@@ -1209,7 +1235,7 @@ def render_body(name: str, sources: dict[str, str], template: str | None = None)
                        ttm_span_min=TTM_SPAN_MIN_DAYS, ttm_span_max=TTM_SPAN_MAX_DAYS,
                        quarter_gap_min=QUARTER_GAP_MIN_DAYS,
                        quarter_gap_max=QUARTER_GAP_MAX_DAYS,
-                       bonus_window=BONUS_SCALE_WINDOW_SESSIONS, split_window=SPLIT_SCALE_WINDOW_SESSIONS,
+                       bonus_window=BONUS_SCALE_WINDOW_SESSIONS, halt_jump=HALT_CREDIT_JUMP_RATIO,
                        **fill).strip()
 
 
@@ -1277,10 +1303,10 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 
 __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
-           "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
+           "FIN_LAG_SESSIONS", "HALT_CREDIT_JUMP_RATIO", "MACRO_DEPENDS",
            "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
            "QUARTER_GAP_MAX_DAYS",
-           "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "SPLIT_SCALE_WINDOW_SESSIONS", "TEMPLATES",
+           "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES",
            "TTM_SPAN_MAX_DAYS",
            "TTM_SPAN_MIN_DAYS", "install_temp_macros", "kind_class_sql", "parquet_source", "render_body",
            "render_macros"]

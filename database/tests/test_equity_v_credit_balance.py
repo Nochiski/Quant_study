@@ -6,20 +6,21 @@
 세션의 잔고를 결측으로 낸다. 가림 판단은 공시 접수일 **다음** 행부터만 쓴다(PIT) — 공시 전에는
 가릴 근거가 없다.
 
-분할 · 병합 · 감자는 원천 잔고가 적용일 전부터 새 단위로 오는데 상장주식수는 적용일에 바뀌어, KRX 기준가로
-정한 적용일 앞 `SPLIT_SCALE_WINDOW_SESSIONS` 세션을 가린다(N-126). 가림 표시 열은 두 창을 합친 `scale_window`
-하나다.
+분할 · 병합 · 감자는 원천 잔고가 거래정지 동안 새 단위로 오는데 상장주식수는 적용일에 바뀐다. 그날 보이는
+것만으로 가린다(N-126, 협업자 검토 12-28): 정지 구간 안에서 0 이 아닌 잔고가 바로 앞 값의
+`HALT_CREDIT_JUMP_RATIO` 배를 넘거나 1/그 배 아래로 뛴 날부터 그 정지 구간 끝까지. 가림 표시 열은 두 창을 합친
+`scale_window` 하나다.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 
 import duckdb
 from equity import views
 
 _K = views.BONUS_SCALE_WINDOW_SESSIONS
-_S = views.SPLIT_SCALE_WINDOW_SESSIONS
+_J = views.HALT_CREDIT_JUMP_RATIO
 _SESSIONS = tuple(
     d for d in (date(2022, 1, 3) + timedelta(days=n) for n in range(120)) if d.weekday() < 5)
 _EX = 10  # 권리락일의 세션 index
@@ -27,20 +28,23 @@ _LAST = _SESSIONS[-1]
 
 
 def _connect(events: list[tuple[str, str, date, date]],
-             cells: dict[tuple[str, date], tuple[int | None, str]],
-             factors: Sequence[tuple[str, str, date, str]] = ()) -> duckdb.DuckDBPyConnection:
+             cells: Mapping[tuple[str, date], tuple[int | None, str]],
+             factors: Sequence[tuple[str, str, date, str]] = (),
+             halted: Sequence[tuple[str, date]] = (),
+             sessions: Sequence[date] = _SESSIONS) -> duckdb.DuckDBPyConnection:
     """`events` 는 (ticker, event_type, 권리락일, 공시일), `factors` 는 adj_factor 의 (ticker, event_type,
-    적용일, apply_basis). 잔고는 전 세션 measured 1,000 + index 이고 `cells` 가 (ticker, date) 별로
-    (값, fill_kind.kind) 를 덮는다."""
+    적용일, apply_basis), `halted` 는 거래정지(참고가 행) (ticker, date). 잔고는 전 세션 measured
+    1,000 + index 이고 `cells` 가 (ticker, date) 별로 (값, fill_kind.kind) 를 덮는다. `sessions` 를 줄이면
+    그날까지만 지은 원장이다(달력 · 가격 · 잔고 모두)."""
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE trading_calendar (date DATE)")
-    con.executemany("INSERT INTO trading_calendar VALUES (?)", [(d,) for d in _SESSIONS])
+    con.executemany("INSERT INTO trading_calendar VALUES (?)", [(d,) for d in sessions])
     con.execute("CREATE TEMP TABLE corp_event (ticker VARCHAR, event_type VARCHAR, "
                 "effective_date DATE, available_date DATE)")
     if events:
         con.executemany("INSERT INTO corp_event VALUES (?, ?, ?, ?)", events)
-    # adj_factor 만 읽는 다른 매크로(`v_unfolded_event`)도 함께 깔리므로 그 매크로가 읽는 열을 둔다. 끝의 두 열은
-    # 그 매크로가 #790(N-122) · #794(N-127) 뒤에 읽는 열이다 - 없으면 그 둘과 합친 뒤 이 시험이 깨진다
+    # 이 뷰는 adj_factor 를 읽지 않는다(협업자 검토 12-28). 표는 '다시 지은 원장에는 뒤에 선 적용일 계수가
+    # 있다' 를 흉내 내는 시험(옛 뷰가 그 계수로 가렸다)을 위해 둔다. 끝의 두 열은 #790 · #794 가 더하는 열이다
     con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, event_type VARCHAR, apply_date DATE, "
                 "apply_basis VARCHAR, factor_ok BOOLEAN, available_date DATE, factor_source VARCHAR, "
                 "shares_received_basis VARCHAR, rights_offering_basis VARCHAR)")
@@ -52,15 +56,23 @@ def _connect(events: list[tuple[str, str, date, date]],
                 "fill_kind STRUCT(kind VARCHAR, evidence VARCHAR), available_date DATE, "
                 "available_basis VARCHAR)")
     rows = []
-    for ticker in sorted({e[0] for e in events} | {key[0] for key in cells} | {f[0] for f in factors}):
-        for i, d in enumerate(_SESSIONS):
+    tickers = sorted({e[0] for e in events} | {key[0] for key in cells} | {f[0] for f in factors}
+                     | {h[0] for h in halted})
+    for ticker in tickers:
+        for i, d in enumerate(sessions):
             value, kind = cells.get((ticker, d), (1_000 + i, "measured"))
             rows.append((d, ticker, value, kind, d))
     con.executemany("INSERT INTO credit_daily SELECT ?, ?, ?, "
                     "struct_pack(kind := ?, evidence := 'unit_ok'), ?, 'default'", rows)
+    con.execute("CREATE TEMP TABLE price_daily (ticker VARCHAR, date DATE, price_kind VARCHAR)")
+    stop = set(halted)
+    con.executemany("INSERT INTO price_daily VALUES (?, ?, ?)",
+                    [(t, d, "reference" if (t, d) in stop else "trade")
+                     for t in tickers for d in sessions])
     made = views.install_temp_macros(
         con, {"credit_daily": "credit_daily", "corp_event": "corp_event", "adj_factor": "adj_factor",
-              "trading_calendar": "trading_calendar"})
+              "trading_calendar": "trading_calendar", "price_daily": "price_daily"},
+        names=("v_credit_balance",))
     assert "v_credit_balance" in made
     return con
 
@@ -120,46 +132,81 @@ def test_as_of_는_행만_자르고_가림은_바꾸지_않는다() -> None:
     assert early == {d: v for d, v in _rows(con, "A").items() if d <= cut}
 
 
-def test_분할_병합_감자는_기준가로_정한_적용일_앞_창만_가린다() -> None:
-    """KRX 기준가로 정한 적용일 앞 `SPLIT_SCALE_WINDOW_SESSIONS` 세션을 가리고, 적용일과 그 뒤 · 창 앞은
-    둔다. 무상증자 창 표시(`bonus_window`)는 서지 않는다(N-126)."""
-    apply = _EX + 20
-    factors = [(t, kind, _SESSIONS[apply], "krx_base_price")
-               for t, kind in (("S", "split"), ("R", "reverse_split"), ("K", "capred"))]
-    con = _connect([], {}, factors)
-    window = list(_SESSIONS[apply - _S:apply])
-    for t in ("S", "R", "K"):
+_H0, _H1 = _EX + 20, _EX + 30  # 정지 구간(세션 index, 끝 포함)
+
+
+def _halt(ticker: str, first: int = _H0, last: int = _H1) -> list[tuple[str, date]]:
+    return [(ticker, _SESSIONS[i]) for i in range(first, last + 1)]
+
+
+def test_정지_중_잔고가_뛰면_그날부터_정지가_풀릴_때까지_가린다() -> None:
+    """분할(잔고 ×5)과 병합(잔고 ÷10)이 정지 중 원천 단위로 먼저 오면, 뛴 날(정지 4번째 날)부터 정지 구간
+    끝까지 가린다. 정지 첫날 · 뛰기 전 정지 날과 정지가 풀린 거래일(적용일)은 값을 둔다. 무상증자 창 표시는
+    서지 않는다(N-126)."""
+    jump = _H0 + 3
+    cells = {}
+    for t, scale in (("S", 5.0), ("R", 0.1)):
+        cells |= {(t, _SESSIONS[i]): (round((1_000 + i) * scale), "measured")
+                  for i in range(jump, len(_SESSIONS))}
+    con = _connect([], cells, halted=_halt("S") + _halt("R"))
+    for t in ("S", "R"):
         rows = _rows(con, t)
+        window = list(_SESSIONS[jump:_H1 + 1])
         assert _masked(rows) == window, t
         for d in window:
             assert rows[d][:3] == (None, "empty_response", "unit_ok"), (t, d)
-        for i in (apply - _S - 1, apply):
-            assert rows[_SESSIONS[i]] == (1_000 + i, "measured", "unit_ok", False), (t, i)
+        for i in (_H0, jump - 1, _H1 + 1):
+            assert rows[_SESSIONS[i]][3] is False and rows[_SESSIONS[i]][0] is not None, (t, i)
     bonus = con.execute("SELECT count(*) FILTER (WHERE bonus_window) FROM v_credit_balance(?)",
                         [_LAST]).fetchone()
     assert bonus == (0,)
 
 
-def test_계수가_격리된_분할도_적용일_앞_창을_가린다() -> None:
-    """KRX 기준가는 바뀌었는데 주식수 비와 맞지 않아 계수가 격리된 사건(`factor_ok` 거짓 ·
-    krx_base_inconsistent)도 적용일에 단위가 바뀌므로 가린다(N-126 리뷰)."""
-    apply = _EX + 20
-    con = _connect([], {}, [("S", "split", _SESSIONS[apply], "krx_base_price")])
-    con.execute("UPDATE adj_factor SET factor_ok = FALSE, factor_source = 'krx_base_inconsistent'")
-    assert _masked(_rows(con, "S")) == list(_SESSIONS[apply - _S:apply])
+def test_정지_첫날에_뛰어도_정지_직전_거래일_값과_견준다() -> None:
+    """정지 첫날의 바로 앞 값은 정지 직전 거래일 잔고다. 그 사이 빈 값은 건너뛴다(구간 안)."""
+    cells: dict[tuple[str, date], tuple[int | None, str]] = {
+        ("S", _SESSIONS[i]): (5_000 + i, "measured") for i in range(_H0, len(_SESSIONS))}
+    cells[("S", _SESSIONS[_H0 + 1])] = (None, "not_collected")
+    con = _connect([], cells, halted=_halt("S"))
+    rows = _rows(con, "S")
+    assert _masked(rows) == [d for d in _SESSIONS[_H0:_H1 + 1] if d != _SESSIONS[_H0 + 1]]
+    # 원래 값이 없던 셀은 가리지 않고 사유를 그대로 둔다(0 이 아닌 잔고만 가린다)
+    assert rows[_SESSIONS[_H0 + 1]] == (None, "not_collected", "unit_ok", False)
 
 
-def test_명목일로_정한_적용일과_다른_유형의_계수는_가리지_않는다() -> None:
-    apply = _SESSIONS[_EX + 20]
-    con = _connect([], {}, [("N", "split", apply, "nominal"), ("U", "unknown_krx", apply, "krx_base_price"),
-                            ("B", "bonus", apply, "krx_base_price")])
-    for t in ("N", "U", "B"):
+def test_잔고_0_과_거래된_날의_뜀과_배율_안쪽_변화는_그대로다() -> None:
+    """거래된 날 잔고가 5배가 돼도(정지 아님) · 정지 중 0 으로 상환돼도 · 정지 중 배율 안쪽(×1.1)으로
+    바뀌어도 가리지 않는다. 0 다음 날 값이 돌아와도 앞 값이 0 이라 견주지 않는다."""
+    cells_t = {("T", _SESSIONS[i]): (5 * (1_000 + i), "measured") for i in range(_H0, len(_SESSIONS))}
+    cells_z = {("Z", _SESSIONS[_H0 + 2]): (0, "measured")}
+    small = 1.1
+    assert small < _J
+    cells_s = {("M", _SESSIONS[i]): (round(small * (1_000 + i)), "measured")
+               for i in range(_H0 + 2, len(_SESSIONS))}
+    con = _connect([], cells_t | cells_z | cells_s, halted=_halt("Z") + _halt("M"))
+    for t in ("T", "Z", "M"):
         assert _masked(_rows(con, t)) == [], t
+    assert _rows(con, "Z")[_SESSIONS[_H0 + 2]][0] == 0
 
 
-def test_무상증자_창과_분할_창이_겹쳐도_한_번만_가리고_둘_다_표시한다() -> None:
-    apply = _EX + 3
-    con = _connect([("A", "bonus", _SESSIONS[_EX], _SESSIONS[0])], {},
-                   [("A", "split", _SESSIONS[apply], "krx_base_price")])
+def test_매일_지은_원장과_뒤에_다시_지은_원장이_같은_날을_가린다() -> None:
+    """그날까지 지은 원장(달력 · 가격 · 잔고가 그날까지, 분할 적용일 계수 없음)과 적용일 뒤 다시 지은
+    원장(적용일 계수가 있음)이 그날까지의 행을 똑같이 낸다(협업자 검토 12-28). 옛 뷰는 뒤에 서는 적용일로
+    앞 5세션을 가려, 다시 지은 원장에서만 그 날들이 가려졌다."""
+    jump, apply = _H0 + 3, _H1 + 1
+    cells = {("S", _SESSIONS[i]): (5 * (1_000 + i), "measured") for i in range(jump, len(_SESSIONS))}
+    full = _connect([], cells, [("S", "split", _SESSIONS[apply], "krx_base_price")], halted=_halt("S"))
+    for day in range(_H0, apply):
+        cut = _SESSIONS[day]
+        daily = _connect([], {k: v for k, v in cells.items() if k[1] <= cut},
+                         halted=[h for h in _halt("S") if h[1] <= cut], sessions=_SESSIONS[:day + 1])
+        assert _rows(daily, "S", cut) == _rows(full, "S", cut), cut
+
+
+def test_무상증자_창과_정지_중_뜀_창이_겹쳐도_한_번만_가리고_둘_다_표시한다() -> None:
+    first = _EX + 3
+    cells = {("A", _SESSIONS[i]): (5 * (1_000 + i), "measured") for i in range(first, len(_SESSIONS))}
+    con = _connect([("A", "bonus", _SESSIONS[_EX], _SESSIONS[0])], cells,
+                   halted=_halt("A", first, _EX + _K + 2))
     rows = _rows(con, "A")
-    assert _masked(rows) == list(_SESSIONS[apply - _S:_EX + _K])
+    assert _masked(rows) == list(_SESSIONS[_EX:_EX + _K + 3])

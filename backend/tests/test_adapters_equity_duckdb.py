@@ -475,8 +475,8 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
 def test_grid_field_starts_on_its_first_value_not_the_calendar_start(root: Path) -> None:
     """격자 원천도 캘린더 첫날이 아니라 그 필드에 값이 처음 있는 날부터 보인다(N-102).
 
-    손 픽스처의 수급 · 공매도 행은 2024-01-08, 신용 잔고는 2024-01-03 부터 있다(01-03 행은
-    분할 적용일 앞 창이라 뷰가 가려 값은 01-04 부터다, N-126). 캘린더는 2023-12-26 에
+    손 픽스처의 수급 · 공매도 행은 2024-01-08, 신용 잔고는 2024-01-03 부터 있다(01-03 행은 거래정지
+    중 뜀이 없어 뷰가 가리지 않는다, N-126 협업자 검토 12-28). 캘린더는 2023-12-26 에
     시작한다. 가격은 첫 세션부터 있어 그대로다.
     """
     profiles = {p.field_id: p for p in EquityDuckdbAdapter(root).list_fields()}
@@ -486,7 +486,7 @@ def test_grid_field_starts_on_its_first_value_not_the_calendar_start(root: Path)
     assert starts["flow.foreign_net_buy"] == date(2024, 1, 8)
     assert starts["flow.pension_net_buy"] == date(2024, 1, 8)
     assert starts["short.short_sale_volume"] == date(2024, 1, 8)
-    assert starts["credit.margin_balance"] == date(2024, 1, 4)
+    assert starts["credit.margin_balance"] == date(2024, 1, 3)
     assert starts["wise.consensus_op"] == date(2023, 12, 28)
 
 
@@ -1361,13 +1361,15 @@ def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(
     ):
         cell = _cell(result, seen_credit(session), "005930:1", "credit.margin_balance")
         assert (cell.value, cell.kind) == (None, kind), session
-    # 000660 은 권리락일(01-04)부터 무상증자 척도 창이고(#249), 분할 적용일(01-08) 앞 5세션도
-    # 척도가 섞인 창이다(N-126). 신용잔고는 원장 뷰 `v_credit_balance` 가 가린 값을 읽으므로
-    # 원장 값이 있어도 값이 없고, 셀 종류는 뷰의 가림 표시(`scale_window`)를 따른 MASKED 다
-    # — 실행 결측 정책이 채우지 않는다(#298). 창 밖 행이 그대로인 것과 창 길이 · 공시 전 세션
-    # 규칙은 뷰가 정하고 원장 `tests/test_equity_v_credit_balance.py` 가 본다.
-    # 분할 창만(01-03) · 두 창(01-04) · 무상증자 창만(01-09) 모두 MASKED 다
-    for session in (date(2024, 1, 3), WB_BONUS_EX, date(2024, 1, 9)):
+    # 000660 은 권리락일(01-04)부터 무상증자 척도 창이다(#249). 신용잔고는 원장 뷰
+    # `v_credit_balance` 가 가린 값을 읽으므로 원장 값이 있어도 값이 없고, 셀 종류는 뷰의
+    # 가림 표시(`scale_window`)를 따른 MASKED 다. 실행 결측 정책이 채우지 않는다(#298).
+    # 창 밖 행이 그대로인 것과 창 길이 · 공시 전 세션 · 거래정지 중 뜀(N-126) 규칙은 뷰가
+    # 정하고 원장 `tests/test_equity_v_credit_balance.py` 가 본다.
+    # 분할 적용일(01-08) 앞 01-03 은 거래정지 중 뜀이 없어 값이 보인다(협업자 검토 12-28)
+    before = _cell(result, seen_credit(date(2024, 1, 3)), "000660:1", "credit.margin_balance")
+    assert (before.value, before.kind) == (1_200.0, CellKind.OBSERVED)
+    for session in (WB_BONUS_EX, date(2024, 1, 9)):
         masked = _cell(result, seen_credit(session), "000660:1", "credit.margin_balance")
         assert (masked.value, masked.kind, masked.available_date) == (
             None,

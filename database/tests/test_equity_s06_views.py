@@ -76,10 +76,10 @@ def test_카탈로그는_매크로_7개이고_뷰_게이트를_통과한다(
     # 싣지 않는다 — views.render_macros). N-93 `v_holder_annual`(ownership_snapshot) ·
     # `v_dividend_annual`(dividend_event) · N-94 `v_shares_annual`(shares_outstanding) ·
     # `v_treasury_annual`(treasury_stock) · N-97 `v_dividend_dps`(dividend_event) 도 같다. #369 `v_unfolded_event` 는 `adj_factor` 만 읽어
-    # 이 체인에서도 선다.
+    # 이 체인에서도 선다. N-105 `v_short_merged`(short_daily) 는 입력이 없다.
     absent = {"v_consensus", "v_fin_latest", "v_credit_balance", "v_adj_close", "v_sector",
               "v_holder_annual", "v_dividend_annual", "v_dividend_dps", "v_shares_annual",
-              "v_treasury_annual"}
+              "v_treasury_annual", "v_short_merged"}
     assert sorted(p.macros) == sorted(v for k, v in views.SIGNATURES.items() if k not in absent)
     assert sorted(p.skipped) == sorted(absent)
     assert [g.name for g in p.gates] == ["EG11", "EG5c", "EG3_firm_mktcap"]

@@ -6,7 +6,8 @@ S06 이 내는 4개: `v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_firm_mktcap`
 `v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가) + N-93 2개:
 `v_holder_annual` · `v_dividend_annual`(사업보고서 표의 그날 최근 보고서 한 줄) + N-94 2개:
 `v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감) + N-97 1개: `v_dividend_dps`
-(주당 배당을 그날 주식 기준으로 — 분할 · 병합마다 한 줄). 본문은 하나의
+(주당 배당을 그날 주식 기준으로 — 분할 · 병합마다 한 줄) + N-105 1개: `v_short_merged`(폐지 종목 빈칸을
+KIS 로 채운 공매도 · 대차). 본문은 하나의
 템플릿이고 읽는 자리(`{price_daily}` 등)만 두 방식으로 채운다 —
   카탈로그: `render_macros(equity_root)` 가 커밋된 테이블의 MANIFEST 파티션 경로(**절대경로**,
             P1c)를 `read_parquet([...])` 로 넣어 `catalog.write_catalog` 에 준다.
@@ -110,6 +111,7 @@ SIGNATURES: dict[str, str] = {
     "v_dividend_dps": "v_dividend_dps(as_of)",                      # N-97 주당 배당, 그날 주식 기준
     "v_shares_annual": "v_shares_annual(as_of)",                    # N-94 사업보고서 주식 총수
     "v_treasury_annual": "v_treasury_annual(as_of)",                # N-94 사업보고서 자사주 증감
+    "v_short_merged": "v_short_merged(as_of)",                      # N-105 공매도 · 대차 원천 합침
 }
 MACRO_INPUTS: dict[str, tuple[str, ...]] = {
     "v_cum_adj": ("price_daily", "adj_factor", "trading_calendar"),
@@ -131,6 +133,7 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
                        "adj_factor", "trading_calendar"),
     "v_shares_annual": ("shares_outstanding", "corp_ticker", "price_daily"),
     "v_treasury_annual": ("treasury_stock", "shares_outstanding", "corp_ticker", "price_daily"),
+    "v_short_merged": ("short_daily",),
 }
 # 매크로가 다른 매크로를 부르는 경우 — 같은 카탈로그(또는 같은 세션)에 함께 있어야 한다.
 MACRO_DEPENDS: dict[str, tuple[str, ...]] = {
@@ -716,6 +719,46 @@ QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
                            ORDER BY eff_date DESC NULLS LAST) = 1
 """
 
+# 공매도 · 대차의 두 원천을 행마다 하나로 고른다(N-105). 표 `short_daily` 는 키움 · KIS 를 나란히 두고
+# 합치지 않는다 — 키움은 폐지 종목을 주지 않아 화면에서 그 종목이 통째로 비었고(생존 편향), KIS 는 그 빈
+# 종목을 메우려고 받은 원장이다. 두 원천이 함께 값을 가진 칸은 실원장에 0 이라 한 종목의 시계열 안에서
+# 원천이 바뀌지 않는다.
+#   · 키움이 답한 칸은 키움이다. 공매도의 `src_omitted` 도 답이다(그날 공매도가 없었다, FX-3-001).
+#     대차의 `src_omitted` 는 0 이라는 규약이 없어 답이 아니다.
+#   · 아니면 KIS 가 `measured` 일 때만 KIS. KIS 의 생략 · 빈 응답은 쓰지 않고 키움의 사유를 그대로 둔다 —
+#     사유를 옮기면 어댑터가 KIS 의 생략을 0 으로 읽는다.
+#   · 2010-05-24 ~ 06-04(아홉 거래일)의 KIS 공매도는 0 까지 고르지 않는다 — 원천이 앞 거래일 값을 되풀이한다:
+#     0 보다 큰 1,188칸 중 584칸이 앞 거래일과 수량 · 금액이 같다(그 밖의 날은 306,053칸 중 143칸).
+#     표에는 받은 그대로 남는다. 키움 값과 대차는 해당 없다.
+#   · `short_src` · `lending_src` 는 고른 원천이고, 값을 준 원천이 없으면 NULL 이다.
+_SHORT_MERGED = """
+WITH pick AS (
+    SELECT *,
+           CASE WHEN fill_kind_short_kiwoom.kind IN ('measured', 'src_omitted') THEN 'kiwoom'
+                WHEN fill_kind_short_kis.kind = 'measured'
+                     AND date NOT BETWEEN DATE '2010-05-24' AND DATE '2010-06-04'
+                     THEN 'kis' END                                            AS short_src,
+           CASE WHEN fill_kind_lending_kiwoom.kind = 'measured' THEN 'kiwoom'
+                WHEN fill_kind_loan_kis.kind = 'measured' THEN 'kis' END       AS lending_src
+    FROM {short_daily}
+    WHERE date <= as_of
+)
+SELECT ticker, date,
+       CASE WHEN short_src = 'kis' THEN short_volume_kis_shr
+            ELSE short_volume_kiwoom_shr END                   AS short_volume_shr,
+       CASE WHEN short_src = 'kis' THEN short_value_kis_krw
+            ELSE short_value_kiwoom_krw END                    AS short_value_krw,
+       CASE WHEN short_src = 'kis' THEN fill_kind_short_kis
+            ELSE fill_kind_short_kiwoom END                    AS fill_kind_short,
+       short_src,
+       CASE WHEN lending_src = 'kis' THEN lending_balance_kis_shr
+            ELSE lending_balance_kiwoom_shr END                AS lending_balance_shr,
+       CASE WHEN lending_src = 'kis' THEN fill_kind_loan_kis
+            ELSE fill_kind_lending_kiwoom END                  AS fill_kind_lending,
+       lending_src, available_date, available_basis
+FROM pick
+"""
+
 TEMPLATES: dict[str, str] = {
     # S25 — 종목별 `snapshot_date <= as_of` 최신 스냅샷 한 행 + 경과일(캘린더일). 주 1회 축이라
     # 세션 랙 대신 경과일로 묵은 정도를 알린다. 스냅샷 전 날짜(2026-09-18 이전)는 0행 — 채우지 않는다.
@@ -1181,6 +1224,7 @@ WHERE a.date <= as_of
     "v_dividend_dps": _DIVIDEND_DPS,
     "v_shares_annual": _SHARES_ANNUAL,
     "v_treasury_annual": _TREASURY_ANNUAL,
+    "v_short_merged": _SHORT_MERGED,
 }
 
 

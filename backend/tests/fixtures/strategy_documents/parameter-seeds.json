@@ -1,6 +1,6 @@
 {
   "seeds": {
-    "ExitStep.entry_price_factor_id": null,
+    "ExitStep.execution_price_factor_id": null,
     "ExitStep.hold_factor_id": null,
     "ExitStep.hold_minimum": null,
     "ExitStep.max_holding_sessions": 1,

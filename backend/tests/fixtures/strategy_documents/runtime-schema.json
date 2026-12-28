@@ -87,7 +87,7 @@
       "$ref": "#/$defs/ExitStep",
       "default": {
         "price_factor_id": null,
-        "entry_price_factor_id": null,
+        "execution_price_factor_id": null,
         "stop_loss": null,
         "take_profit": null,
         "trailing_stop": null,
@@ -1180,7 +1180,7 @@
           "x-description-key": "strategy.field.exit_step.price_factor_id",
           "x-reference": "factor"
         },
-        "entry_price_factor_id": {
+        "execution_price_factor_id": {
           "anyOf": [
             {
               "type": "string"
@@ -1190,7 +1190,7 @@
             }
           ],
           "default": null,
-          "x-description-key": "strategy.field.exit_step.entry_price_factor_id",
+          "x-description-key": "strategy.field.exit_step.execution_price_factor_id",
           "x-reference": "factor"
         },
         "stop_loss": {

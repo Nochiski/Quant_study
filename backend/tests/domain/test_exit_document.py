@@ -72,7 +72,7 @@ def _spec(exit_step: ExitStep, *factor_ids: str) -> StrategySpec:
 
 FULL = ExitStep(
     price_factor_id="mark",
-    entry_price_factor_id="open",
+    execution_price_factor_id="open",
     stop_loss=0.08,
     take_profit=0.2,
     trailing_stop=0.1,
@@ -140,7 +140,7 @@ def test_semantic_hash_follows_rule_values_but_not_the_names_of_referenced_facto
         exit=replace(
             FULL,
             price_factor_id="renamed_mark",
-            entry_price_factor_id="renamed_open",
+            execution_price_factor_id="renamed_open",
             hold_factor_id="renamed_keep",
         ),
     )
@@ -149,7 +149,7 @@ def test_semantic_hash_follows_rule_values_but_not_the_names_of_referenced_facto
     assert strategy_semantic_hash(_spec(replace(FULL, stop_loss=0.09))) != strategy_semantic_hash(
         spec
     )
-    swapped = _spec(replace(FULL, price_factor_id="open", entry_price_factor_id="mark"))
+    swapped = _spec(replace(FULL, price_factor_id="open", execution_price_factor_id="mark"))
     assert strategy_semantic_hash(swapped) != strategy_semantic_hash(spec), (
         "참조가 다른 팩터를 가리키면 다른 전략이다"
     )
@@ -177,7 +177,7 @@ def test_a_supported_document_is_valid_and_tells_which_factors_left_the_composit
     ]
     assert [path for path, _ in excluded] == [
         "exit.price_factor_id",
-        "exit.entry_price_factor_id",
+        "exit.execution_price_factor_id",
         "exit.hold_factor_id",
     ]
     assert excluded[0][1].endswith("팩터='mark 이름'")
@@ -197,9 +197,9 @@ def test_a_supported_document_is_valid_and_tells_which_factors_left_the_composit
             id="가격 팩터가 문서에 없음",
         ),
         pytest.param(
-            replace(FULL, entry_price_factor_id="absent"),
-            ("strategy.exit.factor_missing", "exit.entry_price_factor_id"),
-            id="진입 기준가 팩터가 문서에 없음",
+            replace(FULL, execution_price_factor_id="absent"),
+            ("strategy.exit.factor_missing", "exit.execution_price_factor_id"),
+            id="체결 기준가 팩터가 문서에 없음",
         ),
         pytest.param(
             replace(FULL, hold_factor_id="absent"),
@@ -326,13 +326,15 @@ def test_no_alpha_is_left_when_every_factor_is_read_by_the_section() -> None:
 
 def test_cells_that_only_modify_rules_are_unread_settings_without_any_rule() -> None:
     spec = _spec(
-        ExitStep(price_factor_id="mark", entry_price_factor_id="open", reentry_cooldown_sessions=5)
+        ExitStep(
+            price_factor_id="mark", execution_price_factor_id="open", reentry_cooldown_sessions=5
+        )
     )
 
     assert not exit_rules_enabled(spec), "재진입 대기는 수식어라 혼자서는 구역을 켜지 않는다"
     assert _errors(spec) == {
         ("strategy.exit.inactive_setting", "exit.price_factor_id"),
-        ("strategy.exit.inactive_setting", "exit.entry_price_factor_id"),
+        ("strategy.exit.inactive_setting", "exit.execution_price_factor_id"),
         ("strategy.exit.inactive_setting", "exit.reentry_cooldown_sessions"),
     }
     assert _errors(_spec(ExitStep(hold_minimum=1.0))) == {
@@ -351,7 +353,8 @@ def test_explanation_adds_the_exit_step_only_when_the_section_is_active() -> Non
     assert step.stage == "exit"
     assert step.details == (
         "가격 팩터: mark 이름 (종가 뒤 관측 값으로 판정, 다음 세션 체결)",
-        "진입 기준가: 체결 세션의 open 이름 값(없으면 진입 신호 세션의 가격 팩터 값)",
+        "진입 기준가: 체결 세션의 open 이름 값",
+        "거래 판정: open 이름 값이 있는 세션을 거래가 있던 세션으로 봄",
         "손절: 진입 기준가 대비 -8.0% 이하",
         "고점 대비 하락: 진입 뒤 최고값 대비 -10.0% 이하",
         "익절: 진입 기준가 대비 +20.0% 이상",
@@ -359,13 +362,34 @@ def test_explanation_adds_the_exit_step_only_when_the_section_is_active() -> Non
         "보유 기간: 체결 세션부터 20세션",
         "재진입 대기: 청산 주문을 낸 종목은 5세션 동안 다시 사지 않음",
     )
+    without_execution_factor = _spec(ExitStep(price_factor_id="mark", stop_loss=0.08))
+    assert explain_strategy(without_execution_factor).steps[-1].details[1:3] == (
+        "진입 기준가: 진입 신호 세션의 가격 팩터 값",
+        "거래 판정: 가격 팩터 값이 있는 세션을 거래가 있던 세션으로 봄",
+    )
+
+
+def test_rules_without_an_execution_price_factor_warn_that_a_halt_can_pass_as_a_fill() -> None:
+    def recommended(exit_step: ExitStep) -> list[tuple[str, ValidationSeverity]]:
+        return [
+            (issue.path, issue.severity)
+            for issue in validate_strategy(_spec(exit_step)).issues
+            if issue.code == "strategy.exit.execution_price_factor_recommended"
+        ]
+
+    assert recommended(ExitStep(price_factor_id="mark", stop_loss=0.08)) == [
+        ("exit.execution_price_factor_id", ValidationSeverity.WARNING)
+    ]
+    assert recommended(FULL) == [], "체결 기준가 팩터를 적은 문서"
+    assert recommended(ExitStep()) == [], "구역이 꺼진 문서"
+    assert recommended(ExitStep(stop_loss=0.08)) == [], "가격 팩터가 없으면 그 error 하나만 낸다"
 
 
 def test_the_price_diagnostic_points_at_the_cell_that_named_the_factor() -> None:
-    issue = exit_price_issue("entry_price_factor_id", "security_id='a' value=-1.0")
+    issue = exit_price_issue("execution_price_factor_id", "security_id='a' value=-1.0")
 
     assert (issue.code, issue.path) == (
         "strategy.exit.price_not_positive",
-        "exit.entry_price_factor_id",
+        "exit.execution_price_factor_id",
     )
     assert issue.message.endswith("security_id='a' value=-1.0")

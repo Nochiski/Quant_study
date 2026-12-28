@@ -357,8 +357,17 @@ def _exit_issues(spec: StrategySpec) -> Iterator[ValidationIssue]:
         yield semantic_issue(
             "strategy.exit.price_factor_required",
             "exit.price_factor_id",
-            "청산 규칙을 쓰려면 손익과 체결 확인에 쓸 가격 팩터(price_factor_id)를 "
-            "지정해야 합니다.",
+            "청산 규칙을 쓰려면 손익을 잴 가격 팩터(price_factor_id)를 지정해야 합니다.",
+        )
+    elif step.execution_price_factor_id is None:
+        yield semantic_issue(
+            "strategy.exit.execution_price_factor_recommended",
+            "exit.execution_price_factor_id",
+            "체결 기준가 팩터(execution_price_factor_id)가 없어 가격 팩터 값이 있는 세션을 거래가 "
+            "있던 세션으로 봅니다. 가격 필드는 거래정지일에도 기준가가 실릴 수 있어 정지 종목을 "
+            "체결된 것으로 볼 수 있습니다. 시가처럼 거래가 있어야 값이 서는 팩터를 지정하세요: "
+            f"price_factor_id={step.price_factor_id!r}",
+            severity=ValidationSeverity.WARNING,
         )
     for setting in exit_unsupported_settings(spec):
         yield semantic_issue(

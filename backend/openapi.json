@@ -5821,9 +5821,9 @@
         "type": "string"
       },
       "ExitStep": {
-        "description": "보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).\n\n손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·\n`take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.\n`reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇 세션 동안 다시 사지 않을지다.",
+        "description": "보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).\n\n손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·\n`take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.\n`execution_price_factor_id` 는 거래가 있던 세션에만 값이 있는 체결 기준가 팩터다(예: 수정 시가).\n체결 세션의 이 값이 진입 기준가이고, 이 값이 있는지로 그 세션에 거래가 있었는지를 본다 — 비우면\n가격 팩터 값이 그 둘을 대신한다. `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇\n세션 동안 다시 사지 않을지다.",
         "properties": {
-          "entry_price_factor_id": {
+          "execution_price_factor_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -5832,7 +5832,7 @@
                 "type": "null"
               }
             ],
-            "title": "Entry Price Factor Id"
+            "title": "Execution Price Factor Id"
           },
           "hold_factor_id": {
             "anyOf": [
@@ -15947,7 +15947,7 @@
         "type": "string"
       },
       "TargetChange": {
-        "description": "보유 유지 모드에서 이 프레임이 바꾸는 종목 하나. 진입은 진입 비중, 청산은 0 이다.",
+        "description": "보유 유지 모드에서 이 프레임이 바꾸는 종목 하나.\n\n진입은 진입 비중이고, 청산과 잔량 정리(장부에서 지운 종목에 한동안 다시 싣는 0)는 0 이다.",
         "properties": {
           "security_id": {
             "title": "Security Id",

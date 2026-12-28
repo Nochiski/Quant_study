@@ -364,7 +364,7 @@ def test_identifier_fields_declare_their_catalog_or_reference_namespace() -> Non
         "#/$defs/PortfolioStep/tie_breaker_factor_id",
         "#/$defs/RiskStep/risk_factor_id",
         "#/$defs/ExitStep/price_factor_id",
-        "#/$defs/ExitStep/entry_price_factor_id",
+        "#/$defs/ExitStep/execution_price_factor_id",
         "#/$defs/ExitStep/hold_factor_id",
     ]
     defines = _properties_with(schema, "x-defines")

@@ -1837,10 +1837,10 @@ const ko = {
     "손절·익절·보유 기간처럼 보유 종목을 파는 조건입니다.",
   "strategy.field.exit_step.price_factor_id": "가격 팩터",
   "strategy.field.exit_step.price_factor_id.description":
-    "손익과 체결 확인에 쓰는 가격 수준 팩터입니다(예: 수정 종가). 청산 규칙을 쓰면 꼭 지정해야 하고, 이 팩터는 점수 합산에서 빠집니다.",
-  "strategy.field.exit_step.entry_price_factor_id": "진입 기준가 팩터",
-  "strategy.field.exit_step.entry_price_factor_id.description":
-    "체결한 날의 이 팩터 값을 진입 기준가로 씁니다(예: 수정 시가). 비우면 진입을 정한 날의 가격 팩터 값이 기준가입니다. 이 팩터는 점수 합산에서 빠집니다.",
+    "손익을 재는 가격 수준 팩터입니다(예: 수정 종가). 청산 규칙을 쓰면 꼭 지정해야 하고, 이 팩터는 점수 합산에서 빠집니다. 체결 기준가 팩터를 비우면 이 값이 있는 날을 거래가 있던 날로 봅니다.",
+  "strategy.field.exit_step.execution_price_factor_id": "체결 기준가 팩터",
+  "strategy.field.exit_step.execution_price_factor_id.description":
+    "거래가 있던 날에만 값이 있는 팩터입니다(예: 수정 시가). 체결한 날의 이 값이 진입 기준가이고, 이 값이 있는 날을 거래가 있던 날로 봐서 체결 확인과 진입 후보 판정에 씁니다. 비우면 가격 팩터가 대신하는데, 가격은 거래정지일에도 기준가가 실려 정지 종목을 체결된 것으로 볼 수 있습니다. 이 팩터는 점수 합산에서 빠집니다.",
   "strategy.field.exit_step.hold_factor_id": "유지 조건 팩터",
   "strategy.field.exit_step.hold_factor_id.description":
     "이 팩터 값이 기준값보다 낮거나 없으면 팝니다. 이 팩터는 점수 합산에서 빠집니다.",
@@ -2024,8 +2024,8 @@ const ko = {
     "{sector_neutral} 섹터마다 매수·공매도 비중을 맞춘다",
   "strategy.field.exit_step.price_factor_id.card":
     "팔 때를 {price_factor_id} 값으로 판정한다",
-  "strategy.field.exit_step.entry_price_factor_id.card":
-    "진입 기준가는 체결한 날의 {entry_price_factor_id} 값",
+  "strategy.field.exit_step.execution_price_factor_id.card":
+    "{execution_price_factor_id} 값이 있는 날을 거래가 있던 날로 보고, 체결한 날의 값을 진입 기준가로 쓴다",
   "strategy.contract.exit.stop_loss.card":
     "진입 기준가보다 {stop_loss}(0.08이 8%) 이상 내리면 판다",
   "strategy.contract.exit.take_profit.card":
@@ -5492,10 +5492,10 @@ export const messages = {
       "Conditions that sell a holding, such as stop-loss, take-profit and holding period.",
     "strategy.field.exit_step.price_factor_id": "Price factor",
     "strategy.field.exit_step.price_factor_id.description":
-      "The price-level factor used for profit and loss and for fill confirmation (for example adjusted close). Required when any exit rule is set; it is left out of the combined score.",
-    "strategy.field.exit_step.entry_price_factor_id": "Entry price factor",
-    "strategy.field.exit_step.entry_price_factor_id.description":
-      "Its value on the fill session becomes the entry price (for example adjusted open). When empty, the price factor value on the signal session is used. It is left out of the combined score.",
+      "The price-level factor used for profit and loss (for example adjusted close). Required when any exit rule is set; it is left out of the combined score. When the execution price factor is empty, a session with this value counts as a traded session.",
+    "strategy.field.exit_step.execution_price_factor_id": "Execution price factor",
+    "strategy.field.exit_step.execution_price_factor_id.description":
+      "A factor that has a value only on sessions with trading (for example adjusted open). Its value on the fill session becomes the entry price, and a session with a value counts as traded, which confirms fills and admits entry candidates. When empty, the price factor stands in, but prices carry a reference value on halted days, so a halted security can pass as filled. It is left out of the combined score.",
     "strategy.field.exit_step.hold_factor_id": "Hold condition factor",
     "strategy.field.exit_step.hold_factor_id.description":
       "The holding is sold when this factor is below the minimum or missing. It is left out of the combined score.",
@@ -5689,8 +5689,8 @@ export const messages = {
       "{sector_neutral} Balance long and short weight within each sector",
     "strategy.field.exit_step.price_factor_id.card":
       "Judge exits with the {price_factor_id} value",
-    "strategy.field.exit_step.entry_price_factor_id.card":
-      "Entry price is the {entry_price_factor_id} value on the fill session",
+    "strategy.field.exit_step.execution_price_factor_id.card":
+      "Treat sessions with a {execution_price_factor_id} value as traded and use the fill-session value as the entry price",
     "strategy.contract.exit.stop_loss.card":
       "Sell when it falls {stop_loss} (0.08 is 8%) or more below the entry price",
     "strategy.contract.exit.take_profit.card":

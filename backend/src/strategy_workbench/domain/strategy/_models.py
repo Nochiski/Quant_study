@@ -202,11 +202,14 @@ class ExitStep:
 
     손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·
     `take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.
-    `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇 세션 동안 다시 사지 않을지다.
+    `execution_price_factor_id` 는 거래가 있던 세션에만 값이 있는 체결 기준가 팩터다(예: 수정 시가).
+    체결 세션의 이 값이 진입 기준가이고, 이 값이 있는지로 그 세션에 거래가 있었는지를 본다 — 비우면
+    가격 팩터 값이 그 둘을 대신한다. `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇
+    세션 동안 다시 사지 않을지다.
     """
 
     price_factor_id: str | None = field(default=None, metadata=REFERENCE_FACTOR)
-    entry_price_factor_id: str | None = field(default=None, metadata=REFERENCE_FACTOR)
+    execution_price_factor_id: str | None = field(default=None, metadata=REFERENCE_FACTOR)
     stop_loss: float | None = None
     take_profit: float | None = None
     trailing_stop: float | None = None
@@ -379,7 +382,7 @@ def inverse_risk_factor_id(spec: StrategySpec) -> str | None:
 
 
 # 청산 규칙 칸. 하나라도 적으면 구역이 활성이다. 나머지 칸(`price_factor_id`·
-# `entry_price_factor_id`·`hold_minimum`·`reentry_cooldown_sessions`)은 규칙이 읽는 설정이라
+# `execution_price_factor_id`·`hold_minimum`·`reentry_cooldown_sessions`)은 규칙이 읽는 설정이라
 # 혼자서는 활성이 아니다.
 EXIT_RULE_FIELDS: tuple[str, ...] = (
     "stop_loss",

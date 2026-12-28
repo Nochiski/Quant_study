@@ -132,7 +132,10 @@ class TargetPosition:
 
 @dataclass(frozen=True)
 class TargetChange:
-    """보유 유지 모드에서 이 프레임이 바꾸는 종목 하나. 진입은 진입 비중, 청산은 0 이다."""
+    """보유 유지 모드에서 이 프레임이 바꾸는 종목 하나.
+
+    진입은 진입 비중이고, 청산과 잔량 정리(장부에서 지운 종목에 한동안 다시 싣는 0)는 0 이다.
+    """
 
     security_id: str
     weight: float

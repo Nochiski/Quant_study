@@ -427,6 +427,7 @@ SEMANTIC_ONLY_CODES: frozenset[str] = frozenset(
         "strategy.risk.sector_neutral_side",
         "strategy.signal.regime_field",
         "strategy.exit.price_factor_required",
+        "strategy.exit.execution_price_factor_recommended",
         "strategy.exit.factor_missing",
         "strategy.exit.factor_excluded",
         "strategy.exit.hold_condition",

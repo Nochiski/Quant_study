@@ -3546,13 +3546,16 @@ export type ExecutionTiming = "next_open";
  *
  * 손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·
  * `take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.
- * `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇 세션 동안 다시 사지 않을지다.
+ * `execution_price_factor_id` 는 거래가 있던 세션에만 값이 있는 체결 기준가 팩터다(예: 수정 시가).
+ * 체결 세션의 이 값이 진입 기준가이고, 이 값이 있는지로 그 세션에 거래가 있었는지를 본다 — 비우면
+ * 가격 팩터 값이 그 둘을 대신한다. `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇
+ * 세션 동안 다시 사지 않을지다.
  */
 export type ExitStep = {
   /**
-   * Entry Price Factor Id
+   * Execution Price Factor Id
    */
-  entry_price_factor_id?: string | null;
+  execution_price_factor_id?: string | null;
   /**
    * Hold Factor Id
    */
@@ -9687,7 +9690,9 @@ export type SynthesizedNodeRole = "promoted_output" | "promotion_constant";
 /**
  * TargetChange
  *
- * 보유 유지 모드에서 이 프레임이 바꾸는 종목 하나. 진입은 진입 비중, 청산은 0 이다.
+ * 보유 유지 모드에서 이 프레임이 바꾸는 종목 하나.
+ *
+ * 진입은 진입 비중이고, 청산과 잔량 정리(장부에서 지운 종목에 한동안 다시 싣는 0)는 0 이다.
  */
 export type TargetChange = {
   /**

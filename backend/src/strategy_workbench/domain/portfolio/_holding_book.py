@@ -1,14 +1,20 @@
 """보유 유지 모드의 장부 — 청산 규칙 구역(`exit`)이 활성인 전략의 프레임 사이 상태.
 
-이 모듈이 소유하는 것: 종목 상태 전이(진입 대기 → 보유 → 청산 대기), 체결 확인 규칙, 청산 판정과
-여러 규칙이 함께 걸릴 때 기록하는 사유의 우선순위, 빈 자리 진입과 진입 비중, 재진입 대기. 후보의
-eligibility · 점수 · 순위는 맡지 않는다 — 컴파일러(`_compiler.py`)가 기존 파이프라인으로 매긴 순위를
-받아 쓴다.
+이 모듈이 소유하는 것: 종목 상태 전이(진입 대기 → 보유 → 청산 대기), 거래 판정과 체결 확인 규칙,
+청산 판정과 여러 규칙이 함께 걸릴 때 기록하는 사유의 우선순위, 빈 자리 진입과 진입 비중, 재진입
+대기, 잔량 정리. 후보의 eligibility · 점수 · 순위는 맡지 않는다 — 컴파일러(`_compiler.py`)가 기존
+파이프라인으로 매긴 순위를 받아 쓴다.
 
-체결 여부는 여기서 알 수 없다(tape 는 실행 전에 만든다). 그래서 「주문을 낸 다음 프레임에 가격이
-관측되면 체결」로 보고, 확인하지 못한 전이에는 엔진이 어느 쪽이었든 같은 상태로 모이는 주문(비중 0
-재발행)을 낸다. 가격이 없는 프레임에 낸 주문은 엔진이 버리므로, 청산 대기는 가격이 관측된 프레임에
-낸 주문의 다음 프레임에도 가격이 관측돼야 정리된 것으로 본다.
+체결 여부는 여기서 알 수 없다(tape 는 실행 전에 만든다). 그래서 「주문을 낸 다음 프레임에 그 종목의
+거래가 있었으면 체결」로 보고(거래 판정은 `_traded_price`), 확인하지 못한 전이에는 엔진이 어느
+쪽이었든 같은 상태로 모이는 주문(비중 0 재발행)을 낸다. 거래가 없는 프레임에 낸 주문은 엔진이
+버리므로, 청산 대기는 거래가 있던 프레임에 낸 주문의 다음 프레임에도 거래가 있어야 정리된 것으로
+본다.
+
+체결로 본 청산도 전량이 팔렸는지는 모른다(참여율 한도). 그래서 장부에서 지운 종목은 지운 프레임부터
+`EXIT_SWEEP_SESSIONS` 프레임 동안 비중 0 을 계속 싣는다(잔량 정리). 이미 0 이면 엔진에 주문이 생기지
+않는다. 관측 행이 없는 종목은 그리드를 떠난 것으로 본다 — 보유 종목이면 유니버스 이탈로 청산하고,
+청산 대기 종목이면 확인을 기다리지 않고 지운다(계좌의 정산은 엔진의 사건 처리 몫이다).
 
 손익은 체결가가 아니라 가격 팩터의 관측 값으로 재고, 비율 비교는 10진으로 정확히 한다. 이진
 부동소수로는 `90 / 100 − 1` 이 `−0.09999999999999998` 이라 정확히 −10% 인 종가가 손절 폭 0.1 에
@@ -33,11 +39,13 @@ from ._models import ExclusionReason, PortfolioObservation, TargetChange
 
 _WIDE_ENOUGH_FOR_TWO_FLOAT_REPRS = Context(prec=60)
 
+EXIT_SWEEP_SESSIONS = 20
+
 
 class ExitPriceNotPositiveError(ValueError):
     """청산 규칙이 가격으로 읽은 팩터 값이 0 이하라 손익을 잴 수 없다.
 
-    `field_name` 은 그 값을 낸 `exit` 칸(`price_factor_id` 또는 `entry_price_factor_id`)이다.
+    `field_name` 은 그 값을 낸 `exit` 칸(`price_factor_id` 또는 `execution_price_factor_id`)이다.
     """
 
     def __init__(
@@ -51,8 +59,14 @@ class ExitPriceNotPositiveError(ValueError):
 
 @dataclass(frozen=True)
 class _PendingEntry:
+    """진입 주문을 낸 종목.
+
+    `signal_traded_price` 는 진입 신호 프레임의 거래 판정 값이다. 체결 기준가 팩터가 없으면 이 값
+    (그 프레임의 가격 팩터 값)이 진입 기준가가 된다.
+    """
+
     weight: float
-    signal_price: float
+    signal_traded_price: float
     sector_id: str | None
 
 
@@ -68,7 +82,7 @@ class _Holding:
 @dataclass(frozen=True)
 class _PendingExit:
     reason: ExclusionReason
-    last_order_had_price: bool
+    last_order_traded: bool
 
 
 _Position = _PendingEntry | _Holding | _PendingExit
@@ -78,13 +92,16 @@ _Position = _PendingEntry | _Holding | _PendingExit
 class HoldingBook:
     """프레임 사이에 이어지는 상태.
 
-    `positions` 는 세 상태(진입 대기 · 보유 · 청산 대기)의 종목이고 셋 모두 자리 하나를 차지한다.
-    `reentry_cooldowns` 는 재진입 대기 중인 종목과 진입 후보에서 더 뺄 프레임 수이며 자리를
+    `positions` 는 세 상태(진입 대기 · 보유 · 청산 대기)의 종목이다. 자리는 진입 대기와 보유만
+    차지한다 — 청산 주문이 나간 자리는 같은 프레임에 새 후보로 채워 같은 세션에 팔고 산다.
+    `reentry_cooldowns` 는 재진입 대기 중인 종목과 진입 후보에서 더 뺄 프레임 수, `sweeps` 는
+    장부에서 지운 뒤 잔량 정리 중인 종목과 비중 0 을 더 실을 프레임 수다. 둘은 서로 별개이고 자리를
     차지하지 않는다.
     """
 
     positions: Mapping[str, _Position] = field(default_factory=dict)
     reentry_cooldowns: Mapping[str, int] = field(default_factory=dict)
+    sweeps: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -93,7 +110,7 @@ class HoldingBookStep:
 
     Attributes:
         weights: 프레임 결정 뒤의 진입 대기 + 보유 종목 → 진입 때 정한 비중.
-        changes: 이 프레임의 주문. 진입은 진입 비중, 청산(새 청산 · 재발행)은 0 이고
+        changes: 이 프레임의 주문. 진입은 진입 비중, 청산(새 청산 · 재발행)과 잔량 정리는 0 이고
             `security_id` 오름차순이다.
         exit_reasons: 이 프레임에 비중 0 을 낸 종목 → 사유.
         cooling: 장부에는 없지만 재진입 대기라 진입 후보에서 뺀 종목.
@@ -141,7 +158,7 @@ def advance_holding_book(
     *,
     sector_cap_tolerance: float,
 ) -> HoldingBookStep:
-    """한 프레임: 체결 확인 → 청산 판정 → 빈 자리 진입.
+    """한 프레임: 체결 확인 → 청산 판정 → 빈 자리 진입 → 잔량 정리.
 
     Args:
         observations: 이 프레임(신호일)의 관측. 행이 없는 종목은 키가 없다.
@@ -153,31 +170,34 @@ def advance_holding_book(
         ValueError: 청산 규칙이 읽는 팩터 값이 유한하지 않거나 필수 칸이 비었다.
     """
     rules = spec.exit
-    price_factor_id = rules.price_factor_id
-    if price_factor_id is None:
-        raise ValueError("exit rules require exit.price_factor_id")
     positions: dict[str, _Position] = {}
     exit_reasons: dict[str, ExclusionReason] = {}
     first_exit_orders: list[str] = []
+    left_book: list[str] = []
     for security_id in sorted(book.positions):
         position = book.positions[security_id]
         observation = observations.get(security_id)
-        price = _price(observation, price_factor_id, "price_factor_id")
+        traded_price = _traded_price(rules, observation)
         if isinstance(position, _PendingExit):
-            if position.last_order_had_price and price is not None:
+            if observation is None or (position.last_order_traded and traded_price is not None):
+                left_book.append(security_id)
                 continue
-            positions[security_id] = replace(position, last_order_had_price=price is not None)
+            positions[security_id] = replace(position, last_order_traded=traded_price is not None)
             exit_reasons[security_id] = position.reason
             continue
         if isinstance(position, _PendingEntry):
-            if observation is None or price is None:
+            if traded_price is None:
                 positions[security_id] = _PendingExit(
-                    ExclusionReason.EXIT_UNCONFIRMED_ENTRY, last_order_had_price=False
+                    ExclusionReason.EXIT_UNCONFIRMED_ENTRY, last_order_traded=False
                 )
                 exit_reasons[security_id] = ExclusionReason.EXIT_UNCONFIRMED_ENTRY
                 first_exit_orders.append(security_id)
                 continue
-            entry_price = _entry_price(rules, observation, position.signal_price)
+            entry_price = (
+                position.signal_traded_price
+                if rules.execution_price_factor_id is None
+                else traded_price
+            )
             holding = _Holding(
                 weight=position.weight,
                 entry_price=entry_price,
@@ -187,19 +207,20 @@ def advance_holding_book(
             )
         else:
             holding = replace(position, sessions_held=position.sessions_held + 1)
-        if observation is None:
-            positions[security_id] = holding
-            continue
-        holding = replace(
-            holding,
-            sector_id=observation.sector_id,
-            peak_price=holding.peak_price if price is None else max(holding.peak_price, price),
-        )
+        price = _price(observation, _price_factor_id(rules), "price_factor_id")
+        if observation is not None:
+            holding = replace(
+                holding,
+                sector_id=observation.sector_id,
+                peak_price=holding.peak_price if price is None else max(holding.peak_price, price),
+            )
         reason = _exit_reason(rules, holding, observation, price)
         if reason is None:
             positions[security_id] = holding
         else:
-            positions[security_id] = _PendingExit(reason, last_order_had_price=price is not None)
+            positions[security_id] = _PendingExit(
+                reason, last_order_traded=traded_price is not None
+            )
             exit_reasons[security_id] = reason
             first_exit_orders.append(security_id)
 
@@ -211,14 +232,15 @@ def advance_holding_book(
                 sector_weights.get(position.sector_id, 0.0) + position.weight
             )
     entered: set[str] = set()
+    occupied = sum(not isinstance(position, _PendingExit) for position in positions.values())
     for security_id in ranked_ids:
-        if len(positions) >= spec.portfolio.selection_count:
+        if occupied + len(entered) >= spec.portfolio.selection_count:
             break
         if security_id in positions or security_id in book.reentry_cooldowns:
             continue
         observation = observations[security_id]
-        price = _price(observation, price_factor_id, "price_factor_id")
-        if price is None:
+        traded_price = _traded_price(rules, observation)
+        if traded_price is None:
             continue
         sector_id = observation.sector_id
         if sector_id:
@@ -226,7 +248,7 @@ def advance_holding_book(
             if sector_weight - spec.risk.max_sector_weight > sector_cap_tolerance:
                 continue
             sector_weights[sector_id] = sector_weight
-        positions[security_id] = _PendingEntry(entry_weight, price, sector_id)
+        positions[security_id] = _PendingEntry(entry_weight, traded_price, sector_id)
         entered.add(security_id)
 
     weights: dict[str, float] = {}
@@ -239,12 +261,22 @@ def advance_holding_book(
         if not position.sector_id:
             unknown_sector_ids.append(security_id)
     could_bind = sum(weights.values()) - spec.risk.max_sector_weight > sector_cap_tolerance
+    sweeps = {**book.sweeps, **dict.fromkeys(left_book, EXIT_SWEEP_SESSIONS)}
+    swept = {
+        security_id: frames
+        for security_id, frames in sweeps.items()
+        if security_id not in positions
+    }
     return HoldingBookStep(
-        book=HoldingBook(positions, _next_reentry_cooldowns(rules, book, first_exit_orders)),
+        book=HoldingBook(
+            positions,
+            _next_reentry_cooldowns(rules, book, first_exit_orders),
+            {security_id: frames - 1 for security_id, frames in swept.items() if frames > 1},
+        ),
         weights=weights,
         changes=tuple(
             TargetChange(security_id, weights[security_id] if security_id in entered else 0.0)
-            for security_id in sorted(entered | exit_reasons.keys())
+            for security_id in sorted(entered | exit_reasons.keys() | swept.keys())
         ),
         exit_reasons=exit_reasons,
         entered=frozenset(entered),
@@ -270,22 +302,36 @@ def _next_reentry_cooldowns(
     return remaining
 
 
-def _entry_price(rules: ExitStep, observation: PortfolioObservation, signal_price: float) -> float:
-    """진입 기준가: 체결 세션의 진입 기준가 팩터 값, 없으면 진입 신호 프레임의 가격 팩터 값."""
-    if rules.entry_price_factor_id is None:
-        return signal_price
-    observed = _price(observation, rules.entry_price_factor_id, "entry_price_factor_id")
-    return signal_price if observed is None else observed
+def _traded_price(rules: ExitStep, observation: PortfolioObservation | None) -> float | None:
+    """거래 판정: 이 프레임에 그 종목의 거래가 있었으면 그 근거가 된 값, 없었으면 `None`.
+
+    체결 기준가 팩터를 설정했으면 그 값을, 아니면 가격 팩터 값을 본다. 가격 필드는 거래정지일에도
+    기준가를 실을 수 있어 가격 팩터만으로는 정지 종목을 거래된 것으로 본다. 체결 확인 · 청산 주문의
+    유효성 · 진입 후보 자격이 모두 이 함수 하나를 읽는다.
+    """
+    if rules.execution_price_factor_id is None:
+        return _price(observation, _price_factor_id(rules), "price_factor_id")
+    return _price(observation, rules.execution_price_factor_id, "execution_price_factor_id")
+
+
+def _price_factor_id(rules: ExitStep) -> str:
+    if rules.price_factor_id is None:
+        raise ValueError("exit rules require exit.price_factor_id")
+    return rules.price_factor_id
 
 
 def _exit_reason(
-    rules: ExitStep, holding: _Holding, observation: PortfolioObservation, price: float | None
+    rules: ExitStep,
+    holding: _Holding,
+    observation: PortfolioObservation | None,
+    price: float | None,
 ) -> ExclusionReason | None:
     """보유 종목 하나의 청산 사유. 여러 규칙이 함께 걸리면 아래 판정 순서의 첫 사유 하나다.
 
-    가격이 관측되지 않으면 가격 규칙(손절 · 고점 대비 · 익절)은 판정하지 않는다.
+    관측 행이 없는 종목은 유니버스 이탈이다. 가격이 관측되지 않으면 가격 규칙(손절 · 고점 대비 ·
+    익절)은 판정하지 않는다.
     """
-    if not observation.universe_member:
+    if observation is None or not observation.universe_member:
         return ExclusionReason.NOT_IN_UNIVERSE
     if price is not None:
         if rules.stop_loss is not None and _fell_by(price, holding.entry_price, rules.stop_loss):

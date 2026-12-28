@@ -42,16 +42,20 @@ def _exit_steps(spec: StrategySpec) -> tuple[StrategyExplanationStep, ...]:
     def name(factor_id: str | None) -> str:
         return "미지정" if factor_id is None else labels.get(factor_id, factor_id)
 
-    signal_basis = "진입 신호 세션의 가격 팩터 값"
     details = [
         f"가격 팩터: {name(step.price_factor_id)} (종가 뒤 관측 값으로 판정, 다음 세션 체결)",
-        "진입 기준가: "
-        + (
-            signal_basis
-            if step.entry_price_factor_id is None
-            else f"체결 세션의 {name(step.entry_price_factor_id)} 값(없으면 {signal_basis})"
-        ),
     ]
+    if step.execution_price_factor_id is None:
+        details += [
+            "진입 기준가: 진입 신호 세션의 가격 팩터 값",
+            "거래 판정: 가격 팩터 값이 있는 세션을 거래가 있던 세션으로 봄",
+        ]
+    else:
+        execution = name(step.execution_price_factor_id)
+        details += [
+            f"진입 기준가: 체결 세션의 {execution} 값",
+            f"거래 판정: {execution} 값이 있는 세션을 거래가 있던 세션으로 봄",
+        ]
     if step.stop_loss is not None:
         details.append(f"손절: 진입 기준가 대비 -{step.stop_loss:.1%} 이하")
     if step.trailing_stop is not None:

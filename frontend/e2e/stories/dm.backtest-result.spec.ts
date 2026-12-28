@@ -287,7 +287,7 @@ test(
     const pnl = result.getByRole("region", { name: "손익 구조는 어땠나" });
     await expect(pnl).toContainText("profit factor · 이익 합 ÷ 손실 합");
     await expect(pnl).toContainText(
-      "실제로 청산된 거래로 계산한 실현 통계예요. 지금 전략에는 손절·익절 규칙이 없어서 목표 손익비는 표시하지 않아요.",
+      "실제로 청산된 거래로 계산한 실현 통계예요. 손절·익절 폭으로 정한 목표 손익비는 표시하지 않아요.",
     );
     // 자산 곡선과 낙폭은 같은 가로축으로 붙어 있고 그래프마다 한 문장 요약이 있다(RD-07-D).
     const curves = result.getByRole("region", { name: "자산 곡선과 낙폭" });

@@ -70,6 +70,7 @@ describe("canonical StrategySpec snippets", () => {
       "signal",
       "portfolio",
       "risk",
+      "exit",
     ]);
     expect(
       snippets

@@ -3520,7 +3520,14 @@ export type ExclusionReason =
   | "missing_risk"
   | "turnover_buffer"
   | "minimum_trade"
-  | "short_sale_banned";
+  | "short_sale_banned"
+  | "exit_stop_loss"
+  | "exit_take_profit"
+  | "exit_trailing_stop"
+  | "exit_holding_period"
+  | "exit_hold_condition"
+  | "exit_unconfirmed_entry"
+  | "exit_reentry_cooldown";
 
 /**
  * ExecutionCore
@@ -3531,6 +3538,54 @@ export type ExecutionCore = "rust" | "python";
  * ExecutionTiming
  */
 export type ExecutionTiming = "next_open";
+
+/**
+ * ExitStep
+ *
+ * 보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).
+ *
+ * 손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·
+ * `take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.
+ * `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇 세션 동안 다시 사지 않을지다.
+ */
+export type ExitStep = {
+  /**
+   * Entry Price Factor Id
+   */
+  entry_price_factor_id?: string | null;
+  /**
+   * Hold Factor Id
+   */
+  hold_factor_id?: string | null;
+  /**
+   * Hold Minimum
+   */
+  hold_minimum?: number | null;
+  /**
+   * Max Holding Sessions
+   */
+  max_holding_sessions?: number | null;
+  /**
+   * Price Factor Id
+   */
+  price_factor_id?: string | null;
+  /**
+   * Reentry Cooldown Sessions
+   */
+  reentry_cooldown_sessions?: number | null;
+  /**
+   * Stop Loss
+   */
+  stop_loss?: number | null;
+  /**
+   * Take Profit
+   */
+  take_profit?: number | null;
+  /**
+   * Trailing Stop
+   */
+  trailing_stop?: number | null;
+};
 
 /**
  * Experiment
@@ -9243,6 +9298,7 @@ export type StrategySpec = {
    */
   description?: string;
   eligibility?: EligibilityStep;
+  exit?: ExitStep;
   /**
    * Factors
    */
@@ -9629,13 +9685,39 @@ export type SynthesizedNode = {
 export type SynthesizedNodeRole = "promoted_output" | "promotion_constant";
 
 /**
+ * TargetChange
+ *
+ * 보유 유지 모드에서 이 프레임이 바꾸는 종목 하나. 진입은 진입 비중, 청산은 0 이다.
+ */
+export type TargetChange = {
+  /**
+   * Security Id
+   */
+  security_id: string;
+  /**
+   * Weight
+   */
+  weight: number;
+};
+
+/**
  * TargetFrame
+ *
+ * 한 신호일의 목표.
+ *
+ * `changes` 가 `None` 이면 `targets` 가 목표 전체이고 목록에 없는 보유는 판다. 값이 있으면
+ * (청산 규칙 구역이 활성) 그 종목만 바꾸고 나머지 보유는 건드리지 않는다 — 이때 `targets` 는
+ * 이 프레임 결정 뒤의 장부(진입 대기 + 보유)이고 비중은 진입 때 정한 값이다.
  */
 export type TargetFrame = {
   /**
    * Candidates
    */
   candidates: Array<CandidateDecision>;
+  /**
+   * Changes
+   */
+  changes?: Array<TargetChange> | null;
   /**
    * Execution On
    */

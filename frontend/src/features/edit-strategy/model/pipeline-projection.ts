@@ -359,6 +359,7 @@ export const fieldFragment = (
 const EXCLUDED_FACTORS = new Set([
   "strategy.risk.risk_factor_excluded",
   "strategy.portfolio.tie_breaker_factor_excluded",
+  "strategy.exit.factor_excluded",
 ]);
 
 const identity = (item: FormListItem): unknown =>

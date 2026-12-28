@@ -5793,7 +5793,14 @@
           "missing_risk",
           "turnover_buffer",
           "minimum_trade",
-          "short_sale_banned"
+          "short_sale_banned",
+          "exit_stop_loss",
+          "exit_take_profit",
+          "exit_trailing_stop",
+          "exit_holding_period",
+          "exit_hold_condition",
+          "exit_unconfirmed_entry",
+          "exit_reentry_cooldown"
         ],
         "title": "ExclusionReason",
         "type": "string"
@@ -5812,6 +5819,112 @@
         ],
         "title": "ExecutionTiming",
         "type": "string"
+      },
+      "ExitStep": {
+        "description": "보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).\n\n손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·\n`take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.\n`reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇 세션 동안 다시 사지 않을지다.",
+        "properties": {
+          "entry_price_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Price Factor Id"
+          },
+          "hold_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Factor Id"
+          },
+          "hold_minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Minimum"
+          },
+          "max_holding_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Holding Sessions"
+          },
+          "price_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Factor Id"
+          },
+          "reentry_cooldown_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reentry Cooldown Sessions"
+          },
+          "stop_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss"
+          },
+          "take_profit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit"
+          },
+          "trailing_stop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trailing Stop"
+          }
+        },
+        "title": "ExitStep",
+        "type": "object"
       },
       "Experiment": {
         "properties": {
@@ -15093,6 +15206,10 @@
               "rules": []
             }
           },
+          "exit": {
+            "$ref": "#/components/schemas/ExitStep",
+            "default": {}
+          },
           "factors": {
             "default": [],
             "items": {
@@ -15829,7 +15946,27 @@
         "title": "SynthesizedNodeRole",
         "type": "string"
       },
+      "TargetChange": {
+        "description": "보유 유지 모드에서 이 프레임이 바꾸는 종목 하나. 진입은 진입 비중, 청산은 0 이다.",
+        "properties": {
+          "security_id": {
+            "title": "Security Id",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "security_id",
+          "weight"
+        ],
+        "title": "TargetChange",
+        "type": "object"
+      },
       "TargetFrame": {
+        "description": "한 신호일의 목표.\n\n`changes` 가 `None` 이면 `targets` 가 목표 전체이고 목록에 없는 보유는 판다. 값이 있으면\n(청산 규칙 구역이 활성) 그 종목만 바꾸고 나머지 보유는 건드리지 않는다 — 이때 `targets` 는\n이 프레임 결정 뒤의 장부(진입 대기 + 보유)이고 비중은 진입 때 정한 값이다.",
         "properties": {
           "candidates": {
             "items": {
@@ -15837,6 +15974,20 @@
             },
             "title": "Candidates",
             "type": "array"
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TargetChange"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
           },
           "execution_on": {
             "format": "date",

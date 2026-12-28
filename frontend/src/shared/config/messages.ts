@@ -783,7 +783,7 @@ const ko = {
   "backtest.axes.pnl.kicker": "축 2",
   "backtest.axes.pnl.title": "손익 구조는 어땠나",
   "backtest.axes.pnl.profitFactor": "profit factor · 이익 합 ÷ 손실 합",
-  "backtest.axes.pnl.note": "실제로 청산된 거래로 계산한 실현 통계예요. 지금 전략에는 손절·익절 규칙이 없어서 목표 손익비는 표시하지 않아요.",
+  "backtest.axes.pnl.note": "실제로 청산된 거래로 계산한 실현 통계예요. 손절·익절 폭으로 정한 목표 손익비는 표시하지 않아요.",
   "backtest.monthly.title": "월별 수익률",
   "backtest.monthly.legend": "빨강은 상승, 파랑은 하락이에요. 숫자로도 표시해요.",
   "backtest.monthly.earlier": "{from}–{to} 펼치기",
@@ -1195,6 +1195,13 @@ const ko = {
   "debugger.exclusion.turnover_buffer": "회전 완충으로 보유 유지",
   "debugger.exclusion.minimum_trade": "최소 거래 비중 미만이라 이전 비중 유지",
   "debugger.exclusion.short_sale_banned": "공매도 금지",
+  "debugger.exclusion.exit_stop_loss": "손절(진입 기준가 대비 하락)",
+  "debugger.exclusion.exit_take_profit": "익절(진입 기준가 대비 상승)",
+  "debugger.exclusion.exit_trailing_stop": "고점 대비 하락으로 청산",
+  "debugger.exclusion.exit_holding_period": "보유 기간이 차서 청산",
+  "debugger.exclusion.exit_hold_condition": "유지 조건 미달·값 없음으로 청산",
+  "debugger.exclusion.exit_unconfirmed_entry": "진입 체결을 확인하지 못해 되돌림",
+  "debugger.exclusion.exit_reentry_cooldown": "청산 뒤 재진입 대기 중",
   // 추적 응답의 backend 어휘(owner backend enum). `features/debug-strategy` 의 `trace-copy.ts` 가
   // `tCode` 로 값마다 문구를 요구한다(#350). `masked` 는 원장이 가린 칸 때문에 결측이 된 칸이다.
   "debugger.status.ok": "계산됨",
@@ -1518,6 +1525,7 @@ const ko = {
   "strategy.contract.applicable.risk_field_id": "위험 가중에 쓰는 필드",
   "strategy.contract.applicable.risk_factor_id": "위험 가중에 쓰는 팩터",
   "strategy.contract.applicable.regime_minimum": "레짐 값 하한",
+  "strategy.contract.applicable.hold_minimum": "유지 조건 기준값",
   "strategy.contract.portfolio.selection_count":
     "롱 포트폴리오에 선택할 종목 수",
   "strategy.contract.portfolio.short_selection_count":
@@ -1535,6 +1543,11 @@ const ko = {
   "strategy.contract.risk.gross_exposure": "포트폴리오 총 익스포저",
   "strategy.contract.risk.max_name_weight": "종목별 최대 목표 비중 한도",
   "strategy.contract.risk.max_sector_weight": "섹터별 최대 목표 비중 한도",
+  "strategy.contract.exit.stop_loss": "손절 폭",
+  "strategy.contract.exit.take_profit": "익절 폭",
+  "strategy.contract.exit.trailing_stop": "고점 대비 하락 폭",
+  "strategy.contract.exit.max_holding_sessions": "보유 세션 상한",
+  "strategy.contract.exit.reentry_cooldown_sessions": "재진입 대기 세션",
   // 실행 설정 제약 행의 `x-description-key`. 발행처는 `GET /api/v1/run-environments/schema` 이며
   // (owner `domain/backtest`), schema 1.2 에서 전략 문서의 `execution` 섹션이 사라지면서
   // `strategy.contract.execution.*` 세 줄을 이 이름으로 옮겼다(P2-03). 렌더는 P3-02 패널이다.
@@ -1608,6 +1621,9 @@ const ko = {
     "몇 종목을 어떤 비중으로 담고 언제 다시 맞출지 정합니다.",
   "strategy.section.risk": "리스크 제약",
   "strategy.section.risk.description": "익스포저와 종목·섹터 비중 한도입니다.",
+  "strategy.section.exit": "청산 규칙",
+  "strategy.section.exit.description":
+    "보유 종목을 언제 팔지 정합니다. 규칙을 하나라도 적으면 규칙에 걸릴 때까지 보유하고 빈 자리만 새 종목으로 채웁니다.",
   "strategy.section.parameters": "탐색 파라미터",
   "strategy.section.parameters.description":
     "최적화가 값을 바꿔 가며 시험할 파라미터 정의입니다.",
@@ -1816,6 +1832,21 @@ const ko = {
   "strategy.field.risk_step.risk_factor_id": "위험 팩터",
   "strategy.field.risk_step.risk_factor_id.description":
     "위험 가중에 쓸 팩터입니다. 비중 방식이 위험 가중(risk)일 때만 읽히고, 그때 이 팩터는 점수 합산에서 빠지며 원시값의 역수로 비중을 나눕니다.",
+  "strategy.type.exit_step": "청산 규칙",
+  "strategy.type.exit_step.description":
+    "손절·익절·보유 기간처럼 보유 종목을 파는 조건입니다.",
+  "strategy.field.exit_step.price_factor_id": "가격 팩터",
+  "strategy.field.exit_step.price_factor_id.description":
+    "손익과 체결 확인에 쓰는 가격 수준 팩터입니다(예: 수정 종가). 청산 규칙을 쓰면 꼭 지정해야 하고, 이 팩터는 점수 합산에서 빠집니다.",
+  "strategy.field.exit_step.entry_price_factor_id": "진입 기준가 팩터",
+  "strategy.field.exit_step.entry_price_factor_id.description":
+    "체결한 날의 이 팩터 값을 진입 기준가로 씁니다(예: 수정 시가). 비우면 진입을 정한 날의 가격 팩터 값이 기준가입니다. 이 팩터는 점수 합산에서 빠집니다.",
+  "strategy.field.exit_step.hold_factor_id": "유지 조건 팩터",
+  "strategy.field.exit_step.hold_factor_id.description":
+    "이 팩터 값이 기준값보다 낮거나 없으면 팝니다. 이 팩터는 점수 합산에서 빠집니다.",
+  "strategy.field.exit_step.hold_minimum": "유지 조건 기준값",
+  "strategy.field.exit_step.hold_minimum.description":
+    "유지 조건 팩터 값이 이보다 낮으면 팝니다.",
   "strategy.parameter.float": "실수 파라미터",
   "strategy.parameter.float.description":
     "소수 범위에서 값을 찾는 파라미터입니다.",
@@ -1864,6 +1895,16 @@ const ko = {
     "종목 하나가 가질 수 있는 최대 목표 비중입니다.",
   "strategy.contract.risk.max_sector_weight.description":
     "섹터 하나가 가질 수 있는 최대 목표 비중입니다.",
+  "strategy.contract.exit.stop_loss.description":
+    "가격 팩터 값이 진입 기준가보다 이 비율 이상 내리면 다음 거래일에 팝니다.",
+  "strategy.contract.exit.take_profit.description":
+    "가격 팩터 값이 진입 기준가보다 이 비율 이상 오르면 다음 거래일에 팝니다.",
+  "strategy.contract.exit.trailing_stop.description":
+    "가격 팩터 값이 진입 뒤 가장 높았던 값보다 이 비율 이상 내리면 다음 거래일에 팝니다.",
+  "strategy.contract.exit.max_holding_sessions.description":
+    "체결한 날을 첫날로 세어 이 거래일 수만큼 보유하면 팝니다.",
+  "strategy.contract.exit.reentry_cooldown_sessions.description":
+    "청산 주문을 낸 종목을 그 뒤 이 거래일 수 동안 다시 사지 않습니다. 비우면 다음 거래일부터 다시 살 수 있습니다.",
   // 그래프 1수준(파이프라인) 단계 이름과 한 문장 요약(P4-01, 리드 결정 2026-09-30). 조각 키는 backend
   // 설명 키 아래 `.summary`(enum 은 값 이름 키 아래)이고 `{<키>}` 자리에 같은 카드 필드의 값이 들어간다
   // (`pipeline-projection.ts`). 조각이 없는 필드는 요약에 나오지 않는다. 노드 설정 칸 조각은 레시피 요약이 쓴다.
@@ -1981,6 +2022,22 @@ const ko = {
     "한 섹터는 최대 {max_sector_weight}(0.3이 30%)까지",
   "strategy.field.risk_step.sector_neutral.card":
     "{sector_neutral} 섹터마다 매수·공매도 비중을 맞춘다",
+  "strategy.field.exit_step.price_factor_id.card":
+    "팔 때를 {price_factor_id} 값으로 판정한다",
+  "strategy.field.exit_step.entry_price_factor_id.card":
+    "진입 기준가는 체결한 날의 {entry_price_factor_id} 값",
+  "strategy.contract.exit.stop_loss.card":
+    "진입 기준가보다 {stop_loss}(0.08이 8%) 이상 내리면 판다",
+  "strategy.contract.exit.take_profit.card":
+    "진입 기준가보다 {take_profit}(0.2가 20%) 이상 오르면 판다",
+  "strategy.contract.exit.trailing_stop.card":
+    "진입 뒤 고점보다 {trailing_stop}(0.1이 10%) 이상 내리면 판다",
+  "strategy.contract.exit.max_holding_sessions.card":
+    "{max_holding_sessions}거래일 보유하면 판다",
+  "strategy.field.exit_step.hold_factor_id.card":
+    "{hold_factor_id} 값이 {hold_minimum}보다 낮거나 없으면 판다",
+  "strategy.contract.exit.reentry_cooldown_sessions.card":
+    "판 종목은 {reentry_cooldown_sessions}거래일 동안 다시 사지 않는다",
   "graph.pipeline.label": "전략 파이프라인",
   "graph.pipeline.summary": "요약",
   "graph.pipeline.stages": "전략 단계",
@@ -4370,7 +4427,7 @@ export const messages = {
     "backtest.axes.pnl.kicker": "Axis 2",
     "backtest.axes.pnl.title": "How was the P&L structure?",
     "backtest.axes.pnl.profitFactor": "profit factor · gross profit ÷ gross loss",
-    "backtest.axes.pnl.note": "These are realized statistics from closed trades. The strategy has no stop-loss or take-profit rules, so no target reward-to-risk ratio is shown.",
+    "backtest.axes.pnl.note": "These are realized statistics from closed trades. A target reward-to-risk ratio derived from stop-loss and take-profit widths is not shown.",
     "backtest.monthly.title": "Monthly returns",
     "backtest.monthly.legend": "Red is up, blue is down. Numbers are shown too.",
     "backtest.monthly.earlier": "Show {from}–{to}",
@@ -4783,6 +4840,13 @@ export const messages = {
     "debugger.exclusion.turnover_buffer": "kept by the turnover buffer",
     "debugger.exclusion.minimum_trade": "below the minimum trade, previous weight kept",
     "debugger.exclusion.short_sale_banned": "short selling banned",
+    "debugger.exclusion.exit_stop_loss": "stop-loss exit (fell from the entry price)",
+    "debugger.exclusion.exit_take_profit": "take-profit exit (rose from the entry price)",
+    "debugger.exclusion.exit_trailing_stop": "trailing-stop exit (fell from the peak)",
+    "debugger.exclusion.exit_holding_period": "holding period reached",
+    "debugger.exclusion.exit_hold_condition": "hold condition failed or missing",
+    "debugger.exclusion.exit_unconfirmed_entry": "entry fill unconfirmed, reverted",
+    "debugger.exclusion.exit_reentry_cooldown": "re-entry cooldown after an exit",
     "debugger.status.ok": "computed",
     "debugger.status.missing_input": "missing input",
     "debugger.status.warm_up": "not enough history",
@@ -5108,6 +5172,7 @@ export const messages = {
     "strategy.contract.applicable.risk_factor_id":
       "Factor used for risk weighting",
     "strategy.contract.applicable.regime_minimum": "Regime value floor",
+    "strategy.contract.applicable.hold_minimum": "Hold condition minimum",
     "strategy.contract.portfolio.selection_count":
       "Number of names in the long portfolio",
     "strategy.contract.portfolio.short_selection_count":
@@ -5127,6 +5192,11 @@ export const messages = {
       "Maximum target weight per security",
     "strategy.contract.risk.max_sector_weight":
       "Maximum target weight per sector",
+    "strategy.contract.exit.stop_loss": "Stop-loss width",
+    "strategy.contract.exit.take_profit": "Take-profit width",
+    "strategy.contract.exit.trailing_stop": "Trailing-stop width",
+    "strategy.contract.exit.max_holding_sessions": "Maximum holding sessions",
+    "strategy.contract.exit.reentry_cooldown_sessions": "Re-entry cooldown sessions",
     "run_environment.field.participation_rate": "Participation",
     "run_environment.field.fee_bps": "Fee",
     "run_environment.field.slippage_bps": "Slippage",
@@ -5198,6 +5268,9 @@ export const messages = {
     "strategy.section.risk": "Risk",
     "strategy.section.risk.description":
       "Exposure limits and per-name / per-sector weight caps.",
+    "strategy.section.exit": "Exit rules",
+    "strategy.section.exit.description":
+      "When to sell a holding. With any rule set, holdings are kept until a rule triggers and only empty slots are refilled.",
     "strategy.section.parameters": "Search parameters",
     "strategy.section.parameters.description":
       "Parameters an optimisation sweeps over.",
@@ -5414,6 +5487,21 @@ export const messages = {
     "strategy.field.risk_step.risk_factor_id": "Risk factor",
     "strategy.field.risk_step.risk_factor_id.description":
       "The factor used for risk weighting. It is read only when weighting is risk; then it is left out of the combined score and weights follow the inverse of its raw value.",
+    "strategy.type.exit_step": "Exit rules",
+    "strategy.type.exit_step.description":
+      "Conditions that sell a holding, such as stop-loss, take-profit and holding period.",
+    "strategy.field.exit_step.price_factor_id": "Price factor",
+    "strategy.field.exit_step.price_factor_id.description":
+      "The price-level factor used for profit and loss and for fill confirmation (for example adjusted close). Required when any exit rule is set; it is left out of the combined score.",
+    "strategy.field.exit_step.entry_price_factor_id": "Entry price factor",
+    "strategy.field.exit_step.entry_price_factor_id.description":
+      "Its value on the fill session becomes the entry price (for example adjusted open). When empty, the price factor value on the signal session is used. It is left out of the combined score.",
+    "strategy.field.exit_step.hold_factor_id": "Hold condition factor",
+    "strategy.field.exit_step.hold_factor_id.description":
+      "The holding is sold when this factor is below the minimum or missing. It is left out of the combined score.",
+    "strategy.field.exit_step.hold_minimum": "Hold condition minimum",
+    "strategy.field.exit_step.hold_minimum.description":
+      "The holding is sold when the hold condition factor is below this value.",
     "strategy.parameter.float": "Float parameter",
     "strategy.parameter.float.description":
       "A parameter searched over a real-valued range.",
@@ -5464,6 +5552,16 @@ export const messages = {
       "Largest target weight a single name may take.",
     "strategy.contract.risk.max_sector_weight.description":
       "Largest target weight a single sector may take.",
+    "strategy.contract.exit.stop_loss.description":
+      "Sell on the next session once the price factor is at least this fraction below the entry price.",
+    "strategy.contract.exit.take_profit.description":
+      "Sell on the next session once the price factor is at least this fraction above the entry price.",
+    "strategy.contract.exit.trailing_stop.description":
+      "Sell on the next session once the price factor is at least this fraction below its highest value since entry.",
+    "strategy.contract.exit.max_holding_sessions.description":
+      "Sell after holding this many sessions, counting the fill session as the first.",
+    "strategy.contract.exit.reentry_cooldown_sessions.description":
+      "A name that received an exit order is not bought again for this many sessions. When empty it can be bought again from the next session.",
     // 그래프 1수준(파이프라인) 단계 이름과 한 문장 요약(P4-01, 리드 결정 2026-09-30). 조각 키는 backend
     // 설명 키 아래 `.summary`(enum 은 값 이름 키 아래)이고 `{<키>}` 자리에 같은 카드 필드의 값이 들어간다
     // (`pipeline-projection.ts`). 조각이 없는 필드는 요약에 나오지 않는다. 노드 설정 칸 조각은 레시피 요약이 쓴다.
@@ -5589,6 +5687,22 @@ export const messages = {
       "At most {max_sector_weight} per sector (0.3 means 30%)",
     "strategy.field.risk_step.sector_neutral.card":
       "{sector_neutral} Balance long and short weight within each sector",
+    "strategy.field.exit_step.price_factor_id.card":
+      "Judge exits with the {price_factor_id} value",
+    "strategy.field.exit_step.entry_price_factor_id.card":
+      "Entry price is the {entry_price_factor_id} value on the fill session",
+    "strategy.contract.exit.stop_loss.card":
+      "Sell when it falls {stop_loss} (0.08 is 8%) or more below the entry price",
+    "strategy.contract.exit.take_profit.card":
+      "Sell when it rises {take_profit} (0.2 is 20%) or more above the entry price",
+    "strategy.contract.exit.trailing_stop.card":
+      "Sell when it falls {trailing_stop} (0.1 is 10%) or more below the peak since entry",
+    "strategy.contract.exit.max_holding_sessions.card":
+      "Sell after holding {max_holding_sessions} sessions",
+    "strategy.field.exit_step.hold_factor_id.card":
+      "Sell when {hold_factor_id} is below {hold_minimum} or missing",
+    "strategy.contract.exit.reentry_cooldown_sessions.card":
+      "Do not buy a sold name again for {reentry_cooldown_sessions} sessions",
     "graph.pipeline.label": "Strategy pipeline",
     "graph.pipeline.summary": "Summary",
     "graph.pipeline.stages": "Strategy stages",

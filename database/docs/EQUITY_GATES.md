@@ -853,7 +853,7 @@ WHERE g.${VALUE_COL} = 0
 | `fin_std.unit_scale_min_rows` | EG7-P10 | 4 | 단위 의심 판정의 창 행 수 하한(자기 포함). 3 — 2행 시계열은 판정하지 않는다(사각지대) |
 | `fin_std.borrow_interest_liab_ratio_min` | §18 차입금 합계 | 4 | 빚 줄이 없는 행의 이자 지급 / 부채총계 문턱. '기타금융부채' 줄과 함께이거나 리스로 설명되지 않으면 넘을 때 합계 0 을 비운다. 0.01(N-116, 12-24 사본 실측) |
 | `fin_std.borrow_lease_interest_ratio_max` | §18 차입금 합계 | 4 | 이자 지급 / 리스부채 상한 - 이하면 리스 이자로 본다. 0.1(N-116) |
-| `fin_std.borrow_zero_residual_ratio_max` | §18 차입금 합계 | 4 | 빚 줄 없이 차입 현금흐름이 있는 행의 (기초 + 유입 - 유출) / (기초 + 유입) 상한. 이하면 0. 0.1(N-116) |
+| `fin_std.borrow_zero_residual_ratio_max` | §18 차입금 합계 | 4 | 빚 줄 없이 차입 현금흐름이 있는 행의 \|기초 + 유입 - 유출\| / (기초 + 유입) 상한. 이하면 0(기초 + 유입이 0 이면 0 아님). 0.1(N-116) |
 | `fin_std.period_end_lag_max_days` | `period_end` 후보 선택 | 4 | 후보 판정 상한. seed 200 |
 | `fin_std.quarter_months`·`half_months`·`three_quarter_months` | `period_end` 후보 식 · `doc_acode` 11013 의 1Q/3Q 분해 | 4 | 3·6·9 — 회계 달력의 정의이고 SQL 리터럴 금지 규약의 통로(`universe_daily.adv_window_td` 와 같은 취급) |
 | `fin_std.nonmatch_rate_gap_max` | EG6-P08 | 4 | 결산월별 무매칭률 비대칭 상한(초안은 `disclosure_version.` 접두, §9 S12) |

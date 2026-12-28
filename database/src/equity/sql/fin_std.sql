@@ -1141,13 +1141,14 @@ borrow_open AS (
 ),
 borrow_sum AS (
     -- 빚 줄이 없는데 차입 현금흐름이 있으면(`none_in_bs` 후보) 기초 잔액(회계연도 시작 전날이 기말인 사업보고서의
-    -- 잔액, 이 행보다 늦게 공개된 판이면 쓰지 않는다)에 유입을 더하고 유출을 뺀 값이 0 근처(기초 + 유입의 `borrow_zero_residual_ratio_max` = 10% 안)일 때만
-    -- 0 을 둔다. 기초를 모르거나 남는
-    -- 빚이 있으면 `unmapped` 다 - 빌린 돈이 기말에 남았는데 재무상태표에 차입 이름 줄이 없는 것이다.
+    -- 잔액, 이 행보다 늦게 공개된 판이면 쓰지 않는다)에 유입을 더하고 유출을 뺀 값이 0 근처(양쪽으로 기초 + 유입의
+    -- `borrow_zero_residual_ratio_max` = 10% 안)일 때만 0 을 둔다. 기초를 모르거나 남는 빚이 있으면 `unmapped` 다 -
+    -- 빌린 돈이 기말에 남았는데 재무상태표에 차입 이름 줄이 없는 것이다. 갚은 돈이 기초 + 유입보다 10% 넘게 많거나
+    -- 기초 + 유입이 0 인데 갚은 돈이 있으면 기초 잔액이 맞지 않는 것이라 역시 `unmapped` 다.
     SELECT p.corp_code, p.bsns_year, p.reprt_code, p.fs_div, p.rp,
            CASE WHEN p.basis <> 'none_in_bs' OR (p.flow_in = 0 AND p.flow_out = 0) THEN p.basis
-                WHEN o.bal IS NOT NULL
-                     AND o.bal + p.flow_in - p.flow_out <= k.borrow_zero_residual_ratio_max * (o.bal + p.flow_in)
+                WHEN o.bal IS NOT NULL AND o.bal + p.flow_in > 0
+                     AND abs(o.bal + p.flow_in - p.flow_out) <= k.borrow_zero_residual_ratio_max * (o.bal + p.flow_in)
                      THEN 'none_in_bs'
                 ELSE 'unmapped' END                              AS basis
     FROM borrow_pre p

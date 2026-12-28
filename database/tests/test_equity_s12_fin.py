@@ -2714,7 +2714,11 @@ def _two_years(make_stage_tree, tmp_path: Path, prev: list[_TagLine], cur: list[
 @pytest.mark.parametrize("repaid, total, basis", [
     (-100.0, 0, "none_in_bs"),         # 기초 100 을 다 갚았다 - 0 이 맞다
     (-30.0, None, "unmapped"),         # 70 이 남아야 하는데 차입 이름 줄이 없다
-], ids=["다_갚음", "남음"])
+    (-91.0, 0, "none_in_bs"),          # 9 가 남는다 - 기초 + 유입의 10% 안
+    (-89.0, None, "unmapped"),         # 11 이 남는다 - 10% 밖
+    (-109.0, 0, "none_in_bs"),         # 9 를 더 갚았다 - 10% 안(반올림 · 이자 섞임)
+    (-111.0, None, "unmapped"),        # 11 을 더 갚았다 - 기초 잔액과 맞지 않는다
+], ids=["다_갚음", "남음", "남음_10%_안", "남음_10%_밖", "더_갚음_10%_안", "더_갚음_10%_밖"])
 def test_빚_줄_없이_상환만_있으면_기초_잔액과_견줘_0_을_정한다(make_stage_tree, tmp_path: Path, repaid: float,
                                                           total: int | None, basis: str) -> None:
     row = _two_years(make_stage_tree, tmp_path,
@@ -2722,6 +2726,15 @@ def test_빚_줄_없이_상환만_있으면_기초_잔액과_견줘_0_을_정한
                      [_ASSETS, _cf("dart_RepaymentsOfShortTermBorrowings", "단기차입금의 상환", repaid)])
     assert row["borrowings_parts_sum"] == (None if total is None else Decimal(total))
     assert row["borrowings_parts_basis"] == basis
+
+
+def test_기초_잔액이_0_인데_상환만_있으면_0_이라_할_수_없다(make_stage_tree, tmp_path: Path) -> None:
+    """기초 + 유입이 0 인데 갚은 돈이 있다 - 갚을 빚이 어딘가 있었다는 뜻이라 기초 잔액을 모르는 것과 같다."""
+    row = _two_years(make_stage_tree, tmp_path,
+                     [_ASSETS, _bs("ifrs-full_CashAndCashEquivalents", "현금및현금성자산", 100.0)],
+                     [_ASSETS, _cf("dart_RepaymentsOfShortTermBorrowings", "단기차입금의 상환", -30.0)])
+    assert row["borrowings_parts_sum"] is None
+    assert row["borrowings_parts_basis"] == "unmapped"
 
 
 def test_기초_잔액은_이_행보다_늦게_공개된_판이면_쓰지_않는다(make_stage_tree, tmp_path: Path) -> None:

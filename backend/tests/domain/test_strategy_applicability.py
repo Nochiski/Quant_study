@@ -64,6 +64,7 @@ CASES: dict[str, tuple[Any, dict[str, Any], dict[str, Any]]] = {
     # `strategy.signal.no_alpha_factor` error 가 나지만, 여기서 보는 것은 적용 조건 warning 뿐이다.
     "/risk/risk_factor_id": ("momentum", {}, {"/portfolio/weighting": "risk"}),
     "/signal/regime_minimum": (0.5, {}, {"/signal/regime_field_id": "price.close"}),
+    "/exit/hold_minimum": (1.0, {}, {"/exit/hold_factor_id": "momentum"}),
 }
 
 
@@ -221,5 +222,6 @@ def test_runtime_schema_and_contracts_publish_identical_rows() -> None:
         "/portfolio/minimum_liquidity",
         "/risk/sector_neutral",
         "/signal/regime_minimum",
+        "/exit/hold_minimum",
     }
     assert contracts["/risk/max_name_weight"].applicable_when is None

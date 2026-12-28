@@ -359,10 +359,13 @@ def test_identifier_fields_declare_their_catalog_or_reference_namespace() -> Non
         "#/$defs/RiskStep/risk_field_id": "equity-field",
     }
     assert set(references.values()) == {"node", "parameter", "factor"}
-    # 역가중과 동점 해소는 같은 문서 팩터 참조 네임스페이스를 쓴다.
+    # 역가중 · 동점 해소 · 청산 규칙은 같은 문서 팩터 참조 네임스페이스를 쓴다.
     assert [path for path, namespace in references.items() if namespace == "factor"] == [
         "#/$defs/PortfolioStep/tie_breaker_factor_id",
         "#/$defs/RiskStep/risk_factor_id",
+        "#/$defs/ExitStep/price_factor_id",
+        "#/$defs/ExitStep/entry_price_factor_id",
+        "#/$defs/ExitStep/hold_factor_id",
     ]
     defines = _properties_with(schema, "x-defines")
     assert defines == {
@@ -458,6 +461,7 @@ def test_pipeline_stages_follow_where_each_field_is_applied() -> None:
         "/signal": "signal",
         "/portfolio": "portfolio",
         "/risk": "risk",
+        "/exit": "portfolio",
         "#/$defs/PortfolioStep/liquidity_field_id": "eligibility",
         "#/$defs/RiskStep/risk_field_id": "portfolio",
         "#/$defs/RiskStep/risk_factor_id": "portfolio",

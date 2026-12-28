@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from typing import Literal, TypeAlias
 
@@ -196,6 +196,26 @@ class RiskStep:
     )
 
 
+@dataclass(frozen=True)
+class ExitStep:
+    """보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).
+
+    손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·
+    `take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.
+    `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇 세션 동안 다시 사지 않을지다.
+    """
+
+    price_factor_id: str | None = field(default=None, metadata=REFERENCE_FACTOR)
+    entry_price_factor_id: str | None = field(default=None, metadata=REFERENCE_FACTOR)
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    trailing_stop: float | None = None
+    max_holding_sessions: int | None = None
+    hold_factor_id: str | None = field(default=None, metadata=REFERENCE_FACTOR)
+    hold_minimum: float | None = None
+    reentry_cooldown_sessions: int | None = None
+
+
 ParameterValue: TypeAlias = float | int | str | bool
 
 
@@ -340,6 +360,7 @@ class StrategySpec:
         default=PortfolioStep(), metadata={"stage": AppliedStage.PORTFOLIO}
     )
     risk: RiskStep = field(default=RiskStep(), metadata={"stage": AppliedStage.RISK})
+    exit: ExitStep = field(default=ExitStep(), metadata={"stage": AppliedStage.PORTFOLIO})
     parameters: tuple[ParameterDefinition, ...] = field(default=(), metadata=DEFINES_PARAMETER)
 
 
@@ -357,10 +378,98 @@ def inverse_risk_factor_id(spec: StrategySpec) -> str | None:
     return spec.risk.risk_factor_id
 
 
+# 청산 규칙 칸. 하나라도 적으면 구역이 활성이다. 나머지 칸(`price_factor_id`·
+# `entry_price_factor_id`·`hold_minimum`·`reentry_cooldown_sessions`)은 규칙이 읽는 설정이라
+# 혼자서는 활성이 아니다.
+EXIT_RULE_FIELDS: tuple[str, ...] = (
+    "stop_loss",
+    "take_profit",
+    "trailing_stop",
+    "max_holding_sessions",
+    "hold_factor_id",
+)
+
+
+def exit_rules_enabled(spec: StrategySpec) -> bool:
+    """청산 규칙 구역이 활성인가 — `EXIT_RULE_FIELDS` 중 하나라도 적었다.
+
+    이 판정의 유일한 owner 이고 컴파일러(보유 유지 모드)·검증·설명·합성 제외가 같은 함수를 읽는다.
+    """
+    return any(getattr(spec.exit, name) is not None for name in EXIT_RULE_FIELDS)
+
+
+def exit_factor_references(spec: StrategySpec) -> tuple[tuple[str, str], ...]:
+    """청산 구역이 가리키는 팩터 `(칸 이름, factor_id)` — 문서에 적은 참조 칸 전부(활성 여부 무관).
+
+    참조 칸은 필드 metadata(`REFERENCE_FACTOR`)로 찾는다. 칸 목록을 소비자마다 다시 적지 않는다.
+    """
+    return tuple(
+        (item.name, value)
+        for item in fields(spec.exit)
+        if item.metadata.get("reference") == REFERENCE_FACTOR["reference"]
+        and (value := getattr(spec.exit, item.name)) is not None
+    )
+
+
+def exit_reference_factor_ids(spec: StrategySpec) -> frozenset[str]:
+    """청산 판정에만 쓰여 합성 점수에서 빠지는 팩터 id. 구역이 비활성이면 비어 있다."""
+    if not exit_rules_enabled(spec):
+        return frozenset()
+    return frozenset(factor_id for _name, factor_id in exit_factor_references(spec))
+
+
+@dataclass(frozen=True)
+class UnsupportedExitSetting:
+    """보유 유지 모드가 지원하지 않는 설정 한 건. `path` 는 고칠 칸이다."""
+
+    path: str
+    actual: str
+    required: str
+
+
+def exit_unsupported_settings(spec: StrategySpec) -> tuple[UnsupportedExitSetting, ...]:
+    """보유 유지 모드와 함께 쓸 수 없는 설정 — 구역이 비활성이면 비어 있다.
+
+    보유 유지 모드는 매 세션 판정하고, 롱 전용 · 균등 진입 비중 · 상위 N 선정만 다룬다. 검증(문서
+    error)과 컴파일러(검증을 건너뛴 spec 거절)가 같은 표를 읽는다.
+    """
+    if not exit_rules_enabled(spec):
+        return ()
+    portfolio = spec.portfolio
+    candidates = (
+        ("portfolio.side", portfolio.side, PortfolioSide.LONG_ONLY),
+        ("portfolio.weighting", portfolio.weighting, WeightingMethod.EQUAL),
+        ("portfolio.selection_method", portfolio.selection_method, SelectionMethod.TOP_N),
+        ("portfolio.rebalance", portfolio.rebalance, RebalanceFrequency.EVERY_N_SESSIONS),
+        ("portfolio.rebalance_every_n_sessions", portfolio.rebalance_every_n_sessions, 1),
+        ("portfolio.turnover_buffer_count", portfolio.turnover_buffer_count, 0),
+        ("portfolio.minimum_trade_weight", portfolio.minimum_trade_weight, 0.0),
+        ("risk.sector_neutral", spec.risk.sector_neutral, False),
+    )
+    return tuple(
+        UnsupportedExitSetting(path, _setting_text(actual), _setting_text(required))
+        for path, actual, required in candidates
+        if actual != required
+    )
+
+
+def _setting_text(value: object) -> str:
+    if isinstance(value, StrEnum):
+        return value.value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+
 def composite_factors(spec: StrategySpec) -> tuple[FactorSignal, ...]:
     """합성 점수에 들어가는 알파 팩터.
 
-    역가중 팩터는 `weight` 와 분모 `Σ|weight|` 양쪽에서 빠진다.
+    역가중 팩터는 `weight` 와 분모 `Σ|weight|` 양쪽에서 빠진다. 청산 구역이 읽는 팩터
+    (`exit_reference_factor_ids`)도 같다.
     """
-    excluded = {inverse_risk_factor_id(spec), spec.portfolio.tie_breaker_factor_id}
+    excluded = {
+        inverse_risk_factor_id(spec),
+        spec.portfolio.tie_breaker_factor_id,
+        *exit_reference_factor_ids(spec),
+    }
     return tuple(factor for factor in spec.factors if factor.factor_id not in excluded)

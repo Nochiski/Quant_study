@@ -15,6 +15,7 @@ from strategy_workbench.domain.portfolio._construction_trace import (
     PortfolioTraceSelection,
     TargetTapeTraceResult,
 )
+from strategy_workbench.domain.portfolio._holding_book import ExitPriceNotPositiveError
 from strategy_workbench.domain.portfolio._models import (
     CandidateDecision,
     CandidateSide,
@@ -25,6 +26,7 @@ from strategy_workbench.domain.portfolio._models import (
     PortfolioObservation,
     PortfolioWarning,
     PortfolioWarningCode,
+    TargetChange,
     TargetFrame,
     TargetPosition,
     TargetTape,
@@ -34,6 +36,7 @@ __all__ = [
     "CandidateDecision",
     "CandidateSide",
     "ExclusionReason",
+    "ExitPriceNotPositiveError",
     "FactorContributionStatus",
     "FactorContributionTrace",
     "NonFinitePortfolioCalculationError",
@@ -49,6 +52,7 @@ __all__ = [
     "PortfolioTraceSelection",
     "PortfolioWarning",
     "PortfolioWarningCode",
+    "TargetChange",
     "TargetFrame",
     "TargetPosition",
     "TargetTape",

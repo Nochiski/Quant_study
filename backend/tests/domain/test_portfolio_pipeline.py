@@ -536,7 +536,7 @@ def test_target_tape_hash_preserves_the_pre_cancellation_byte_contract(
         "data_snapshot_id": tape.data_snapshot_id,
         "strategy_hash": tape.strategy_hash,
         "execution_timing": tape.execution_timing,
-        "frames": [asdict(frame) for frame in tape.frames],
+        "frames": [_without_changes(asdict(frame)) for frame in tape.frames],
     }
 
     def encode(value: object) -> str:
@@ -556,6 +556,12 @@ def test_target_tape_hash_preserves_the_pre_cancellation_byte_contract(
     ).hexdigest()
 
     assert tape.tape_hash == legacy_hash
+
+
+def _without_changes(frame: dict[str, object]) -> dict[str, object]:
+    """청산 규칙 구역이 없는 프레임의 `changes`(None)는 해시 payload 에 싣지 않는다."""
+    assert frame.pop("changes") is None
+    return frame
 
 
 def test_portfolio_arithmetic_overflow_never_materializes_a_target_tape() -> None:

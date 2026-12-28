@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
+
+# 필드 metadata 표시의 owner. 이 표시가 붙은 칸은 값이 기본값이면 tape 해시 payload 에서 빠져,
+# 칸을 더해도 그 칸을 쓰지 않는 tape 의 `tape_hash` 가 그대로다.
+OMITTED_FROM_TAPE_HASH_WHEN_DEFAULT = {"tape-hash": "omit-default"}
 
 
 class CandidateSide(StrEnum):
@@ -28,6 +32,13 @@ class ExclusionReason(StrEnum):
     MINIMUM_TRADE = "minimum_trade"
     # 금지가 없었으면 숏이었을 종목과 이미 숏이던 종목에만 붙는다. 롱으로 뽑힌 종목에는 붙지 않는다.
     SHORT_SALE_BANNED = "short_sale_banned"
+    EXIT_STOP_LOSS = "exit_stop_loss"
+    EXIT_TAKE_PROFIT = "exit_take_profit"
+    EXIT_TRAILING_STOP = "exit_trailing_stop"
+    EXIT_HOLDING_PERIOD = "exit_holding_period"
+    EXIT_HOLD_CONDITION = "exit_hold_condition"
+    EXIT_UNCONFIRMED_ENTRY = "exit_unconfirmed_entry"
+    EXIT_REENTRY_COOLDOWN = "exit_reentry_cooldown"
 
 
 class PortfolioWarningCode(StrEnum):
@@ -114,11 +125,29 @@ class TargetPosition:
 
 
 @dataclass(frozen=True)
+class TargetChange:
+    """보유 유지 모드에서 이 프레임이 바꾸는 종목 하나. 진입은 진입 비중, 청산은 0 이다."""
+
+    security_id: str
+    weight: float
+
+
+@dataclass(frozen=True)
 class TargetFrame:
+    """한 신호일의 목표.
+
+    `changes` 가 `None` 이면 `targets` 가 목표 전체이고 목록에 없는 보유는 판다. 값이 있으면
+    (청산 규칙 구역이 활성) 그 종목만 바꾸고 나머지 보유는 건드리지 않는다 — 이때 `targets` 는
+    이 프레임 결정 뒤의 장부(진입 대기 + 보유)이고 비중은 진입 때 정한 값이다.
+    """
+
     signal_as_of: date
     execution_on: date
     targets: tuple[TargetPosition, ...]
     candidates: tuple[CandidateDecision, ...]
+    changes: tuple[TargetChange, ...] | None = field(
+        default=None, metadata=OMITTED_FROM_TAPE_HASH_WHEN_DEFAULT
+    )
 
 
 @dataclass(frozen=True)

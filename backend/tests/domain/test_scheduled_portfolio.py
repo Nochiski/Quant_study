@@ -26,6 +26,7 @@ from strategy_workbench.domain.portfolio.facade.scheduled_construction import (
     compile_scheduled_target_tape,
 )
 from strategy_workbench.domain.strategy.facade.specification import (
+    ExitStep,
     FactorDirection,
     FactorSignal,
     IntegerParameter,
@@ -316,3 +317,15 @@ def test_snapshot_and_evaluated_values_change_only_the_mixed_tape_hash() -> None
     assert compile_pair(other_snapshot, other_snapshot, sessions).tape_hash != base.tape_hash
     other_values = replace(a, observations=observations(sessions, winner="B"))
     assert compile_pair(other_values, other_values, sessions).tape_hash != base.tape_hash
+
+
+def test_exit_rules_are_refused_because_this_fold_keeps_no_holding_book() -> None:
+    """청산 규칙을 읽지 않고 매 프레임 목표를 다시 내면 손절 없는 다른 전략이 조용히 실행된다."""
+    sessions = tuple(day(n) for n in (5, 6, 7, 8, 9, 12, 13, 14, 15, 16))
+    with_exit = replace(
+        spec(interval=1), exit=ExitStep(price_factor_id="alpha", max_holding_sessions=2)
+    )
+    a = candidate(with_exit, sessions)
+
+    with pytest.raises(ValueError, match="holding book"):
+        compile_pair(a, a, sessions)

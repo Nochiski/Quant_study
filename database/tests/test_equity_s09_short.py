@@ -486,6 +486,7 @@ SD = [date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4), date(2024, 1, 5),
 SD0 = date(2023, 12, 29)             # 캘린더 하한 이전
 SYN_GRID = 18                        # A00001·B00002·D00005 × 6세션
 SYN_REJECT = 2                       # pre_calendar 1 + off_grid 1
+SYN_CAP = 3                          # 합성 ka10014 의 1콜 응답 상한(실물 372)
 
 
 def _equity_table(tmp_path: Path, equity_root: Path, make_stage_tree, table: str,
@@ -522,7 +523,14 @@ def _lk(ticker: str, d: date, bal: int, observed: date = date(2024, 2, 1)) -> di
             "observed_date": observed, "observed_n": 1}
 
 
-def _synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
+def _shard(ticker: str, end: date, status: str = "done") -> dict[str, object]:
+    return {"src_api": "ka10014", "ticker": ticker, "req_start": SD[0], "req_end": end,
+            "status": status, "cap": SYN_CAP}
+
+
+def _synthetic(tmp_path: Path, make_stage_tree,
+               kw_rows: list[dict[str, object]] | None = None,
+               kw_shards: list[dict[str, object]] | None = None) -> build.BuildResult:
     """A00001(키움 샤드 done · KIS 유닛 empty) · B00002(샤드 empty · KIS 유닛 ok, 재수집 2판본) ·
     D00005(두 원천이 같은 4세션을 잰 겹침 구간) + 격자 밖 E00003(ETF)·F00006(delisted).
 
@@ -540,7 +548,8 @@ def _synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
         make_stage_tree(st, "stg_short_daily_kiwoom",
                         [_kw("A00001", SD0, 5), _kw("A00001", SD[0], 10),
                          _kw("A00001", SD[1], 20), _kw("E00003", SD[0], 7),
-                         *[_kw("D00005", SD[i], 100 * (i + 1)) for i in range(4)]],
+                         *[_kw("D00005", SD[i], 100 * (i + 1)) for i in range(4)]]
+                        if kw_rows is None else kw_rows,
                         partition_class="date_axis"),
         make_stage_tree(st, "stg_short_daily_kis",
                         [_ks("B00002", SD[0], 11, date(2024, 2, 1)),
@@ -559,22 +568,18 @@ def _synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
                          *[_lk("D00005", SD[i], 100 * (i + 1)) for i in range(4)]],
                         partition_class="date_axis"),
         make_stage_tree(st, "stg_shards_kiwoom", [
-            {"src_api": "ka10014", "ticker": "A00001", "req_start": SD[0], "req_end": SD[5],
-             "status": "done"},
-            {"src_api": "ka10014", "ticker": "B00002", "req_start": SD[0], "req_end": SD[5],
-             "status": "empty"},
-            {"src_api": "ka10014", "ticker": "D00005", "req_start": SD[0], "req_end": SD[5],
-             "status": "done"},
+            *([_shard("A00001", SD[5]), _shard("B00002", SD[5], "empty"),
+               _shard("D00005", SD[5])] if kw_shards is None else kw_shards),
             # 대차 샤드(ka20068) — 공매도 샤드와 창·status 를 일부러 다르게 둔다
             {"src_api": "ka20068", "ticker": "A00001", "req_start": SD[0], "req_end": SD[5],
-             "status": "done"},
+             "status": "done", "cap": SYN_CAP},
             {"src_api": "ka20068", "ticker": "B00002", "req_start": SD[0], "req_end": SD[5],
-             "status": "empty"},
+             "status": "empty", "cap": SYN_CAP},
             {"src_api": "ka20068", "ticker": "D00005", "req_start": SD[0], "req_end": SD[3],
-             "status": "done"},
+             "status": "done", "cap": SYN_CAP},
             # 다른 API 의 샤드는 공매도 증거가 아니다 (src_api 필터)
             {"src_api": "ka10008", "ticker": "B00002", "req_start": SD[0], "req_end": SD[5],
-             "status": "done"}]),
+             "status": "done", "cap": SYN_CAP}]),
         make_stage_tree(st, "stg_units_kis", [
             {"dataset": "short", "ticker": "A00001", "status": "empty", "window_from": SD[0],
              "window_to": SD[5]},
@@ -641,6 +646,66 @@ def syn(tmp_path: Path, make_stage_tree) -> build.BuildResult:
 def test_합성_빌드가_전_게이트를_통과한다(syn: build.BuildResult) -> None:
     assert syn.ok, _fails(syn)
     assert (syn.n_rows, syn.n_reject) == (SYN_GRID, SYN_REJECT)
+
+
+def _short_kinds(r: build.BuildResult, ticker: str) -> list[str]:
+    """그 종목의 세션 순 `fill_kind_short_kiwoom` — `kind:evidence`."""
+    assert r.out_dir is not None
+    return [str(k) for (k,) in _query(r.out_dir, f"""
+        SELECT fill_kind_short_kiwoom.kind || ':' || fill_kind_short_kiwoom.evidence FROM o
+        WHERE ticker = '{ticker}' ORDER BY date""")]
+
+
+def _seen(ticker: str, d: date, observed: date) -> dict[str, object]:
+    return {**_kw(ticker, d, 10), "observed_date": observed}
+
+
+def test_샤드_창_뒤에도_뒤_날짜_공매도_줄이_있으면_그날은_0이다(
+        tmp_path: Path, make_stage_tree) -> None:
+    """매일 받기는 샤드를 남기지 않는다. 뒤 줄을 실은 응답이 그날도 덮었으므로 빠진 날은 0 이고,
+    뒤 줄이 없는 끝쪽 날은 받았다는 증거가 없어 not_collected 로 남는다."""
+    r = _synthetic(tmp_path, make_stage_tree,
+                   kw_rows=[_kw("A00001", SD[0], 10), _seen("A00001", SD[3], SD[3])],
+                   kw_shards=[_shard("A00001", SD[1]), _shard("B00002", SD[5], "empty")])
+    assert r.ok, _fails(r)
+    assert _short_kinds(r, "A00001") == [
+        "measured:shard_done", "src_omitted:shard_done", "src_omitted:later_row",
+        "measured:none", "not_collected:none", "not_collected:none"]
+    # 줄이 하나도 없는 종목은 증거가 없다
+    assert _short_kinds(r, "D00005") == ["not_collected:none"] * 6
+
+
+def test_상한까지_찬_응답은_그_앞_날을_덮었다고_보지_않는다(tmp_path: Path, make_stage_tree) -> None:
+    """1콜은 최근 `cap` 줄만 준다. 뒤 줄부터 수집일까지가 상한만큼 차면 응답이 거기서 끊긴 것이라
+    그 앞 날은 0 이 아니라 모름이다. 상한보다 적으면 응답이 그날까지 닿았다."""
+    r = _synthetic(tmp_path, make_stage_tree,
+                   kw_rows=[*[_seen("A00001", SD[i], SD[5]) for i in (3, 4, 5)],
+                            *[_seen("D00005", SD[i], SD[5]) for i in (3, 5)]],
+                   kw_shards=[_shard("B00002", SD[5], "empty")])
+    assert r.ok, _fails(r)
+    assert _short_kinds(r, "A00001") == ["not_collected:none"] * 3 + ["measured:none"] * 3
+    assert _short_kinds(r, "D00005") == ["src_omitted:later_row"] * 3 + [
+        "measured:none", "src_omitted:later_row", "measured:none"]
+
+
+def test_받다_만_샤드의_창_안_줄도_상한에_센다(tmp_path: Path, make_stage_tree) -> None:
+    """`partial` 샤드는 창을 다 덮었다는 증거가 아니다. 창 안 줄까지 세야 창 뒤 줄을 실은 응답이
+    어디서 끊겼는지 안다 — 빼고 세면 응답이 닿지 못한 첫 날이 0 이 된다."""
+    r = _synthetic(tmp_path, make_stage_tree,
+                   kw_rows=[_seen("A00001", SD[i], SD[5]) for i in (1, 2, 3, 5)],
+                   kw_shards=[_shard("A00001", SD[3], "partial"), _shard("B00002", SD[5], "empty")])
+    assert r.ok, _fails(r)
+    assert _short_kinds(r, "A00001") == [
+        "not_collected:none", "measured:none", "measured:none", "measured:none",
+        "src_omitted:later_row", "measured:none"]
+
+
+def test_샤드가_empty면_뒤_줄이_있어도_0이_아니다(tmp_path: Path, make_stage_tree) -> None:
+    r = _synthetic(tmp_path, make_stage_tree, kw_rows=[_seen("B00002", SD[5], SD[5])],
+                   kw_shards=[_shard("B00002", SD[3], "empty")])
+    assert r.ok, _fails(r)
+    assert _short_kinds(r, "B00002") == ["empty_response:shard_empty"] * 4 + [
+        "src_omitted:later_row", "measured:none"]
 
 
 def test_ETF와_폐지상태는_격자_밖이다(syn: build.BuildResult) -> None:

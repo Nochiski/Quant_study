@@ -25,7 +25,8 @@ from datetime import UTC, datetime
 # 2.11.0: 문서층 `stg_doc_prelim` 추가 — 잠정실적 공정공시 서식 표(파서 p1.6, N-64). 다른 표 산출 불변
 # 2.12.0: `stg_rcept_dt_map` 접수일이 갈린 접수번호는 늦은 날짜 하나(N-82, `key_conflict_keep_max`). 갈린 키가
 #        없으면 산출 불변(12-11 원천 1행 정리 뒤 0건) — 공개일 참조표라 전파는 `rules.affected_between` 이 센다
-RULES_VERSION = "2.12.0"
+# 2.13.0: 매크로 6표 추가 — 별도 원장 `macro.db`(N-100, `rules_macro`). 다른 표 산출 불변
+RULES_VERSION = "2.13.0"
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a) — 판본을 올리면 여기 한 줄을 더한다(규율 테스트가 현재 판본이
 # 키에 있는지 본다). 건전성 C4·조용한 손실 검사는 판본이 바뀐 날 이 선언과 그 전파(공개일 참조표 `rules.affected_between`,
 # equity 는 표 입력)에 든 표만 '규칙 변경'으로 빼고 나머지는 판본을 넘어 대조한다. 맨 앞 판본이 선언 시작이다 —
@@ -37,6 +38,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
                          "stg_fin_wise_q"}),
     "2.11.0": frozenset({"stg_doc_prelim"}),
     "2.12.0": frozenset({"stg_rcept_dt_map"}),
+    "2.13.0": frozenset({"stg_macro_drv_index_daily", "stg_macro_ecos", "stg_macro_fut_daily", "stg_macro_ingest",
+                         "stg_macro_kis_ovs", "stg_macro_opt_daily"}),
 }
 # N-82 `key_conflict_keep_max` 표의 G3 기록형 지표 — 값이 갈려 최댓값 판을 고른 키 수(build 가 싣고 health C4 가 읽는다)
 KEY_CONFLICT_METRIC = "n_key_conflict_kept_max"
@@ -274,6 +277,7 @@ class TableRule:
     file_source: FileSource | None = None
     coverage_from: str | None = None    # §3 temporality ⓑ — 누적 스냅샷 관측 시작일 (ka10099 09-01)
     versioned: bool = True              # False = 판본 없는 로그(콜·유닛) → G6 skip(unversioned)
+    rows_never_drop: bool = False       # True = 행이 직전 판본보다 적거나 0 이면 G5 가 새 판본을 버린다(N-100)
     # 아침 확정판 재사용(`reuse.py`, 묶음 7-3) — 원장 지문·규칙 판본·코드 rev 가 저녁 판과 같으면
     # 다시 짓지 않고 저녁 판 파일을 하드링크한 새 m_ 판으로 커밋한다. stg_fin_wise·_q 만
     morning_reuse: bool = False

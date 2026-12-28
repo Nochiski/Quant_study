@@ -88,11 +88,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import duckdb
+
 from fin_map import CAPEX_COMBINED, CAPEX_FALLBACK, FIN_MAP, REVENUE_FALLBACK
 from stage.gates import GateResult, GateStatus
 
 from .gates import EquityGateContext, require_const
 from .model import EquityTable, FieldProfile, register
+from .views import FISCAL_YEAR_MAX_DAYS, FISCAL_YEAR_MIN_DAYS
 
 SQL_DIR = Path(__file__).parent / "sql"
 SQL_PATH = SQL_DIR / "fin_std.sql"
@@ -188,6 +191,15 @@ TIER_CAPEX_COMBINED = "e_ppe_combined"
 _BASIS_METRICS: tuple[str, ...] = ("revenue", "capex_ytd")
 
 
+# 비지배지분에 귀속되는 순이익 — 지배순이익 판정에만 쓰고 열로 내지 않는다(N-85, `.sql` 의 `owners_unproven`)
+NCI_CONCEPT = "ProfitLossAttributableToNoncontrollingInterests"
+# 재무제표 표시 단위(원 · 천원 · 백만원) — 그 식의 허용 차이가 공통 표시 단위 하나다
+DISPLAY_UNITS: tuple[int, ...] = (1, 1_000, 1_000_000)
+
+# 회사가 줄에 상대 계정의 ID 를 붙인 원본 오류가 있는 짝(N-85). 계정 ID 로 찾는 tier 는 줄 이름이 상대 계정의
+# 이름이면 받지 않고, 그러면 다음 tier 가 고른다.
+_MISTAGGED_WITH: dict[str, str] = {"op_profit": "revenue", "revenue": "op_profit"}
+
 _WS = re.compile(r"\s+")
 
 
@@ -209,7 +221,7 @@ def norm_nm(tokens: list[str]) -> list[str]:
 
 
 def acct_rows() -> tuple[tuple[object, ...], ...]:
-    """`_acct` 행 — (metric, tier, kind, tokens, sjs, agg, require, basis, family).
+    """`_acct` 행 — (metric, tier, kind, tokens, sjs, agg, require, basis, family, ban_nms).
 
     tier 는 fin_map 의 탐색 순서다: `a_concept` → `b_concept_alt`(1차 태그가 한 건도 없을 때만)
     → `c_nm`(표준태그 미사용 행 폴백). 매출은 `d_insurance_gross` · `e_banking_gross` 가 더
@@ -218,6 +230,7 @@ def acct_rows() -> tuple[tuple[object, ...], ...]:
     `e_ppe_combined`(fin_map.CAPEX_COMBINED — 유형자산+투자부동산 합산 줄)가 더 붙고 둘 다
     `require` 가 없다. 이름(`nm`·`nm_nonstd`) 토큰은 `norm_nm()` 으로 공백을 뗀 판이다.
     `agg` 어휘는 `pick`·`sum`·`sum_abs` 셋이고 `sum_abs`(크기의 합)는 자산별 합 전용이다.
+    `ban_nms` 는 계정 ID 가 맞아도 받지 않는 줄 이름이다(`_MISTAGGED_WITH`, 없으면 None).
     """
     rows: list[tuple[object, ...]] = []
     for metric in ACCOUNTS:
@@ -226,6 +239,8 @@ def acct_rows() -> tuple[tuple[object, ...], ...]:
         agg = str(spec["agg"])
         fam = _FAMILY[metric]
         basis = "standard" if metric in _BASIS_METRICS else None
+        ban_nms = (norm_nm(list(FIN_MAP[_MISTAGGED_WITH[metric]]["nm"]))
+                   if metric in _MISTAGGED_WITH else None)
         for tier, key, kind in ((TIER_CONCEPT, "concept", "concept"),
                                 (TIER_CONCEPT_ALT, "concept_alt", "concept"),
                                 (TIER_NM, "nm", "nm")):
@@ -233,10 +248,10 @@ def acct_rows() -> tuple[tuple[object, ...], ...]:
             if tokens:
                 rows.append((metric, tier, kind,
                              tokens if kind == "concept" else norm_nm(tokens),
-                             sjs, agg, None, basis, fam))
+                             sjs, agg, None, basis, fam, ban_nms if kind == "concept" else None))
     for i, fb in enumerate(REVENUE_FALLBACK):
         rows.append(("revenue", TIER_REVENUE_FALLBACK[i], "concept", list(fb["concept"]),
-                     list(fb["sj"]), "sum", str(fb["require"][0]), str(fb["basis"]), "flow"))
+                     list(fb["sj"]), "sum", str(fb["require"][0]), str(fb["basis"]), "flow", None))
     # capex 자산별 합(DQ-8) — 두 줄이 **같은 tier 라벨**이라야 표준 태그 줄과 비표준 이름 줄이
     # 함께 더해진다. 집계 줄(tier a/b/c)이 하나라도 있으면 `best_tier` 의 min(tier) 이 거기서
     # 끝내므로 이중계상이 나지 않는다. `nm_nonstd` 는 표준계정코드 미사용 행만 보는 kind 다 —
@@ -248,13 +263,13 @@ def acct_rows() -> tuple[tuple[object, ...], ...]:
         rows.append(("capex_ytd", TIER_CAPEX_PARTS, kind,
                      tokens if kind == "concept" else norm_nm(tokens),
                      list(CAPEX_FALLBACK["sj"]), str(CAPEX_FALLBACK["agg"]), None,
-                     str(CAPEX_FALLBACK["basis"]), _FAMILY["capex_ytd"]))
+                     str(CAPEX_FALLBACK["basis"]), _FAMILY["capex_ytd"], None))
     # 유형자산+투자부동산 합산 줄(F-A1) — 자산별 합보다 **뒤**(tier e)다. 자산별 줄이 있으면
     # 그 합이 PPE 정의에 정확히 맞으므로 먼저 쓰고, 합산 줄은 정의가 다르다는 표시
     # (`ppe_incl_invprop`)를 달고 마지막에 받는다. 한 줄이라 `pick` 이다.
     rows.append(("capex_ytd", TIER_CAPEX_COMBINED, "nm_nonstd",
                  norm_nm(list(CAPEX_COMBINED["nm"])), list(CAPEX_COMBINED["sj"]), "pick", None,
-                 str(CAPEX_COMBINED["basis"]), _FAMILY["capex_ytd"]))
+                 str(CAPEX_COMBINED["basis"]), _FAMILY["capex_ytd"], None))
     return tuple(rows)
 
 
@@ -277,8 +292,9 @@ def acct_values_sql() -> str:
             _lit(m), _lit(tier), _lit(kind),
             _list_sql(tokens),          # type: ignore[arg-type]
             _list_sql(sjs),             # type: ignore[arg-type]
-            _lit(agg), _lit(req), _lit(basis), _lit(fam))) + ")"
-        for m, tier, kind, tokens, sjs, agg, req, basis, fam in acct_rows())
+            _lit(agg), _lit(req), _lit(basis), _lit(fam),
+            _list_sql(ban) if isinstance(ban, list) else _lit(None))) + ")"
+        for m, tier, kind, tokens, sjs, agg, req, basis, fam, ban in acct_rows())
 
 
 # `revenue_basis_prev` 의 조회 축 — 같은 법인·같은 보고서·같은 연결범위의 **직전 회계연도**.
@@ -468,6 +484,65 @@ def _inferred_recent(ctx: EquityGateContext) -> dict[str, object]:
             "over_max": over}
 
 
+def install_declarations(con: duckdb.DuckDBPyConnection, rule: EquityTable) -> None:
+    """`.sql` 이 읽는 표시 단위 어휘를 `_display_unit` 으로 올린다(`EquityTable.declarations`)."""
+    con.execute("CREATE OR REPLACE TEMP TABLE _display_unit AS SELECT unnest(?::BIGINT[]) AS unit",
+                [list(DISPLAY_UNITS)])
+
+
+def _owners_sign_opposite_sql(owners: str, net_income: str, eps: str) -> str:
+    """지배순이익의 부호가 순이익 · 기본EPS 와 둘 다 반대인가(셋 다 0 이 아님) — `.sql` 의 판정과 같은 뜻이다."""
+    return (f"({owners} <> 0 AND sign({owners}) = -sign({net_income}) "
+            f"AND sign({owners}) = -sign({eps}))")
+
+
+def _owners_sign_split(ctx: EquityGateContext) -> dict[str, object]:
+    """순이익 · 기본EPS 와 부호가 둘 다 반대인 지배순이익의 갈래별 수(N-85, 기록형).
+
+    비운 값은 산출에 없으므로 원천 줄로 다시 센다. `_sign_kept_by_nci` 는 `순이익 = 지배 + 비지배` 가 맞아 남긴
+    수, `_sign_blanked_nci_mismatch` 는 비지배 줄이 있는데 식이 맞지 않아 비운 수, `_sign_blanked_no_nci` 는
+    비지배 줄이 없어 비운 수다. `q4_ytd` 셋은 지배순이익이 남은 사업보고서 행에서 뺄 3분기 9개월 누계의 갈래다.
+    """
+    v = ctx.out_view
+
+    def lines(concepts: list[str], column: str) -> str:
+        return (f"(SELECT corp_code, bsns_year, fs_div, rcept_no, {column} AS amount FROM stg_fin "
+                f"WHERE sj_div IN ('IS', 'CIS') AND {column} IS NOT NULL AND list_contains("
+                f"{_list_sql(concepts)}, regexp_replace(account_id, '{CONCEPT_PREFIX_PATTERN}', '')))")
+
+    def split(prefix: str, source: str, report: str, column: str, kept_value: str,
+              net_income: str, eps: str) -> dict[str, object]:
+        same_report = " AND ".join(f"{{0}}.{c} = {report}.{c}"
+                                   for c in ("corp_code", "bsns_year", "fs_div", "rcept_no"))
+        owners = lines(list(FIN_MAP["net_income_owners"]["concept"]), column)
+        rows = ctx.con.execute(f"""
+            SELECT branch, count(*) FROM (
+                SELECT DISTINCT o.rcept_no, o.fs_div,
+                       CASE WHEN {kept_value} IS NOT NULL THEN 'kept_by_nci'
+                            WHEN EXISTS (SELECT 1 FROM {lines([NCI_CONCEPT], column)} n
+                                         WHERE {same_report.format("n")})
+                            THEN 'blanked_nci_mismatch' ELSE 'blanked_no_nci' END AS branch
+                FROM {source} JOIN {owners} l ON {same_report.format("l")}
+                WHERE {_owners_sign_opposite_sql("l.amount", net_income, eps)}
+                  AND ({kept_value} IS NULL OR {kept_value} = l.amount))
+            GROUP BY branch""").fetchall()
+        counts = {str(b): int(n) for b, n in rows}
+        return {f"{prefix}_sign_{b}": counts.get(b, 0)
+                for b in ("kept_by_nci", "blanked_nci_mismatch", "blanked_no_nci")}
+
+    return {
+        **split("n_net_income_owners", f'"{v}" o', "o", "thstrm_amount", "o.net_income_owners",
+                "o.net_income", "o.eps_basic"),
+        **split("n_net_income_owners_q4_ytd",
+                f"(SELECT * FROM \"{v}\" WHERE report_code = '11011' "
+                f'AND net_income_owners IS NOT NULL) o JOIN "{v}" q ON q.corp_code = o.corp_code '
+                "AND q.fs_div = o.fs_div AND q.report_code = '11014' "
+                "AND q.period_end = last_day(o.period_end - INTERVAL 3 MONTH)", "q",
+                "thstrm_add_amount", "(o.net_income_owners - o.net_income_owners_q4_derived)",
+                "(o.net_income - o.net_income_q4_derived)", "(o.eps_basic - o.eps_basic_q4_derived)"),
+    }
+
+
 def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
     """EG3-P01 보강 — 어휘 폐쇄 · 기간 판정 재계산 · 파생 부분합 금지 · 계정 커버율(기록형).
 
@@ -615,6 +690,19 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
                  "AND abs(CAST(total_asset AS DOUBLE) - CAST(total_liab AS DOUBLE) "
                  "- CAST(total_equity AS DOUBLE)) "
                  f"> {_BS_IDENTITY_GAP_RATIO} * CAST(total_asset AS DOUBLE)"),
+        # **기록형**(N-85). 원본 태그 · 부호 오류와 짧은 회계연도의 크기.
+        **_owners_sign_split(ctx),
+        "n_op_profit_eq_revenue": _n(
+            ctx, f'SELECT count(*) FROM "{v}" WHERE op_profit = revenue AND revenue <> 0'),
+        "n_interest_expense_negative": _n(
+            ctx, f'SELECT count(*) FROM "{v}" WHERE interest_expense < 0'),
+        "n_annual_not_12_months": _n(
+            ctx, f"SELECT count(*) FROM \"{v}\" WHERE report_code = '11011' "
+                 "AND date_diff('day', period_start, period_end) + 1 "
+                 f"NOT BETWEEN {FISCAL_YEAR_MIN_DAYS} AND {FISCAL_YEAR_MAX_DAYS}"),
+        "n_annual_period_start_missing": _n(
+            ctx, f"SELECT count(*) FROM \"{v}\" WHERE report_code = '11011' "
+                 "AND period_start IS NULL"),
         # 재수집 판본 접힌 수(기록형) — 0 이 아니면 stage 가 같은 자연키를 여러 번 실었다.
         "n_stg_fin_dup_natural_key": _n(
             ctx, "SELECT coalesce(sum(c - 1), 0) FROM (SELECT count(*) AS c FROM stg_fin "
@@ -1165,6 +1253,7 @@ FIN_STD = register(EquityTable(
             "half_months", "three_quarter_months", "unit_scale_log10_min", "unit_scale_min_rows"),
     extra_gates=(eg3_fin_std, eg8_fin_std_coverage, eg6_fin_std),
     field_profiles=FIELDS_FIN,
+    declarations=install_declarations,
 ))
 
 TABLES: tuple[EquityTable, ...] = (FIN_STD,)

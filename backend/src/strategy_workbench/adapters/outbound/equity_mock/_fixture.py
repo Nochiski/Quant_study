@@ -323,7 +323,7 @@ def build_demo_fixture() -> MockEquityFixture:
         _factor_field_profile(
             field_id="short.short_sale_volume",
             dataset_id="short_daily",
-            label="공매도 거래량(키움)",
+            label="공매도 거래량",
             unit="shares",
             value_type=FieldValueType.COUNT,
             recommended_lag_sessions=1,

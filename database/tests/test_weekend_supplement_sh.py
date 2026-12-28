@@ -359,7 +359,9 @@ def test_daily_build_chains_the_supplement_after_the_regular_board(tmp_path: Pat
     assert r.rc == 0, r.out
     mods = [c.split()[0] for c in r.calls]
     assert mods == [*tmd.LEDGER_STEPS, "build_morning", "factor_inputs", "model", "deliver",
-                    "postclose_chain.sh", "daily.silent_loss", "factor_inputs", "model", "deliver"]
+                    "postclose_chain.sh", "daily.silent_loss", "factor_inputs", "model", "deliver",
+                    "daily.value_watch"]
+    assert r.calls[-1] == f"daily.value_watch --date {D} --board-ok"
     assert [c for c in r.calls if c.split()[0] in ("factor_inputs", "model", "deliver")] == [
         *MORNING_STEPS, *SUPP_STEPS]
     assert r.board == [(D, "ok", f"W={W}")]
@@ -417,6 +419,7 @@ def test_daily_build_warns_only_when_the_supplement_left_no_alert(tmp_path: Path
     r = _run(tmp_path, "daily_build.sh", "--date", D)
     assert r.rc == 0, r.out
     assert r.titles("warn") == ([f"daily_build 주말 보강판 rc={rc}"] if warned else [])
+    assert r.calls[-1] == f"daily.value_watch --date {D}"      # 보강 엑셀이 실패한 날은 '엑셀 정상'을 붙이지 않는다
 
 
 def test_daily_build_supplement_is_once_even_with_ql_force(tmp_path: Path) -> None:

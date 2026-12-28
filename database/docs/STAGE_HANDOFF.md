@@ -114,6 +114,22 @@
   한정으로 G4 `golden_inherited` · G6 `write_mode=first_write_wins` · G8 `not_blob` SKIP 을 등록했다(다른 stage 표에서
   같은 SKIP 은 실패). 그 밖의 SKIP(G5 첫 판 `no_baseline` · G9 `no_cross_check`)은 `stg_flow_daily_kiwoom` 과 같다.
 
+**매크로 6표(N-100 · stage 2.13.0)** — 위 표의 숫자에는 없다. 원장은 `data/raw/macro.db`, 위치는 **`data/macro_db/stage`**,
+짓는 곳은 `scripts/macro_stage.sh` 다. 연구 체인은 짓지 않는다.
+
+| 테이블 | 한 행 | 알아 둘 것 |
+|---|---|---|
+| `stg_macro_fut_daily` | 거래일 · 종목 · 세션 · 받은 시각 | 야간 행은 정산가가 없다. 스프레드 종목은 종가가 0 · 음수일 수 있다 |
+| `stg_macro_opt_daily` | 거래일 · 종목 · 세션 · 응답 순서 · 받은 시각 | 야간 행은 내재변동성이 없다. 코스닥150 위클리는 `session='unknown'` 이다. 미국달러 옵션(2021-06 까지)은 이름에 표시가 없어도 `day` 다 |
+| `stg_macro_drv_index_daily` | 거래일 · 지수 · 받은 시각 | 종가만 있는 지수가 있다 |
+| `stg_macro_ecos` | 계열 · 기간 · 받은 시각 | `period` 는 원문, `period_end` 는 그 기간의 마지막 날(공개일이 아니다) |
+| `stg_macro_kis_ovs` | 계열 · 현지 날짜 · 받은 시각 | 토요일 날짜가 있다. 거래량이 빈 계열이 있다 |
+| `stg_macro_ingest` | 수집 기록 한 줄 | '휴장이라 없음'과 '못 받음', 줄어든 판본(`shrunk`)을 가르는 근거다 |
+
+- **같은 날짜에 판본이 여럿이다.** 읽는 쪽이 `fetched_at_utc` 로 하나를 골라야 한다. 그냥 합치면 두 번 센다.
+- **`available_date` 는 전부 NULL 이다.** 언제부터 쓸 수 있는 값인지는 equity 가 정한다. `period_end` · `date` 를 공개일로 쓰지 않는다.
+- `is_backfill=1` 인 행은 발표 당시 값이 아니라 받은 때의 값이다.
+
 
 ## 4. equity 가 판단해야 하는 것 (stage 는 안 한다)
 - 가격 정본·조정계수: `stg_price_daily`(KRX 원주가) + `stg_credit_daily`(`stck_prpr` 수정종가, OHL 원주가 — 컬럼 단위 `price_basis_*`) + `stg_listing_daily`(PARVAL·상장주식수). `price_matches_krx` 딱지는 equity.

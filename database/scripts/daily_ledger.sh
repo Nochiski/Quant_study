@@ -193,8 +193,8 @@ wise_wait() {   # 배경 WISE 갈래를 기다려 rc·실패 콜 수를 모은�
 since = sys.argv[1]
 try:
     con = sqlite3.connect("file:data/raw/wisereport.db?mode=ro", uri=True)
-    rows = con.execute("SELECT n_req, n_ok, n_bad, bad_summary FROM ws_run_log WHERE run_at >= ?",
-                       (since,)).fetchall()
+    rows = con.execute("SELECT n_req, n_ok, n_bad, bad_summary FROM ws_run_log WHERE run_at >= ? "
+                       "AND (mode IS NULL OR mode <> ?)", (since, "refetch")).fetchall()   # 다시 받기(N-118)는 실패 콜이 아니다
     n_fail, kinds = 0, {}
     for n_req, n_ok, n_bad, summary in rows:
         for k, v in json.loads(summary or "{}").items():

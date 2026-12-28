@@ -46,6 +46,9 @@ from .model import RULES_VERSION, EquityTable, changed_between, register
 SQL_DIR = Path(__file__).parent / "sql"
 
 
+KRX_CLOSE_UTC = "06:30"                  # 정규장 마감 15:30(한국). 랙 0 계열이 이 뒤에 안 값은 그날 장에서 못 쓴다
+
+
 @dataclass(frozen=True)
 class Rule:
     """공개 규칙. 신호일은 `available_date` 이후 첫 거래일에 `lag_sessions` 를 더한 날이다."""
@@ -265,16 +268,21 @@ def _lit(v: object) -> str:
     return str(v) if isinstance(v, int | float) else "'" + str(v).replace("'", "''") + "'"
 
 
+def _minutes(hhmm: str) -> int:
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
 def declare(con: duckdb.DuckDBPyConnection, _rule: EquityTable) -> None:
     """`SERIES` 를 `_macro_series` 임시 표로, 환산 식을 임시 매크로로 올린다 — SQL 과 게이트가 같은 것을 본다."""
     for macro in ("_utc(s) AS strptime(s, '%Y-%m-%dT%H:%M:%SZ')", "_day(t) AS CAST(t + INTERVAL 9 HOUR AS DATE)",
                   "_kst_day(s) AS _day(_utc(s))",
+                  f"_after_krx_close(t, d) AS t >= CAST(d AS TIMESTAMP) + to_minutes({_minutes(KRX_CLOSE_UTC)})",
                   "_mark(s, d, v) AS left(md5(s || ' ' || d || ' ' || printf('%.6f', v)), 3)",
                   "_pct(x) AS x * 100", "_diff(a, b) AS round(a - b, 6)"):
         con.execute(f"CREATE OR REPLACE TEMP MACRO {macro}")
     rows = []
     for s in SERIES:
-        close = None if s.rule.close_utc is None else int(s.rule.close_utc[:2]) * 60 + int(s.rule.close_utc[3:])
+        close = None if s.rule.close_utc is None else _minutes(s.rule.close_utc)
         a, b = s.legs or (None, None)
         lo, hi = s.limits or (None, None)
         rows.append((s.series_id, s.kind, s.source, s.log_series, s.item, s.unit, s.freq, s.rule.offset_days,

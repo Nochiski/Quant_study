@@ -90,7 +90,7 @@ late AS (           -- 규칙의 날부터 받기 직전까지, 원천이 답했
 judged AS (         -- 랙 0 계열이 고쳐진 값 · 늦은 첫 값을 그날 15:30(한국, 정규장 마감) 뒤에 알았으면 그날 장에서 못 쓴다
     SELECT n.*, n.got_day <= n.rule_day OR n.is_revision OR late.seen_at IS NOT NULL AS by_seen,
            n.lag_sessions = 0 AND (n.is_revision OR late.seen_at IS NOT NULL)
-               AND n.seen_at >= CAST(n.got_day AS TIMESTAMP) + INTERVAL 390 MINUTE AS after_close
+               AND _after_krx_close(n.seen_at, n.got_day) AS after_close
     FROM kept n LEFT JOIN late USING (series_id, period, seen_at)
 ),
 dated AS (          -- 기간이 끝나기 전에 나온 값(그달 하순의 소비자심리)은 기간 끝에 공개된 것으로 본다

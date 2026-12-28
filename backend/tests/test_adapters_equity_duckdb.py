@@ -118,6 +118,7 @@ from tests.equity_fixture import (
     WB_SPLIT_DATE,
     WB_WISE_FIELDS,
     build_workbench_root,
+    consensus_table,
     fin_std_table,
     snapshot_id,
     table_builds,
@@ -154,6 +155,9 @@ ALL_FIELDS = (
     "financial.total_liabilities",
     "financial.book_equity",
     "consensus.forward_eps",
+    "consensus.forward_eps_period",
+    "consensus.forward_eps_fy2",
+    "consensus.forward_eps_fy2_period",
     "consensus.forward_sales",
     "consensus.eps_dispersion",
     "consensus.target_price",
@@ -957,6 +961,77 @@ def test_consensus_picks_the_nearest_target_period_and_the_measured_source(
     assert _field(result, date(2024, 1, 10), "005930:1", "consensus.target_price") == 97_000.0
 
 
+def test_consensus_exposes_fy1_period_and_the_next_fiscal_period_estimate(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """FY1 이 넘어가도 같은 결산기끼리 견줄 재료(N-119): FY1 결산기 · FY2 추정치와 그 결산기."""
+    result = _raw(adapter, start=date(2024, 1, 4), end=END, fields=ALL_FIELDS)
+
+    def seen(session: date) -> tuple[object, ...]:
+        return tuple(
+            _field(result, session, "005930:1", field_id)
+            for field_id in (
+                "consensus.forward_eps_period",
+                "consensus.forward_eps_fy2",
+                "consensus.forward_eps_fy2_period",
+            )
+        )
+
+    # 2023-12 관측점: FY1 202312, FY2 = 12개월 뒤 이후로 끝나는 가장 가까운 202412(6,000원)
+    assert seen(date(2024, 1, 5)) == (202312.0, 6_000.0, 202412.0)
+    # 2024-01 관측점(01-05 공개, 랙 1세션): FY1 이 202412 로 넘어가 창 처음의 FY2 와 같은 결산기다.
+    # 그 관측점에는 202501 이후로 끝나는 추정치가 없어 FY2 는 마지막 관측(12-29)을 이어 쓴다
+    assert seen(date(2024, 1, 8)) == (202412.0, 6_000.0, 202412.0)
+
+def test_consensus_keeps_the_blank_first_version_until_the_valued_version_is_known(
+    tmp_path: Path,
+) -> None:
+    """원장 N-125: wise 첫 판본(F)이 빈칸이면 첫 판본 행을 두고 값이 온 판본(V) 행을 더한다.
+
+    어댑터는 `v_consensus` 를 질의 창 끝 날짜로 한 번 부르고 가용일마다 고른다. 그래서 뷰가
+    키마다 한 행으로 접으면 창 끝에 V 만 남아 F ~ V 세션이 V 값을 미리 읽거나(뒤 판본을
+    남길 때), V 뒤에도 빈칸으로 남는다(앞 판본을 남길 때). 창 끝은 V 뒤에 둔다.
+    """
+    root = build_workbench_root(tmp_path / "equity")
+    first, valued = date(2024, 1, 3), date(2024, 1, 9)
+    rows = [
+        # 앞 관측월(2023-12)의 FY1 = 202412(6,000원)
+        ("005930", date(2023, 12, 1), "202412", "eps", "wise", date(2023, 12, 28),
+         6_000, 5_000, 7_000, False),
+        # 이번 관측월(2024-01) 첫 판본은 빈칸(F), 값은 뒤 판본(V)에 온다
+        ("005930", date(2024, 1, 1), "202412", "eps", "wise", date(2024, 1, 2),
+         None, None, None, False),
+        ("005930", date(2024, 1, 1), "202412", "eps", "wise", date(2024, 1, 2),
+         6_500, 6_000, 7_200, False),
+    ]
+    write_equity_table(
+        root,
+        "consensus_daily",
+        consensus_table(rows, [date(2023, 12, 28), first, valued]),
+        build_id="b_cons_n125",
+        year_column="obs_month",
+    )
+    write_catalog(root)
+    result = _raw(
+        EquityDuckdbAdapter(root),
+        start=date(2024, 1, 2),
+        end=END,
+        fields=("consensus.forward_eps",),
+    )
+
+    def seen(session: date) -> tuple[object, date | None]:
+        cell = _cell(result, session, "005930:1", "consensus.forward_eps")
+        return cell.value, cell.available_date
+
+    # 랙 1세션: F(01-03)는 01-04 부터, V(01-09)는 01-10 부터 보인다
+    for session in (date(2024, 1, 2), date(2024, 1, 3)):
+        assert seen(session) == (6_000.0, date(2023, 12, 28)), session
+    for session in (date(2024, 1, 4), date(2024, 1, 5), date(2024, 1, 8), date(2024, 1, 9)):
+        assert seen(session) == (None, first), session
+    for session in (date(2024, 1, 10), END):
+        assert seen(session) == (6_500.0, valued), session
+
+
 def test_event_fields_are_the_latest_filing_with_its_publication_date(
     adapter: EquityDuckdbAdapter,
 ) -> None:
@@ -973,6 +1048,10 @@ def test_event_fields_are_the_latest_filing_with_its_publication_date(
     # 보고가 값 없이 하나뿐이면 합도 결측이다(0 으로 접지 않는다)
     empty = _cell(result, date(2024, 1, 10), "000660:1", "event.insider_net_buy")
     assert (empty.value, empty.kind) == (None, CellKind.MISSING)
+    # 한 보고서에 함께 실린 보고자의 같은 변동은 한 번만 센다. 다른 보고서의 같은 수는
+    # 더한다(N-115)
+    joint = _cell(result, date(2024, 1, 8), "035420:1", "event.insider_net_buy")
+    assert (joint.value, joint.available_date) == (600.0, date(2024, 1, 5))
     # 배당은 종류 축을 접어 보통주 값이 우선주 티커에도 간다(FIELD_MAP 부분 판정 ②)
     old = _cell(result, START, "005930:1", "event.dividend_per_share")
     assert (old.value, old.available_date) == (361.0, date(2023, 3, 7))
@@ -1328,7 +1407,7 @@ def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(
     assert (absent.value, absent.kind) == (None, CellKind.NOT_COLLECTED)
     # ⑤ 원장 행이 아예 없는 세션은 셀 자체가 없다(직전 값을 물지 않는다) — START 는 01-05 를 본다
     assert not _has(result, START, "005930:1", "flow.foreign_net_buy")
-    # ⑥ short 는 원천을 고정한다 — 공매도는 키움 축, 대차는 KIS 축이고 사유 컬럼도 각자다
+    # ⑥ 공매도와 대차는 값도 사유도 각자다(N-105 뷰가 원천을 고른다 — 여기 KIS 축은 빈칸)
     assert _field(result, seen(START), "005930:1", "short.short_sale_value") == 70_000_000.0
     loan = _cell(result, seen(START), "005930:1", "short.borrowed_quantity")
     assert (loan.value, loan.kind) == (None, CellKind.NOT_COLLECTED)

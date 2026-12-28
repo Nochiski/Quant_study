@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.37.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.51.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -382,6 +382,39 @@ RULES_VERSION = "e1.37.0"                # BuildRecord.rules_version 에 실린�
 #          (rcept_no, corp_code)마다 가장 이른 판본 하나로 접는다(N-75). 회사명이 바뀐 뒤 다시 받은 결정공시는 내용이 같고
 #          `corp_name_current` · `observed_date` 만 다른 행으로 쌓인다 — 옛 식은 격리 행이 판본 수만큼 불고 `n_src_rows` 가
 #          판본까지 셌다. 산출: 통과 사건의 값은 그대로이고 `n_src_rows` 와 격리 행 수만 준다(하류 `adj_factor` 는 통과 사건만 읽는다).
+# e1.38.0: `fin_std` 원본 오류 두 가지(N-85). ① 계정 ID 가 맞아도 줄 이름이 상대 계정(매출 ↔ 영업이익)의 이름이면 받지
+#          않는다 — 다음 tier 가 고른다. ② 순이익 · 기본EPS 둘 다와 부호가 반대인 지배순이익은 비지배 순이익 줄로
+#          `순이익 = 지배 + 비지배` 가 맞을 때만 남기고 비운다. 4분기 파생은 연간을 비웠거나 3분기 보고서의 9개월 누계가
+#          같은 식에서 걸리면 비운다. 행 · 열 · 공개일은 그대로다. 산출 변경은 예상 변경 선언
+#          (`docs/equity_diff/expect_e1_38_fin_std.json`) 안이어야 한다. EG3 기록형 지표를 더했다(EQUITY_GATES §17).
+# e1.39.0: `short_daily` 키움 공매도 결측 사유에 증거 `later_row`(N-95) — 매일 받기는 수집 로그(샤드)를 남기지 않아
+#          2026-08-21 부터 공매도가 없던 날이 `not_collected` 였다. 뒤 날짜 줄을 실은 응답이 그날을 덮었으면 `src_omitted`.
+#          산출: `fill_kind_short_kiwoom` 만 바뀐다(값 열 · 행 수 불변). 뒤 날짜 줄이 들어오면 지난 날짜 셀이 바뀔 수 있다.
+# e1.40.0: 폐지 종목의 공매도 · 대차 빈칸을 KIS 로 채우는 뷰 `v_short_merged`(N-105). 표 `short_daily` 는 그대로고
+#          세 필드의 이름 · 근거 문구가 바뀌어 `dataset_profile` 만 다시 지어진다.
+# e1.43.0: `universe_daily` 관리종목 신호가 지정 우려 · 예고 · 사유 해소 안내를 세지 않는다(N-113). 코스피 2026-09-01 전
+#          파생 창이 '지정사유 추가' 안내 6종목만 남아 `admin_state` · `signal_admin` · `no_trade_reason` · `status` 가
+#          바뀌고(11-27 사본 34,754행) 2015-03 의 `adv20_rank_pct` 8,573행이 따라 바뀐다.
+#          `dataset_profile` 은 `universe.admin_state` 근거 문구가 바뀐다. (e1.38 ~ e1.42 는 열린 다른 PR 몫)
+# e1.44.0: `consensus_matrix` 비교 시점(1w · 1m · 3m) 묶음의 매출이 0 이면 매출 · 영업이익 · 순이익 0 을 빈 값으로 낸다(N-114).
+#          매출 칸이 없는 회사는 영업이익 · 순이익이 함께 0 일 때만. 행 수는 그대로다. `dataset_profile` 은 근거 문구가 바뀐다.
+#          (e1.38 ~ e1.43 은 열린 다른 PR 몫)
+# e1.45.0: `consensus_daily` 가 필드 셋을 더 선언한다(N-119) - FY1 대상 결산기 · FY2 추정치 · FY2 대상 결산기(field_map 스코프).
+#          1월에 FY1 이 한 해 뒤로 넘어가도 워크벤치가 같은 결산기의 추정치끼리 변화율을 내는 재료다. 표 산출은 그대로이고
+#          `dataset_profile` 행만 셋 는다. (e1.38 ~ e1.44 는 먼저 열린 PR 들의 판이다.)
+# e1.48.0: 유니버스 세 갈래(N-121). ① `security.sec_type` 의 spac 을 가장 최근 행으로 정하고 `universe_daily.sec_type`
+#          은 그날 listing 행으로 정한다 - 스팩 합병 뒤 사업회사 130종목이 합병 다음 날부터 common(12-24 사본 253,894행).
+#          ② 거래가 있는 지정일은 `halt_state` 가 아니다(예고 정지 공시, 4,244행). ③ 정리매매 신호에 '정리매매(절차)
+#          재개' 를 더하고 보통주 신호를 같은 회사 우선주에 얹는다(`liquidation_window` 170행). 입력에 `corp_ticker` 가
+#          든다. 따라서 `status` · `no_trade_reason` · `adv20_rank_pct`(모집단이 커진다)가 바뀐다. 하류 격자(flow · short
+#          · credit)는 `status ∈ {listed, suspended}` ∧ `sec_type <> 'etf'` 라 행이 그대로다. (e1.44 ~ e1.47 은 열린 다른 PR 몫)
+# e1.51.0: 값이 없다는 뜻의 0 과 묵은 빈칸(N-125). `consensus_matrix` 는 비교 시점 0 규칙을 1년 전까지 넓히고, 현재값
+#          매출 · 영업이익 · 순이익 · EPS 0 은 같은 날 연간 표(stg_consensus_annual 추정 열)의 그 칸이 비었으면 빈 값으로
+#          낸다(입력에 stg_consensus_annual 이 는다). `fin_ratio_wise` 는 PBR 0 인데 같은 열 PER 이 빈 칸을 빈 값으로.
+#          `consensus_daily` wise 는 첫 판본이 빈칸이면 그 행을 두고 묶음(ticker · 관측월 · 지표)마다 다음 관측월 전에
+#          값이 처음 온 판본(그 판본까지 나온 가장 가까운 결산기 행이 있을 때만)의 행을 더한다(가용일 = 그 판본
+#          수집일). grain 에 `available_date` 가 들고 행이 는다 - 있던 행은 그대로다.
+#          `dataset_profile` 은 근거 문구가 바뀐다. (e1.45 ~ e1.50 은 열린 다른 PR 몫)
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -407,6 +440,22 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.36.0": frozenset({"fin_std"}),
     # 사건 표 재수집 판본 접기 — `n_src_rows` 와 격리 행 수만 준다(N-75)
     "e1.37.0": frozenset({"corp_event"}),
+    # 계정 ID 와 줄 이름이 엇갈린 줄 · 믿을 수 없는 지배순이익(N-85) — 카탈로그 `v_fin_latest` 의 변경은 선언 밖이다
+    "e1.38.0": frozenset({"fin_std"}),
+    # 키움 공매도 결측 사유 — 뒤 날짜 줄이 증거인 셀이 not_collected → src_omitted(N-95)
+    "e1.39.0": frozenset({"short_daily"}),
+    # 공매도 · 대차 세 필드의 이름 · 근거 문구 — 값은 뷰 `v_short_merged` 가 바꾼다(N-105)
+    "e1.40.0": frozenset({"dataset_profile"}),
+    # 관리종목 신호에서 우려 · 예고 · 해소 안내를 뺀다(N-113)
+    "e1.43.0": frozenset({"universe_daily", "dataset_profile"}),
+    # 비교 시점 "그때 추정 없음" 0 을 빈 값으로(N-114)
+    "e1.44.0": frozenset({"consensus_matrix", "dataset_profile"}),
+    # 컨센서스 필드 셋 선언 - dataset_profile 행만 는다(N-119)
+    "e1.45.0": frozenset({"dataset_profile"}),
+    # 스팩 합병 사업회사 · 예고 정지 · 정리매매 재개와 우선주(N-121)
+    "e1.48.0": frozenset({"security", "universe_daily"}),
+    # 값이 없다는 뜻의 0 · 달 첫 판본 빈칸(N-125)
+    "e1.51.0": frozenset({"consensus_matrix", "fin_ratio_wise", "consensus_daily", "dataset_profile"}),
 }
 
 
@@ -436,7 +485,8 @@ def record_basis(record: manifest.BuildRecord) -> str:
 BASIS_VOCAB: tuple[str, ...] = ("measured", "derived", "convention", "default", "unknown")
 # DESIGN §3 — 격자 테이블의 fill_kind STRUCT(kind, evidence)
 FILL_KINDS: tuple[str, ...] = ("measured", "src_omitted", "empty_response", "not_collected")
-FILL_EVIDENCE: tuple[str, ...] = ("shard_done", "unit_ok", "shard_empty", "unit_empty", "none")
+FILL_EVIDENCE: tuple[str, ...] = ("shard_done", "later_row", "unit_ok", "shard_empty", "unit_empty",
+                                  "none")
 # DESIGN §2 — 물리 파티션 축
 PARTITION_CLASSES: tuple[str, ...] = ("date_axis", "receipt_axis", "whole")
 
@@ -574,7 +624,7 @@ class EquityTable:
     """이 테이블이 소비자에게 내는 필드 선언 (S19 `dataset_profile` 의 원천, DESIGN §4-7).
     비어 있으면 축·파생 전용 테이블이다(`security_span`·`trading_calendar`·`universe_policy`…)."""
     declarations: DeclareHook | None = None
-    """`.sql` 실행 직전에 선언 레지스트리를 TEMP TABLE 로 올리는 훅(S19·S20 선언표 전용).
+    """`.sql` 실행 직전에 파이썬 선언을 TEMP TABLE 로 올리는 훅(S19·S20 선언 레지스트리 · S12 표시 단위).
     `_const` 와 같은 통로다 — 파이썬 선언을 `.sql` 이 조인으로만 보고, `__main__ gate` 재판정도
     같은 훅을 돌려 빌드와 같은 테이블 위에서 판정한다."""
 

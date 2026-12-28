@@ -52,8 +52,8 @@ UPSTREAM = (rules_s02.TRADING_CALENDAR, rules_s01.SECURITY, rules_s02.SECURITY_S
 POLICY = rules_s03.UNIVERSE_POLICY
 VERSION = "s03c-v4"
 LIQUID_TOP_PCT = 0.5                 # baseline_seed_s03 universe_policy.liquid_top_pct
-N_RANK_TOP_HALF = 13660              # rank ≥ 0.5 (test_equity_s03_universe.N_RANK_TOP_HALF)
-N_LIQUID = 13656                     # 그중 no_trade_reason='illiquid' 4행을 뺀 절단본 손계산
+N_RANK_TOP_HALF = 13663              # rank ≥ 0.5 (test_equity_s03_universe.N_RANK_TOP_HALF)
+N_LIQUID = 13659                     # 그중 no_trade_reason='illiquid' 4행을 뺀 절단본 손계산(N-121 로 +3)
 
 _ROWS = [
     ("krx.all", "all", 1, "TRUE", "flag", None, "convention", None, VERSION),

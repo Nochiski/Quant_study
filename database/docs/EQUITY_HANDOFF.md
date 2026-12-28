@@ -93,7 +93,7 @@
 | 20 | `shares_outstanding` | corp_code, bsns_year, reprt_code, se | receipt_axis | 5·7 | 1 | 71,044 |
 | 21 | `treasury_stock` | corp_code, bsns_year, reprt_code, acqs_mth1~3, stock_knd | receipt_axis | — | 1 | 260,980 |
 | 22 | `dividend_event` | corp_code, bsns_year, reprt_code, stock_knd | receipt_axis | — | 1 | 54,939 |
-| 23 | `consensus_daily` | ticker, obs_month, target_period, metric, src | date_axis | 4 | 2 | 145,316 |
+| 23 | `consensus_daily` | ticker, obs_month, target_period, metric, src, available_date | date_axis | 4 | 2 | 145,316 |
 | 24 | `opinion_daily` | ticker, obs_date, src | date_axis | 3·4 | 3 | 256,537 |
 | 25 | `opinion_broker_daily` | ticker, fetched_date, broker, opinion_date | date_axis | 3·4 | 1 | 9,717 |
 | 26 | `dataset_profile` | field_id | whole | **1~25 + 9b 전부(26표)** | 0 | 72 |
@@ -671,7 +671,7 @@ parquet 을 직접 읽는 소비자는 규약을 지킬 수 있지만 `list_fiel
 | 산출 SQL | `database/src/equity/sql/<table>.sql` |
 | 프레임(빌드·게이트·입력 고정·baseline·CLI) | `build.py`·`gates.py`·`inputs.py`·`baseline.py`·`__main__.py` |
 | 전방 조정가 표 | `rules_s23.py` · `sql/price_adj_daily.sql` — 소비 규약은 아래 「조정가 읽는 법」 |
-| 뷰 매크로 16 | `views.py` (`v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_adj_price_fwd`·`v_adj_volume_fwd`·`v_firm_mktcap`·`v_consensus`·`v_fin_latest`·`v_credit_balance`·`v_unfolded_event`·`v_adj_close`·`v_sector`·`v_holder_annual`·`v_dividend_annual`·`v_shares_annual`·`v_treasury_annual`) |
+| 뷰 매크로 18 | `views.py` (`v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_adj_price_fwd`·`v_adj_volume_fwd`·`v_firm_mktcap`·`v_consensus`·`v_fin_latest`·`v_credit_balance`·`v_unfolded_event`·`v_adj_close`·`v_sector`·`v_holder_annual`·`v_dividend_annual`·`v_dividend_dps`·`v_shares_annual`·`v_treasury_annual`·`v_short_merged`) |
 | 카탈로그 publish + EG11·EG5c | `catalog.py` |
 | 소비자 계약 EG-C | `contract.py` |
 | 골든 픽스처 | `database/src/equity/fixtures/<table>.json` |

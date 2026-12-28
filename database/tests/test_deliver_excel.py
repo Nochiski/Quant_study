@@ -2497,6 +2497,23 @@ def test_scope_raw_sheet_carries_the_score_table_raw_columns(scope_board) -> Non
     assert "r1m" in str(unit) and "val_dividend_yield" in str(unit) and "flow_" in str(unit)
 
 
+def test_valuation_columns_say_fiscal_close_price_and_the_actual_periods(scope_board) -> None:
+    """N-120 ① - PER · PBR · 배당수익률은 WISE 가 그 결산기 결산일 종가로 계산한 값이다. 머리 칸
+    메모(= Meta 열 사전)에 '결산일 종가 기준' 을 적고, '작년 말' 로 못 박지 않고 이 엑셀에서 값이 있는
+    종목의 실제 결산기와 종목 수를 적는다(결산기 = 엔진이 쓴 최근 연간 확정 행)."""
+    _, wb, scores, _ = scope_board
+    ws = wb["Raw"]
+    fy = {t: ws.cell(r, header(ws)["연간 기준기"]).value for t, r in rows_by_code(ws).items()}
+    for key in ("val_per", "val_pbr", "val_dividend_yield"):
+        note = head_note(ws, raw_col(ws, key))
+        assert "결산일 종가 기준" in note and "작년 말" not in note, key
+        n = sum(1 for t, r in scores.items() if r[key] is not None and fy.get(t) == "2025/12")
+        assert n and f"2025/12 {n}종목" in note, key
+    meta = [str(r) for r in wb["Meta"].iter_rows(values_only=True)]
+    assert any("val_per" in r and "결산일 종가 기준" in r for r in meta)
+    assert any("PER 중앙값" in r and "결산일 종가 기준" in r for r in meta)
+
+
 def test_scope_sector_sheet_fills_per_revision_and_return(scope_board) -> None:
     """E-10(Q7) — 업종 시트 '업종 지표' 3열을 scope 점수 표 원값으로 채운다: PER 중앙값(val_per) ·
     리비전 상향 비율(op_change_1m > 0, 값 있는 종목 중) · 1M 수익률(r1m 시총가중 × 100).
@@ -2606,6 +2623,35 @@ def test_net_revenue_yoy_against_gross_estimate_is_left_blank(tmp_path: Path) ->
     assert sc.cell(srows[tick(12)], note).value == NET_NOTE
     assert sc.cell(srows[tick(13)], note).value == NET_NOTE
     assert sc.cell(srows[tick(10)], note).value is None
+
+
+def _halted(table: str, rows: list[dict[str, object]]) -> None:
+    """12번 종목 = D 에 매매거래정지(fi_universe `is_halted`)."""
+    if table == "fi_universe":
+        for r in rows:
+            r["is_halted"] = r["ticker"] == tick(12)
+
+
+def test_halted_stock_is_noted_and_keeps_its_rank(tmp_path: Path) -> None:
+    """N-120 ② - 거래정지 종목도 점수와 순위는 그대로 받고(주인 결정: 그대로 두고 표시) Score 비고에
+    '거래정지' 가 붙는다. 비고 머리 칸 범례에도 뜻이 있다."""
+    model_root, fi_root = tmp_path / "model", tmp_path / "fi"
+    write_model_day(model_root, FRI, write_fi_day(fi_root, FRI))
+    base = load_workbook(build_daily(FRI, "morning", model_root=model_root, fi_root=fi_root,
+                                     out_root=tmp_path / "base").path)["Score"]
+    model_root, fi_root = tmp_path / "model2", tmp_path / "fi2"
+    write_model_day(model_root, FRI, write_fi_day(fi_root, FRI, edit=_halted))
+    sc = load_workbook(build_daily(FRI, "morning", model_root=model_root, fi_root=fi_root,
+                                   out_root=tmp_path / "halt").path)["Score"]
+    h, rows = header(sc), rows_by_code(sc)
+    notes = {t: sc.cell(r, h["비고"]).value for t, r in rows.items()}
+    assert [t for t, n in notes.items() if "거래정지" in str(n)] == [tick(12)]
+    assert str(notes[tick(12)]).startswith("거래정지")
+    assert "■ 거래정지:" in sc.cell(7, h["비고"]).comment.text
+    bh, brows = header(base), rows_by_code(base)
+    for col in ("순위", "점수"):
+        assert ({t: sc.cell(r, h[col]).value for t, r in rows.items()}
+                == {t: base.cell(r, bh[col]).value for t, r in brows.items()})
 
 
 def test_scope_raw_columns_survive_a_missing_engine_column(scope_board, tmp_path: Path,

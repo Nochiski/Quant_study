@@ -37,7 +37,8 @@ ORDER=(stg_rcept_dt_map
   stg_wics_components)
 # 장 마감 직후 원장 표(컷오버 PR-2)는 연구 체인이 짓지 않는다 — 원장 postclose.db 가 연구 스냅샷 세트
 # (stage.rules.LEDGER_FILES) 밖이고 연구 판은 이 표를 쓰지 않는다. 장 마감 체인이 단독 빌드한다.
-SKIPPED="stg_flow_postclose_kiwoom"
+# 매크로 6표도 같다 — 원장 macro.db 는 연구 스냅샷 세트 밖이고 scripts/macro_stage.sh 가 따로 짓는다(N-100).
+SKIPPED="stg_flow_postclose_kiwoom stg_macro_fut_daily stg_macro_opt_daily stg_macro_drv_index_daily stg_macro_ecos stg_macro_kis_ovs stg_macro_ingest"
 # 문서층 5테이블은 같은 스냅샷의 프리패스 캐시(doc_prepass)가 있어야 빌드된다 — 없으면 건너뛰고 알린다.
 DOC_SUM="data/stage/_tmp/doc/$SNAP/summary.json"
 if [ -f "$DOC_SUM" ] && grep -q '"status": "ok"' "$DOC_SUM"; then

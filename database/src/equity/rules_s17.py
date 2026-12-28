@@ -1,20 +1,22 @@
 """S17 컨센서스 슬라이스 — `consensus_daily` (DESIGN v1.2 §4-6 · GATES v1.0 §3 ⑲ · WORKFLOW §3-2).
 
-grain (`ticker`, `obs_month`, `target_period`, `metric`, `src`) · 파티션 `year(obs_month)`
+grain (`ticker`, `obs_month`, `target_period`, `metric`, `src`, `available_date`) · 파티션 `year(obs_month)`
 (**PIT 축 아님** — 절단은 `available_date` 로만 한다, DESIGN §2 파티션 표).
 
 **이 테이블이 있는 이유**는 리비전이 덮어써지기 때문이다(메모리 "consensus-revision-db"): v3 원장은
 2027E·2028E 컨센서스를 매일 덮어써 과거 관측을 지운다. 그래서 equity 는 관측점(월)마다 **최초
 관측 한 행**만 남긴다 —
   wise(`stg_consensus_monthly`) : 같은 (ticker, obs_month, target_period, metric) 을 여러
-    `fetched_date` 가 덮어쓴다 → **min(fetched_date) 판본**(HANDOFF §3 "리비전 팩터는 (ticker, obs)
+    `fetched_date` 가 덮어쓴다 → **그 달 첫 판본**(첫 판본이 빈칸이면 묶음마다 값이 처음 온 판본 행을 더한다 -
+    가용일이 달라 grain 이 갈린다, N-125)(HANDOFF §3 "리비전 팩터는 (ticker, obs)
     의 min(fetched_date) 행이 PIT", EG6-P01). 절단본 실측: 같은 키에 09-01·09-02 두 판본이 있고
     값이 실제로 바뀐 키가 있다(000660 2026-08 202812 eps 458131.68 → 450128.71).
   v3(`stg_v3_revision_daily`)   : 일별 wide 스냅샷 → 지표 8로 unpivot 하고 **그 달에 그 지표가 처음
     관측된 날**(min date) 행(EG6-P02).
 
 두 원천은 접지 않는다 — `src` 가 grain 에 있어 겹치는 달에는 같은 키가 2행이다(FX-5-004). 어느
-쪽을 볼지는 소비자 뷰 `v_consensus` 가 정한다(먼저 알 수 있었던 행 = min(available_date)).
+쪽을 볼지는 소비자 뷰 `v_consensus` 가 정한다(먼저 알 수 있었던 원천 = 그 원천의 min(available_date)). 같은
+원천의 두 판본은 뷰도 접지 않는다 - 기준일 하나만 보는 소비자는 키마다 가용일이 가장 늦은 행을 고른다.
 
 입력 — stage 2(`stg_consensus_monthly`·`stg_v3_revision_daily`) + equity `security_span`
 (EG9 커버율 분모·미상장 티커 기록형; 산출식은 읽지 않는다). 숫자 상수는 `baseline_seed_s17.json`.
@@ -28,7 +30,8 @@ grain (`ticker`, `obs_month`, `target_period`, `metric`, `src`) · 파티션 `ye
                         기록형: 원천·지표·단위 분포 · `security_span` 밖 티커 · 한 달에 관측일이
                         둘인 키 · `est_mean` 결측 · 겹침 달 수.
   EG6_consensus_daily — EG6-P01/P02. 산출이 만든 CTE 가 아니라 **stage 뷰에서 다시 골라** 대조한다
-                        (FX-N-005: max 선택으로 바꾸면 여기서 FAIL).
+                        (FX-N-005: max 선택으로 바꾸면 여기서 FAIL). wise 는 키마다 첫 판본 행과 값이 온
+                        판본 행(다를 때만)이 빠짐없이 있는지도 센다.
   EG8_consensus_daily — EG8-P07 v3 ⋈ wise 겹침. 같은 (ticker, 관측일, target_period, metric) 에서
                         wise 산출값과 v3 stage 값의 상대차 ≤ `v3_wise_value_tol_rel` 비율이
                         `v3_wise_match_min` 이상. 상수 미등재면 skip(no_baseline).
@@ -105,11 +108,13 @@ def population_sql(select: str) -> str:
     return f"{_population_prefix()}\nSELECT {select}"
 
 
-# GATES §3 ⑲ — 좌변 행수 = (wise distinct 키) + (v3 distinct 키) − reject.
+# GATES §3 ⑲ — 좌변 관측점 수 = (wise distinct 키) + (v3 distinct 키) − reject.
 # 우변은 `.sql` 의 모집단 CTE 를 그대로 재사용한다(S05·S11 규약). v3 쪽 distinct 는 unpivot 뒤라
 # "그 달에 그 지표가 한 번이라도 관측된 조합" 을 센다 — 산출의 선택 규칙(그 조합의 첫 관측 1행)과
-# 1:1 이다.
-EG1_LHS_SQL = 'SELECT count(*) FROM "out_pq"'
+# 1:1 이다. 좌변은 행이 아니라 관측점(grain 에서 `available_date` 를 뺀 키)을 센다 - wise 는 값이 온 판본 행을
+# 더한 관측점에 행이 둘이다(N-125). 그 행이 빠짐없이 맞는지는 EG6 이 센다.
+EG1_LHS_SQL = ('SELECT count(*) FROM (SELECT DISTINCT ticker, obs_month, target_period, metric, src '
+               'FROM "out_pq")')
 EG1_RHS_SQL = population_sql(
     "(SELECT count(*) FROM (SELECT DISTINCT ticker, obs_month, target_period, metric "
     "FROM wise_obs)) + (SELECT count(*) FROM (SELECT DISTINCT ticker, obs_month, "
@@ -255,7 +260,13 @@ eg3_consensus_daily.gate_name = "EG3_consensus_daily"       # type: ignore[attr-
 # ── EG6 판본 선택 ────────────────────────────────────────────────────────────
 
 def eg6_consensus_daily(ctx: EquityGateContext) -> GateResult:
-    """EG6-P01(wise min(fetched_date)) · EG6-P02(v3 월 내 최초 관측) — stage 에서 독립 재선택.
+    """EG6-P01(wise 그 달 판본, N-125) · EG6-P02(v3 월 내 최초 관측) — stage 에서 독립 재선택.
+
+    EG6-P01 은 키마다 첫 판본 행(결산기마다 처음 온 행)과 값이 온 판본 행 둘을 다시 고른다. 값이 온 판본은
+    (ticker, 관측월, 지표) 묶음에 하나다: 다음 관측월 행이 처음 온 날 앞의 판본 가운데 결산기 하나라도 값이 처음
+    온 판본(vstar). vstar 까지 나온 관측월 이후 결산기 가운데 가장 가까운 것의 행이 vstar 에 없거나 vstar 가
+    없으면 그 달 첫 판본. 그 판본에 없는 결산기는 첫 판본 행뿐이다. 산출 행은 둘 가운데 하나와 같아야 하고, 키마다
+    행 수는 둘이 다르면 2 · 같으면 1 이어야 한다(N-125 - 첫 판본 행을 지우거나 값이 온 판본 행을 빠뜨리면 FAIL).
 
     산출 CTE 를 재호출하지 않는다(§5-C 항진명제 금지): 같은 규칙을 stage 뷰 위에서 다시 실행해
     (`ORDER BY … LIMIT 1`) 고른 행이 산출 행과 같은지 본다. `arg_min`/`min_by` 를 쓰지 않는 이유는
@@ -265,18 +276,57 @@ def eg6_consensus_daily(ctx: EquityGateContext) -> GateResult:
     """
     v = _q(ctx.out_view)
     case_r = _metric_case("r")
-    n_wise_pick, n_v3_pick = _row(ctx, f"""
-        SELECT
-          (SELECT count(*) FROM {v} c
-            WHERE c.src = 'wise' AND (c.obs_date, c.est_mean, c.available_date, c.available_basis)
-              IS DISTINCT FROM (
-                SELECT (m.obs_date, m.consensus, m.available_date, m.available_basis)
+    n_wise_pick, n_wise_rows, n_v3_pick = _row(ctx, f"""
+        WITH w AS (
+          SELECT c.ticker, c.obs_month, c.target_period, c.metric,
+                 (c.obs_date, c.est_mean, c.available_date, c.available_basis) AS got,
+                 (SELECT (m.obs_date, m.consensus, m.available_date, m.available_basis)
+                  FROM stg_consensus_monthly m
+                  WHERE m.ticker = c.ticker AND m.target_period = c.target_period
+                    AND m.metric = c.metric
+                    AND strftime(m.obs_date, '%Y-%m') = strftime(c.obs_month, '%Y-%m')
+                  ORDER BY m.fetched_date, m.obs_date
+                  LIMIT 1) AS ft,
+                 (SELECT (m.obs_date, m.consensus, m.available_date, m.available_basis)
                 FROM stg_consensus_monthly m
                 WHERE m.ticker = c.ticker AND m.target_period = c.target_period
                   AND m.metric = c.metric
                   AND strftime(m.obs_date, '%Y-%m') = strftime(c.obs_month, '%Y-%m')
-                ORDER BY m.fetched_date, m.obs_date
-                LIMIT 1)),
+                ORDER BY m.fetched_date = (
+                           SELECT CASE WHEN p.vstar IS NULL THEN p.ff
+                                       WHEN p.near IS NULL THEN p.vstar
+                                       WHEN EXISTS (
+                                             SELECT 1 FROM stg_consensus_monthly h
+                                             WHERE h.ticker = c.ticker AND h.metric = c.metric AND strftime(h.obs_date, '%Y-%m') = strftime(c.obs_month, '%Y-%m')
+                                               AND h.fetched_date = p.vstar AND h.target_period = p.near)
+                                            THEN p.vstar
+                                       ELSE p.ff END
+                           FROM (SELECT s.vstar, s.ff, (
+                                     SELECT min(f.target_period) FROM stg_consensus_monthly f
+                                     WHERE f.ticker = c.ticker AND f.metric = c.metric AND strftime(f.obs_date, '%Y-%m') = strftime(c.obs_month, '%Y-%m')
+                                       AND f.fetched_date <= s.vstar
+                                       AND f.target_period >= strftime(c.obs_month, '%Y%m')) AS near
+                                 FROM (SELECT min(g.fetched_date) AS ff,
+                                              min(g.fetched_date) FILTER (
+                                                  WHERE g.consensus IS NOT NULL
+                                                    AND g.fetched_date < coalesce((
+                                                          SELECT min(n.fetched_date) FROM stg_consensus_monthly n
+                                                          WHERE n.ticker = c.ticker AND n.metric = c.metric
+                                                            AND strftime(n.obs_date, '%Y-%m')
+                                                                > strftime(c.obs_month, '%Y-%m')),
+                                                        DATE '9999-12-31')) AS vstar
+                                       FROM stg_consensus_monthly g
+                                       WHERE g.ticker = c.ticker AND g.metric = c.metric AND strftime(g.obs_date, '%Y-%m') = strftime(c.obs_month, '%Y-%m')) s) p) DESC,
+                         m.fetched_date, m.obs_date
+                LIMIT 1) AS pt
+          FROM {v} c
+          WHERE c.src = 'wise')
+        SELECT
+          (SELECT count(*) FROM w WHERE got IS DISTINCT FROM ft AND got IS DISTINCT FROM pt),
+          (SELECT count(*) FROM (
+             SELECT count(*) AS n, any_value(ft) IS DISTINCT FROM any_value(pt) AS two
+             FROM w GROUP BY ticker, obs_month, target_period, metric)
+           WHERE n <> CASE WHEN two THEN 2 ELSE 1 END),
           (SELECT count(*) FROM {v} c
             WHERE c.src = 'v3' AND (c.obs_date, c.est_mean, c.available_date, c.available_basis)
               IS DISTINCT FROM (
@@ -299,6 +349,7 @@ def eg6_consensus_daily(ctx: EquityGateContext) -> GateResult:
              FROM stg_consensus_monthly
              GROUP BY ALL HAVING count(DISTINCT consensus) > 1))""")
     checks = {"n_wise_pick_mismatch": int(str(n_wise_pick)),
+              "n_wise_row_count_mismatch": int(str(n_wise_rows)),
               "n_v3_pick_mismatch": int(str(n_v3_pick))}
     metrics: dict[str, object] = {
         "n_wise_folded_versions": int(str(n_wise_versions)),
@@ -441,8 +492,9 @@ _CONS_DISCLOSURE = ("wise = 화면 수집일(fetched_date, measured) / v3 = 미�
 # 따로 적어 둔 이유다(BLOCKED_FACTORS §6-2·§6-3 실측).
 CONSENSUS_CONVENTION = (
     "【규약 2026-09-08】① 원천 우선순위 — 겹치는 달은 **v3 우선**이고 wise 는 v3 가 없는 구간을 "
-    "메운다. 뷰 `v_consensus` 가 이미 그렇게 접는다(min(available_date) → 동률이면 src 사전순 "
-    "'v3' < 'wise'): v3 는 2026-04-03 부터 일별로 수집 시각을 실측해 wise 화면 수집일"
+    "메운다. 뷰 `v_consensus` 가 키마다 그 원천이 처음 보인 날(min(available_date) → 동률이면 src "
+    "사전순 'v3' < 'wise')로 원천 하나를 고르고 그 원천의 행만 낸다. 같은 원천의 판본 행(N-125 의 첫 판본 · "
+    "값이 온 판본)은 접지 않으므로 기준일 하나만 보면 키마다 가용일이 가장 늦은 행을 고른다: v3 는 2026-04-03 부터 일별로 수집 시각을 실측해 wise 화면 수집일"
     "(2026-09-01·02)보다 항상 이르다. `src` 컬럼은 계속 나가므로 소비자가 뒤집을 수 있고, 값 "
     "충돌은 없다 — 겹친 키의 두 값이 전부 일치했다(DESIGN §10 P37). "
     "② 단위 — 매출·영업이익·순이익 추정치는 **억원**, EPS·BPS 는 원, PER·PBR 은 배, ROE 는 %. "
@@ -499,6 +551,33 @@ FIELDS_CONSENSUS: tuple[FieldProfile, ...] = (
                  "54 중 이 필드를 요구하는 팩터는 없다 — 선언만 있고 준비도 판정에 걸리지 않는다. "
                  f"{CONSENSUS_CONVENTION}",
         coverage_axis="grid_security", row_filter="metric = 'eps'", axis_columns=_CONS_AXIS),
+    # FY1 의 대상 결산기와 FY2(N-119) - 1월에 FY1 이 한 해 뒤로 넘어가도 같은 결산기의 추정치끼리
+    # 변화율을 내려는 비교 재료다. FY1 · FY2 를 고르는 규칙은 소비층 어댑터 몫이고, 이 선언은 열과
+    # 랙만 정한다. 값은 consensus_daily 그대로다.
+    FieldProfile(
+        field_id="consensus.forward_eps_period", columns=("target_period",),
+        label="컨센서스 EPS 대상 결산기(FY1, 연월)", unit="", value_type="count",
+        frequency="monthly", recommended_lag_sessions=1, recommended_lag_days=1,
+        point_in_time=True, requires_confirmation=False, disclosure_basis=_CONS_DISCLOSURE,
+        evidence="consensus_daily.target_period WHERE metric='eps' - FY1 행의 결산기(연월 숫자). "
+                 "같은 결산기의 추정치끼리 견주는 비교용이고 값 자체는 순위 재료가 아니다(N-119). "
+                 f"{CONSENSUS_CONVENTION}",
+        coverage_axis="grid_security", row_filter="metric = 'eps'",
+        axis_columns=_CONS_AXIS),
+    _cons("consensus.forward_eps_fy2", ("est_mean",), "eps", "컨센서스 EPS 추정치(FY2)", "원",
+          "consensus_daily.est_mean WHERE metric='eps' 의 FY2 행 - FY1 이 넘어간 뒤에도 같은 "
+          "결산기의 추정치끼리 변화율을 잇는 비교 재료다(N-119). 고르는 규칙은 v_consensus 를 "
+          "읽는 소비층 몫이다."),
+    FieldProfile(
+        field_id="consensus.forward_eps_fy2_period", columns=("target_period",),
+        label="컨센서스 EPS 대상 결산기(FY2, 연월)", unit="", value_type="count",
+        frequency="monthly", recommended_lag_sessions=1, recommended_lag_days=1,
+        point_in_time=True, requires_confirmation=False, disclosure_basis=_CONS_DISCLOSURE,
+        evidence="consensus_daily.target_period WHERE metric='eps' - FY2 행의 결산기(연월 숫자). "
+                 "비교용이다(N-119). "
+                 f"{CONSENSUS_CONVENTION}",
+        coverage_axis="grid_security", row_filter="metric = 'eps'",
+        axis_columns=_CONS_AXIS),
     _cons("consensus.forward_op", ("est_mean",), "op", "컨센서스 영업이익 추정치", "억원",
           "equity 내부 스코프(레지스트리 42 밖). FACTORS 정본 G05(영업이익 추정치 리비전)의 "
           "재료 — 리비전은 서로 다른 두 obs_month 관측점을 필요로 한다. **쓸 수 있는 이력이 v3 "
@@ -516,7 +595,9 @@ FIELDS_CONSENSUS: tuple[FieldProfile, ...] = (
 
 CONSENSUS_DAILY = register(EquityTable(
     name="consensus_daily",
-    grain=("ticker", "obs_month", "target_period", "metric", "src"),
+    # `available_date` 는 wise 의 첫 판본 행과 값이 온 판본 행을 가른다(N-125). 늘 채워져 있다(stage measured ·
+    # v3 는 NULL 이면 date 로 메운다).
+    grain=("ticker", "obs_month", "target_period", "metric", "src", "available_date"),
     # 순서 = `.sql` 의 SELECT 순서. `n_analyst` 는 없다(DESIGN §4-6) — 애널리스트 수 축은 S18
     # `opinion_daily.analyst_count` 다.
     columns={"ticker": "VARCHAR", "obs_month": "DATE", "target_period": "VARCHAR",

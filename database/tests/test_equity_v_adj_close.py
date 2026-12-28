@@ -40,8 +40,9 @@ _EVENTS = (
 def _connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE price_adj_daily (ticker VARCHAR, date DATE, adj_close DOUBLE, "
-                "available_date DATE)")
-    con.executemany("INSERT INTO price_adj_daily VALUES (?, ?, ?, ?)",
+                "available_date DATE, adj_high DOUBLE, adj_low DOUBLE)")   # 고가 · 저가는 #779
+    con.executemany("INSERT INTO price_adj_daily (ticker, date, adj_close, available_date) "
+                    "VALUES (?, ?, ?, ?)",
                     [(t, d, 100.0 + i, d) for t in dict.fromkeys(e[0] for e in _EVENTS)
                      for i, d in enumerate(_DAYS)])
     con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, "
@@ -185,7 +186,8 @@ def test_정지_뒤_주식_수_행은_적용일부터_공개일_전날까지_가
     배수를 접는다. 그 사이 행은 배수만큼 튄 원주가 척도라 공개일 전날까지 모두 결측이다. 같은 종목의 늦은
     기준가 계수(적용일 하루만 가림)가 그 구간에 겹쳐도 가격 행은 늘지 않는다. 옛 뷰는 적용일 하루만 가렸다."""
     with _connect() as con:
-        con.executemany("INSERT INTO price_adj_daily VALUES ('HALT', ?, ?, ?)",
+        con.executemany("INSERT INTO price_adj_daily (ticker, date, adj_close, available_date) "
+                        "VALUES ('HALT', ?, ?, ?)",
                         [(d, 100.0 + i, d) for i, d in enumerate(_DAYS)])
         con.executemany("INSERT INTO adj_factor VALUES ('HALT', ?, ?, true, 'mktcap_neutral', ?, "
                         "'factor', NULL, NULL)", [(_DAYS[3], _DAYS[9], "krx_shares"),

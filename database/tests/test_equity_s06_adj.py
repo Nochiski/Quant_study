@@ -2383,8 +2383,9 @@ def _halt_masks(px: list[dict[str, object]], cal: list[date], delisted: bool, as
     out = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)
     with duckdb.connect() as con:
         con.execute("CREATE TEMP TABLE price_adj_daily (ticker VARCHAR, date DATE, adj_close DOUBLE, "
-                    "available_date DATE)")
-        con.executemany("INSERT INTO price_adj_daily VALUES (?, ?, ?, ?)",
+                    "available_date DATE, adj_high DOUBLE, adj_low DOUBLE)")   # 고가 · 저가는 #779
+        con.executemany("INSERT INTO price_adj_daily (ticker, date, adj_close, available_date) "
+                        "VALUES (?, ?, ?, ?)",
                         [(p["ticker"], p["date"], float(str(p["close"])), p["date"]) for p in px])
         con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, available_date DATE, "
                     "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR, "
@@ -2730,6 +2731,23 @@ def test_N122_배수_모름으로_넘긴_받은_단위는_EG3_를_지난다() ->
     g = run_eg3(bonus, px, cal, disclosures=disc)
     assert g.status is GateStatus.PASS, g.detail
     assert g.metrics["n_dps_unknown"] == 1
+
+
+def test_N122_배정비가_제때_공개된_받은_단위의_배수가_비면_EG3_가_멈춘다() -> None:
+    """재검토 12-28. 배수 빈칸을 봐주는 ⑧ 단위는 맞은 배정비 판이 모두 주식 수 계단 뒤에 공개된 단위뿐이다.
+    배정비가 계단 전에 공개돼 배수를 아는 단위에서 배수가 비면(예: 채움 조인이 깨짐) 게이트가 잡는다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    bonus = [{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+              "announce_date": cal[20]}]
+    assert run_eg3(bonus, px, cal, disclosures=disc).status is GateStatus.PASS
+    g = run_eg3(bonus, px, cal, disclosures=disc,
+                tamper="UPDATE out_pq SET dps_share_factor = NULL, dps_available_date = apply_date "
+                       "WHERE dps_share_factor IS NOT NULL")
+    assert g.status is GateStatus.FAIL
+    assert g.metrics["n_dps_unknown_not_split"] == 1
 
 
 def test_N122_같은_공시의_판본이_쌓여도_판정은_그대로다() -> None:

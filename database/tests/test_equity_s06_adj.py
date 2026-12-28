@@ -2388,12 +2388,12 @@ def _halt_masks(px: list[dict[str, object]], cal: list[date], delisted: bool, as
                         [(p["ticker"], p["date"], float(str(p["close"])), p["date"]) for p in px])
         con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, available_date DATE, "
                     "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR, "
-                    "shares_received_basis VARCHAR)")
+                    "shares_received_basis VARCHAR, rights_offering_basis VARCHAR)")
         for f in out.values():
-            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         [f["ticker"], f["apply_date"], f["available_date"], f["factor_ok"],
                          f["factor_source"], f["apply_basis"], f["price_resolution"],
-                         f["shares_received_basis"]])
+                         f["shares_received_basis"], f["rights_offering_basis"]])
         views.install_temp_macros(con, {"price_adj_daily": "price_adj_daily", "adj_factor": "adj_factor"})
         return [d for d, gap in con.execute(
             "SELECT date, adj_gap FROM v_adj_close(?) ORDER BY date", [as_of]).fetchall() if gap]

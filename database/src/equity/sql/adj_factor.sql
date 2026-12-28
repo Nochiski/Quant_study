@@ -170,7 +170,11 @@
 --   available_date = 구간 마지막 날의 다음 세션 - 폐지(end_reason='delisted')는 security_span 이 마지막 가격
 --   행 뒤 빌드에서야 아는 사실이라, 그 전 판은 이 행을 낼 수 없다. 조정가(price_adj_daily, 전방 조정)는
 --   공개일부터 접으니 구간 안 어느 행 값도 바뀌지 않는다. 그래서 적용일부터 공개일 전날까지의 행은 배수만큼
---   튄 원주가 척도로 남고, v_adj_close 가 그 행을 모두 가린다(가릴 행을 정하는 데는 폐지를 알아야 한다).
+--   튄 원주가 척도로 남고, v_adj_close 가 그 행을 모두 가린다.
+--   폐지로 확인되지 않은 같은 모양(협업자 검토 12-28)은 배수 없는 not-ok 행(factor_source
+--   `halt_shares_unconfirmed`, 계수 1)으로 남긴다. 공개일은 재개 뒤 halt_delist_window_sessions 가 지난 다음
+--   세션이다 - 그날 '곧 폐지가 아니다' 를 안다. 가림이 폐지(뒤에 안 사실)에 기대지 않도록 v_adj_close 는
+--   두 행을 똑같이 적용일부터 공개일 전날까지 가린다. 이 행은 주당 배당 축(⑦) 단위에서 뺀다.
 --   정지 중 참고가 행의 기준가 1원은 자리표시라 기준가 후보(bp)에서 뺀다(2013-08 의 008080 한 종목 14행).
 -- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (e1.46.0, N-110) ─────────────────────
 --   보유 수량 축이 배수를 못 정한(factor_ok 아님) 사건 가운데 주당 배당을 몇 배로 나눌지는 따로 정한다.
@@ -610,15 +614,22 @@ halt_span AS (
       AND abs(x.shares_out / x.prev_shares - 1) > k.share_tol
 ),
 halt_rows AS (
-    -- (가) 규칙: 기준가 = 앞 종가 · 주식 수 비가 정확히 k 또는 1/k · 구간이 폐지로 끝나고 마지막 날이
-    --     halt_delist_window_sessions 세션 안 (나) 선언: `_declared_share_ratio` 의 (ticker, date) -
-    --     정지 중 자리표시 기준가 때문에 (가) 에 안 드는 한 건(근거는 rules_s06.DECLARED_SHARE_RATIOS)
-    SELECT h.ticker, h.date, h.s, h.known_date
+    -- (가) 모양: 기준가 = 앞 종가 · 주식 수 비가 정확히 k 또는 1/k - 재개일 KRX 행에 보인다. 구간이 폐지로
+    --     끝나고 마지막 날이 halt_delist_window_sessions 세션 안이면 확인(`confirmed`, 공개일 = 폐지를 안 날),
+    --     아니면 미확인(공개일 = 그 창이 지난 다음 세션, 캘린더가 그 전에 끝나면 마지막 세션 다음 날)
+    --     (나) 선언: `_declared_share_ratio` 의 (ticker, date) - 정지 중 자리표시 기준가 때문에 (가) 에 안
+    --     드는 한 건(근거는 rules_s06.DECLARED_SHARE_RATIOS), 늘 확인
+    SELECT h.ticker, h.date, h.s, h.end_reason = 'delisted' AND h.n_last - h.n <= k.halt_win AS confirmed,
+           CASE WHEN h.end_reason = 'delisted' AND h.n_last - h.n <= k.halt_win THEN h.known_date
+                ELSE coalesce(wx.date, CAST((SELECT max(date) FROM cal) + INTERVAL 1 DAY AS DATE)) END
+                                                                                       AS known_date
     FROM halt_span h CROSS JOIN k
-    WHERE h.base_kept AND h.end_reason = 'delisted' AND h.n_last - h.n <= k.halt_win
+    LEFT JOIN cal wx ON wx.n = h.n + k.halt_win + 1
+    WHERE h.base_kept
       AND h.k_int >= 2 AND abs(h.big / h.k_int - h.small) <= greatest(1, h.big / h.k_int * k.int_tol)
+      AND NOT EXISTS (SELECT 1 FROM _declared_share_ratio d WHERE d.ticker = h.ticker AND d.date = h.date)
     UNION
-    SELECT h.ticker, h.date, h.s, h.known_date
+    SELECT h.ticker, h.date, h.s, TRUE, h.known_date
     FROM halt_span h JOIN _declared_share_ratio d ON d.ticker = h.ticker AND d.date = h.date
 ),
 out_halt AS (
@@ -626,9 +637,9 @@ out_halt AS (
            h.ticker || ':krx_shares:' || CAST(h.date AS VARCHAR)                       AS event_id,
            s.corp_code, 'unknown_krx' AS event_type, h.date AS announce_date, h.date AS apply_date,
            'krx_shares'                                                                AS apply_basis,
-           'mktcap_neutral'                                                            AS factor_source,
-           1 / h.s                                                                     AS pf_raw,
-           h.s                                                                         AS sf_raw,
+           CASE WHEN h.confirmed THEN 'mktcap_neutral' ELSE 'halt_shares_unconfirmed' END AS factor_source,
+           CASE WHEN h.confirmed THEN 1 / h.s ELSE 1 END                               AS pf_raw,
+           CASE WHEN h.confirmed THEN h.s ELSE 1 END                                   AS sf_raw,
            TRUE                                                                        AS is_new,
            h.known_date                                                                AS avail_fix
     FROM halt_rows h
@@ -958,7 +969,7 @@ du AS (
     JOIN (SELECT DISTINCT ticker FROM corp_ticker WHERE is_common) s ON s.ticker = r.ticker
     JOIN cal ca ON ca.date = r.apply_date
     GROUP BY r.ticker, r.apply_date, ca.n
-    HAVING NOT bool_or(r.factor_ok)
+    HAVING NOT bool_or(r.factor_ok) AND NOT bool_or(r.factor_source = 'halt_shares_unconfirmed')
 ),
 du2 AS (
     -- ok_near: ok 계수가 접히는 날(적용일 · 늦은 공개일)이 ± base_match_window_sessions 안 - 그날 자기
@@ -991,8 +1002,9 @@ dsn AS (
     GROUP BY u.ticker, u.d
 ),
 ddr AS (
-    -- D: 명목 세션이 사건 매칭 창 [n − window, n + lookback] 안인 사건의 곱
-    SELECT u.ticker, u.d, product(c.ratio) AS dr, min(c.ann) AS d_ann
+    -- D: 명목 세션이 사건 매칭 창 [n − window, n + lookback] 안인 사건의 곱. 알게 된 날은 곱에 든 공시가
+    -- 모두 나온 날(가장 늦은 공시일)이다
+    SELECT u.ticker, u.d, product(c.ratio) AS dr, max(c.ann) AS d_ann
     FROM du2 u CROSS JOIN k
     JOIN dscn c ON c.ticker = u.ticker AND c.n0 BETWEEN u.n - k.win_after AND u.n + k.win_before
     GROUP BY u.ticker, u.d

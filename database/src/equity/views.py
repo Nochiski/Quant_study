@@ -1187,9 +1187,10 @@ HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx
     # 아니다(fold 규칙은 S23 그대로). as_of 는 행 절단으로만 작용한다. 사건 술어의 PIT 예외가 닿는
     # 셀은 적용일 as_of 에 랙 0 으로 그 행을 읽는 셀뿐이다(기본 12-1 모멘텀은 랙 21 이라 무관).
     # ⑤로 가격이 해결된 not-ok 사건은 가리지 않는다. 늦은 ok 계수의 PIT 가림은 유지한다.
-    # 폐지를 안 날에 공개되는 ⑥ 행(`krx_shares`, N-110)은 적용일부터 공개일 전날까지 모두 가린다 - 표는
-    # 공개일부터 배수를 접어(fold_date) 그 사이 행은 배수만큼 튄 원주가 척도로 남는다(#783 검토 중 1).
-    # 값은 그대로라 새는 정보는 없지만, 어느 행을 가릴지는 폐지(공개일)를 알아야 정해진다.
+    # ⑥ 행(`krx_shares`, N-110)은 적용일부터 공개일 전날까지 모두 가린다 - 표는 공개일부터 배수를 접어
+    # (fold_date) 그 사이 행은 배수만큼 튄 원주가 척도로 남는다(#783 검토 중 1). 폐지로 확인된 ok 행과
+    # 확인되지 않은 not-ok 행(`halt_shares_unconfirmed`)을 똑같이 가린다 - 모양은 재개일 KRX 행에 보이므로
+    # 가림이 폐지(뒤에 안 사실)에 기대지 않는다(협업자 검토 12-28).
     # 같은 날 여러 사건이 있어도 미해결 사건 하나면 가리며, 가격 행을 중복시키지 않는다.
     "v_adj_close": """
 SELECT a.ticker, a.date,
@@ -1201,12 +1202,12 @@ LEFT JOIN (
     SELECT DISTINCT p.ticker, p.date
     FROM {price_adj_daily} p
     JOIN (SELECT ticker, apply_date,
-                 max(available_date) FILTER (WHERE factor_ok AND apply_basis = 'krx_shares') AS gap_end
+                 max(available_date) FILTER (WHERE apply_basis = 'krx_shares') AS gap_end
           FROM {adj_factor}
           WHERE apply_date <= as_of
           GROUP BY ticker, apply_date
-          HAVING bool_or((factor_ok AND available_date > apply_date
-                          AND apply_basis IN ('krx_base_price', 'krx_shares'))
+          HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx_base_price')
+                         OR apply_basis = 'krx_shares'
                          OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent'
                              AND price_resolution = 'unresolved'))
     ) e ON e.ticker = p.ticker AND p.date >= e.apply_date

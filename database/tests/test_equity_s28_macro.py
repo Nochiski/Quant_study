@@ -237,8 +237,8 @@ def test_a_signal_day_does_not_see_the_revision_learned_after_its_close(led: Led
 
 
 @pytest.mark.parametrize(("status", "expect"), [
-    ("empty", D(2026, 11, 6)),          # 아침에 원천이 답했는데 없던 값 — 장이 끝난 뒤 처음 안 값이다
-    ("error", D(2026, 11, 5)),          # 아침 수집이 실패했을 뿐이다 — 값은 제때 나와 있었다(③)
+    ("empty", D(2026, 11, 6)),          # 아침에 원천이 답했는데 없던 값이라 장이 끝난 뒤 처음 안 값이다
+    ("error", D(2026, 11, 5)),          # 아침 수집이 실패했을 뿐이고 값은 제때 나와 있었다(③)
 ])
 def test_a_first_value_seen_after_the_close_waits_only_if_the_source_had_answered_without_it(
         led: Ledger, status: str, expect: dt.date) -> None:
@@ -249,7 +249,7 @@ def test_a_first_value_seen_after_the_close_waits_only_if_the_source_had_answere
 
 
 def test_a_late_first_value_seen_after_the_close_waits_for_the_next_day(led: Ledger) -> None:
-    """다음 날 판에 들어올 행이다 — 격리 비율에 넣지 않는다."""
+    """다음 날 판에 들어올 행이라 격리 비율에 넣지 않는다."""
     led.log("spx", "20261104", "2026-11-05 10:20", status="empty", n_rows=0)
     led.got("spx", "20261104", 101.0, "2026-11-05 17:35")
     assert led.rows("spx") == []

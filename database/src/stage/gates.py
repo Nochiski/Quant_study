@@ -217,6 +217,12 @@ def g4_fixtures(ctx: GateContext) -> GateResult:
 
 def g5_regression_delta(ctx: GateContext) -> GateResult:
     prev = ctx.previous_g1
+    if ctx.rule.rows_never_drop:
+        before = None if prev is None else int(str(prev["n_stage"]))
+        if ctx.n_stage == 0 or (before is not None and ctx.n_stage < before):
+            return GateResult("G5", GateStatus.FAIL,
+                              f"행 {'없음' if before is None else before} → {ctx.n_stage}",
+                              {"n_stage_before": before, "n_stage": ctx.n_stage})
     if prev is None:
         return GateResult("G5", GateStatus.SKIP, "no_baseline", {})
     d_src = ctx.n_src - int(str(prev["n_src"]))

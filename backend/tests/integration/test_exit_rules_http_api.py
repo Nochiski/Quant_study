@@ -89,6 +89,106 @@ def test_executed_fills_stay_inside_the_changes_the_previewed_tape_ordered(core:
     assert {fill["side"] for fill in result["artifacts"]["fills"]} == {"buy", "sell"}
 
 
+EMA_ENTRY_WITH_HOLDING_PERIOD = """\
+schema_version: "1.2"
+title: "지수이동평균 정배열 진입과 보유 기간 청산"
+factors:
+  - factor_id: ema_above
+    label: "지수이동평균 정배열"
+    direction: high
+    graph:
+      nodes:
+        - kind: field
+          node_id: adj_close
+          field_id: price.adj_close
+        - kind: time_series
+          node_id: fast
+          operator: ema
+          input_node_id: adj_close
+          window: 5
+        - kind: field
+          node_id: adj_close_2
+          field_id: price.adj_close
+        - kind: time_series
+          node_id: slow
+          operator: ema
+          input_node_id: adj_close_2
+          window: 20
+        - kind: comparison
+          node_id: above
+          operator: gt
+          left_node_id: fast
+          right_node_id: slow
+      output_node_id: above
+  - factor_id: mark
+    label: "수정 종가"
+    direction: high
+    graph:
+      nodes:
+        - kind: field
+          node_id: adj_close
+          field_id: price.adj_close
+      output_node_id: adj_close
+signal:
+  normalization: none
+  score_threshold: 0.5
+portfolio:
+  selection_count: 3
+  rebalance: every_n_sessions
+  rebalance_every_n_sessions: 1
+exit:
+  price_factor_id: mark
+  max_holding_sessions: 5
+"""
+
+
+@pytest.mark.parametrize("core", ["python", pytest.param("rust", marks=RUST_CORE)])
+def test_an_ema_entry_condition_with_a_holding_period_exit_compiles_and_runs(core: str) -> None:
+    client = TestClient(build_http_app())
+    compiled = client.post(
+        "/api/v1/strategy-documents/compile",
+        json={"source": EMA_ENTRY_WITH_HOLDING_PERIOD, "format": "yaml"},
+    ).json()
+    assert [item for item in compiled["diagnostics"] if item["severity"] == "error"] == []
+    spec = compiled["spec"]
+
+    preview = client.post(
+        "/api/v1/portfolio/preview", json={"spec": spec, "environment": ENVIRONMENT}
+    )
+    assert preview.status_code == 200, preview.text
+    frames = preview.json()["tape"]["frames"]
+    entry_scores = {
+        candidate["composite_score"]
+        for frame in frames
+        for candidate in frame["candidates"]
+        if candidate["security_id"]
+        in {change["security_id"] for change in frame["changes"] if change["weight"] > 0}
+    }
+    assert entry_scores == {1.0}, (
+        "5세션 지수이동평균이 20세션 것보다 높은(비교 참 = 1) 종목만 점수 하한 0.5 를 넘어 진입한다"
+    )
+    reasons = {
+        reason
+        for frame in frames
+        for candidate in frame["candidates"]
+        for reason in candidate["exclusion_reasons"]
+    }
+    assert {"score_threshold", "exit_holding_period"} <= reasons, (
+        "정배열이 아니라 못 든 종목과 5세션 보유 상한에 걸린 종목이 둘 다 있는 구간이어야 한다"
+    )
+
+    started = client.post(
+        "/api/v1/backtests", json={"strategy": spec, "core": core, "environment": ENVIRONMENT}
+    )
+    assert started.status_code == 202, started.text
+    run_id = started.json()["run"]["run_id"]
+    assert wait_for_terminal_state(client, run_id)["status"] == "completed"
+    result = client.get(f"/api/v1/backtests/{run_id}/result").json()
+
+    assert result["manifest"]["target_tape_hash"] == preview.json()["tape"]["tape_hash"]
+    assert {fill["side"] for fill in result["artifacts"]["fills"]} == {"buy", "sell"}
+
+
 def test_a_price_factor_that_is_not_a_price_level_is_a_coded_diagnostic() -> None:
     client = TestClient(build_http_app())
     negated = _field_factor(

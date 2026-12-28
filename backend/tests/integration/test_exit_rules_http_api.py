@@ -1,0 +1,150 @@
+"""청산 규칙 구역(`exit`)이 문서에서 미리보기 · 백테스트 결과까지 같은 tape 로 이어진다(mock 원장).
+
+규칙별 손계산은 `tests/domain/test_exit_holding_book.py`, 두 코어의 체결 세션은
+`tests/integration/test_exit_rules_engine.py` 가 본다. 여기서는 HTTP 요청의 `exit` 가 그대로 읽혀
+실제 팩터 평가 값으로 장부가 접히고, 실행된 체결이 그 tape 의 변경분 밖으로 나가지 않는지만 본다.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from strategy_workbench.bootstrap.facade.http import build_http_app
+from tests.backtest_run_wait import wait_for_terminal_state
+from tests.rust_core_guard import RUST_CORE
+
+ENVIRONMENT = {"start": "2023-11-01", "end": "2024-01-12", "universe_id": "krx.common-stock"}
+
+
+def _field_factor(factor_id: str, nodes: list[dict[str, Any]], output: str) -> dict[str, Any]:
+    return {
+        "factor_id": factor_id,
+        "label": factor_id,
+        "direction": "high",
+        "weight": 1.0,
+        "graph": {"nodes": nodes, "output_node_id": output},
+    }
+
+
+def _spec(client: TestClient, price_factor: dict[str, Any]) -> dict[str, Any]:
+    """템플릿(알파 = 종가)에 가격 팩터와 청산 규칙을 더한 문서. mock 유니버스는 3종목이다."""
+    spec = client.get("/api/v1/strategies/template").json()
+    spec["factors"].append(price_factor)
+    spec["portfolio"].update(
+        {"selection_count": 3, "rebalance": "every_n_sessions", "rebalance_every_n_sessions": 1}
+    )
+    spec["exit"] = {
+        "price_factor_id": price_factor["factor_id"],
+        "stop_loss": 0.03,
+        "max_holding_sessions": 5,
+    }
+    return spec
+
+
+def _close_factor() -> dict[str, Any]:
+    return _field_factor(
+        "mark", [{"node_id": "close", "field_id": "price.close", "kind": "field"}], "close"
+    )
+
+
+@pytest.mark.parametrize("core", ["python", pytest.param("rust", marks=RUST_CORE)])
+def test_executed_fills_stay_inside_the_changes_the_previewed_tape_ordered(core: str) -> None:
+    client = TestClient(build_http_app())
+    spec = _spec(client, _close_factor())
+
+    preview = client.post(
+        "/api/v1/portfolio/preview", json={"spec": spec, "environment": ENVIRONMENT}
+    )
+    assert preview.status_code == 200, preview.text
+    frames = preview.json()["tape"]["frames"]
+    ordered = {
+        (frame["execution_on"], change["security_id"])
+        for frame in frames
+        for change in frame["changes"]
+    }
+    reasons = {
+        reason
+        for frame in frames
+        for candidate in frame["candidates"]
+        for reason in candidate["exclusion_reasons"]
+    }
+    assert {"exit_holding_period", "exit_stop_loss"} <= reasons, (
+        "5세션 보유 상한과 3% 손절이 둘 다 실제로 걸리는 구간이어야 한다"
+    )
+
+    started = client.post(
+        "/api/v1/backtests", json={"strategy": spec, "core": core, "environment": ENVIRONMENT}
+    )
+    assert started.status_code == 202, started.text
+    run_id = started.json()["run"]["run_id"]
+    assert wait_for_terminal_state(client, run_id)["status"] == "completed"
+    result = client.get(f"/api/v1/backtests/{run_id}/result").json()
+
+    assert result["manifest"]["target_tape_hash"] == preview.json()["tape"]["tape_hash"]
+    fills = {(fill["session"], fill["security_id"]) for fill in result["artifacts"]["fills"]}
+    assert fills and fills <= ordered
+    assert {fill["side"] for fill in result["artifacts"]["fills"]} == {"buy", "sell"}
+
+
+def test_a_price_factor_that_is_not_a_price_level_is_a_coded_diagnostic() -> None:
+    client = TestClient(build_http_app())
+    negated = _field_factor(
+        "mark",
+        [
+            {"node_id": "close", "field_id": "price.close", "kind": "field"},
+            {"node_id": "minus_one", "value": -1.0, "kind": "constant"},
+            {
+                "node_id": "negated",
+                "operator": "multiply",
+                "left_node_id": "close",
+                "right_node_id": "minus_one",
+                "kind": "binary",
+            },
+        ],
+        "negated",
+    )
+
+    response = client.post(
+        "/api/v1/portfolio/preview",
+        json={"spec": _spec(client, negated), "environment": ENVIRONMENT},
+    )
+
+    assert response.status_code == 422
+    (issue,) = response.json()["detail"]["validation"]["issues"]
+    assert (issue["code"], issue["path"]) == (
+        "strategy.exit.price_not_positive",
+        "exit.price_factor_id",
+    )
+    assert "price_factor_id='mark'" in issue["message"]
+
+
+def test_trace_with_starting_holdings_is_refused_for_an_exit_strategy() -> None:
+    client = TestClient(build_http_app())
+    spec = _spec(client, _close_factor())
+    frame = client.post(
+        "/api/v1/portfolio/preview", json={"spec": spec, "environment": ENVIRONMENT}
+    ).json()["tape"]["frames"][0]
+    security_id = frame["targets"][0]["security_id"]
+    request = {
+        "strategy_source": {"kind": "inline_draft", "spec": spec},
+        "environment": ENVIRONMENT,
+        "as_of": frame["signal_as_of"],
+        "security_ids": [security_id],
+        "factor_id": "mark",
+        "node_ids": ["close"],
+    }
+
+    flat = client.post("/api/v1/strategies/debug/trace", json={**request, "starting_holdings": []})
+    seeded = client.post(
+        "/api/v1/strategies/debug/trace",
+        json={**request, "starting_holdings": [{"security_id": security_id, "weight": 0.1}]},
+    )
+
+    assert flat.status_code == 200, f"빈 시작 장부는 보유 유지 모드의 전제와 같다: {flat.text}"
+    assert flat.json()["target"]["construction"][0]["estimated_order_delta"] == 0.1
+    assert seeded.status_code == 422, seeded.text
+    assert seeded.json()["detail"]["code"] == "trace.request.invalid"
+    assert "starting holdings cannot be combined with exit rules" in seeded.text

@@ -26,7 +26,10 @@ from strategy_workbench.domain.backtest.facade.runs import RunStatus
 from strategy_workbench.domain.experiment.facade.trial import ExperimentStatus, TrialStatus
 from strategy_workbench.domain.portfolio.facade.scheduled_construction import ScheduledCandidate
 from strategy_workbench.domain.strategy.facade.provenance import SavedRevisionReference
-from strategy_workbench.domain.strategy.facade.specification import resolve_parameter_values
+from strategy_workbench.domain.strategy.facade.specification import (
+    exit_rules_enabled,
+    resolve_parameter_values,
+)
 
 
 class ContinuousExperimentSourceAdapter:
@@ -194,6 +197,11 @@ class ContinuousPortfolioPipelineAdapter:
         self._bridge = bridge
 
     def preflight(self, source: FrozenExperimentInput, environment: RunEnvironment) -> None:
+        if exit_rules_enabled(source.strategy):
+            raise ContinuousAccountRejectedError(
+                "continuous.unsupported",
+                "청산 규칙(exit)이 있는 전략은 연속 계좌 평가를 지원하지 않습니다.",
+            )
         if not self._bridge.assess(source.strategy, environment).compatible:
             raise ContinuousAccountRejectedError(
                 "continuous.unsupported", "선택된 전략의 실행 요구를 현재 커널이 지원하지 않습니다."

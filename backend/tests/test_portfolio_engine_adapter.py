@@ -15,6 +15,7 @@ from strategy_workbench.application.strategy_design.facade.design import Strateg
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
 from strategy_workbench.domain.portfolio.facade.construction import (
     CandidateSide,
+    TargetChange,
     TargetFrame,
     TargetPosition,
 )
@@ -86,3 +87,24 @@ def test_target_frame_maps_to_replace_action_at_next_open() -> None:
     assert action.execution.max_participation == 0.07
     assert action.targets == (WeightTarget(action.targets[0].instrument, 0.4),)
     assert action.targets[0].instrument.symbol == "005930"
+
+
+def test_a_frame_with_changes_maps_to_a_patch_of_those_names_only() -> None:
+    """보유 유지 모드: 장부(`targets`)가 아니라 변경분만 주문이 된다. 보유 000660 은 그대로 둔다."""
+    held = TargetPosition("000660", 0.5, composite_score=0.0, rank=0, side=CandidateSide.LONG)
+    entered = TargetPosition("005930", 0.5, composite_score=1.5, rank=1, side=CandidateSide.LONG)
+    frame = TargetFrame(
+        signal_as_of=date(2026, 1, 2),
+        execution_on=date(2026, 1, 5),
+        targets=(held, entered),
+        candidates=(),
+        changes=(TargetChange("005930", 0.5), TargetChange("035420", 0.0)),
+    )
+
+    action = BacktestEnginePortfolioAdapter().to_target_action(frame)
+
+    assert action.scope is TargetScope.PATCH
+    assert [(target.instrument.symbol, target) for target in action.targets] == [
+        ("005930", WeightTarget(action.targets[0].instrument, 0.5)),
+        ("035420", WeightTarget(action.targets[1].instrument, 0.0)),
+    ]

@@ -171,7 +171,11 @@
 --   available_date = 구간 마지막 날의 다음 세션 - 폐지(end_reason='delisted')는 security_span 이 마지막 가격
 --   행 뒤 빌드에서야 아는 사실이라, 그 전 판은 이 행을 낼 수 없다. 조정가(price_adj_daily, 전방 조정)는
 --   공개일부터 접으니 구간 안 어느 행 값도 바뀌지 않는다. 그래서 적용일부터 공개일 전날까지의 행은 배수만큼
---   튄 원주가 척도로 남고, v_adj_close 가 그 행을 모두 가린다(가릴 행을 정하는 데는 폐지를 알아야 한다).
+--   튄 원주가 척도로 남고, v_adj_close 가 그 행을 모두 가린다.
+--   폐지로 확인되지 않은 같은 모양(협업자 검토 12-28)은 배수 없는 not-ok 행(factor_source
+--   `halt_shares_unconfirmed`, 계수 1)으로 남긴다. 공개일은 재개 뒤 halt_delist_window_sessions 가 지난 다음
+--   세션이다 - 그날 '곧 폐지가 아니다' 를 안다. 가림이 폐지(뒤에 안 사실)에 기대지 않도록 v_adj_close 는
+--   두 행을 똑같이 적용일부터 공개일 전날까지 가린다. 이 행은 주당 배당 축(⑦) 단위에서 뺀다.
 --   정지 중 참고가 행의 기준가 1원은 자리표시라 기준가 후보(bp)에서 뺀다(2013-08 의 008080 한 종목 14행).
 -- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (e1.46.0, N-110) ─────────────────────
 --   보유 수량 축이 배수를 못 정한(factor_ok 아님) 사건 가운데 주당 배당을 몇 배로 나눌지는 따로 정한다.
@@ -189,7 +193,8 @@
 --   빈칸: 분할 · 병합(split · reverse_split, 억제 · ratio 없음 · factor_near 제외) 행이 있고 P · S · Sn 가운데
 --   하나라도 바뀌었는데 채우지 못한 단위 - 그 행의 배수는 빈 값, dps_available_date = 적용일. 주당 배당 뷰는
 --   그날부터 다음 사업보고서까지 빈 값(share_ratio_unknown)이다. 권리락 · 배당락 · 소각 · 유상증자처럼
---   1주의 몫이 그대로인 사건은 분할 · 병합이 아니라 빈칸 대상이 아니다.
+--   1주의 몫이 그대로인 사건은 분할 · 병합이 아니라 빈칸 대상이 아니다. 예외는 ⑧ 에서 배정비가 계단 뒤에
+--   공개돼 알게 된 날이 없는 받은 단위다(아래 ⑧) - 그 carrier 행도 같은 빈칸이다.
 -- ── ⑧ 보유자가 주식을 받은 사건 `shares_received_basis` (e1.49.0, N-122) ──────────────────────
 --   ⑤ 계수 행 가운데 사유가 unknown_price_only 인 행(기준가만 바뀌고 그날 주식 수는 그대로)은 권리락 ·
 --   주식배당락 · 무상 권리락이 섞여 있다. 그 가운데 보유자가 주식을 더 받은 날(주식배당 · 무상증자)을
@@ -219,6 +224,11 @@
 --   그 밖(유상 권리락 · 인적분할 · 근거가 엇갈린 행)은 NULL 이다 - 유상 권리락은 ⑨ `rights_offering_basis` 가 적는다.
 --   어느 재설정이 받은 사건인지는 신주 상장일(계단)을 보고서야 정해지는 행이 있다(bonus_* · shares_step ·
 --   유상 공시가 겹친 stock_dividend_notice) - ⑦ 주당 배당 배수는 전략이 읽으므로 그 공개일은 그 계단 날이다.
+--   배정비는 판마다 맞춰 본다. 배정비로 맞춘 행은 그 판이 맞은 계단 날이나 그 전에 공개됐을 때만 그 계단
+--   날에 알고, 맞은 판이 모두 계단 뒤에 공개됐으면 ⑦ 배수를 채우지 않고 '배수 모름'(배수 빈 값 · 공개일 =
+--   적용일)으로 넘긴다(협업자 검토 12-28). 주당 배당 뷰가 공개일을 '주식 수가 바뀐 날'로 읽어 몇 해 뒤
+--   공개일이면 그 사이 새 주식 기준 보고서까지 나누기 때문이다. 근거 열과 보유 수량 축은 그대로다. 배정비
+--   없이 계단만으로 맞는 행은 계단 날 그대로다.
 --   보유 수량 조정은 들고 있는 포지션의 회계라 전략 판단이 읽지 않는다(views.v_unfolded_event 의 PIT 예외).
 -- ── ⑨ 유상증자 권리락 `rights_offering_basis` (e1.53.0, N-127) ─────────────────────────────
 --   ⑧ 이 받음으로 세지 않은 unknown_price_only 계수 행 가운데 B > 1 이고 유상증자 권리락 근거가 있는 행.
@@ -628,15 +638,22 @@ halt_span AS (
       AND abs(x.shares_out / x.prev_shares - 1) > k.share_tol
 ),
 halt_rows AS (
-    -- (가) 규칙: 기준가 = 앞 종가 · 주식 수 비가 정확히 k 또는 1/k · 구간이 폐지로 끝나고 마지막 날이
-    --     halt_delist_window_sessions 세션 안 (나) 선언: `_declared_share_ratio` 의 (ticker, date) -
-    --     정지 중 자리표시 기준가 때문에 (가) 에 안 드는 한 건(근거는 rules_s06.DECLARED_SHARE_RATIOS)
-    SELECT h.ticker, h.date, h.s, h.known_date
+    -- (가) 모양: 기준가 = 앞 종가 · 주식 수 비가 정확히 k 또는 1/k - 재개일 KRX 행에 보인다. 구간이 폐지로
+    --     끝나고 마지막 날이 halt_delist_window_sessions 세션 안이면 확인(`confirmed`, 공개일 = 폐지를 안 날),
+    --     아니면 미확인(공개일 = 그 창이 지난 다음 세션, 캘린더가 그 전에 끝나면 마지막 세션 다음 날)
+    --     (나) 선언: `_declared_share_ratio` 의 (ticker, date) - 정지 중 자리표시 기준가 때문에 (가) 에 안
+    --     드는 한 건(근거는 rules_s06.DECLARED_SHARE_RATIOS), 늘 확인
+    SELECT h.ticker, h.date, h.s, h.end_reason = 'delisted' AND h.n_last - h.n <= k.halt_win AS confirmed,
+           CASE WHEN h.end_reason = 'delisted' AND h.n_last - h.n <= k.halt_win THEN h.known_date
+                ELSE coalesce(wx.date, CAST((SELECT max(date) FROM cal) + INTERVAL 1 DAY AS DATE)) END
+                                                                                       AS known_date
     FROM halt_span h CROSS JOIN k
-    WHERE h.base_kept AND h.end_reason = 'delisted' AND h.n_last - h.n <= k.halt_win
+    LEFT JOIN cal wx ON wx.n = h.n + k.halt_win + 1
+    WHERE h.base_kept
       AND h.k_int >= 2 AND abs(h.big / h.k_int - h.small) <= greatest(1, h.big / h.k_int * k.int_tol)
+      AND NOT EXISTS (SELECT 1 FROM _declared_share_ratio d WHERE d.ticker = h.ticker AND d.date = h.date)
     UNION
-    SELECT h.ticker, h.date, h.s, h.known_date
+    SELECT h.ticker, h.date, h.s, TRUE, h.known_date
     FROM halt_span h JOIN _declared_share_ratio d ON d.ticker = h.ticker AND d.date = h.date
 ),
 out_halt AS (
@@ -644,9 +661,9 @@ out_halt AS (
            h.ticker || ':krx_shares:' || CAST(h.date AS VARCHAR)                       AS event_id,
            s.corp_code, 'unknown_krx' AS event_type, h.date AS announce_date, h.date AS apply_date,
            'krx_shares'                                                                AS apply_basis,
-           'mktcap_neutral'                                                            AS factor_source,
-           1 / h.s                                                                     AS pf_raw,
-           h.s                                                                         AS sf_raw,
+           CASE WHEN h.confirmed THEN 'mktcap_neutral' ELSE 'halt_shares_unconfirmed' END AS factor_source,
+           CASE WHEN h.confirmed THEN 1 / h.s ELSE 1 END                               AS pf_raw,
+           CASE WHEN h.confirmed THEN h.s ELSE 1 END                                   AS sf_raw,
            TRUE                                                                        AS is_new,
            h.known_date                                                                AS avail_fix
     FROM halt_rows h
@@ -885,18 +902,19 @@ rxd AS (
     JOIN bp b ON b.ticker = x.ticker AND b.date >= n.sd_date AND b.date < x.d
 ),
 rxr AS (
-    -- 무상 결정 배정비(기준일 ± 공시 창). 여럿이면 가장 큰 것
-    SELECT x.event_id, max(e.ratio) AS br
+    -- 무상 결정 배정비(기준일 ± 공시 창)와 그 공개일(corp_event announce_date). 판마다 한 행
+    SELECT DISTINCT x.event_id, e.ratio AS br, e.announce_date AS ann
     FROM rx x CROSS JOIN k
     JOIN ev e ON e.ticker = x.ticker AND e.event_type = 'bonus' AND e.ratio > 0
      AND e.effective_date BETWEEN x.d - k.rcv_days AND x.d + k.rcv_days
-    GROUP BY x.event_id
 ),
 rxm AS (
-    -- 창 안 계단과 B 맞춤: 계단 하나 = B · 배정비 ÷ 계단 = B · 첫 계단 = B (맞은 첫 계단 날짜)
+    -- 창 안 계단과 B 맞춤: 계단 하나 = B · 배정비 ÷ 계단 = B · 첫 계단 = B (맞은 첫 계단 날짜).
+    -- 배정비는 판마다 맞춰 본다. ratio_ontime 은 그 판이 계단 날이나 그 전에 공개된 맞춤의 계단 날이다
     SELECT x.event_id,
            min(s.date) FILTER (WHERE abs(s.s - x.b) <= x.tol)                    AS step_date,
            min(s.date) FILTER (WHERE abs(r.br / s.s - x.b) <= x.tol)             AS ratio_date,
+           min(s.date) FILTER (WHERE abs(r.br / s.s - x.b) <= x.tol AND r.ann <= s.date) AS ratio_ontime,
            arg_min(s.s, s.n)                                                      AS s1,
            min(s.date)                                                            AS s1_date,
            min(s.n) - any_value(x.n)                                              AS s1_lag
@@ -907,15 +925,17 @@ rxm AS (
 ),
 rxb AS (
     -- 근거 하나와 알게 된 날(공시 근거는 기준일, 계단 근거는 맞은 계단 날 - 유상 결정이 겹쳐 계단으로
-    -- 확인한 주식배당도 계단 날)
+    -- 확인한 주식배당도 계단 날. 배정비 근거는 배정비가 계단 날이나 그 전에 공개됐을 때만 그 계단 날이고,
+    -- 맞은 배정비가 모두 계단 뒤에 공개됐으면 NULL - ⑦ 은 그 단위를 배수 모름으로 넘긴다)
     SELECT event_id, ticker, d, b, basis,
            CASE basis WHEN 'stock_dividend_notice' THEN CASE WHEN ri THEN step_date ELSE d END
                       WHEN 'exchange_notice' THEN d
-                      WHEN 'bonus_notice' THEN least(step_date, ratio_date)
-                      WHEN 'bonus_rights_notice' THEN coalesce(ratio_date, step_date)
+                      WHEN 'bonus_notice' THEN least(step_date, ratio_ontime)
+                      WHEN 'bonus_rights_notice' THEN CASE WHEN ratio_date IS NULL THEN step_date
+                                                           ELSE ratio_ontime END
                       ELSE s1_date END                                          AS known
     FROM (
-        SELECT x.event_id, x.ticker, x.d, x.b, m.step_date, m.ratio_date, m.s1_date,
+        SELECT x.event_id, x.ticker, x.d, x.b, m.step_date, m.ratio_date, m.ratio_ontime, m.s1_date,
                coalesce(n.ri, FALSE)                                              AS ri,
                CASE WHEN coalesce(n.ex_free AND n.ex_paid, FALSE) THEN NULL
                     WHEN coalesce(n.ex_free, FALSE) THEN 'exchange_notice'
@@ -998,7 +1018,7 @@ du AS (
     JOIN (SELECT DISTINCT ticker FROM corp_ticker WHERE is_common) s ON s.ticker = r.ticker
     JOIN cal ca ON ca.date = r.apply_date
     GROUP BY r.ticker, r.apply_date, ca.n
-    HAVING NOT bool_or(r.factor_ok)
+    HAVING NOT bool_or(r.factor_ok) AND NOT bool_or(r.factor_source = 'halt_shares_unconfirmed')
 ),
 du2 AS (
     -- ok_near: ok 계수가 접히는 날(적용일 · 늦은 공개일)이 ± base_match_window_sessions 안 - 그날 자기
@@ -1031,8 +1051,9 @@ dsn AS (
     GROUP BY u.ticker, u.d
 ),
 ddr AS (
-    -- D: 명목 세션이 사건 매칭 창 [n − window, n + lookback] 안인 사건의 곱
-    SELECT u.ticker, u.d, product(c.ratio) AS dr, min(c.ann) AS d_ann
+    -- D: 명목 세션이 사건 매칭 창 [n − window, n + lookback] 안인 사건의 곱. 알게 된 날은 곱에 든 공시가
+    -- 모두 나온 날(가장 늦은 공시일)이다
+    SELECT u.ticker, u.d, product(c.ratio) AS dr, max(c.ann) AS d_ann
     FROM du2 u CROSS JOIN k
     JOIN dscn c ON c.ticker = u.ticker AND c.n0 BETWEEN u.n - k.win_after AND u.n + k.win_before
     GROUP BY u.ticker, u.d
@@ -1096,6 +1117,7 @@ dfill AS (
     SELECT u.carrier_id, r.b, r.known
     FROM du2 u
     JOIN rxb r ON r.ticker = u.ticker AND r.d = u.d
+    WHERE r.known IS NOT NULL
 ),
 dunk AS (
     -- 못 정함: 분할 · 병합 행이 있고 액면가나 주식 수가 실제로 바뀌었는데 채우지 못한 단위 - 배수 빈칸
@@ -1107,6 +1129,12 @@ dunk AS (
       AND NOT EXISTS (SELECT 1 FROM dga a WHERE a.ticker = g.ticker AND a.d = g.d)
       AND NOT EXISTS (SELECT 1 FROM dgb b WHERE b.ticker = g.ticker AND b.d = g.d)
       AND NOT EXISTS (SELECT 1 FROM rxb r WHERE r.ticker = g.ticker AND r.d = g.d)
+    UNION ALL
+    -- ⑧ 배정비가 계단 뒤에 공개돼 알게 된 날이 없는 단위 - 배수 모름(적용일부터 다음 사업보고서까지 빈 값)
+    SELECT u.carrier_id, u.d
+    FROM du2 u
+    JOIN rxb r ON r.ticker = u.ticker AND r.d = u.d
+    WHERE r.known IS NULL
 )
 SELECT r.*,
        f.v                                                                            AS dps_share_factor,

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from equity import build, rules_s01, rules_s02, rules_s04, rules_s05, rules_s06
+from equity import build, rules_s01, rules_s02, rules_s04, rules_s05, rules_s06, views
 from equity.baseline import Baseline, load
 from equity.gates import GateStatus
 from equity.model import EquityTable
@@ -2349,17 +2349,72 @@ def test_N110_정지_뒤_정수배_감자와_곧_폐지는_krx_shares_ok_행이�
     assert g.metrics["n_halt_share_rows"] == 1
 
 
-@pytest.mark.parametrize(("share_jump", "last", "delisted"), [
-    (0.1, 35, False),     # 092630 형 - 폐지가 몇 해 뒤(구간이 폐지로 끝나지 않음)
-    (0.1, 50, True),      # 폐지가 재개 뒤 halt_delist_window_sessions 밖
-    (0.37, 35, True),     # 418250 · 263540 · 138360 차등감자 형 - 주식 수 비가 정수배가 아니다
+@pytest.mark.parametrize(("last", "delisted"), [
+    (35, False),     # 폐지가 몇 해 뒤(구간이 폐지로 끝나지 않음)
+    (50, True),      # 폐지가 재개 뒤 halt_delist_window_sessions 밖
 ])
-def test_N110_곧_폐지가_아니거나_정수배가_아니면_정지_뒤_주식_수_행이_없다(
-        share_jump: float, last: int, delisted: bool) -> None:
+def test_N110_곧_폐지가_아니면_정지_뒤_주식_수_행은_배수_없는_not_ok_행이고_창이_지난_날_공개된다(
+        last: int, delisted: bool) -> None:
+    """모양(기준가 = 앞 종가 · 정수배 주식 수)은 재개일 KRX 행에 보인다. 폐지로 확인되지 않으면 배수를 접지
+    않고 `halt_shares_unconfirmed` 행만 남긴다 - 공개일은 재개 뒤 halt_delist_window_sessions 가 지난 다음
+    세션(그날 '곧 폐지가 아니다' 를 안다). 행이 있어야 `v_adj_close` 가 폐지 여부와 상관없이 가린다."""
     cal = sessions(60)
-    px = _halt_resume("A00101", cal, share_jump, last)
-    out = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)
+    px = _halt_resume("A00101", cal, 0.1, last)
+    f = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)[f"A00101:krx_shares:{cal[30]}"]
+    assert (f["apply_basis"], f["factor_source"], f["factor_ok"]) == (
+        "krx_shares", "halt_shares_unconfirmed", False)
+    assert (f["share_factor"], f["price_factor"]) == (1.0, 1.0)
+    assert f["apply_date"] == cal[30] and f["available_date"] == cal[41]
+    g = run_eg3([], px, cal, delisted={"A00101"} if delisted else None)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_halt_share_unconfirmed"] == 1
+
+
+def test_N110_주식_수_비가_정수배가_아니면_정지_뒤_주식_수_행이_없다() -> None:
+    """418250 · 263540 · 138360 차등감자 형."""
+    cal = sessions(60)
+    px = _halt_resume("A00101", cal, 0.37)
+    out = run_adj_sql([], px, cal, delisted={"A00101"})
     assert not [e for e in out if ":krx_shares:" in e]
+
+
+def _halt_masks(px: list[dict[str, object]], cal: list[date], delisted: bool, as_of: date) -> list[date]:
+    """`run_adj_sql` 산출을 `v_adj_close` 에 넣어 as_of 에 가린 날을 돌려준다(조정가는 원종가 그대로)."""
+    out = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)
+    with duckdb.connect() as con:
+        con.execute("CREATE TEMP TABLE price_adj_daily (ticker VARCHAR, date DATE, adj_close DOUBLE, "
+                    "available_date DATE)")
+        con.executemany("INSERT INTO price_adj_daily VALUES (?, ?, ?, ?)",
+                        [(p["ticker"], p["date"], float(str(p["close"])), p["date"]) for p in px])
+        con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, available_date DATE, "
+                    "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR, "
+                    "shares_received_basis VARCHAR)")
+        for f in out.values():
+            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        [f["ticker"], f["apply_date"], f["available_date"], f["factor_ok"],
+                         f["factor_source"], f["apply_basis"], f["price_resolution"],
+                         f["shares_received_basis"]])
+        views.install_temp_macros(con, {"price_adj_daily": "price_adj_daily", "adj_factor": "adj_factor"})
+        return [d for d, gap in con.execute(
+            "SELECT date, adj_gap FROM v_adj_close(?) ORDER BY date", [as_of]).fetchall() if gap]
+
+
+def test_N110_정지_뒤_주식_수_가림은_폐지를_알기_전과_뒤가_같다() -> None:
+    """같은 as_of 에서 뒤 사건(폐지)이 더해져도 지난 날의 가림이 바뀌지 않는다(협업자 검토 12-28).
+    폐지 전 판(가격이 cal[33] 까지 · 구간이 아직 안 끝남) · 폐지 뒤 판(cal[35] 에 폐지) · 폐지 없이 이어진 판
+    (cal[50] 까지)이 cal[33] 까지는 같은 날을 가린다. 옛 뷰는 폐지된 판에서만 가렸다."""
+    cal = sessions(60)
+    before = _halt_resume("A00101", cal, 0.1, 33)
+    after = _halt_resume("A00101", cal, 0.1, 35)
+    alive = _halt_resume("A00101", cal, 0.1, 50)
+    for as_of in (cal[29], cal[30], cal[33]):
+        want = [d for d in cal[30:34] if d <= as_of]
+        assert _halt_masks(before, cal, False, as_of) == want, as_of
+        assert _halt_masks(after, cal, True, as_of) == want, as_of
+        assert _halt_masks(alive, cal, False, as_of) == want, as_of
+    # 끝까지 보면: 폐지된 판은 마지막 날까지, 이어진 판은 창(재개 + 10 세션)까지만 가린다
+    assert _halt_masks(after, cal, True, cal[59]) == cal[30:36]
+    assert _halt_masks(alive, cal, False, cal[59]) == cal[30:41]
 
 
 def _placeholder(cal: list[date]) -> list[dict[str, object]]:
@@ -2417,6 +2472,20 @@ def test_N110_기준가_비가_액면가_비를_확인하면_주당_배당_배�
     g = run_eg3(ev, px, cal)
     assert g.status is GateStatus.PASS, g.detail
     assert g.metrics["n_dps_filled"] == 1
+
+
+def test_N110_여러_결정공시의_비를_곱한_배수는_마지막_공시가_나온_날_알게_된다() -> None:
+    """같은 적용일의 분할 결정공시 둘(비 2 는 일찍, 비 5 는 적용일 5 세션 뒤 공시)을 곱한 10 만 기준가 비와 맞는다.
+    곱에 든 공시가 모두 나온 날(cal[35])부터 알 수 있다 - 이른 공시일로 당기면 그날 모르던 비를 쓴다."""
+    cal = sessions(80)
+    px = flat_prices("A00107", cal, 50000, jumps={30: 0.1}, base={30: 0.1}, share_jumps={30: 11.0})
+    ev = [{"ticker": "A00107", "event_type": "split", "effective_date": cal[30], "ratio": 2.0,
+           "source": "event_fric", "announce_date": cal[5]},
+          {"ticker": "A00107", "event_type": "split", "effective_date": cal[30], "ratio": 5.0,
+           "source": "event_fric", "announce_date": cal[35]}]
+    filled = [f for f in run_adj_sql(ev, px, cal).values() if f["dps_share_factor"] is not None]
+    assert [(f["dps_share_factor"], f["dps_available_date"]) for f in filled] == [
+        (pytest.approx(10.0), cal[35])]
 
 
 def test_N110_근거가_어긋나면_배수는_비우고_그날을_적는다() -> None:
@@ -2601,6 +2670,66 @@ def test_N122_유무상_배정비_없이_계단이_B이고_앞선_재설정이_�
     assert r["shares_received_basis"] == "bonus_rights_notice"
     assert r["dps_share_factor"] == pytest.approx(2.0, rel=1e-3)
     assert r["dps_available_date"] == cal[49]
+
+
+def _ratio_case(bonus: list[dict[str, object]]) -> dict[str, object]:
+    """유무상 꼴(무상 권리락일 B 2.0, 유상 신주 계단 1.3 이 cal[49] · 무상 신주 2.0 이 cal[52]) - 배정비로만 맞는다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    out = run_adj_sql(bonus, px, cal, disclosures=disc)
+    return out[f"A00133:krx_base:{cal[40]}"]
+
+
+def test_N122_배정비가_계단_뒤에_공개됐으면_주당_배당_배수를_채우지_않고_배수_모름으로_넘긴다() -> None:
+    """협업자 검토 12-28. 맞은 배정비가 계단(cal[49]) 뒤 cal[120] 에 공개됐으면 계단 날에는 배정비를 몰랐다.
+    알게 된 날을 공개일로 미루면 주당 배당 뷰가 그날을 '주식 수가 바뀐 날'로 읽어 그 사이 새 주식 기준
+    보고서까지 나누므로, ⑦ 배수를 비우고 공개일은 적용일(cal[40]) - N-110 의 배수 모름(다음 사업보고서까지
+    빈 값, 뒤 보고서는 나누지 않음은 `test_배수를_못_정한_분할_뒤는_다음_보고서까지_주당_배당이_빈다`).
+    근거 열은 그대로다. 배정비가 계단 날 전에 공개됐으면 지금처럼 B 를 계단 날에 안다."""
+    cal = sessions(200)
+    late = _ratio_case([{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41],
+                         "ratio": 2.6, "announce_date": cal[120]}])
+    assert late["shares_received_basis"] == "bonus_rights_notice"
+    assert (late["dps_share_factor"], late["dps_available_date"]) == (None, cal[40])
+    early = _ratio_case([{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41],
+                          "ratio": 2.6, "announce_date": cal[20]}])
+    assert early["shares_received_basis"] == "bonus_rights_notice"
+    assert early["dps_share_factor"] == pytest.approx(2.0, rel=1e-3)
+    assert early["dps_available_date"] == cal[49]
+
+
+def test_N122_배정비_정정이_뒤에_나와도_그_전에_맞은_판정은_그대로다() -> None:
+    """배정비는 판마다 맞춰 본다(협업자 검토 12-28). 처음 판(2.6, cal[30] 공개)으로 cal[49] 에 맞았으면, 뒤
+    (cal[120])에 다른 판(3.0, 기준일 정정)이 더해져도 근거 · 배수 · 알게 된 날이 같다. 거꾸로 처음 판이 맞지
+    않고 계단 뒤에 공개된 정정 판만 맞으면 배수를 채우지 않는다(배수 모름)."""
+    cal = sessions(200)
+    first = {"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+             "announce_date": cal[30]}
+    fix = {"ticker": "A00133", "event_type": "bonus", "effective_date": cal[43], "ratio": 3.0,
+           "announce_date": cal[120]}
+    keys = ("shares_received_basis", "dps_share_factor", "dps_available_date")
+    alone = _ratio_case([first])
+    both = _ratio_case([first, fix])
+    assert alone["dps_available_date"] == cal[49]
+    assert {k: both[k] for k in keys} == {k: alone[k] for k in keys}
+    wrong_first = _ratio_case([{**first, "ratio": 3.0}, {**fix, "ratio": 2.6}])
+    assert wrong_first["shares_received_basis"] == "bonus_rights_notice"
+    assert (wrong_first["dps_share_factor"], wrong_first["dps_available_date"]) == (None, cal[40])
+
+
+def test_N122_배수_모름으로_넘긴_받은_단위는_EG3_를_지난다() -> None:
+    """배수 빈칸은 분할 · 병합 행만이라는 불변식(n_dps_unknown_not_split)은 ⑧ 받은 단위를 뺀다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    bonus = [{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+              "announce_date": cal[120]}]
+    g = run_eg3(bonus, px, cal, disclosures=disc)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_dps_unknown"] == 1
 
 
 def test_N122_같은_공시의_판본이_쌓여도_판정은_그대로다() -> None:

@@ -14,6 +14,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sqlite3
 import sys
 from dataclasses import asdict, dataclass, replace
@@ -150,6 +151,7 @@ class Paths:
     calendar: str = _cal.DEFAULT_PATH
     universe_state: str = ""
     prev_report: str = ""       # 전날 리포트(JSON) — KIS 중복쌍 증가분 비교용
+    run_db: str = ""            # 실행 기록(`daily_run.db`) - 공매도 기록 검사가 런마다 물어본 종목 수를 읽는다(N-109)
 
     @classmethod
     def from_home(cls, home: str) -> Paths:
@@ -158,7 +160,8 @@ class Paths:
                    kis=os.path.join(raw, "kis.db"), dart=os.path.join(raw, "dart.db"),
                    wise=os.path.join(raw, "wisereport.db"), wiseindex=os.path.join(raw, "wiseindex.db"),
                    calendar=os.path.join(home, "data", "calendar", "kis_holidays.json"),
-                   universe_state=os.path.join(home, "data", "daily", "universe_kw.json"))
+                   universe_state=os.path.join(home, "data", "daily", "universe_kw.json"),
+                   run_db=os.path.join(raw, "daily_run.db"))
 
 
 def _ro(path: str) -> sqlite3.Connection | None:
@@ -397,6 +400,73 @@ def check_kiwoom(con: sqlite3.Connection, krx: sqlite3.Connection | None, d: str
         out.append(Check("kiwoom.master", Level.REQUIRED, Status.PASS if (mk == 2 and n >= 4200) else Status.FAIL,
                          {"n": n, "markets": mk}, "2 markets, n >= 4200 (실측 4,307~4,309)"))
     return out
+
+
+# 공매도 수집 런의 detail 머리 - `kw_daily.fetch` 가 `trs=<TR 목록> universe=<물어본 종목 수> ...` 로 쓰고, 원장에 넣은 런은
+# `kw_daily.CommitResult.detail` 의 `commit=1` 이 뒤에 붙는다. 실제 수집기가 남긴 detail 로 읽는 계약 시험이
+# tests/test_daily_kw.py (k) 에 있다. 모양이 바뀌어 못 읽으면 물어본 수가 비어 warn 이 난다(조용히 통과하지 않는다)
+_KW_RUN_HEAD = re.compile(r"^trs=(\S+) universe=(\d+) ")
+_KW_RUN_COMMITTED = re.compile(r" \| commit=1 ")
+# 실행 기록은 다른 체인도 함께 쓰는 파일이고 원장 락 밖이다. 잠금을 이만큼 기다린 뒤에는 이 검사만 warn FAIL 로 돌린다
+CALL_LOG_READ_TIMEOUT_SEC = 5.0
+
+
+def _short_selling_asked(run_db: str, d: str) -> list[int]:
+    """D 의 공매도 수집 런 가운데 원장에 넣은 런마다 물어본 종목 수(런 순서). 실행 기록이 없으면 빈 리스트."""
+    from daily.kw_daily import FETCH_SOURCE  # 런 source 이름의 정본은 수집기다
+    if not run_db or not os.path.exists(run_db):
+        return []
+    con = sqlite3.connect(f"file:{run_db}?mode=ro", uri=True, timeout=CALL_LOG_READ_TIMEOUT_SEC)
+    try:
+        if not _has_table(con, "run"):
+            return []
+        details = [str(r[0] or "") for r in con.execute(
+            "SELECT detail FROM run WHERE source=? AND date=? AND status='ok' ORDER BY run_id", (FETCH_SOURCE, d))]
+    finally:
+        con.close()
+    asked: list[int] = []
+    for detail in details:
+        head = _KW_RUN_HEAD.match(detail)
+        if head and "ka10014" in head.group(1).split(",") and _KW_RUN_COMMITTED.search(detail):
+            asked.append(int(head.group(2)))
+    return asked
+
+
+def check_kiwoom_call_log(con: sqlite3.Connection, run_db: str, d: str, trading_day: bool) -> list[Check]:
+    """공매도 매일 받기 기록(N-109) - 원장에 공매도를 넣은 런마다 기록 줄 수 = 그 런이 물어본 종목 수(warn).
+
+    물어본 수는 실행 기록(`daily_run.db`)의 그 런에서 읽는다. 요청 유니버스 파일(`universe_kw.json`)은 다음 날 06:00
+    마스터 뒤에 다시 쓰여 저녁에 물어본 수와 자주 어긋나므로 쓰지 않는다. 기록은 받은 시각으로 런을 가른다 - 같은 날
+    저녁 직행과 06:00 보강이 모두 넣었으면 둘 다 맞아야 한다. 넣은 런이 하나도 없는 날(관문 · 보강 모두 실패)도 warn 이다.
+    표가 아직 없는 첫날 · 휴장일은 SKIP 이다. 실행 기록 · 기록 표를 읽다 난 `sqlite3.Error` 는 이 검사의 warn FAIL 로 돌린다 -
+    warn 검사 하나가 건전성 리포트 전체(08:10 확정판)를 멈추면 안 된다."""
+    name = "kiwoom.ka10014.call_log"
+    expected = "공매도를 원장에 넣은 런마다 기록 줄 수 = 그 런이 물어본 종목 수, 넣은 런 1개 이상"
+    try:
+        return _call_log_check(con, run_db, d, trading_day, name, expected)
+    except sqlite3.Error as e:
+        return [Check(name, Level.WARN, Status.FAIL, None, expected,
+                      f"실행 기록 또는 기록 표를 읽지 못했다 - run_db={run_db} d={d} err={type(e).__name__}: {e}")]
+
+
+def _call_log_check(con: sqlite3.Connection, run_db: str, d: str, trading_day: bool, name: str,
+                    expected: str) -> list[Check]:
+    from daily.kw_daily import CALL_LOG_TABLE  # 기록 표 이름의 정본은 수집기다
+    if not _has_table(con, CALL_LOG_TABLE):
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, f"{CALL_LOG_TABLE} 표 없음 - 첫 기록 전")]
+    if not trading_day:
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, "휴장일 - 저녁 수집이 돌지 않는다")]
+    asked = _short_selling_asked(run_db, d)
+    logged = [int(r[0]) for r in con.execute(
+        f"SELECT COUNT(*) FROM {CALL_LOG_TABLE} WHERE src_api='ka10014' AND req_end=? "
+        "GROUP BY collected_at ORDER BY collected_at", (d,))]
+    ok = bool(asked) and logged == asked
+    why = ("" if ok else
+           "공매도를 원장에 넣은 런이 없다 - 저녁 직행이 관문에 걸리고 06:00 보강도 못 넣었거나 실행 기록을 읽지 못했다"
+           if not asked else
+           "기록 줄 수가 런이 물어본 종목 수와 다르다 - 기록 쓰기가 실패했다(kw_daily 로그의 경고를 본다)")
+    return [Check(name, Level.WARN, Status.PASS if ok else Status.FAIL, {"asked": asked, "logged": logged},
+                  expected, why)]
 
 
 # ── KIS (A §6-3) ───────────────────────────────────────────────────────────
@@ -679,6 +749,7 @@ def run(d: str, paths: Paths, *, today: dt.date | None = None,
             checks += check_krx(krx, d, d_prev, cal)
         if kw is not None and "kiwoom" not in skip:
             checks += check_kiwoom(kw, krx, d, d_prev, n_req)
+            checks += check_kiwoom_call_log(kw, paths.run_db, d, cal.is_trading_day(dd))
         if kis is not None and "kis" not in skip:
             checks += check_kis(kis, d_prev2, d_prev3, d_minus40, n_req, prev_pairs)
         if dart is not None and "dart" not in skip:

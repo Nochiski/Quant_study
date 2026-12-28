@@ -452,6 +452,12 @@ def eg3_universe(ctx: EquityGateContext) -> GateResult:
                  "ON u.ticker = s.ticker AND u.date = s.last_date "
                  "WHERE u.halt_state AND s.end_reason = 'delisted'"),
         "n_halt_days": _n(ctx, f"SELECT count(*) FROM {v} WHERE halt_state"),
+        # 거래가 있는 날의 정지(N-121) - 공시로 유도한 정지는 0 이어야 한다. 키움 마스터 측정값
+        # (2026-09-01~)은 아침 표식이라 장중 재개로 0 이 아닐 수 있어 기록만 한다
+        "n_halt_with_trade": _n(
+            ctx, f"SELECT count(*) FROM {v} u JOIN price_daily p "
+                 "ON p.ticker = u.ticker AND p.date = u.date "
+                 "WHERE u.halt_state AND p.volume_shr > 0"),
         "n_liquidation_days": _n(ctx, f"SELECT count(*) FROM {v} WHERE liquidation_window"),
         "n_admin_days_by_basis": {str(r[0]): int(str(r[1])) for r in ctx.con.execute(
             f"SELECT admin_state_basis, count(*) FROM {v} WHERE admin_state "
@@ -497,14 +503,20 @@ FIELDS_UNIVERSE: tuple[FieldProfile, ...] = (
         field_id="universe.admin_state", columns=("admin_state",), label="관리종목 여부",
         unit="", value_type="category", frequency="session", recommended_lag_sessions=1,
         recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
-        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 / KOSPI 는 지정 공시 창(derived)",
+        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 · 종목 마스터(2026-09-01~) / 그 전 KOSPI "
+                         "는 지정 공시 창(derived)",
         evidence="**시장 비대칭이 남아 있고, 감추지 않고 드러낸다**(GAP-06). 근거는 행마다 "
                  "`admin_state_basis` 가 나른다 — 서버 실측(2026-09-07): KOSDAQ 소속부 스냅샷에서 "
-                 "직접 읽은 `measured` 789종목 274,524세션 · KOSDAQ 지정 공시 창 유도 41종목 "
-                 "4,658세션 · **KOSPI 는 전부 `derived_kospi_window` 73종목 35,118세션**이다. "
-                 "KOSPI 에는 소속부 필드가 없어 지정 공시로 유도하는데 **해제 공시가 3건뿐이라 "
-                 "「언제 풀렸는가」를 잴 수 없어** 고정 길이 창으로 근사한다. 그래서 관리종목 "
-                 "비율이 KOSDAQ 32.8%(803/2,445) 대 KOSPI 5.8%(73/1,249)로 기운다. "
+                 "직접 읽은 `measured` 789종목 274,524세션 · KOSDAQ 지정 공시 창 유도 참 32종목 "
+                 "3,930세션(11-27 사본, N-113 전 41종목 4,658세션) · KOSPI 는 2026-09-01 전이 전부 `derived_kospi_window` 다. "
+                 "KOSPI 에는 소속부 필드가 없어 지정 공시 뒤 고정 길이 창으로 유도하는데 **원천 "
+                 "공시에 KOSPI 지정 공시가 없다** - 유가증권시장본부의 '관리종목' 공시는 모두 "
+                 "지정 우려 · 예고 · 사유 해소 안내다(stage 2026-12-24 판 196건 - 우려 · 예고 "
+                 "190 · 해소 6 · 지정 0, pipeline-audit G-04). 이 안내를 신호로 세지 않으므로"
+                 "(N-113) 2026-09-01 전 KOSPI 는 '지정사유 추가 (우려)' 안내로 이미 관리종목임이 "
+                 "드러난 6종목(2012~2016)만 참이고 그 밖의 진짜 KOSPI 관리종목은 거르지 못한다"
+                 "(2026-09-01 측정 관리종목 39종목). 해소 안내로 켜졌던 종목(예: 012170)은 진짜 "
+                 "관리종목이었을 수 있다. "
                  "**소비 규약: 이 값에서 낸 상폐위험 점수를 시장 간에 직접 비교하지 않는다** — "
                  "시장 안에서 순위를 매기거나 `admin_state_basis` 로 거른다(같은 방향의 "
                  "`universe.delist_signal` 도 KOSDAQ 796종목 대 KOSPI 223종목이다). "
@@ -562,7 +574,7 @@ UNIVERSE_DAILY = register(EquityTable(
     # S03C 로 equity `adj_factor` 가 입력에 들어온다 — 순환 없음(adj_factor 는 universe_daily 를
     # 읽지 않는다). 빌드 순서 price_daily → corp_event → adj_factor → universe_daily.
     inputs=("security_span", "trading_calendar", "security", "price_daily", "adj_factor",
-            "stg_listing_daily", "stg_master_daily", "stg_disclosure"),
+            "corp_ticker", "stg_listing_daily", "stg_master_daily", "stg_disclosure"),
     partition_class="date_axis",
     partition_key_expr="year(date)",
     # build.py 가 연도 루프를 아직 지원하지 않는다(NotImplementedError). 서버는 security_span 의
@@ -579,10 +591,11 @@ UNIVERSE_DAILY = register(EquityTable(
                           "end_reason"),
         "trading_calendar": ("date",),
         "security": ("ticker", "sec_type"),
+        "corp_ticker": ("ticker", "common_ticker"),
         "price_daily": ("ticker", "date", "volume_shr", "value_krw", "mktcap_krw", "price_kind"),
         # factor_ok·event_type 은 산출에 안 쓴다(창은 ok 무관) — EG3_universe 기록형 metric 용
         "adj_factor": ("ticker", "apply_date", "factor_ok", "event_type"),
-        "stg_listing_daily": ("ticker", "date", "market", "sect_tp", "sect_available",
+        "stg_listing_daily": ("ticker", "date", "market", "sect_tp", "sect_available", "name",
                               "list_date"),
         "stg_master_daily": ("ticker", "date", "is_admin_issue", "is_trade_halt",
                              "is_liquidation"),

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → 원장 건전성 → 확정 빌드
+# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → DART 다시 묻기 되돌리기 → 원장 건전성 → 확정 빌드
+# (되돌리기: 다시 묻다 죽은 DART 런이 남긴 받음 표시를 판정 · 스냅샷 전에 되살린다, 콜 없음 - N-117 리뷰 중 1)
 # → 모델 단계(fi → 모델 → 일간 엑셀 발송, scripts/model_daily.sh — N-25 Q0)
 # → 장 마감 판 아침 잇기(v3 아침 KRX 재반영 · 두 판 대조, scripts/postclose_chain.sh morning — 컷오버 PR-8)
 # → 조용한 손실 검사(직전 아침 확정판 대조, python -m daily.silent_loss — 컷오버 K1-4a, 기록형)
-# → [스위치 켜짐 · 휴장 연속 첫 휴일 · 보강 WISE 수집 ok] 주말 보강판(scripts/weekend_supplement.sh — N-45) → 요약.
+# → [스위치 켜짐 · 휴장 연속 첫 휴일 · 보강 WISE 수집 ok] 주말 보강판(scripts/weekend_supplement.sh — N-45)
+# → 백테스트 칸 값 감시(python -m daily.value_watch — N-99) → 요약.
 # 플랜 P1 Task 1.8 / 결정 R1. 확정 빌드(stage·equity basis=morning)는 scripts/build_morning.sh 가 한다
 # (플랜 v2 Task B.1). `--no-build` 를 주면 원장 단계에서 멈춘다 — 크론의 --no-build 는 오케스트레이터가 뗀다.
 #   사용: daily_build.sh [--date YYYYMMDD] [--no-build] [--dry-run] [--limit N]
@@ -22,7 +24,7 @@ export QL_HOME="$HOME/quant-ledger" PYTHONPATH="$HOME/quant-ledger/src"
 export QL_ENV="$HOME/quant-ledger/.env"   # 비밀 파일 고정(RG-C7-4) — 배포 rsync --delete 밖, 바깥 값·옛 시스템 파일을 쓰지 않는다
 PY=.venv/bin/python
 # 인자는 락보다 먼저 읽는다 — 락 대기 알림이 dry-run 인지 알아야 한다
-DATE_ARG=""; DRY=""; LIMIT=""; NOBUILD=""; SKIPPED=""; PRC=""; SLRC=""
+DATE_ARG=""; DRY=""; LIMIT=""; NOBUILD=""; SKIPPED=""; PRC=""; SLRC=""; VWRC=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --date) DATE_ARG="$2"; shift 2 ;;
@@ -123,6 +125,15 @@ fi
 # 여기서 받는다. 다른 세 TR 의 incoming 은 06:00 체인이 세워 둔 것을 그대로 쓴다(--tr 은 자기 TR 만 비운다).
 kw_fetch_fh() { if [ -n "${QL_SKIP_KW:-}" ]; then return 0; fi; $PY -m daily.kw_daily --date "$D" --fetch --tr ka10008 --not-before "${QL_KW_FH_NOT_BEFORE:-07:10}" $DRY $LIMIT; }
 kw_merge() { if [ -n "${QL_SKIP_KW:-}" ]; then return 0; fi; $PY -m daily.kw_daily --date "$D" --merge $DRY $LIMIT; }
+# DART 다시 묻다 죽은 런이 남긴 받음 표시를 되돌린다(N-117, 콜 없음). 실패해도 이어 간다 - 못 되돌린 표시는 그날 stage
+# `stg_units_dart` 상태 칸 몇 줄뿐이고(행 수 그대로) 다음 dart 런 시작이 되돌린다. 멈추면 확정판 · 엑셀이 안 나간다(리뷰 r2 경 2)
+dart_restore() {
+  $PY -m daily.dart_daily --restore-landing && return 0
+  local rc=$?
+  scripts/notify.sh warn "daily_build DART 다시 묻기 되돌리기 rc=$rc" \
+    "D=$D | python -m daily.dart_daily --restore-landing 실패 - 원장 건전성 · 확정 빌드로 이어 간다. 남은 표시는 다음 dart 런 시작이 되돌린다 - $LOG"
+  return 0
+}
 if [ -n "$DRY" ]; then
   echo "  dry-run: KRX 수집 단계는 건너뛴다(backfill_krx.py 에 dry-run 이 없다 — 원장 무변경 보장)"
   step "kiwoom fetch ka10008" kw_fetch_fh \
@@ -132,6 +143,7 @@ else
   step "krx" krx_step "$D" \
   && step "kiwoom fetch ka10008" kw_fetch_fh \
   && step "kiwoom merge" kw_merge \
+  && step "dart 다시 묻기 되돌리기" dart_restore \
   && step "ledger_health" $PY -m daily.ledger_health --date "$D" $HSKIP
 fi
 RC=$?
@@ -221,6 +233,16 @@ if [ -z "$DRY" ]; then
     fi
   fi
 fi
+# 백테스트 칸 값 감시(N-99) — 화면 칸마다 값이 있는 종목 수를 앞 거래일과 견준다. 확정판이 선 날에만, 주말 보강판까지 끝난 뒤
+# 돈다. 모듈이 스스로 상한 시간에 죽고 rc 는 이 체인의 rc·요약 등급에 넣지 않는다. 보강판을 지은 날이 아니면 원장 락을 쥔
+# 채 돈다. 최대 10분이고, 기다리는 작업은 있어도 잃는 작업은 없다. 보강 엑셀이 실패한 날은 '엑셀 정상'을 붙이지 않는다
+if [ -n "$SLRC" ]; then
+  VW_OK=""
+  if [ "$BRC" -eq 0 ] && [ "$MRC" -eq 0 ] && [ "${SUPP_RC:-0}" -eq 0 ]; then VW_OK="--board-ok"; fi
+  echo "──── 백테스트 칸 검사 시작 $(kst) ────"
+  $PY -m daily.value_watch --date "$D" $VW_OK; VWRC=$?
+  echo "──── 백테스트 칸 검사 종료 rc=$VWRC $(kst) ────"
+fi
 } > "$RUN" 2>&1
 cat "$RUN" >> "$LOG"
 # 모델 단계 결과 줄(완료/실패 단계·rc)과 종료 rc 를 맨 앞에 둔다 — 확정판 줄이 길어도 cut -c1-900 에
@@ -252,6 +274,10 @@ fi
 if [ -n "$SUPP_RC" ] && [ "$SUPP_RC" -ne 0 ] && [ "$SUPP_RC" -ne 1 ] && [ "$SUPP_RC" -ne 3 ]; then
   scripts/notify.sh warn "daily_build 주말 보강판 rc=$SUPP_RC" \
     "D=$D | scripts/weekend_supplement.sh --date $D 가 rc $SUPP_RC 로 끝났다 — 정규 판은 그대로 | $LOG"
+fi
+if [ -n "$VWRC" ] && [ "$VWRC" -ne 0 ]; then
+  scripts/notify.sh warn "daily_build 백테스트 칸 검사 rc=$VWRC" \
+    "D=$D | 칸마다 값이 있는 종목 수를 견주지 못했거나 알림을 보내지 못했다 — 확정판과 엑셀은 그대로 | $LOG"
 fi
 if [ -n "$SKIPPED" ]; then
   [ -z "$DRY" ] && scripts/notify.sh info "daily_build $SKIPPED" "D=$D | 확정판이 이미 있어 재수집·재빌드하지 않았다 — 다시 돌리려면 QL_FORCE=1 또는 --date $D | 로그 $LOG"

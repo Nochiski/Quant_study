@@ -259,7 +259,12 @@ _LEDGER_UNITS = {
     "주": "shares",
     "명": "count",
 }
-_CONTEXT_UNITS = {("consensus.recommendation", ""): "score"}
+_CONTEXT_UNITS = {
+    ("consensus.recommendation", ""): "score",
+    # 대상 결산기는 연월 숫자다(N-119) - 원장은 무단위로 싣는다.
+    ("consensus.forward_eps_period", ""): "yyyymm",
+    ("consensus.forward_eps_fy2_period", ""): "yyyymm",
+}
 _LEDGER_FREQUENCIES = {"session": "daily", "monthly": "monthly", "event": "event"}
 _CONTEXT_FREQUENCIES = {
     ("fin_std", "report"): "quarterly",

@@ -12,7 +12,7 @@
 --     distinct date 로 이 SQL 안에서 만든다(trading_calendar 는 S02 산출이라 입력이 될 수 없다).
 --     마지막 존재일이 백필 상한(= max(td))이면 아직 살아 있는 것이므로 NULL/basis unknown.
 --   delist_date_kis = stg_delisted_master.lstg_abol_dt (대조축).
--- sec_type 은 전 이력 어휘(P11) 매핑. spac 은 common 보다 우선하고, 어휘 밖은 'other' 로 두되
+-- sec_type 은 전 이력 어휘(P11) 매핑. spac 은 가장 최근 행으로 정하고(N-121) common 보다 우선하고, 어휘 밖은 'other' 로 두되
 -- **행을 유지**한다(격리하면 게이트가 생존편향을 만든다 — GATES §5-C6).
 WITH td AS (
     SELECT DISTINCT date FROM stg_index_daily
@@ -30,14 +30,16 @@ axis_max AS (
            (SELECT max(date) FROM stg_etf_price_daily) AS etf_max
 ),
 lst AS (
-    SELECT ticker, isin, name, name_abbrv, list_date, secugrp, stkcert_tp
+    SELECT ticker, isin, name, name_abbrv, list_date, secugrp, stkcert_tp, sect_tp
     FROM stg_listing_daily
     QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY date DESC) = 1
 ),
 spac AS (
-    -- 소속부는 일자별로 바뀐다 — SPAC 판정은 전 이력 존재(EXISTS)로 본다.
-    SELECT DISTINCT ticker
-    FROM stg_listing_daily
+    -- 가장 최근 행으로 판정한다(N-121). 스팩 합병은 스팩 법인이 존속해 종목코드가 그대로라, 전 이력
+    -- 판정은 합병 뒤 사업회사(12-24 사본 130종목)까지 spac 으로 남겼다. 날마다의 판정은 universe_daily 가
+    -- 그날 행에 같은 술어로 한다 - 술어를 바꾸면 universe_daily.sql base 의 CASE 도 같이 바꾼다.
+    SELECT ticker
+    FROM lst
     WHERE sect_tp = 'SPAC(소속부없음)' OR name LIKE '%기업인수목적%'
 ),
 etf AS (

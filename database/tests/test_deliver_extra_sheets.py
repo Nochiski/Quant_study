@@ -14,7 +14,7 @@ import logging
 import re
 import shutil
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -45,7 +45,7 @@ from deliver.extra_common import (
     span,
 )
 from deliver.qpack import XRefs, new_workbook
-from deliver.sources import SourceMissing, Sources, connect, open_sources
+from deliver.sources import SourceMissing, Sources, connect, lit, open_sources
 from openpyxl import Workbook, load_workbook
 from openpyxl.comments import Comment
 from stage import manifest
@@ -98,11 +98,14 @@ S, F, DT, B = pa.string(), pa.float64(), pa.date32(), pa.bool_()
 def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
                  flow_partial: bool = False, holder_last: date | None = None,
                  saturday_fetch: bool = False, index_last: date | None = None,
-                 volumes: Mapping[tuple[str, date], float | None] | None = None) -> None:
+                 volumes: Mapping[tuple[str, date], float | None] | None = None,
+                 no_close: Collection[tuple[str, date]] = (),
+                 hold_extra: Sequence[tuple[object, ...]] = ()) -> None:
     """합성 equity. flow_last = 키움 수급 마지막 날(지수보다 늦게 끝나게), flow_partial = 마지막 날
     수급이 한 종목뿐(일부 수집), holder_last = 지분 보고 마지막 날, saturday_fetch = 토요일 의견 수집,
     index_last = KRX 지수만 `last` 보다 늦게 끝나게(D+1 아침 체인 뒤 생성 — 지수는 current 판,
-    나머지는 fi 판에 고정된 하루 늦은 판), volumes = (종목, 날짜)별 거래량(없으면 1,000주)."""
+    나머지는 fi 판에 고정된 하루 늦은 판), volumes = (종목, 날짜)별 거래량(없으면 1,000주),
+    no_close = 거래대금은 있고 종가만 빈 (종목, 날짜), hold_extra = holder_daily 에 더할 보고."""
     days = [x for x in DAYS if x <= last]
     idx_rows, price, uni, flow, short, credit = [], [], [], [], [], []
     for i, dd in enumerate(x for x in DAYS if x <= max(last, index_last or last)):
@@ -114,7 +117,8 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
     for i, dd in enumerate(days):
         for t, mkt in MARKET.items():
             c = close_of(t, i)
-            price.append({"ticker": t, "date": dd, "open": c, "high": c, "low": c, "close": c,
+            price.append({"ticker": t, "date": dd, "open": c, "high": c, "low": c,
+                          "close": None if (t, dd) in no_close else c,
                           "volume_shr": (volumes or {}).get((t, dd), 1000.0), "price_kind": "krx", "basis": "krx",
                           "corp_action_pending": False, "value_krw": 1e9, "mktcap_krw": 1e12})
             uni.append({"date": dd, "ticker": t, "sec_type": "common", "market": mkt})
@@ -128,7 +132,8 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
                              "bank_krw": 0.0, "samo_fund_krw": 0.0, "natn_krw": 0.0,
                              "foreign_wght_pct": 10.0 + i / 100})
             short.append({"date": dd, "ticker": t, "short_value_kiwoom_krw": 1e8,
-                          "lending_balance_kiwoom_krw": 1e10 + i * 1e6})
+                          "lending_balance_kiwoom_krw": 1e10 + i * 1e6,   # 쓰지 않는 키움 금액
+                          "lending_balance_kiwoom_shr": 1e7})
             if i < len(days) - 2:            # 신용은 원천이 2거래일 늦다
                 credit.append({"date": dd, "ticker": t, "whol_loan_rmnd_amt": 1e5,
                                "whol_loan_rmnd_rate_pct": 1.0 + i / 1000})
@@ -147,7 +152,8 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
              "ind_invsr_krw", "etc_corp_krw", "insrnc_krw", "invtrt_krw", "etc_fnnc_krw",
              "bank_krw", "samo_fund_krw", "natn_krw", "foreign_wght_pct"), F)}))
     write_table(root, "short_daily", cols_of(short, {
-        "date": DT, "ticker": S, "short_value_kiwoom_krw": F, "lending_balance_kiwoom_krw": F}))
+        "date": DT, "ticker": S, "short_value_kiwoom_krw": F, "lending_balance_kiwoom_krw": F,
+        "lending_balance_kiwoom_shr": F}))
     write_table(root, "credit_daily", cols_of(credit, {
         "date": DT, "ticker": S, "whol_loan_rmnd_amt": F, "whol_loan_rmnd_rate_pct": F}))
     write_table(root, "adj_factor", cols_of([{
@@ -190,20 +196,31 @@ def build_equity(root: Path, last: date = D, *, flow_last: date | None = None,
         "src": (S, [c[3] for c in cons]), "target_price_krw": (F, [c[1] for c in cons]),
         "analyst_count": (F, [c[2] for c in cons])})
     hl = holder_last or d1
-    hold = [  # (보고번호, src, 보고자, corp, 접수일, 직위, 등기, 사유, 주식 수 변동, 지분, 지분 변화)
-        ("H1", "elestock", "홍길동", "C2", hl, "이사", "등기임원", None, 1000.0, 0.1, 0.0),
-        ("H2", "elestock", "큰손", "C2", hl, "-", "-", None, 99999.0, 12.0, 1.0),       # 임원 아님
-        ("H5", "elestock", "최대주주씨", "C2", hl, "최대주주", "-", None, 5000.0, 30.0, 0.0),  # 임원 아님
-        ("H6", "elestock", "의장님", "C0", hl, "이사회 의장", "등기임원", None, -2000.0, 15.0, 0.0),
-        ("H3", "majorstock", "가나자산", "C1", hl, None, None, "단순  투자", None, 6.0, 1.5),
-        ("H4", "majorstock", "다라자산", "C1", hl, None, None, "담보 변경", None, 5.5, 0.0)]  # 변화 0
+    hold = [  # (보고번호, src, 보고자, corp, 접수일, 직위, 등기, 사유, 주식 수 변동, 지분, 지분 변화,
+              #  보고 뒤 주식 수, 직전 주식 수)
+        ("H1", "elestock", "홍길동", "C2", hl, "이사", "등기임원", None, 1000.0, 0.1, 0.0,
+         6000.0, 5000.0),
+        ("H2", "elestock", "큰손", "C2", hl, "-", "-", None, 99999.0, 12.0, 1.0,
+         99999.0, 0.0),                                                             # 임원 아님
+        ("H5", "elestock", "최대주주씨", "C2", hl, "최대주주", "-", None, 5000.0, 30.0, 0.0,
+         None, None),                                                               # 임원 아님
+        ("H6", "elestock", "의장님", "C0", hl, "이사회 의장", "등기임원", None, -2000.0, 15.0, 0.0,
+         8000.0, 10000.0),
+        # 첫 보고(직전 0 · 변동 = 보유 전체) - 순변동 합에서 떼어 따로 적는다(N-120)
+        ("H7", "elestock", "새이사", "C1", hl, "사내이사", "등기임원", None, 3000.0, 0.3, 0.3,
+         3000.0, 0.0),
+        ("H3", "majorstock", "가나자산", "C1", hl, None, None, "단순  투자", None, 6.0, 1.5,
+         None, None),
+        ("H4", "majorstock", "다라자산", "C1", hl, None, None, "담보 변경", None, 5.5, 0.0,
+         None, None), *hold_extra]  # 변화 0
     write_table(root, "holder_daily", {
         "rcept_no": (S, [h[0] for h in hold]), "src": (S, [h[1] for h in hold]),
         "repror": (S, [h[2] for h in hold]), "corp_code": (S, [h[3] for h in hold]),
         "rcept_dt": (DT, [h[4] for h in hold]), "ofcps": (S, [h[5] for h in hold]),
         "exec_rgist": (S, [h[6] for h in hold]), "report_resn": (S, [h[7] for h in hold]),
         "qty_change_shr": (F, [h[8] for h in hold]), "rate_pct": (F, [h[9] for h in hold]),
-        "rate_change_pct": (F, [h[10] for h in hold])})
+        "rate_change_pct": (F, [h[10] for h in hold]), "qty_shr": (F, [h[11] for h in hold]),
+        "qty_prev_shr": (F, [h[12] for h in hold])})
 
 
 ETFS = {"A00001": ("KODEX 200", "코스피 200"), "A00002": ("TIGER 미국S&P500", "S&P 500"),
@@ -461,7 +478,7 @@ def test_market_sheet_layout(src: Sources, con) -> None:
     wb, refs = book_with_refs()
     defs = sheet_market.write(wb, sheet_market.load(con, src, D), refs, D)
     ws = wb["Market"]
-    assert ws["A3"].value.endswith("(보통주) 2025~")              # 지수 자료 첫해
+    assert ws["A3"].value.endswith("(보통주) 2025~ · 투자자별 매매는 KRX 거래만(넥스트레이드 빠짐)")
     assert ws["A4"].value == "기준일: 2026-09-25"
     assert ws["A5"].value.endswith("YTD = 2025-12-31 대비")
     r = row_of(ws, "외국인")
@@ -510,9 +527,10 @@ def sheet_digest(ws) -> tuple[int, str]:
 # DAYS[-2]))으로 Market · Short 시트를 만들어 `sheet_digest` 로 잰 값. 정상 운영 날짜 정렬에서는 칸이 하나도
 # 바뀌지 않아야 한다. 의도한 표시 변경(문구 · 서식 · 열)을 넣으면 그 커밋에서 다시 잰다 — 이 테스트의 본문
 # 그대로 시트를 만들고 `print(sheet_digest(wb["Market"]), sheet_digest(wb["Short"]))` 값을 옮기고, 바뀐
-# 칸이 의도한 것뿐인지 옛 · 새 시트 칸 비교로 먼저 확인한다. Market 은 N-107(52주 메모 한 칸)에서 다시 쟀다
-ALIGNED_MARKET = (1772, "5ee9f5f2356f92ee9d0bbe12e5e17c089c7c7337e3a178fe938cb25929436bf9")
-ALIGNED_SHORT = (1841, "281a885c9dcb2a92fb00ebbd7ea5d99461a79db0b801e9ac4847621a7b041a7f")
+# 칸이 의도한 것뿐인지 옛 · 새 시트 칸 비교로 먼저 확인한다. Market 은 N-107(52주 메모 한 칸), 둘 다
+# N-120(자료 설명 줄 · 대차잔고 금액 = 주식 수 × KRX 종가)에서 다시 쟀다
+ALIGNED_MARKET = (1772, "14ae20689e92725eff2a6f4d48a678fcde3dc2a85f88b464bbe495a07bf1b55d")
+ALIGNED_SHORT = (1841, "0335bac9c69fa136768a63fd3505929ebd4a9889190e1e95511421624c2f3349")
 
 
 def test_market_and_short_cells_unchanged_when_all_sources_end_on_the_same_day(
@@ -604,6 +622,72 @@ def test_short_credit_lag_and_weeks(src: Sources, con) -> None:
     assert ws["A8"].value == "09-25 (신용 09-22)"                   # 이번 주 끝 · 신용 날짜
     assert ws["E8"].value == pytest.approx(10.0)                   # 공매도 ÷ 거래대금 = 1e8 ÷ 1e9
     assert len(ws._charts) == 4
+
+
+def test_first_report_excludes_rebuy_after_selling_out(tmp_path: Path, con) -> None:
+    """첫 보고(직전 0 · 변동 = 보유 전체) 가운데 같은 사람의 바로 앞 임원 보고가 0주였으면 다 판 뒤 다시 산
+    것이라 순변동에 넣는다(N-120 검토). 앞 보고는 1M 창 밖에서도 찾는다. 앞 보고에 보유가 있었거나 앞
+    보고가 없으면 첫 보고로 남는다. 두 표에 겹치거나 빠지는 보고는 없다."""
+    old = DAYS[-60]                                                   # 1M 창 밖
+    hl = DAYS[-2]
+    extra = [
+        ("R1", "elestock", "재매수씨", "C0", old, "상무", "비등기임원", None, -500.0, 0.0, -0.1,
+         0.0, 500.0),                                                 # 다 팔았다
+        ("R2", "elestock", "재매수씨", "C0", hl, "상무", "비등기임원", None, 400.0, 0.1, 0.1,
+         400.0, 0.0),                                                 # 다시 샀다 → 순변동
+        ("K1", "elestock", "보유씨", "C0", old, "전무", "비등기임원", None, 100.0, 0.2, 0.0,
+         700.0, 600.0),
+        ("K2", "elestock", "보유씨", "C0", hl, "전무", "비등기임원", None, 300.0, 0.1, 0.1,
+         300.0, 0.0)]                                                 # 앞 보유 있음 → 첫 보고
+    eq = tmp_path / "equity"
+    build_equity(eq, hold_extra=extra)
+    st = tmp_path / "stage"
+    build_stage(st)
+    e = sheet_events.load(con, Sources(eq, st, {}), D, UNI)
+    first = {h.repror: h.first for h in e.holder if h.src == "elestock"}
+    assert (first["재매수씨"], first["보유씨"], first["새이사"]) == (False, True, True)
+    ho = [h for h in e.holder if h.code in UNI]
+    net, fst = sheet_events._insider_rows(ho, False), sheet_events._insider_rows(ho, True)
+    officers = [h for h in ho if h.src == "elestock" and h.officer and h.qty_change is not None]
+    assert sum(s.n for s in net.values()) + sum(s.n for s in fst.values()) == len(officers)
+    assert net[tick(0)].who["재매수씨(상무)"] == 400.0 and "보유씨(전무)" not in net[tick(0)].who
+    assert fst[tick(0)].who["보유씨(전무)"] == 300.0 and "재매수씨(상무)" not in fst[tick(0)].who
+
+
+@pytest.mark.parametrize(("case", "missing", "day"), [
+    ("E1 종가 모두 있음", (), D),
+    ("E2 그날 종가가 모두 빔", tuple(MARKET), DAYS[-2]),
+    ("E3 그날 종가가 일부 종목만", (tick(0), tick(1)), DAYS[-2]),
+])
+def test_short_day_needs_krx_closes(tmp_path: Path, con, case: str, missing: tuple[str, ...],
+                                    day: date) -> None:
+    """대차 금액은 그날 종가에 기대므로 기준일은 거래대금과 종가가 함께 있는 완전한 날이다(N-120 검토).
+    종가가 비거나 일부 종목만 있는 날을 쓰면 시장 합이 경고 없이 0 원이나 일부로 나간다."""
+    eq = tmp_path / "equity"
+    build_equity(eq, no_close={(t, D) for t in missing})
+    s = sheet_short.load(con, Sources(eq, None, {}), D, UNI)
+    assert s.cal.day == day, case
+    i = DAYS.index(day)
+    assert s.mkt_short[-1].day == day
+    assert s.mkt_short[-1].lb == pytest.approx(sum(1e7 * close_of(t, i) for t in MARKET))
+
+
+def test_short_lending_amount_is_shares_times_krx_close(src: Sources, con) -> None:
+    """대차잔고 금액 = 키움 잔고 주식 수 × 그날 KRX 종가(N-120) - 키움 금액 칸은 쓰지 않는다."""
+    s = sheet_short.load(con, src, D, UNI)
+    i = DAYS.index(D)
+    assert s.mkt_short[-1].lb == pytest.approx(sum(1e7 * close_of(t, i) for t in MARKET))
+    assert s.tk_short[tick(1)][D].lb == pytest.approx(1e7 * close_of(tick(1), i))
+    wb, refs = book_with_refs()
+    sheet_short.write(wb, s, UNI, refs, D)
+    assert "KRX 거래만" in wb["Short"]["A3"].value
+
+
+def test_flow_and_short_say_krx_trades_only(src: Sources, con) -> None:
+    """투자자별 매매 · 공매도는 KRX 거래만이다(넥스트레이드 빠짐) - 자료 설명 줄에 적는다."""
+    wb, refs = book_with_refs()
+    sheet_flow.write(wb, sheet_flow.load(con, src, D, UNI), UNI, refs, D)
+    assert "투자자별 매매(KRX 거래만, 넥스트레이드 빠짐)" in wb["Flow"]["A3"].value
 
 
 # ── Analyst ──────────────────────────────────────────────────────────────────
@@ -718,6 +802,15 @@ def test_events_types_titles_holders_and_decisions(src: Sources, con) -> None:
     assert col_values(ws, r + 2, 1, 3) == [tick(2), tick(0), None]
     assert ws.cell(r + 2, 7).value == "홍길동(이사) +1,000주 · 1건"
     assert ws.cell(r + 3, 7).value == "의장님(이사회 의장) -2,000주 · 1건"
+    # 시총 대비 = 금액 ÷ 같은 날(종가 날) 시총(N-120 - 옛 코드는 모델 유니버스 시총으로 나눴다)
+    cd = max(x for x in DAYS if x <= D)
+    close2 = con.execute(f"SELECT close FROM {src.equity('price_daily')} WHERE ticker = '{tick(2)}' "
+                         f"AND date = {lit(cd)}").fetchone()[0]
+    assert ws.cell(r + 2, 6).value == pytest.approx(1000.0 * close2 / 1e12 * 100)
+    # 첫 보고는 순변동 표에 없고 따로 적는다(N-120)
+    r = row_of(ws, "임원 첫 보고: 1M 금액 상위 15")
+    assert col_values(ws, r + 2, 1, 2) == [tick(1), None]
+    assert ws.cell(r + 2, 7).value == "새이사(사내이사) +3,000주 · 1건"
     r = row_of(ws, "5% 대량보유 보고: 1W, 지분 변화 큰 순 30")
     assert ws.cell(r + 2, 7).value == "가나자산 · 단순 투자 · 지분 6.00%"
     assert ws.cell(r + 3, 1).value != tick(1)                          # 변화 0 보고는 뺐다

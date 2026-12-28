@@ -57,9 +57,22 @@
    "ticker": "101970"
   },
   "column": "halt_state",
+  "expect": "false",
+  "source": "hand - 주권매매거래정지(투자자보호) 접수 2014-06-11, 당일 거래 185,252 → 거래가 있는 지정일은 정지가 아니다(N-121)",
+  "expect_source": "hand",
+  "fixture_class": "positive",
+  "note": "N-121 전에는 지정일 자신의 거래가 정지를 닫지 못해 true 였다(DESIGN §10 P6·P12). 정지는 다음 거래일부터다(halt_starts_next_session_101970)"
+ },
+ {
+  "case": "halt_starts_next_session_101970",
+  "key": {
+   "date": "2014-06-12",
+   "ticker": "101970"
+  },
+  "column": "halt_state",
   "expect": "true",
-  "source": "doc:DESIGN §10 P6·P12 + hand — 주권매매거래정지(투자자보호) 접수 2014-06-11, 당일 거래 185,252 이지만 지정일은 true",
-  "expect_source": "doc:DESIGN §10 P6·P12",
+  "source": "hand - 지정 다음 거래일 무거래. 지정일 거래가 정지 시작을 하루 늦추지 않는다(N-121)",
+  "expect_source": "hand",
   "fixture_class": "positive"
  },
  {
@@ -69,8 +82,8 @@
    "ticker": "101970"
   },
   "column": "status",
-  "expect": "suspended",
-  "source": "hand — halt_state ⇒ status='suspended' (S03 규칙)",
+  "expect": "listed",
+  "source": "hand - 거래가 있는 지정일은 halt_state false · 거래 행이라 무거래 판정 밖 → listed (N-121)",
   "expect_source": "hand",
   "fixture_class": "positive"
  },
@@ -97,7 +110,7 @@
   "source": "hand — 첫 volume>0 거래일(2,048,382)",
   "expect_source": "hand",
   "fixture_class": "positive",
-  "note": "지정 2014-06-11 ~ 2014-08-19 49거래일 true. 해제 공시 없이도 첫 거래일이 암묵 해제다"
+  "note": "지정 2014-06-11(거래 있음, false) 다음 날 ~ 2014-08-19 48거래일 true(N-121). 해제 공시 없이도 첫 거래일이 암묵 해제다"
  },
  {
   "case": "FX-1-013e",
@@ -110,7 +123,7 @@
   "source": "hand — 지정 2015-03-02, 정리매매 개시 공시 03-04 는 해제 신호가 아니다 → 첫 거래 03-06(12,092,604)에 닫힌다",
   "expect_source": "hand",
   "fixture_class": "positive",
-  "note": "03-02~03-05 4거래일 true. 정리매매 개시 공시를 해제로 읽으면 03-04·05 가 false 로 새어 나간다"
+  "note": "03-03~03-05 3거래일 true(지정일 03-02 는 거래가 있어 false, N-121). 정리매매 개시 공시를 해제로 읽으면 03-04·05 가 false 로 새어 나간다"
  },
  {
   "case": "FX-1-014",
@@ -290,11 +303,11 @@
    "ticker": "036220"
   },
   "column": "halt_state",
-  "expect": "true",
-  "source": "hand — 01-28 지정은 02-01 거래(1,009,196)로 닫히지만 02-01 에 다시 지정(투자자 보호) → 지정일 true",
+  "expect": "false",
+  "source": "hand - 01-28 지정은 02-01 거래(1,009,196)로 닫히고 02-01 에 다시 지정(투자자 보호)됐지만 그날 거래가 있어 false(N-121)",
   "expect_source": "hand",
   "fixture_class": "positive",
-  "note": "여러 지정의 합집합: 01-28 ~ 04-25 58거래일 연속 true, 04-26 첫 거래(5,813,453)에 false"
+  "note": "여러 지정의 합집합: 01-29 · 02-02 ~ 04-25 true, 01-28 · 02-01 은 거래가 있는 지정일이라 false, 04-26 첫 거래(5,813,453)에 false"
  },
  {
   "case": "halt_closes_on_first_trade_036220",
@@ -315,11 +328,11 @@
    "ticker": "247540"
   },
   "column": "halt_state",
-  "expect": "true",
-  "source": "hand — 주권매매거래정지(단일판매공급계약) 2020-02-03, 당일 거래 2,952,495(장중 정지)",
+  "expect": "false",
+  "source": "hand - 주권매매거래정지(단일판매공급계약) 2020-02-03, 당일 거래 2,952,495(장중 정지) → 거래가 있는 지정일은 false(N-121)",
   "expect_source": "hand",
   "fixture_class": "positive",
-  "note": "닫힘은 '다음' volume>0 거래일(02-04)이라 지정일 자신의 거래는 닫지 못한다"
+  "note": "다음 거래일(02-04)도 거래가 있어 이 장중 정지는 halt_state 에 한 번도 켜지지 않는다. N-121 전에는 지정일이 true 였다"
  },
  {
   "case": "halt_on_designation_day_with_volume_247540_next",
@@ -686,10 +699,10 @@
   },
   "column": "no_trade_reason",
   "expect": "none",
-  "source": "hand — S03C: halt_state=true(지정일) 이지만 그날 거래량 185,252 라 무거래가 아니다 → none",
+  "source": "hand - S03C: 지정일이지만 그날 거래량 185,252 라 무거래가 아니다 → none",
   "expect_source": "hand",
   "fixture_class": "positive",
-  "note": "status 는 halt_state 로 여전히 suspended(FX-1-013b) — 이유 컬럼과 status 는 다른 축이다"
+  "note": "N-121 부터 halt_state 도 false 라 status 는 listed(FX-1-013b)"
  },
  {
   "case": "no_trade_reason_halt_disclosed_101970_20140612",

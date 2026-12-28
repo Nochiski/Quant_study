@@ -423,8 +423,8 @@ def first_signal_day(led: Ledger, cal: list[dt.date], series_id: str) -> dt.date
 @pytest.mark.parametrize(("series_id", "period", "expect"), [
     ("vkospi", "20261105", D(2026, 11, 6)),                # K 다음 거래일
     ("ktb3y", "20261105", D(2026, 11, 6)),                 # B 다음 거래일
-    ("bok_base_rate", "20261105", D(2026, 11, 12)),        # L 11-11(수)의 다음 거래일
-    ("bok_base_rate", "20261102", D(2026, 11, 10)),        # L 11-08(일) — 다음 거래일의 다음 거래일
+    ("bok_base_rate", "20261105", D(2026, 11, 10)),        # L 11-08(일) — 다음 거래일의 다음 거래일
+    ("bok_base_rate", "20261102", D(2026, 11, 6)),         # L 11-05(목)의 다음 거래일
     ("kofr", "20261105", D(2026, 11, 9)),                  # F 다다음 거래일
     ("nikkei", "20261105", D(2026, 11, 6)),                # A 다음 거래일
     ("spx", "20261105", D(2026, 11, 6)),                   # U 다음 거래일
@@ -440,7 +440,7 @@ def test_first_signal_day_matches_the_rule_table(led: Ledger, series_id: str, pe
     assert first_signal_day(led, sessions("2026-10-26", "2026-12-23"), series_id) == expect
 
 
-@pytest.mark.parametrize("arrived", ["2026-11-09", "2026-11-10"])       # 원천이 달력으로 사흘 늦을 때 · 영업일로 사흘 늦을 때
+@pytest.mark.parametrize("arrived", ["2026-11-08", "2026-11-09"])       # 원천이 달력으로 사흘 늦게 실어 일요일에 받을 때 · 다음 날 받을 때
 def test_a_base_rate_change_reaches_history_no_earlier_than_live(led: Ledger, arrived: str) -> None:
     """목요일에 바뀐 금리 — 과거를 한꺼번에 받은 행이 날마다 받을 때보다 먼저 보이면 백테스트만 먼저 안다."""
     cal = sessions("2026-10-26", "2026-12-23")

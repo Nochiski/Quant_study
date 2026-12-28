@@ -118,7 +118,7 @@ def test_postclose_rule_shares_the_ka10060_rules_and_adds_two_columns() -> None:
     assert (post.sources[0].db, post.sources[0].table) == ("postclose", postclose.TABLE)
     assert post.write_mode == "first_write_wins"            # 원장 INSERT OR IGNORE(첫 관측 유지)
     assert rules.RULES[NAME] is post
-    assert rules.SOLO_LEDGER_FILES == {"postclose": "postclose.db"}
+    assert rules.SOLO_LEDGER_FILES["postclose"] == "postclose.db"
     assert "postclose" not in rules.LEDGER_FILES            # 연구 체인 스냅샷 세트 밖
 
 

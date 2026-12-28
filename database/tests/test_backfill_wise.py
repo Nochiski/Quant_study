@@ -450,11 +450,12 @@ def test_refetch_replaces_a_resolved_page_and_keeps_the_first_one(tmp_path, monk
     assert set(checks) == WISE_CHECKS and _not_pass(checks) == {}
 
 
-@pytest.mark.parametrize("again", [("ok", _CONTRADICTED), ("http503", b""), ("ok", "접속장애".encode()),
+@pytest.mark.parametrize("again", [("ok", _CONTRADICTED), ("ok", _summary_page("<td></td>" * 5)),
+                                   ("http503", b""), ("ok", "접속장애".encode()),
                                    ("ok", ("<html>투자의견" + "x" * 6000 + "</html>").encode()),
                                    ("ok", _summary_page(f'<td colspan="5">{_NO_OP}</td>').replace(
                                        b'id="cTB24"', b'id="gone"'))],
-                         ids=["still_contradicted", "http_fail", "bad_page", "no_summary_table",
+                         ids=["still_contradicted", "empty_cells", "http_fail", "bad_page", "no_summary_table",
                               "no_opinion_and_no_broker_table"])
 def test_refetch_leaves_ws_raw_alone_unless_resolved(tmp_path, monkeypatch, again):
     import zlib

@@ -522,11 +522,12 @@ def _summary_cells(text: str) -> list[str] | None:
 
 
 def analyst_summary_settled(text: str) -> bool:
-    """요약 표 마지막 행이 의견 행(5셀)인가 - 수집기가 다시 받은 화면으로 원장을 바꿔도 되는지 본다(N-118).
+    """요약 표 마지막 행이 추정기관수가 양수인 의견 행(5셀)인가 - 수집기가 다시 받은 화면으로 원장을 바꿔도 되는지 본다(N-118).
     다시 받는 종목은 5분 전 화면에 3개월 안 의견이 있었다. 여전히 '의견 없음'이거나 표가 빠진 화면은 증권사 표가
     함께 비었어도 풀린 것으로 보지 않는다 - 갱신 중 화면이 거짓 0 으로 원장에 들어가지 않게."""
     cells = _summary_cells(text)
-    return cells is not None and len(cells) == 5
+    return (cells is not None and len(cells) == 5 and cells[4].isdecimal()
+            and int(cells[4]) > 0)
 
 
 def parse_analyst_summary(blobs: Iterable[RawBlob]) -> ParseResult:

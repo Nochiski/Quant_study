@@ -117,6 +117,9 @@ NO_AVAILABLE: frozenset[str] = frozenset({
     "stg_ingest_krx", "stg_shards_kiwoom", "stg_calls_kis", "stg_units_kis",
     "stg_rcept_dt_map", "stg_company", "stg_corp_map", "stg_doc_index", "stg_calls_dart",
     "stg_units_dart", "stg_wise_coverage", "stg_calls_wise", "stg_delisted_master",
+    # 매크로 — 공개일은 equity 가 정한다(N-100). 멈춘 계열은 수집기(`macro.kis_ovs` '멈춘 계열' · 빈 응답 실패)가 알린다
+    "stg_macro_fut_daily", "stg_macro_opt_daily", "stg_macro_drv_index_daily", "stg_macro_ecos",
+    "stg_macro_kis_ovs", "stg_macro_ingest",
 })
 
 UNDECLARED = "허용 지연 미선언 — stage/freshness.py 에 등재할 것"

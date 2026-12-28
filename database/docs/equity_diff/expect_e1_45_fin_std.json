@@ -1,0 +1,12 @@
+{
+ "_note": [
+  "e1.45.0 - 재무 33칸 더하기(DECISIONS N-116). 새 칸 35개는 직전 판에 없어 비교 밖이다. 기존 칸은 아래 한 가지만 바뀐다. 행 추가 · 삭제와 공개일 변경은 없어야 한다. 허용오차는 0(--tol 0)으로 돌린다.",
+  "원장 사본 12-24 판(97,107행)에서 #761 판과 견준 결과 바뀐 칸은 한 행(2개월짜리 사업보고서)의 네 칸뿐이었다. 운영 판에는 그 뒤 접수분이 더 있어 늘 수 있다."
+ ],
+ "expect": [
+  {"column": "cf_operating_q", "kind": "value_to_null", "where": "report_code = '11011' AND date_diff('month', period_start, period_end) < 11", "note": "직전 보고서 기간 말 뒤에 시작한 짧은 사업보고서는 앞 회계연도 누계와 차분하지 않는다(1행)"},
+  {"column": "cf_investing_q", "kind": "value_to_null", "where": "report_code = '11011' AND date_diff('month', period_start, period_end) < 11", "note": "위와 같다(1행)"},
+  {"column": "cf_financing_q", "kind": "value_to_null", "where": "report_code = '11011' AND date_diff('month', period_start, period_end) < 11", "note": "위와 같다(1행)"},
+  {"column": "capex_q", "kind": "value_to_null", "where": "report_code = '11011' AND date_diff('month', period_start, period_end) < 11", "note": "위와 같다(1행)"}
+ ]
+}

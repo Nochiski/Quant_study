@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.38.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.39.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -387,6 +387,9 @@ RULES_VERSION = "e1.38.0"                # BuildRecord.rules_version 에 실린�
 #          `순이익 = 지배 + 비지배` 가 맞을 때만 남기고 비운다. 4분기 파생은 연간을 비웠거나 3분기 보고서의 9개월 누계가
 #          같은 식에서 걸리면 비운다. 행 · 열 · 공개일은 그대로다. 산출 변경은 예상 변경 선언
 #          (`docs/equity_diff/expect_e1_38_fin_std.json`) 안이어야 한다. EG3 기록형 지표를 더했다(EQUITY_GATES §17).
+# e1.39.0: `short_daily` 키움 공매도 결측 사유에 증거 `later_row`(N-95) — 매일 받기는 수집 로그(샤드)를 남기지 않아
+#          2026-08-21 부터 공매도가 없던 날이 `not_collected` 였다. 뒤 날짜 줄을 실은 응답이 그날을 덮었으면 `src_omitted`.
+#          산출: `fill_kind_short_kiwoom` 만 바뀐다(값 열 · 행 수 불변). 뒤 날짜 줄이 들어오면 지난 날짜 셀이 바뀔 수 있다.
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -414,6 +417,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.37.0": frozenset({"corp_event"}),
     # 계정 ID 와 줄 이름이 엇갈린 줄 · 믿을 수 없는 지배순이익(N-85) — 카탈로그 `v_fin_latest` 의 변경은 선언 밖이다
     "e1.38.0": frozenset({"fin_std"}),
+    # 키움 공매도 결측 사유 — 뒤 날짜 줄이 증거인 셀이 not_collected → src_omitted(N-95)
+    "e1.39.0": frozenset({"short_daily"}),
 }
 
 
@@ -443,7 +448,8 @@ def record_basis(record: manifest.BuildRecord) -> str:
 BASIS_VOCAB: tuple[str, ...] = ("measured", "derived", "convention", "default", "unknown")
 # DESIGN §3 — 격자 테이블의 fill_kind STRUCT(kind, evidence)
 FILL_KINDS: tuple[str, ...] = ("measured", "src_omitted", "empty_response", "not_collected")
-FILL_EVIDENCE: tuple[str, ...] = ("shard_done", "unit_ok", "shard_empty", "unit_empty", "none")
+FILL_EVIDENCE: tuple[str, ...] = ("shard_done", "later_row", "unit_ok", "shard_empty", "unit_empty",
+                                  "none")
 # DESIGN §2 — 물리 파티션 축
 PARTITION_CLASSES: tuple[str, ...] = ("date_axis", "receipt_axis", "whole")
 

@@ -538,7 +538,7 @@ SHORT_DAILY = register(EquityTable(
                                "rmnd_amt_krw", "observed_date", "observed_n"),
         "stg_lending_daily": ("ticker", "date", "rmnd", "remn_amt_krw", "observed_date",
                               "observed_n"),
-        "stg_shards_kiwoom": ("src_api", "ticker", "req_start", "req_end", "status"),
+        "stg_shards_kiwoom": ("src_api", "ticker", "req_start", "req_end", "status", "cap"),
         "stg_units_kis": ("dataset", "ticker", "status", "window_from", "window_to")},
     available_basis=("default",),
     content_date_column="date",

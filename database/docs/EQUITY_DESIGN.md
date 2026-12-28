@@ -51,7 +51,7 @@
 | `available_date` · `available_basis` | 전 팩트 행 필수(EG2). **파생 컬럼은 `<col>_available_date` 동반**(구성 행 max) |
 | `observed_date` | stage 계승 |
 | `src` | 상보 결합 테이블(`kiwoom`/`kis`/`v3`/`wise`), PK 포함 |
-| `fill_kind` STRUCT(kind, evidence) | 격자 테이블만. kind ∈ {measured, src_omitted, empty_response, not_collected} · evidence ∈ {shard_done, unit_ok, shard_empty, unit_empty, none}. 엔진 `CellKind` 대응은 FIELD_MAP §1 |
+| `fill_kind` STRUCT(kind, evidence) | 격자 테이블만. kind ∈ {measured, src_omitted, empty_response, not_collected} · evidence ∈ {shard_done, later_row(키움 공매도만, N-95), unit_ok, shard_empty, unit_empty, none}. 엔진 `CellKind` 대응은 FIELD_MAP §1 |
 | `factor_ok` | `adj_factor` 만 |
 | `security_id`(뷰·어댑터) | `{ticker}:{span_seq}` — 테이블에는 두지 않고 어댑터가 조립 |
 
@@ -131,7 +131,7 @@
 
 ### 4-3. 3단계 — S08 수급 · S09 공매도·대차 · S10 신용 (격자)
 
-격자 = 캘린더 × `universe_daily`(`status ∈ {listed, suspended}` ∧ `sec_type ∉ {etf}`) · date_axis · `_reject/pre_calendar`(P11: short 58,211 · flow 7,609 · foreign 67,994 · credit 24,497 · lending 0) · `_reject/off_grid`. `fill_kind` 판정(P3·P12 어휘): 키움 샤드 `status='done'` ∧ 요청창 ∧ KRX 가격 행 존재일 → `src_omitted`(shard_done) / `empty` → `empty_response` / KIS 유닛 `status='ok'` ∧ 창 → `src_omitted`(unit_ok) / `empty` → `empty_response` / 없음 → `not_collected`. 유닛 `dataset ∈ {credit 3,175·flow 652·loan 287·master 652·short 652}`. EG9 의 미수집→0 검사는 **로그 축 독립 재판정**(항진명제 금지).
+격자 = 캘린더 × `universe_daily`(`status ∈ {listed, suspended}` ∧ `sec_type ∉ {etf}`) · date_axis · `_reject/pre_calendar`(P11: short 58,211 · flow 7,609 · foreign 67,994 · credit 24,497 · lending 0) · `_reject/off_grid`. `fill_kind` 판정(P3·P12 어휘): 키움 샤드 `status='done'` ∧ 요청창 ∧ KRX 가격 행 존재일 → `src_omitted`(shard_done) / `empty` → `empty_response` / KIS 유닛 `status='ok'` ∧ 창 → `src_omitted`(unit_ok) / `empty` → `empty_response` / 없음 → `not_collected`. 키움 공매도(ka10014)는 샤드 창 밖에서도 뒤 날짜 줄을 실은 응답이 그날을 덮었으면 `src_omitted`(later_row) — 매일 받기가 샤드를 남기지 않아서다(N-95). 유닛 `dataset ∈ {credit 3,175·flow 652·loan 287·master 652·short 652}`. EG9 의 미수집→0 검사는 **로그 축 독립 재판정**(항진명제 금지).
 
 **`flow_daily`** (S08) — 키움 13주체 `_krw` 전부 + `foreign_wght_pct`·`limit_exh_rt_pct`·`foreign_poss_shr` + `src`. KIS 대응표(명세 기반, 검증축 없음): ind_invsr↔prsn · frgnr_invsr↔frgn · orgn↔orgn(합계, 항등식 제외) · fnnc_invt↔scrt · insrnc↔insu · invtrt↔ivtr · bank↔bank · penfnd_etc↔fund · samo_fund↔pe_fund · etc_corp↔etc_corp · etc_fnnc·natn·natfor 없음(NULL) · mrbn·etc_orgt·etc 버림. EG3 12주체 합 = 0 ± baseline(kiwoom, orgn 제외). PK (date, ticker, src) → EG1 좌변 `count(DISTINCT (date,ticker))`.
 

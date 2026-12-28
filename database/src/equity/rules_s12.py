@@ -989,7 +989,10 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
             ctx, f'SELECT count(*) FROM "{v}" WHERE report_code = \'11011\' '
                  f"AND period_start > last_day(period_end - INTERVAL {q1} MONTH) AND ("
                  + " OR ".join(f'"{c}" IS NOT NULL' for c in CF_Q_COLUMNS) + ")"),
-        # 차입금 합계(N-116) - 근거 어휘가 닫혀 있고, 값이 없는 행은 사유가, 0 은 `none_in_bs` 가 말해야 한다
+        # 차입금 합계(N-116) - 근거 어휘가 닫혀 있고, 값이 없는 행은 사유가, 0 은 `none_in_bs` 가 말해야 한다.
+        # 차입 흐름이 있는 `none_in_bs` 의 10% 규칙(`borrow_zero_residual_ratio_max`)은 여기서 다시 재지 않는다 -
+        # 규칙이 쓰는 유입 · 유출은 현금흐름표의 차입 · 사채 이름 줄을 끝말로 모은 값(`fin_std.sql` `borrow_cf`)이라
+        # 산출의 흐름 칸(`*_borrow_*_ytd` · `bonds_*_ytd`)과 같지 않고 표에 없다. 경계는 시험이 본다(재검토 12-28)
         "n_borrowings_parts_basis_outside_vocab": _outside_vocab(ctx, "borrowings_parts_basis",
                                                                  BORROWINGS_PARTS_BASIS_VOCAB),
         "n_borrowings_parts_basis_conflict": _n(

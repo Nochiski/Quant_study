@@ -588,8 +588,13 @@ def test_macro_fields_read_the_ledger_view_with_the_series_lag(
     }
 
 
-def _signal_day_beta(tmp_path: Path, name: str, macro_rows: list[tuple[str, str, date, date, float]]) -> dict:
-    """매크로 표만 바꾼 판에서 vkospi 필드와 vkospi 민감도(창을 3세션으로 줄인 기본 그래프)를 신호일마다 읽는다."""
+def _signal_day_beta(
+    tmp_path: Path, name: str, macro_rows: list[tuple[str, str, date, date, float]]
+) -> dict[str, dict[tuple[date, str], object]]:
+    """매크로 표만 바꾼 판에서 vkospi 필드와 vkospi 민감도를 신호일마다 읽는다.
+
+    민감도는 기본 그래프의 창을 3세션으로 줄여 손 픽스처의 짧은 기간에서도 값이 서게 한다.
+    """
     from strategy_workbench.domain.factor.facade.evaluation import (
         FactorFieldValue,
         FactorObservation,
@@ -605,38 +610,61 @@ def _signal_day_beta(tmp_path: Path, name: str, macro_rows: list[tuple[str, str,
         RawObservationQuery("KRX", "krx.common-stock", WB_SESSIONS[0], WB_SESSIONS[-1], fields)
     )
     observations = tuple(
-        FactorObservation(o.as_of, o.security_id, tuple(FactorFieldValue(f.field_id, f.value) for f in o.fields))
+        FactorObservation(
+            o.as_of, o.security_id, tuple(FactorFieldValue(f.field_id, f.value) for f in o.fields)
+        )
         for o in raw.observations
     )
     graph = next(
-        d.default_graph for d in build_default_factor_registry().all() if d.factor_id == "macro.vkospi_beta_60d"
+        d.default_graph
+        for d in build_default_factor_registry().all()
+        if d.factor_id == "macro.vkospi_beta_60d"
     )
     assert graph is not None
-    short = replace(graph, nodes=tuple(
-        replace(n, window=3) if isinstance(n, TimeSeriesNode) and n.window == 60 else n for n in graph.nodes
-    ))
+    short = replace(
+        graph,
+        nodes=tuple(
+            replace(n, window=3) if isinstance(n, TimeSeriesNode) and n.window == 60 else n
+            for n in graph.nodes
+        ),
+    )
     beta = evaluate_factor_graph(short, observations=observations, missing=MissingPolicy.DROP)
     return {
-        "field": {(o.as_of, o.security_id): f.value for o in raw.observations for f in o.fields
-                  if f.field_id == "macro.vkospi"},
+        "field": {
+            (o.as_of, o.security_id): f.value
+            for o in raw.observations
+            for f in o.fields
+            if f.field_id == "macro.vkospi"
+        },
         "beta": {(v.as_of, v.security_id): v.value for v in beta.values},
     }
 
 
-def test_a_revision_learned_after_the_close_leaves_that_signal_day_unchanged(tmp_path: Path) -> None:
-    """원장이 장이 끝난 뒤 안 고친 값을 다음 날 공개로 적으면(N-101), 필드 조회부터 민감도까지 그날 신호는
-    고치기 전과 같다. 같은 고친 값을 그날 공개로 적은 판(고치기 전 원장의 동작)은 그날 신호가 바뀐다."""
-    last_period, last_day = WB_SESSIONS[-2], WB_SESSIONS[-1]          # 1/11 값, 1/12 공개(랙 0)
-    # 손 픽스처의 vkospi 는 날마다 0.5 씩 올라 변화의 분산이 0 이다 — 기울기가 서게 흔든다
-    rows = [(r[0], r[1], r[2], r[3], r[4] + 0.3 * (i % 3) ** 2 if r[0] == "vkospi" else r[4])
-            for i, r in enumerate(WB_MACRO_ROWS)]
+def test_a_revision_learned_after_the_close_leaves_that_signal_day_unchanged(
+    tmp_path: Path,
+) -> None:
+    """원장이 장이 끝난 뒤 안 고친 값을 다음 날 공개로 적으면(N-101), 필드 조회부터 민감도까지
+    그날 신호는 고치기 전과 같다. 같은 고친 값을 그날 공개로 적은 판(고치기 전 원장의 동작)은
+    그날 신호가 바뀐다."""
+    last_period, last_day = WB_SESSIONS[-2], WB_SESSIONS[-1]  # 1/11 값, 1/12 공개(랙 0)
+    # 손 픽스처의 vkospi 는 날마다 0.5 씩 올라 변화의 분산이 0 이라, 기울기가 서게 흔든다
+    rows = [
+        (r[0], r[1], r[2], r[3], r[4] + 0.3 * (i % 3) ** 2 if r[0] == "vkospi" else r[4])
+        for i, r in enumerate(WB_MACRO_ROWS)
+    ]
     row = next(r for r in rows if r[0] == "vkospi" and r[2] == last_period)
     assert row[3] == last_day
     before = _signal_day_beta(tmp_path, "before", rows)
-    after = _signal_day_beta(tmp_path, "after", [
-        *rows, ("vkospi", "D", last_period, last_day + timedelta(days=1), row[4] + 5.0)])
-    same_day = _signal_day_beta(tmp_path, "same_day", [
-        (r[0], r[1], r[2], r[3], r[4] + 5.0) if r == row else r for r in rows])
+    after = _signal_day_beta(
+        tmp_path,
+        "after",
+        [*rows, ("vkospi", "D", last_period, last_day + timedelta(days=1), row[4] + 5.0)],
+    )
+    same_day = _signal_day_beta(
+        tmp_path,
+        "same_day",
+        [(r[0], r[1], r[2], r[3], r[4] + 5.0) if r == row else r for r in rows],
+    )
 
     assert any(key[0] == last_day and value is not None for key, value in before["beta"].items())
     assert after == before

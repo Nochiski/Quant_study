@@ -213,7 +213,8 @@ def _matrix_field(metric: str, lookback: str) -> FieldProfile:
     else:
         when = _LOOKBACK_NAMES[lookback]
         field_id, label = f"wise.consensus_{metric}_{lookback}_ago", f"WISE 컨센서스 {name}(FY1, {when})"
-        extra = f"WISE 가 그 수집일에 함께 준 {when} 시점 값이고 우리 이력을 늦춰 만든 값이 아니다. "
+        extra = (f"WISE 가 그 수집일에 함께 준 {when} 시점 값이고 우리 이력을 늦춰 만든 값이 아니다. "
+                 "그 시점 컨센서스가 없던 종목(같은 시점 매출이 0)의 매출 · 영업이익 · 순이익 0 은 빈 값이다(N-114). ")
     return FieldProfile(
         field_id=field_id, columns=("value",), label=label, unit="억원", value_type="amount",
         frequency="session", recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,

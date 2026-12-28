@@ -59,6 +59,7 @@ exit 0
 #   WISE_FAIL=nolog          rc 0 인데 런 로그 없음(실제 수집기는 --limit 없는 rc 0 런이면 반드시
 #                            1행 쓴다)
 #   WISE_FAIL=badjson        정상 런 뒤 그 런 로그의 bad_summary 가 깨짐(읽기 쪽 파싱 실패)
+#   WISE_FAIL=refetch        정상 런 뒤 다시 받기(N-118) 런 로그 1행 - 어긋난 3 · 다시 받음 3 · 바뀜 1 · 그대로 2
 _FAKE_WISE = """import json, os, sys
 sys.path.insert(0, os.environ["REAL_SRC"])
 import backfill_wise as bw
@@ -90,6 +91,13 @@ bw.fetch = fetch
 bw.encparam = lambda refresh=False: "tok"
 sys.argv = ["backfill_wise.py", *sys.argv[1:]]
 bw.main()
+if MODE == "refetch":
+    import sqlite3
+    con = sqlite3.connect(bw.DB)
+    con.execute("INSERT INTO ws_run_log VALUES (?,?,?,?,?,?,?)", (bw.now_utc(), bw.REFETCH_RUN_MODE, 3, 3, 1, 2,
+                json.dumps({"contradicted": 3, "refetched": 3, "replaced": 1, "kept": 2, "deadline": 0})))
+    con.commit()
+    con.close()
 if MODE == "badjson":
     import sqlite3
     con = sqlite3.connect(bw.DB)
@@ -245,6 +253,14 @@ def test_prior_same_day_run_is_not_counted(tmp_path: Path) -> None:
     r = _run(tmp_path, "none")
     assert r.rc == 0, r.out + r.log
     assert len(_run_log(tmp_path)) == 2                  # 앞 런 + 이번 런
+    assert r.by_level("warn") == [], r.notify
+
+
+def test_refetch_run_is_not_counted_as_failed_calls(tmp_path: Path) -> None:
+    """다시 받기(N-118) 런 로그는 그날 수집이 아니다 - 그대로 남은 · 실패한 다시 받기가 있어도 warn 0."""
+    r = _run(tmp_path, "refetch")
+    assert r.rc == 0, r.out + r.log
+    assert len(_run_log(tmp_path)) == 2                  # 이번 런 + 다시 받기
     assert r.by_level("warn") == [], r.notify
 
 

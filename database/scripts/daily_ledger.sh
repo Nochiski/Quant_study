@@ -193,8 +193,8 @@ wise_wait() {   # 배경 WISE 갈래를 기다려 rc·실패 콜 수를 모은�
 since = sys.argv[1]
 try:
     con = sqlite3.connect("file:data/raw/wisereport.db?mode=ro", uri=True)
-    rows = con.execute("SELECT n_req, n_ok, n_bad, bad_summary FROM ws_run_log WHERE run_at >= ?",
-                       (since,)).fetchall()
+    rows = con.execute("SELECT n_req, n_ok, n_bad, bad_summary FROM ws_run_log WHERE run_at >= ? "
+                       "AND (mode IS NULL OR mode <> ?)", (since, "refetch")).fetchall()   # 다시 받기(N-118)는 실패 콜이 아니다
     n_fail, kinds = 0, {}
     for n_req, n_ok, n_bad, summary in rows:
         for k, v in json.loads(summary or "{}").items():
@@ -363,7 +363,8 @@ else
     step "kiwoom evening cover" $PY -m daily.kw_daily --cover --date "$D" --tr ka10060,ka10014 $DRY $LIMIT || true
   fi
   supp_wise_start   # 주말 보강 WISE(N-45) — DART 와 나란한 갈래(다른 원장), 체인 끝에서 기다린다
-  step "dart" $PY -m daily.dart_daily --date "$D" $DRY $LIMIT \
+  # 표 미반영 다시 묻기는 이 런만 10분까지 쓴다 - 낮 · 저녁 런은 기본 3분(N-117 리뷰 중 2)
+  step "dart" $PY -m daily.dart_daily --date "$D" --landing-budget-s 600 $DRY $LIMIT \
     && step "dart company gap" bash scripts/dart_company_gap.sh ${DRY:+--dry-run}
   RC=0; [ -n "$FAILED" ] && RC=1
   # `RC` 는 수집 체인의 rc 라 `|| true` 로 흘려보낸 daily_wise 실패를 모른다 — 런로그가 ok 인데 알림은

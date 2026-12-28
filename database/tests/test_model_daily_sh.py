@@ -61,6 +61,7 @@ if [ "$1" = "-m" ]; then
     factor_inputs) exit "${FI_RC:-0}" ;;
     model) exit "${MODEL_RC:-0}" ;;
     deliver) exit "${DELIVER_RC:-0}" ;;
+    daily.dart_daily) exit "${DART_RESTORE_RC:-0}" ;;
   esac
 fi
 exit 0
@@ -377,10 +378,13 @@ def test_model_daily_real_build_lock_released_then_runs(tmp_path: Path) -> None:
 
 # ── daily_build.sh → 모델 단계 ──────────────────────────────────────────────────
 # 원장 단계의 -m 호출(KRX 는 대역 python 이 파일로 실행해 calls 에 남지 않는다)
-LEDGER_STEPS = ["daily.kw_daily", "daily.kw_daily", "daily.ledger_health"]
+# DART 다시 묻다 죽은 런이 남긴 받음 표시를 건전성 판정 · 스냅샷 전에 되돌린다(N-117 리뷰 중 1)
+LEDGER_STEPS = ["daily.kw_daily", "daily.kw_daily", "daily.dart_daily", "daily.ledger_health"]
 # 체인 맨 끝 조용한 손실 검사(K1-4a — 확정판이 선 날 아침 잇기 뒤, 기록형). 동작은 tests/test_silent_loss.py
 SILENT_LOSS_CALL = f"daily.silent_loss check --date {D}"
-TAIL = ["daily.silent_loss"]
+# 그 뒤 백테스트 칸 값 감시(N-99). 동작은 tests/test_value_watch.py, 실패해도 체인이 그대로인지는 tests/test_silent_loss.py
+VALUE_WATCH_CALL = f"daily.value_watch --date {D} --board-ok"
+TAIL = ["daily.silent_loss", "daily.value_watch"]
 
 
 def test_daily_build_runs_model_step_after_the_morning_build(tmp_path: Path) -> None:
@@ -390,7 +394,8 @@ def test_daily_build_runs_model_step_after_the_morning_build(tmp_path: Path) -> 
     r = _run(tmp_path, "daily_build.sh", "--date", D)
     assert r.rc == 0, r.out
     assert r.mods == [*LEDGER_STEPS, "build_morning", *MODEL_STEPS, *TAIL]
-    assert r.calls[-2:] == [f"deliver model-daily --date {D} --basis morning --send", SILENT_LOSS_CALL]
+    assert r.calls[-3:] == [f"deliver model-daily --date {D} --basis morning --send", SILENT_LOSS_CALL,
+                            VALUE_WATCH_CALL]
     assert _crit(r) == []
     done = [n for n in r.notify if n.startswith("info|daily_build 완료|")]
     assert len(done) == 1 and f"모델 단계 완료 D={D}" in done[0]
@@ -398,12 +403,24 @@ def test_daily_build_runs_model_step_after_the_morning_build(tmp_path: Path) -> 
     assert done[0].split("|", 2)[2].startswith(f"모델 단계 완료 D={D}")
 
 
+def test_daily_build_goes_on_when_the_dart_restore_step_fails(tmp_path: Path) -> None:
+    """DART 다시 묻기 되돌리기(N-117)가 실패해도 원장 건전성 · 확정 빌드 · 모델 단계로 이어 가고 warn 1건만 남긴다 -
+    되돌리지 못한 표시는 stage 상태 칸 몇 줄이고 다음 dart 런이 되돌린다. 멈추면 그날 확정판과 엑셀이 안 나간다."""
+    r = _run(tmp_path, "daily_build.sh", "--date", D, dart_restore_rc=1)
+    assert r.rc == 0, r.out
+    assert r.mods == [*LEDGER_STEPS, "build_morning", *MODEL_STEPS, *TAIL]
+    assert _crit(r) == []
+    warns = [n for n in r.notify if n.startswith("warn|")]
+    assert len(warns) == 1 and "다시 묻기 되돌리기 rc=1" in warns[0]
+    assert any(n.startswith("info|daily_build 완료|") for n in r.notify)
+
+
 def test_daily_build_soft_build_failure_still_runs_model_step(tmp_path: Path) -> None:
     """확정 빌드 rc 1(판은 쓸 수 있고 스냅샷 GC 등 후처리만 실패 — V2-7)이면 모델 단계도 돈다.
     체인 rc 1·warn 은 종전 그대로."""
     r = _run(tmp_path, "daily_build.sh", "--date", D, build_rc=1)
     assert r.rc == 1, r.out
-    assert r.mods[-4:] == [*MODEL_STEPS, *TAIL]
+    assert r.mods[-5:] == [*MODEL_STEPS, *TAIL]
     assert [n.split("|")[0] for n in r.notify] == ["warn"]
 
 
@@ -450,7 +467,7 @@ def test_daily_build_model_step_takes_the_build_lock_itself(tmp_path: Path) -> N
     daily_build 가 비우므로 대역 flock 이 `-n 9` 한 번 불린다."""
     r = _run(tmp_path, "daily_build.sh", "--date", D)
     assert r.rc == 0, r.out
-    assert r.mods[-4:] == [*MODEL_STEPS, *TAIL]
+    assert r.mods[-5:] == [*MODEL_STEPS, *TAIL]
     assert r.flock == ["-n 9"]
     assert (tmp_path / "build.lock").exists()
     assert _waits(r) == []
@@ -580,7 +597,7 @@ def test_daily_build_summary_shows_the_cutover_result(tmp_path: Path, evening: s
     rc·요약 등급은 그대로(info 'daily_build 완료')."""
     r = _run(tmp_path, "daily_build.sh", "--date", D, conf=LIVE_CONF, evening=evening)
     assert r.rc == 0, r.out
-    assert r.calls[-2:] == [BUILD_ONLY_CALL, SILENT_LOSS_CALL]
+    assert r.calls[-3:-1] == [BUILD_ONLY_CALL, SILENT_LOSS_CALL]
     done = [n for n in r.notify if n.startswith("info|daily_build 완료|")]
     assert len(done) == 1 and done[0].split("|", 2)[2].startswith(line), r.notify
 

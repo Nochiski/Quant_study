@@ -999,6 +999,10 @@ def test_event_fields_are_the_latest_filing_with_its_publication_date(
     # 보고가 값 없이 하나뿐이면 합도 결측이다(0 으로 접지 않는다)
     empty = _cell(result, date(2024, 1, 10), "000660:1", "event.insider_net_buy")
     assert (empty.value, empty.kind) == (None, CellKind.MISSING)
+    # 한 보고서에 함께 실린 보고자의 같은 변동은 한 번만 센다. 다른 보고서의 같은 수는
+    # 더한다(N-115)
+    joint = _cell(result, date(2024, 1, 8), "035420:1", "event.insider_net_buy")
+    assert (joint.value, joint.available_date) == (600.0, date(2024, 1, 5))
     # 배당은 종류 축을 접어 보통주 값이 우선주 티커에도 간다(FIELD_MAP 부분 판정 ②)
     old = _cell(result, START, "005930:1", "event.dividend_per_share")
     assert (old.value, old.available_date) == (361.0, date(2023, 3, 7))
@@ -1354,7 +1358,7 @@ def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(
     assert (absent.value, absent.kind) == (None, CellKind.NOT_COLLECTED)
     # ⑤ 원장 행이 아예 없는 세션은 셀 자체가 없다(직전 값을 물지 않는다) — START 는 01-05 를 본다
     assert not _has(result, START, "005930:1", "flow.foreign_net_buy")
-    # ⑥ short 는 원천을 고정한다 — 공매도는 키움 축, 대차는 KIS 축이고 사유 컬럼도 각자다
+    # ⑥ 공매도와 대차는 값도 사유도 각자다(N-105 뷰가 원천을 고른다 — 여기 KIS 축은 빈칸)
     assert _field(result, seen(START), "005930:1", "short.short_sale_value") == 70_000_000.0
     loan = _cell(result, seen(START), "005930:1", "short.borrowed_quantity")
     assert (loan.value, loan.kind) == (None, CellKind.NOT_COLLECTED)

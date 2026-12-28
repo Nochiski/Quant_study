@@ -252,6 +252,49 @@ PRICE_ONLY_SEC_TYPES: tuple[str, ...] = ("common", "preferred", "spac", "foreign
 # ⑥ 게이트 재계산 CTE 의 종류 자리를 채운 판(SQL `po_kind` 와 같은 목록)
 _HALT_SHARE_SQL = _HALT_SHARE_CTE.replace(
     "{kinds}", ", ".join(f"'{t}'" for t in PRICE_ONLY_SEC_TYPES))
+# ⑧ 배정비가 계단 뒤에만 맞은 단위의 게이트 쪽 독립 재계산(`sql/adj_factor.sql` rx · rxs · rxr · rxm ·
+# rxb 의 known 이 NULL 인 갈래와 같은 정의를 따로 적는다, 재검토 12-28). 근거가 bonus_notice ·
+# bonus_rights_notice 인 계수 행 가운데 창 안 배정비 판이 계단과 맞았는데 맞은 판이 모두 그 계단 날 뒤에
+# 공개된 단위(bonus_notice 는 계단 하나가 B 와 맞으면 계단 날에 알아서 빠진다). 열: ticker · d(적용일).
+# `{v}` 는 산출 뷰다
+_RECEIVED_LATE_CTE = """
+rlk AS (SELECT CAST(received_step_window_sessions AS INTEGER) AS rcv_win,
+               CAST(received_notice_window_days AS INTEGER) AS rcv_days,
+               CAST(received_effect_tol_rel AS DOUBLE) AS rcv_rel,
+               CAST(received_tol_abs AS DOUBLE) AS rcv_abs,
+               CAST(krx_share_change_tol AS DOUBLE) AS share_tol FROM _const),
+rlc AS (SELECT date, row_number() OVER (ORDER BY date) AS n FROM trading_calendar),
+rlx AS (
+    SELECT r.ticker, r.apply_date AS d, c.n, r.shares_received_basis AS basis,
+           1 / r.price_only_factor AS b,
+           greatest(k.rcv_abs, k.rcv_rel * abs(1 / r.price_only_factor - 1)) AS tol
+    FROM {v} r CROSS JOIN rlk k
+    JOIN rlc c ON c.date = r.apply_date
+    WHERE r.shares_received_basis IN ('bonus_notice', 'bonus_rights_notice')
+      AND r.price_only_factor > 0),
+rls AS (
+    SELECT x.ticker, c.n, x.date, x.so / x.ps AS s
+    FROM (SELECT p.ticker, p.date, p.shares_out AS so,
+                 lag(p.shares_out) OVER (PARTITION BY p.ticker ORDER BY p.date) AS ps
+          FROM price_daily p
+          WHERE p.basis = 'krx' AND p.ticker IN (SELECT ticker FROM rlx)) x
+    JOIN rlc c ON c.date = x.date
+    CROSS JOIN rlk k
+    WHERE x.ps > 0 AND x.so > 0 AND abs(x.so / x.ps - 1) > k.share_tol),
+rlm AS (
+    SELECT x.ticker, x.d, any_value(x.basis) AS basis,
+           coalesce(bool_or(abs(s.s - x.b) <= x.tol), FALSE) AS step_hit,
+           coalesce(bool_or(abs(e.ratio / s.s - x.b) <= x.tol), FALSE) AS ratio_hit,
+           coalesce(bool_or(abs(e.ratio / s.s - x.b) <= x.tol AND e.announce_date <= s.date),
+                    FALSE) AS ratio_ontime
+    FROM rlx x CROSS JOIN rlk k
+    JOIN rls s ON s.ticker = x.ticker AND s.n BETWEEN x.n AND x.n + k.rcv_win
+    LEFT JOIN corp_event e ON e.ticker = x.ticker AND e.event_type = 'bonus' AND e.ratio > 0
+     AND e.effective_date BETWEEN x.d - k.rcv_days AND x.d + k.rcv_days
+    GROUP BY x.ticker, x.d),
+received_late AS (
+    SELECT ticker, d FROM rlm
+    WHERE ratio_hit AND NOT ratio_ontime AND (basis = 'bonus_rights_notice' OR NOT step_hit))"""
 # D6-3 factor_near 갈래 판정 축 — 억제 중복본은 (가) 형제 ok 로만, (나)(다) 에서 빼는 사유(그 행
 # 자체가 기준가 근거인 ② 사유 · 시총 불변이 아닌 유상감자). `sql/adj_factor.sql` 최종 CASE 와 같다.
 SUPPRESSED_SOURCES: tuple[str, ...] = ("near_dup_suppressed", "same_day_suppressed")
@@ -743,8 +786,9 @@ def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, obj
     ⑥ 은 게이트가 price_daily · security_span · 선언표에서 집합을 다시 세워(`_HALT_SHARE_CTE`) 산출의
     `krx_shares` 행과 (ticker, apply_date) · 주식 수 비를 대조한다. ⑦ 은 칸의 모양만 본다 - ok 행에는
     없다 · 배수가 있으면 날짜도 있다 · 배수 > 0 · 날짜 ≥ 적용일 · 단위 (ticker, apply_date) 마다 한 행 ·
-    보통주(`corp_ticker.is_common`)만 · 빈칸(날짜만)은 분할 · 병합 행이나 ⑧ 받은 단위(배정비가 계단 뒤에
-    공개된 단위, 협업자 검토 12-28)만.
+    보통주(`corp_ticker.is_common`)만 · 빈칸(날짜만)은 분할 · 병합 행이나 ⑧ 받은 단위 가운데 맞은 배정비
+    판이 모두 계단 뒤에 공개된 단위(게이트가 `_RECEIVED_LATE_CTE` 로 다시 세운다, 협업자 검토 · 재검토
+    12-28)만. 우선주의 ⑧ 단위는 ⑦ 축 밖이라 두 칸이 모두 빈다.
     """
     v = _q(ctx.out_view)
     sh = KRX_SHARES_APPLY_BASIS
@@ -772,9 +816,11 @@ def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, obj
           (SELECT count(*) FROM got WHERE NOT factor_ok),
           (SELECT count(*) FROM got g JOIN _declared_share_ratio d
              ON d.ticker = g.ticker AND d.date = g.apply_date)""")
+    late = _RECEIVED_LATE_CTE.replace("{v}", v)
     (n_dps_on_ok, n_dps_no_date, n_dps_nonpos, n_dps_before_apply, n_dps_multi, n_dps_not_common,
      n_unknown_bad, n_filled, n_unknown, n_late) = _row(ctx, f"""
-        WITH d AS (SELECT * FROM {v}
+        WITH {late},
+             d AS (SELECT * FROM {v}
                    WHERE dps_share_factor IS NOT NULL OR dps_available_date IS NOT NULL)
         SELECT
           (SELECT count(*) FROM d WHERE factor_ok),
@@ -787,8 +833,8 @@ def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, obj
                                                        WHERE is_common)),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NULL
              AND event_type NOT IN ('split', 'reverse_split')
-             AND NOT EXISTS (SELECT 1 FROM {v} r WHERE r.ticker = d.ticker
-                             AND r.apply_date = d.apply_date AND r.shares_received_basis IS NOT NULL)),
+             AND NOT EXISTS (SELECT 1 FROM received_late r WHERE r.ticker = d.ticker
+                             AND r.d = d.apply_date)),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NOT NULL),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NULL),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NOT NULL

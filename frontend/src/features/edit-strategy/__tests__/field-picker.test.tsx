@@ -118,6 +118,33 @@ describe("필드 고르기", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("지금 고른 필드 하나만 검색어에 맞으면 없다고 알리지 않는다", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial="price.volume" />);
+    const select = screen.getByRole("combobox", { name: "데이터 필드 1" });
+    await user.type(
+      screen.getByRole("searchbox", { name: "데이터 필드 1 검색" }),
+      "거래량",
+    );
+    expect(groupsOf(select)).toEqual([["가격", ["거래량"]]]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("지금 고른 필드도 다른 필드도 검색어에 맞지 않으면 고른 필드는 남기고 없다고 알린다", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial="price.volume" />);
+    const select = screen.getByRole("combobox", { name: "데이터 필드 1" });
+    await user.type(
+      screen.getByRole("searchbox", { name: "데이터 필드 1 검색" }),
+      "없는말",
+    );
+    expect(groupsOf(select)).toEqual([["가격", ["거래량"]]]);
+    expect(select).toHaveValue("price.volume");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "찾는 말에 맞는 필드가 없습니다",
+    );
+  });
+
   it("키보드로 검색하고 고른다", async () => {
     const user = userEvent.setup();
     render(<Harness />);

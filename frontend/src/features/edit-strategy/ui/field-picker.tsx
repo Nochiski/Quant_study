@@ -42,19 +42,19 @@ export const FieldPicker = ({
   const [query, setQuery] = useState("");
   const suffixId = useId();
   const needle = query.trim().toLocaleLowerCase();
+  const matches = (field: DatasetFieldProfile) =>
+    needle === "" ||
+    [field.field_id, field.label, field.description, field.group].some((text) =>
+      text.toLocaleLowerCase().includes(needle),
+    );
   const shown = fields.filter(
-    (field) =>
-      field.field_id === value ||
-      needle === "" ||
-      [field.field_id, field.label, field.description, field.group].some((text) =>
-        text.toLocaleLowerCase().includes(needle),
-      ),
+    (field) => field.field_id === value || matches(field),
   );
   const groups = new Map<string, DatasetFieldProfile[]>();
   for (const field of shown) {
     groups.set(field.group, [...(groups.get(field.group) ?? []), field]);
   }
-  const matched = shown.some((field) => field.field_id !== value);
+  const matched = shown.some(matches);
   return (
     <span className="field-picker">
       <input

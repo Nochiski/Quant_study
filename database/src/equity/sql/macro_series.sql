@@ -45,7 +45,7 @@ raw AS (
     FROM stg_macro_kis_ovs k JOIN _macro_series d ON d.source = 'kis_ovs' AND d.kind = 'series' AND d.log_series = k.series
 ),
 ver AS (
-    SELECT r.*, d.kind, d.source, d.log_series, d.freq, coalesce(d.unit, r.unit_name) AS unit,
+    SELECT r.*, d.kind, d.source, d.log_series, d.freq, d.lag_sessions, coalesce(d.unit, r.unit_name) AS unit,
            _utc(r.fetched_at_utc) AS seen_at,
            CAST(r.date AS TIMESTAMP) + to_minutes(d.close_min) AS close_at,
            -- 장중에 받아 뒤에 확인된 값은 시장이 닫힌 날부터 마감 값이다(닫히는 시각이 없는 계열은 NULL 이라 받은 날)
@@ -78,21 +78,25 @@ kept AS (           -- 틀린 값으로 선언한 판본을 뺀다. 순번을 �
     SELECT n.* FROM nth n ANTI JOIN _macro_wrong w
       ON w.series_id = n.series_id AND w.date = n.date AND w.mark = _mark(n.series_id, n.date, n.value)
 ),
-late AS (           -- 규칙의 날부터 받기 직전까지, 원천이 답했는데 이 값이 없던 적이 있다
+late AS (           -- 규칙의 날부터 받기 직전까지, 원천이 답했는데 이 값이 없던 적이 있다(규칙의 날 당일 아침도 센다)
     SELECT DISTINCT n.series_id, n.period, n.seen_at
     FROM kept n JOIN log l
       ON l.source = n.source AND l.log_series = n.log_series AND n.period BETWEEN l.req_from AND l.req_to
          AND l.day >= n.rule_day AND l.seen_at < n.seen_at
          AND (n.close_at IS NULL OR l.seen_at >= n.close_at)
          AND NOT (n.is_backfill AND l.is_backfill)
-    WHERE n.got_day > n.rule_day AND l.status IN ('ok', 'pending', 'empty', 'no_data', 'stale', 'shrunk')
+    WHERE n.got_day >= n.rule_day AND l.status IN ('ok', 'pending', 'empty', 'no_data', 'stale', 'shrunk')
 ),
-judged AS (
-    SELECT n.*, n.got_day <= n.rule_day OR n.is_revision OR late.seen_at IS NOT NULL AS by_seen
+judged AS (         -- 랙 0 계열이 고쳐진 값 · 늦은 첫 값을 그날 15:30(한국, 정규장 마감) 뒤에 알았으면 그날 장에서 못 쓴다
+    SELECT n.*, n.got_day <= n.rule_day OR n.is_revision OR late.seen_at IS NOT NULL AS by_seen,
+           n.lag_sessions = 0 AND (n.is_revision OR late.seen_at IS NOT NULL)
+               AND n.seen_at >= CAST(n.got_day AS TIMESTAMP) + INTERVAL 390 MINUTE AS after_close
     FROM kept n LEFT JOIN late USING (series_id, period, seen_at)
 ),
 dated AS (          -- 기간이 끝나기 전에 나온 값(그달 하순의 소비자심리)은 기간 끝에 공개된 것으로 본다
-    SELECT *, greatest(CASE WHEN by_seen THEN got_day ELSE rule_day END, date) AS available_date FROM judged
+    SELECT *, greatest(CASE WHEN after_close THEN got_day + 1 WHEN by_seen THEN got_day ELSE rule_day END, date)
+                  AS available_date
+    FROM judged
 ),
 direct AS (
     SELECT series_id, date, available_date, value, unit, source, freq,
@@ -116,9 +120,12 @@ spread AS (
 SELECT *, CAST(NULL AS VARCHAR) AS reject_reason FROM direct
 UNION ALL
 SELECT *, NULL FROM spread
-UNION ALL           -- 쓸 수 있는 판본이 하나도 없는 날짜. 'intraday' 는 닫히기 전에 받은 값뿐이라 마감 뒤 수집을 기다리는 행이다
+UNION ALL           -- 쓸 수 있는 판본이 하나도 없는 날짜. 'intraday' 는 닫히기 전에 받은 값뿐이라 마감 뒤 수집을 기다리는 행이고,
+                    -- 'after_close' 는 장이 끝난 뒤 처음 안 값이라 다음 날 판에 들어올 행이다
 SELECT v.series_id, v.date, NULL, NULL, NULL, v.source, v.freq, NULL, max(v.fetched_at_utc), NULL, NULL,
-       CASE WHEN EXISTS (SELECT 1 FROM kept k WHERE k.series_id = v.series_id AND k.date = v.date)
+       CASE WHEN EXISTS (SELECT 1 FROM dated k WHERE k.series_id = v.series_id AND k.date = v.date AND k.after_close)
+            THEN 'after_close'
+            WHEN EXISTS (SELECT 1 FROM kept k WHERE k.series_id = v.series_id AND k.date = v.date)
             THEN 'not_published'
             WHEN EXISTS (SELECT 1 FROM whole w WHERE w.series_id = v.series_id AND w.date = v.date)
             THEN 'wrong_at_source'

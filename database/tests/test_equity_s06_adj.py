@@ -138,7 +138,7 @@ def test_절단본_빌드가_전_게이트를_통과한다(built: build.BuildRes
         n: "pass" for n in GATE_ORDER if n != "EG5a"}
     assert built.n_rows == N_EVENTS and built.n_reject == 0
     assert set(built.inputs) == {"corp_event", "price_daily", "trading_calendar", "stg_event_cr",
-                                 "security", "security_span", "corp_ticker"}
+                                 "security", "security_span", "corp_ticker", "stg_disclosure"}
     assert built.inputs["corp_event"] == "b_corp_event"       # equity 입력도 고정된다
 
 
@@ -360,7 +360,8 @@ def test_점프_상수가_없으면_EG8은_폐기되지만_metric은_계산한�
     keep = {k: v for k, v in bl.table("adj_factor").items()
             if k in rules_s06.PRICE_MATCH_CONSTS
             or k in rules_s06.BASE_PRICE_CONSTS             # 매칭·기준가 · ⑥ · ⑦ 상수는 산출식이 요구한다
-            or k in rules_s06.HALT_SHARE_CONSTS or k in rules_s06.DPS_CONSTS}
+            or k in rules_s06.HALT_SHARE_CONSTS or k in rules_s06.DPS_CONSTS
+            or k in rules_s06.RECEIVED_CONSTS}
     r = build_chain(STAGE_SLICE, tmp_path / "equity", Baseline({**bl.data, "adj_factor": keep}))
     assert not r.ok
     eg8 = _gate(r, "EG8")
@@ -394,11 +395,11 @@ def test_같은_inputs_재빌드는_파티션_해시가_같다(built: build.Buil
 
 def test_상수는_두_네임스페이스에서_복제_없이_읽는다() -> None:
     own = (*rules_s06.PRICE_MATCH_CONSTS, *rules_s06.BASE_PRICE_CONSTS,
-           *rules_s06.HALT_SHARE_CONSTS, *rules_s06.DPS_CONSTS)
+           *rules_s06.HALT_SHARE_CONSTS, *rules_s06.DPS_CONSTS, *rules_s06.RECEIVED_CONSTS)
     assert ADJ.consts == ("corp_event.near_dup_window_days",
                           *rules_s06.PRICE_MATCH_CONSTS, *rules_s06.BASE_PRICE_CONSTS,
                           "corp_event.krx_share_change_tol", *rules_s06.HALT_SHARE_CONSTS,
-                          *rules_s06.DPS_CONSTS)
+                          *rules_s06.DPS_CONSTS, *rules_s06.RECEIVED_CONSTS)
     assert build._split_const_key("adj_factor", "corp_event.near_dup_window_days") == (
         "corp_event", "near_dup_window_days")
     assert build._split_const_key("adj_factor", "own_metric") == ("adj_factor", "own_metric")
@@ -479,7 +480,11 @@ _CONST = {"near_dup_window_days": 5, "price_match_tol_rel": 0.15, "price_match_t
           "factor_product_tol_base": 0.01, "krx_share_change_tol": 0.001,
           # ⑥ · ⑦ (N-110, seed 값)
           "halt_delist_window_sessions": 10, "halt_share_integer_tol_rel": 1e-05,
-          "dps_ratio_tol_rel": 0.02}
+          "dps_ratio_tol_rel": 0.02,
+          # ⑧ (N-122, seed 값)
+          "received_step_window_sessions": 120, "received_notice_window_days": 120,
+          "received_effect_tol_rel": 0.2, "received_tol_abs": 0.002,
+          "received_exchange_notice_days": 6, "received_bonus_first_step_sessions": 15}
 _EV_DEFAULT = {"corp_code": "C0000001", "effective_basis": "disclosure_body", "rcept_no": None,
                "announce_date": date(2019, 12, 2)}
 
@@ -526,13 +531,15 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
            spans: list[tuple[str, int, date]] | None = None,
            sec_types: dict[str, str] | None = None,
            delisted: set[str] | None = None,
-           declared: list[tuple[str, date]] | None = None) -> None:
+           declared: list[tuple[str, date]] | None = None,
+           disclosures: list[tuple[str, date, str]] | None = None) -> None:
     """합성 입력 뷰(corp_event·price_daily·trading_calendar·stg_event_cr·security·security_span)
     + `_const`. `spans` 를 주면 그 (ticker, span_seq, first_date) 가 security_span(S06-2 구간 첫날
     제외 축), 없으면 티커별 첫 가격 행 하나. 티커가 'ETF' 로 시작하면 sec_type etf, `sec_types`
     로 티커별 종류를 덮어쓴다(⑤ D6-1 종류 축). ⑥ · ⑦(N-110): 구간 끝 = 티커의 마지막 가격 행 ·
     `delisted` 티커는 end_reason 'delisted' · `declared` 는 `_declared_share_ratio` 선언 행 ·
-    `corp_ticker.is_common` 은 etf · preferred 밖."""
+    `corp_ticker.is_common` 은 etf · preferred 밖. ⑧(N-122): `disclosures` 는 stg_disclosure 의
+    (ticker, 공개일 available_date, report_nm)."""
     ev_types = {"event_id": "VARCHAR", "ticker": "VARCHAR", "corp_code": "VARCHAR",
                 "event_type": "VARCHAR", "announce_date": "DATE", "effective_date": "DATE",
                 "effective_basis": "VARCHAR", "ratio": "DOUBLE", "rcept_no": "VARCHAR",
@@ -588,6 +595,9 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
                                        "cr_rs": None}],
           {"rcept_no": "VARCHAR", "corp_code": "VARCHAR", "cr_mth": "VARCHAR",
            "cr_rs": "VARCHAR"})
+    _view(con, "stg_disclosure",
+          [{"ticker": t, "available_date": d, "report_nm": nm} for t, d, nm in disclosures or []],
+          {"ticker": "VARCHAR", "available_date": "DATE", "report_nm": "VARCHAR"})
     k = {**_CONST, **(const or {})}
     con.execute("CREATE OR REPLACE TEMP TABLE _const AS SELECT "
                 + ", ".join(f"{_lit(v)} AS {c}" for c, v in k.items()))
@@ -598,11 +608,14 @@ def run_adj_sql(events: list[dict[str, object]], prices: list[dict[str, object]]
                 const: dict[str, object] | None = None,
                 spans: list[tuple[str, int, date]] | None = None,
                 sec_types: dict[str, str] | None = None, delisted: set[str] | None = None,
-                declared: list[tuple[str, date]] | None = None) -> dict[str, dict[str, object]]:
+                declared: list[tuple[str, date]] | None = None,
+                disclosures: list[tuple[str, date, str]] | None = None,
+                ) -> dict[str, dict[str, object]]:
     """`sql/adj_factor.sql` 을 합성 입력 뷰 위에서 그대로 실행한다(프레임·게이트 없이 산출식만)."""
     con = duckdb.connect()
     try:
-        _setup(con, events, prices, cal, cr, const, spans, sec_types, delisted, declared)
+        _setup(con, events, prices, cal, cr, const, spans, sec_types, delisted, declared,
+               disclosures)
         rel = con.execute(_body())
         cols = [d[0] for d in rel.description]
         return {str(r[cols.index("event_id")]): dict(zip(cols, r, strict=True))
@@ -616,14 +629,16 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
             spans: list[tuple[str, int, date]] | None = None,
             sec_types: dict[str, str] | None = None, tamper: str | None = None,
             sql: str | None = None, delisted: set[str] | None = None,
-            declared: list[tuple[str, date]] | None = None):
+            declared: list[tuple[str, date]] | None = None,
+            disclosures: list[tuple[str, date, str]] | None = None):
     """같은 합성 입력 위에서 산출을 `out_pq` 로 올리고 `EG3_adj_factor` 만 돌린다. `tamper` 는
     산출을 올린 뒤 실행할 변조 SQL, `sql` 은 산출 SQL 변형(둘 다 부정 픽스처)."""
     from equity.gates import EquityGateContext
 
     con = duckdb.connect()
     try:
-        _setup(con, events, prices, cal, None, const, spans, sec_types, delisted, declared)
+        _setup(con, events, prices, cal, None, const, spans, sec_types, delisted, declared,
+               disclosures)
         con.execute(f"CREATE OR REPLACE TEMP TABLE out_pq AS {sql or _body()}")
         if tamper is not None:
             con.execute(tamper)
@@ -634,7 +649,8 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
                        "adj_factor": {c: k[c] for c in (*rules_s06.PRICE_MATCH_CONSTS,
                                                         *rules_s06.BASE_PRICE_CONSTS,
                                                         *rules_s06.HALT_SHARE_CONSTS,
-                                                        *rules_s06.DPS_CONSTS)}})
+                                                        *rules_s06.DPS_CONSTS,
+                                                        *rules_s06.RECEIVED_CONSTS)}})
         ctx = EquityGateContext(con=con, rule=ADJ, out_view="out_pq", reject_view=None,
                                 pinned={}, n_out=int(n_out), n_reject=0, reject_by_reason={},
                                 inputs={}, partition_hashes={}, baseline=bl)
@@ -2354,11 +2370,13 @@ def _halt_masks(px: list[dict[str, object]], cal: list[date], delisted: bool, as
                         "VALUES (?, ?, ?, ?)",
                         [(p["ticker"], p["date"], float(str(p["close"])), p["date"]) for p in px])
         con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, available_date DATE, "
-                    "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR)")
+                    "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR, "
+                    "shares_received_basis VARCHAR)")
         for f in out.values():
-            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?)",
+            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         [f["ticker"], f["apply_date"], f["available_date"], f["factor_ok"],
-                         f["factor_source"], f["apply_basis"], f["price_resolution"]])
+                         f["factor_source"], f["apply_basis"], f["price_resolution"],
+                         f["shares_received_basis"]])
         views.install_temp_macros(con, {"price_adj_daily": "price_adj_daily", "adj_factor": "adj_factor"})
         return [d for d, gap in con.execute(
             "SELECT date, adj_gap FROM v_adj_close(?) ORDER BY date", [as_of]).fetchall() if gap]
@@ -2514,3 +2532,263 @@ def test_N110_ok_계수가_접히는_날_근처의_분할은_주당_배당_축�
     near = out[f"A00106:split:{cal[33]}"]
     assert near["factor_ok"] is False
     assert (near["dps_share_factor"], near["dps_available_date"]) == (None, None)
+
+
+# ── ⑧ 보유자가 주식을 받은 사건 shares_received_basis (N-122, e1.49.0) ─────────────────────
+
+def _received(px: list[dict[str, object]], cal: list[date],
+              disclosures: list[tuple[str, date, str]],
+              events: list[dict[str, object]] | None = None) -> dict[str, object]:
+    """세션 40 의 기준가 행(⑤ 계수 행) 하나를 돌려준다."""
+    out = run_adj_sql(events or [], px, cal, disclosures=disclosures)
+    return out[f"{px[0]['ticker']}:krx_base:{cal[40]}"]
+
+
+def test_N122_주식배당_공시가_기준일_전에_있으면_계단_없이_받음() -> None:
+    """12월 말 주식배당 꼴: 기준가 비 B 1.05, 신주 상장(계단)은 창 밖. 「주식배당결정」 이 기준일
+    10 일 전이면 받음(stock_dividend_notice) · ⑦ 주당 배당 배수 B · 알게 된 날 = 기준일. 공시가 없으면
+    비운다."""
+    cal = sessions(200)
+    px = flat_prices("A00122", cal, 10500, jumps={40: 1 / 1.05}, base={40: 1 / 1.05})
+    r = _received(px, cal, [("A00122", cal[32], "주식배당결정")])
+    assert r["shares_received_basis"] == "stock_dividend_notice"
+    assert r["factor_ok"] is False and r["price_resolution"] == "price_only"
+    assert r["dps_share_factor"] == pytest.approx(1.05, rel=1e-3)
+    assert r["dps_available_date"] == cal[40]
+    assert _received(px, cal, [])["shares_received_basis"] is None
+
+
+def test_N122_주식배당_공시는_그_뒤_첫_재설정만_받고_B가_1보다_커야_한다() -> None:
+    """「주식배당결정」 뒤 첫 기준가 재설정(배당락, B 1.05)만 받는다. 같은 창 안 뒤의 공시 없는 재설정
+    (B 1.5, 인적분할 꼴)은 받지 않는다. 기준가가 오른 재설정(B < 1)은 주식을 받은 날이 아니다."""
+    cal = sessions(200)
+    px = flat_prices("A00133", cal, 10500, jumps={10: 1 / 1.05, 40: 1 / 1.5},
+                     base={10: 1 / 1.05, 40: 1 / 1.5})
+    out = run_adj_sql([], px, cal, disclosures=[("A00133", cal[5], "주식배당결정")])
+    assert out[f"A00133:krx_base:{cal[10]}"]["shares_received_basis"] == "stock_dividend_notice"
+    later = out[f"A00133:krx_base:{cal[40]}"]
+    assert later["shares_received_basis"] is None and later["dps_share_factor"] is None
+    up = flat_prices("A00134", cal, 10000, jumps={40: 1.25}, base={40: 1.25})
+    assert _received(up, cal, [("A00134", cal[32], "주식배당결정")])["shares_received_basis"] is None
+
+
+def test_N122_거래소_유무상_권리락_안내는_무상_안내가_아니다() -> None:
+    """「권리락(유무상증자)」 는 유상 권리 가치가 섞인 날이라 exchange_notice 로 받지 않는다 - 유무상 판정
+    (첫 계단 · 배정비)으로 가고, 계단이 없으면 비운다."""
+    cal = sessions(200)
+    px = flat_prices("A00135", cal, 12500, jumps={40: 0.8}, base={40: 0.8})
+    assert _received(px, cal, [("A00135", cal[39], "권리락(유무상증자)")]
+                     )["shares_received_basis"] is None
+
+
+def test_N122_무상증자는_신주_상장_계단이_B와_맞을_때_받고_상장_전에는_비운다() -> None:
+    """무상 1주당 1주(B 2): 결정 공시가 있어도 계단을 기다린다. 18 세션 뒤 주식 수 2배면 받음
+    (bonus_notice, ⑦ 알게 된 날 = 계단 날). 아직 상장 전(계단 없음)이면 비운다 - 12-24 최근 행 꼴."""
+    cal = sessions(200)
+    disc = [("A00123", cal[30], "주요사항보고서(무상증자결정)")]
+    px = flat_prices("A00123", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={58: 2.0})
+    r = _received(px, cal, disc)
+    assert r["shares_received_basis"] == "bonus_notice"
+    assert r["dps_share_factor"] == pytest.approx(2.0, rel=1e-3)
+    assert r["dps_available_date"] == cal[58]
+    pending = flat_prices("A00123", cal, 20000, jumps={40: 0.5}, base={40: 0.5})
+    assert _received(pending, cal, disc)["shares_received_basis"] is None
+
+
+def test_N122_유상_권리락은_받지_않는다() -> None:
+    """유상증자 권리락(B 1.1, 신주 1.3배가 25 세션 뒤 상장): 계단이 B 보다 커 받지 않는다. 거래소가
+    「권리락(유상증자)」 로 안내하면 계단이 우연히 맞아도 받지 않는다."""
+    cal = sessions(200)
+    px = flat_prices("A00124", cal, 11000, jumps={40: 1 / 1.1}, base={40: 1 / 1.1},
+                     share_jumps={65: 1.3})
+    assert _received(px, cal, [("A00124", cal[20], "주요사항보고서(유상증자결정)")]
+                     )["shares_received_basis"] is None
+    lucky = flat_prices("A00124", cal, 11000, jumps={40: 1 / 1.1}, base={40: 1 / 1.1},
+                        share_jumps={65: 1.1})
+    assert _received(lucky, cal, [("A00124", cal[38], "권리락(유상증자)")]
+                     )["shares_received_basis"] is None
+    assert _received(lucky, cal, [])["shares_received_basis"] == "shares_step"
+
+
+def test_N122_거래소_안내_종류가_있으면_그것이_이긴다() -> None:
+    """「권리락(무상증자)」 안내는 계단이 없어도 받음(exchange_notice) · 「배당락(주식배당)」 도 같다."""
+    cal = sessions(200)
+    px = flat_prices("A00125", cal, 15000, jumps={40: 2 / 3}, base={40: 2 / 3})
+    assert _received(px, cal, [("A00125", cal[39], "권리락(무상증자)")]
+                     )["shares_received_basis"] == "exchange_notice"
+    assert _received(px, cal, [("A00125", cal[39], "배당락 (주식배당)")]
+                     )["shares_received_basis"] == "exchange_notice"
+
+
+def test_N122_유무상은_배정비_나누기_유상_계단이_B이고_첫_계단이_가까울_때만_받는다() -> None:
+    """유무상 꼴(060300 형): 무상 권리락일 B 2.0, 유상 신주가 9 세션 뒤 먼저 상장(계단 1.3), 무상 결정
+    배정비 2.6 → 2.6 / 1.3 = 2.0 이라 받음(bonus_rights_notice). 첫 계단이 40 세션 뒤면(그날이 유상
+    권리락일) 받지 않는다. 배정비 없이 계단 하나만 우연히 B 와 맞아도 받지 않는다."""
+    cal = sessions(200)
+    disc = [("A00126", cal[20], "주요사항보고서(유무상증자결정)")]
+    bonus = [{"ticker": "A00126", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6}]
+    px = flat_prices("A00126", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    out = run_adj_sql(bonus, px, cal, disclosures=disc)
+    assert out[f"A00126:krx_base:{cal[40]}"]["shares_received_basis"] == "bonus_rights_notice"
+    far = flat_prices("A00126", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                      share_jumps={80: 1.3, 83: 2.0})
+    out_far = run_adj_sql(bonus, far, cal, disclosures=disc)
+    assert out_far[f"A00126:krx_base:{cal[40]}"]["shares_received_basis"] is None
+    lone = flat_prices("A00126", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                       share_jumps={49: 2.0})
+    assert _received(lone, cal, disc)["shares_received_basis"] is None
+
+
+def test_N122_유무상_배정비_없이_계단이_B이고_앞선_재설정이_있으면_알게_된_날은_그_계단_날이다() -> None:
+    """유무상에서 무상 배정비가 원장에 없고, 앞선 유상 권리락(세션 20 기준가 재설정)이 있으며 9 세션 뒤 계단이
+    B 와 맞으면 받음(bonus_rights_notice). ⑦ 주당 배당 배수 B 는 그 계단 날(cal[49]) 알게 된다 - 공개일이
+    비면 주당 배당 뷰가 배수를 언제부터 쓸지 모른다."""
+    cal = sessions(200)
+    disc = [("A00130", cal[10], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00130", cal, 22000, jumps={20: 1 / 1.1, 40: 0.5}, base={20: 1 / 1.1, 40: 0.5},
+                     share_jumps={49: 2.0})
+    r = _received(px, cal, disc)
+    assert r["shares_received_basis"] == "bonus_rights_notice"
+    assert r["dps_share_factor"] == pytest.approx(2.0, rel=1e-3)
+    assert r["dps_available_date"] == cal[49]
+
+
+def _ratio_case(bonus: list[dict[str, object]]) -> dict[str, object]:
+    """유무상 꼴(무상 권리락일 B 2.0, 유상 신주 계단 1.3 이 cal[49] · 무상 신주 2.0 이 cal[52]) - 배정비로만 맞는다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    out = run_adj_sql(bonus, px, cal, disclosures=disc)
+    return out[f"A00133:krx_base:{cal[40]}"]
+
+
+def test_N122_배정비가_계단_뒤에_공개됐으면_주당_배당_배수를_채우지_않고_배수_모름으로_넘긴다() -> None:
+    """협업자 검토 12-28. 맞은 배정비가 계단(cal[49]) 뒤 cal[120] 에 공개됐으면 계단 날에는 배정비를 몰랐다.
+    알게 된 날을 공개일로 미루면 주당 배당 뷰가 그날을 '주식 수가 바뀐 날'로 읽어 그 사이 새 주식 기준
+    보고서까지 나누므로, ⑦ 배수를 비우고 공개일은 적용일(cal[40]) - N-110 의 배수 모름(다음 사업보고서까지
+    빈 값, 뒤 보고서는 나누지 않음은 `test_배수를_못_정한_분할_뒤는_다음_보고서까지_주당_배당이_빈다`).
+    근거 열은 그대로다. 배정비가 계단 날 전에 공개됐으면 지금처럼 B 를 계단 날에 안다."""
+    cal = sessions(200)
+    late = _ratio_case([{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41],
+                         "ratio": 2.6, "announce_date": cal[120]}])
+    assert late["shares_received_basis"] == "bonus_rights_notice"
+    assert (late["dps_share_factor"], late["dps_available_date"]) == (None, cal[40])
+    early = _ratio_case([{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41],
+                          "ratio": 2.6, "announce_date": cal[20]}])
+    assert early["shares_received_basis"] == "bonus_rights_notice"
+    assert early["dps_share_factor"] == pytest.approx(2.0, rel=1e-3)
+    assert early["dps_available_date"] == cal[49]
+
+
+def test_N122_배정비_정정이_뒤에_나와도_그_전에_맞은_판정은_그대로다() -> None:
+    """배정비는 판마다 맞춰 본다(협업자 검토 12-28). 처음 판(2.6, cal[30] 공개)으로 cal[49] 에 맞았으면, 뒤
+    (cal[120])에 다른 판(3.0, 기준일 정정)이 더해져도 근거 · 배수 · 알게 된 날이 같다. 거꾸로 처음 판이 맞지
+    않고 계단 뒤에 공개된 정정 판만 맞으면 배수를 채우지 않는다(배수 모름)."""
+    cal = sessions(200)
+    first = {"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+             "announce_date": cal[30]}
+    fix = {"ticker": "A00133", "event_type": "bonus", "effective_date": cal[43], "ratio": 3.0,
+           "announce_date": cal[120]}
+    keys = ("shares_received_basis", "dps_share_factor", "dps_available_date")
+    alone = _ratio_case([first])
+    both = _ratio_case([first, fix])
+    assert alone["dps_available_date"] == cal[49]
+    assert {k: both[k] for k in keys} == {k: alone[k] for k in keys}
+    wrong_first = _ratio_case([{**first, "ratio": 3.0}, {**fix, "ratio": 2.6}])
+    assert wrong_first["shares_received_basis"] == "bonus_rights_notice"
+    assert (wrong_first["dps_share_factor"], wrong_first["dps_available_date"]) == (None, cal[40])
+
+
+def test_N122_배수_모름으로_넘긴_받은_단위는_EG3_를_지난다() -> None:
+    """배수 빈칸은 분할 · 병합 행만이라는 불변식(n_dps_unknown_not_split)은 ⑧ 받은 단위를 뺀다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    bonus = [{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+              "announce_date": cal[120]}]
+    g = run_eg3(bonus, px, cal, disclosures=disc)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_dps_unknown"] == 1
+
+
+def test_N122_배정비가_제때_공개된_받은_단위의_배수가_비면_EG3_가_멈춘다() -> None:
+    """재검토 12-28. 배수 빈칸을 봐주는 ⑧ 단위는 맞은 배정비 판이 모두 주식 수 계단 뒤에 공개된 단위뿐이다.
+    배정비가 계단 전에 공개돼 배수를 아는 단위에서 배수가 비면(예: 채움 조인이 깨짐) 게이트가 잡는다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    bonus = [{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+              "announce_date": cal[20]}]
+    assert run_eg3(bonus, px, cal, disclosures=disc).status is GateStatus.PASS
+    g = run_eg3(bonus, px, cal, disclosures=disc,
+                tamper="UPDATE out_pq SET dps_share_factor = NULL, dps_available_date = apply_date "
+                       "WHERE dps_share_factor IS NOT NULL")
+    assert g.status is GateStatus.FAIL
+    assert g.metrics["n_dps_unknown_not_split"] == 1
+
+
+def test_N122_같은_공시의_판본이_쌓여도_판정은_그대로다() -> None:
+    """stg_disclosure 는 재수집 판본이 쌓인다 - 같은 제목이 두 줄이어도 근거와 행 수가 같다(N-70 · N-75)."""
+    cal = sessions(200)
+    px = flat_prices("A00131", cal, 10500, jumps={40: 1 / 1.05}, base={40: 1 / 1.05})
+    one = [("A00131", cal[32], "주식배당결정")]
+    assert run_adj_sql([], px, cal, disclosures=one) == run_adj_sql([], px, cal, disclosures=one * 2)
+
+
+def test_N122_공시_없는_행은_첫_계단이_B와_맞을_때만_받는다() -> None:
+    cal = sessions(200)
+    ok = flat_prices("A00127", cal, 12000, jumps={40: 1 / 1.2}, base={40: 1 / 1.2},
+                     share_jumps={55: 1.2})
+    assert _received(ok, cal, [])["shares_received_basis"] == "shares_step"
+    cb_first = flat_prices("A00127", cal, 12000, jumps={40: 1 / 1.2}, base={40: 1 / 1.2},
+                           share_jumps={45: 1.01, 55: 1.2})
+    assert _received(cb_first, cal, [])["shares_received_basis"] is None
+
+
+def test_N122_주식배당과_유상이_겹치고_계단이_안_맞으면_비운다() -> None:
+    cal = sessions(200)
+    px = flat_prices("A00128", cal, 10500, jumps={40: 1 / 1.05}, base={40: 1 / 1.05},
+                     share_jumps={60: 1.4})
+    disc = [("A00128", cal[30], "주식배당결정"), ("A00128", cal[25], "유상증자결정")]
+    assert _received(px, cal, disc)["shares_received_basis"] is None
+
+
+def test_N122_주식배당과_유상이_겹쳐_계단으로_확인했으면_알게_된_날은_그_계단_날이다() -> None:
+    """유상 결정이 겹치면 주식배당 받음은 B 와 맞는 계단(cal[110])을 보고서야 정해진다. ⑦ 주당 배당 배수는
+    전략이 읽으므로 공개일을 기준일로 당기면 그날 몰랐던 계단을 쓴다(look-ahead, N-122 리뷰)."""
+    cal = sessions(200)
+    px = flat_prices("A00132", cal, 10500, jumps={40: 1 / 1.05}, base={40: 1 / 1.05},
+                     share_jumps={110: 1.05})
+    disc = [("A00132", cal[30], "주식배당결정"), ("A00132", cal[25], "유상증자결정")]
+    r = _received(px, cal, disc)
+    assert r["shares_received_basis"] == "stock_dividend_notice"
+    assert r["dps_share_factor"] == pytest.approx(1.05, rel=1e-3)
+    assert r["dps_available_date"] == cal[110]
+
+
+def test_N122_EG3는_근거_열이_계수_행_밖에_있으면_폐기하고_근거별_수를_기록한다() -> None:
+    cal = sessions(200)
+    px = flat_prices("A00129", cal, 10500, jumps={40: 1 / 1.05}, base={40: 1 / 1.05})
+    disc = [("A00129", cal[32], "주식배당결정")]
+    g = run_eg3([], px, cal, disclosures=disc)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_received_by_basis"] == {"stock_dividend_notice": 1}
+    assert g.metrics["n_price_only_unreceived"] == 0
+    assert run_eg3([], px, cal).metrics["n_price_only_unreceived"] == 1
+    bad = run_eg3([], px, cal, disclosures=disc,
+                  tamper="UPDATE out_pq SET shares_received_basis = 'stock_dividend_notice', "
+                         "factor_source = 'krx_base_inconsistent'")
+    assert bad.status is GateStatus.FAIL
+    assert bad.metrics["n_received_not_price_only_carrier"] == 1
+    vocab = run_eg3([], px, cal, disclosures=disc,
+                    tamper="UPDATE out_pq SET shares_received_basis = 'guess'")
+    assert vocab.metrics["n_received_basis_outside_vocab"] == 1
+    no_date = run_eg3([], px, cal, disclosures=disc,
+                      tamper="UPDATE out_pq SET dps_available_date = NULL")
+    assert no_date.status is GateStatus.FAIL
+    assert no_date.metrics["n_received_dps_date_missing"] == 1

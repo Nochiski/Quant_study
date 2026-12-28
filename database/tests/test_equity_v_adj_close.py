@@ -47,8 +47,8 @@ def _connect() -> duckdb.DuckDBPyConnection:
                      for i, d in enumerate(_DAYS)])
     con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, "
                 "available_date DATE, factor_ok BOOLEAN, factor_source VARCHAR, "
-                "apply_basis VARCHAR, price_resolution VARCHAR)")
-    con.executemany("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "apply_basis VARCHAR, price_resolution VARCHAR, shares_received_basis VARCHAR)")
+    con.executemany("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
                     [(t, _DAYS[a], _DAYS[v], ok, src, basis, "factor" if ok else "unresolved")
                      for t, a, v, ok, src, basis in _EVENTS])
     made = views.install_temp_macros(
@@ -80,6 +80,19 @@ def test_v_unfolded_event_는_가리는_적용일과_그날_ok_계수가_있는�
     assert con.execute(sql, [_LAST]).fetchall() == [
         ("INCON", _DAYS[5], False), ("LATE", _DAYS[3], True), ("PAIR", _DAYS[5], True)]
     assert con.execute(sql, [_DAYS[4]]).fetchall() == [("LATE", _DAYS[3], True)]
+
+
+def test_v_unfolded_event_는_주식을_받은_가격_전용_행도_싣고_가리지는_않는다() -> None:
+    """N-122 - 주식배당락 · 무상 권리락(`shares_received_basis` 가 있는 unknown_price_only 계수 행)은
+    보유 수량을 기준가 비로 늘려야 하는 날이라 실린다. 근거가 없는 권리락(RIGHTS)은 그대로 빠진다.
+    가격 축은 ⑤ 가 이미 접어 가리지 않는다."""
+    con = _connect()
+    con.execute("UPDATE adj_factor SET price_resolution = 'price_only', "
+                "shares_received_basis = 'stock_dividend_notice' WHERE ticker = 'RIGHTS'")
+    assert con.execute("SELECT ticker, apply_date, factor_ok FROM v_unfolded_event(?) "
+                       "WHERE ticker = 'RIGHTS'", [_LAST]).fetchall() == [
+        ("RIGHTS", _DAYS[5], False)]
+    assert _gaps(con)["RIGHTS"] == []
 
 
 def test_as_of_는_행만_자르고_가림은_공개일과_무관하다() -> None:
@@ -117,7 +130,7 @@ def test_복수_사건은_미해결과_지연_공개를_보존하고_가격_행�
     with _connect() as con:
         con.execute("UPDATE adj_factor SET price_resolution = 'price_only' "
                     "WHERE ticker = 'INCON'")
-        con.execute("INSERT INTO adj_factor VALUES ('INCON', ?, ?, ?, ?, 'krx_base_price', ?)",
+        con.execute("INSERT INTO adj_factor VALUES ('INCON', ?, ?, ?, ?, 'krx_base_price', ?, NULL)",
                     [_DAYS[5], _DAYS[6], extra_ok,
                      "mktcap_neutral" if extra_ok else "krx_base_inconsistent", extra_resolution])
         for as_of in (_DAYS[5], _LAST):
@@ -142,7 +155,8 @@ def test_가격_전용_보정_SQL의_결과가_소비_뷰까지_유지된다() -
                     "DATE '2024-01-03' AS apply_date, DATE '2024-01-03' AS available_date, "
                     "false AS factor_ok, 1.0 AS price_factor, 1.0 AS share_factor, "
                     "0.5 AS price_only_factor, 'price_only' AS price_resolution, "
-                    "'krx_base_inconsistent' AS factor_source, 'krx_base_price' AS apply_basis")
+                    "'krx_base_inconsistent' AS factor_source, 'krx_base_price' AS apply_basis, "
+                    "NULL::VARCHAR AS shares_received_basis")
         sql = (Path(views.__file__).parent / "sql" / "price_adj_daily.sql").read_text()
         con.execute("CREATE TABLE price_adj_daily AS " + sql)
         views.install_temp_macros(con, {
@@ -162,7 +176,7 @@ def test_정지_뒤_주식_수_행은_적용일부터_공개일_전날까지_가
                         "VALUES ('HALT', ?, ?, ?)",
                         [(d, 100.0 + i, d) for i, d in enumerate(_DAYS)])
         con.executemany("INSERT INTO adj_factor VALUES ('HALT', ?, ?, true, 'mktcap_neutral', ?, "
-                        "'factor')", [(_DAYS[3], _DAYS[9], "krx_shares"),
+                        "'factor', NULL)", [(_DAYS[3], _DAYS[9], "krx_shares"),
                                       (_DAYS[5], _DAYS[6], "krx_base_price")])
         for as_of, masked in ((_LAST, _DAYS[3:9]), (_DAYS[5], _DAYS[3:6]), (_DAYS[2], [])):
             rows = con.execute("SELECT date, adj_close, adj_gap FROM v_adj_close(?) "

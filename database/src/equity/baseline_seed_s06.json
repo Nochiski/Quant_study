@@ -1,5 +1,5 @@
 {
- "_seed": "S06 adj_factor(+ 뷰 v_cum_adj·v_adj_price·v_adj_volume·v_firm_mktcap) 가 요구하는 baseline 상수. 오케스트레이터가 data/equity/baseline.json 에 병합한다. value 는 tests/fixtures/stage_slice 절단본 실측 + 서버 1차·2차 빌드 실측(09-05, EG8 실패 → apply_date 도입 → 행 대 행 수익률·거래량 중앙값 비 집합 통계)에 근거한 초기값이고, 서버 재측정이 필요한 항목은 _measured[].note 가 ★ 로 지목한다. adj_factor.factor_product_tol 은 등재하지 않는다 - EG3-P04 허용오차는 baseline 상수가 아니라 산출 정밀도(rules_s06.FACTOR_PRODUCT_TOL, DOUBLE 역수 곱 반올림)다. _asof/ 표본·EG11·EG5c·EG3-P05 는 S02 의 trading_calendar.asof_sample_dates·asof_sample_tickers 를 그대로 쓴다(새 키 없음). 근접 중복 창은 corp_event.near_dup_window_days 를 _const 로 복제 없이 읽는다. S06-2(09-05, KRX 기준가 원천 krx_base_price)가 base_price_tol_rel·base_match_window_sessions·factor_product_tol_base 를 더했다(설계 seed 값 그대로, 절단본 실측으로 확인 - ★ 서버 재측정은 _measured[].note). 같은 날 주식수 변화 허용치는 corp_event.krx_share_change_tol 을 _const 로 복제 없이 읽는다. N-110(e1.46.0, 12-25)이 halt_delist_window_sessions · halt_share_integer_tol_rel(⑥ 정지 뒤 주식 수 행) · dps_ratio_tol_rel(⑦ 주당 배당 축 배수)을 더했다.",
+ "_seed": "S06 adj_factor(+ 뷰 v_cum_adj·v_adj_price·v_adj_volume·v_firm_mktcap) 가 요구하는 baseline 상수. 오케스트레이터가 data/equity/baseline.json 에 병합한다. value 는 tests/fixtures/stage_slice 절단본 실측 + 서버 1차·2차 빌드 실측(09-05, EG8 실패 → apply_date 도입 → 행 대 행 수익률·거래량 중앙값 비 집합 통계)에 근거한 초기값이고, 서버 재측정이 필요한 항목은 _measured[].note 가 ★ 로 지목한다. adj_factor.factor_product_tol 은 등재하지 않는다 - EG3-P04 허용오차는 baseline 상수가 아니라 산출 정밀도(rules_s06.FACTOR_PRODUCT_TOL, DOUBLE 역수 곱 반올림)다. _asof/ 표본·EG11·EG5c·EG3-P05 는 S02 의 trading_calendar.asof_sample_dates·asof_sample_tickers 를 그대로 쓴다(새 키 없음). 근접 중복 창은 corp_event.near_dup_window_days 를 _const 로 복제 없이 읽는다. S06-2(09-05, KRX 기준가 원천 krx_base_price)가 base_price_tol_rel·base_match_window_sessions·factor_product_tol_base 를 더했다(설계 seed 값 그대로, 절단본 실측으로 확인 - ★ 서버 재측정은 _measured[].note). 같은 날 주식수 변화 허용치는 corp_event.krx_share_change_tol 을 _const 로 복제 없이 읽는다. N-110(e1.46.0, 12-25)이 halt_delist_window_sessions · halt_share_integer_tol_rel(⑥ 정지 뒤 주식 수 행) · dps_ratio_tol_rel(⑦ 주당 배당 축 배수)을 더했다. N-122(e1.49.0, 12-27)이 received_* 여섯(⑧ 보유자가 주식을 받은 사건)을 더했다.",
  "measured_at": "2026-09-05",
  "adj_factor": {
   "adj_return_jump_max": 1.0,
@@ -13,7 +13,13 @@
   "factor_product_tol_base": 0.01,
   "halt_delist_window_sessions": 10,
   "halt_share_integer_tol_rel": 1e-05,
-  "dps_ratio_tol_rel": 0.02
+  "dps_ratio_tol_rel": 0.02,
+  "received_step_window_sessions": 120,
+  "received_notice_window_days": 120,
+  "received_effect_tol_rel": 0.2,
+  "received_tol_abs": 0.002,
+  "received_exchange_notice_days": 6,
+  "received_bonus_first_step_sessions": 15
  },
  "_measured": [
   {
@@ -161,6 +167,72 @@
    "growing": false,
    "used_by": "sql/adj_factor.sql ⑦ dps_share_factor (가)(나) 채움 · EG3_adj_factor n_dps_* ",
    "note": "2026-12-25 N-110 으로 신설. convention - 보유 수량 축이 배수를 못 정한 사건에서 주당 배당 축 배수를 두 근거가 맞을 때만 정한다. 기준가 비는 호가단위 반올림과 권리락 산식으로 1% 남짓 어긋날 수 있고(247540 0.28% 같은 예), 2% 를 넘게 어긋나면 근거가 서로 다른 사건을 말한다고 보고 비운다(빈칸은 주당 배당 NULL - 조용한 대체보다 보수적). 3% 로 늘리면 107590 인적분할(2017-05-22)이 10배로 채워진다(액면가 비 P 와 기준가 비 B 차이 2.69%) - 인적분할을 막는 근거가 이 상수 하나인 곳이다. 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "received_step_window_sessions",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql ⑧ rx · rxn · rxm · rxb (shares_received_basis, N-122)",
+   "value": 120,
+   "measured_at": "2026-12-27",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql ⑧ shares_received_basis · ⑦ dps_share_factor(⑧ 단위) · EG3_adj_factor n_received_*",
+   "note": "2026-12-27 N-122 으로 신설. convention - 기준일부터 신주 상장(주식 수 계단)을 찾는 세션 수. 12-24 사본에서 주식을 받은 사건의 신주 상장은 무상증자 중앙 18 · p90 65 세션, 12월 말 주식배당 중앙 74 · 최대 119 세션이다. 무상 · 유무상 쪽에서 65 세션 넘은 계단으로 맞은 것은 4 행뿐이다. 주식배당 · 거래소 안내 근거는 계단을 보지 않는다. 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "received_notice_window_days",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql ⑧ rx · rxn · rxm · rxb (shares_received_basis, N-122)",
+   "value": 120,
+   "measured_at": "2026-12-27",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql ⑧ shares_received_basis · ⑦ dps_share_factor(⑧ 단위) · EG3_adj_factor n_received_*",
+   "note": "2026-12-27 N-122 으로 신설. convention - 주식배당 · 무상 · 유무상 · 유상 결정 공시를 찾는 기준일 전 달력 일수이고, 무상 결정 배정비(corp_event bonus) 효력일 창(기준일 ± 이 일수)과 유무상의 앞선 기준가 재설정 창이다. 결정 공시는 대개 권리락 2 ~ 4 주 전, 주식배당 결정은 12월 초 ~ 중순이다. 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "received_effect_tol_rel",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql ⑧ rx · rxn · rxm · rxb (shares_received_basis, N-122)",
+   "value": 0.2,
+   "measured_at": "2026-12-27",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql ⑧ shares_received_basis · ⑦ dps_share_factor(⑧ 단위) · EG3_adj_factor n_received_*",
+   "note": "2026-12-27 N-122 으로 신설. convention - 주식 수 계단 비와 기준가 비 B 의 차이를 효과(|B − 1|)에 견준 허용치. 12-24 사본에서 10% · 20% · 30% 일 때 받음이 607 · 609 · 610 행이라 결과가 이 값에 둔하다. 3% 무상에 고정 2% 를 쓰면 효과의 3분의 2 를 허용해 유상 권리락이 섞였다(사람 확인 5 행). 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "received_tol_abs",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql ⑧ rx · rxn · rxm · rxb (shares_received_basis, N-122)",
+   "value": 0.002,
+   "measured_at": "2026-12-27",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql ⑧ shares_received_basis · ⑦ dps_share_factor(⑧ 단위) · EG3_adj_factor n_received_*",
+   "note": "2026-12-27 N-122 으로 신설. convention - 효과가 아주 작은 행(B 1.01 이하)의 허용치 하한. 주식 수 단주 정리와 호가 반올림으로 0.1% 안팎이 어긋난다. 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "received_exchange_notice_days",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql ⑧ rx · rxn · rxm · rxb (shares_received_basis, N-122)",
+   "value": 6,
+   "measured_at": "2026-12-27",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql ⑧ shares_received_basis · ⑦ dps_share_factor(⑧ 단위) · EG3_adj_factor n_received_*",
+   "note": "2026-12-27 N-122 으로 신설. convention - 거래소의 권리락 · 배당락 안내(제목에 무상증자 · 주식배당 · 유상증자 종류가 적힌 것)를 찾는 기준일 전 달력 일수. 안내는 기준일 전 거래일에 나오고, 연휴를 넘기는 6 일을 둔다. 2016년께부터 코스닥 위주로 있다. 바꾸면 adj_factor 재빌드."
+  },
+  {
+   "table": "adj_factor",
+   "metric": "received_bonus_first_step_sessions",
+   "inputs": {},
+   "sql": "-- sql/adj_factor.sql ⑧ rx · rxn · rxm · rxb (shares_received_basis, N-122)",
+   "value": 15,
+   "measured_at": "2026-12-27",
+   "growing": false,
+   "used_by": "sql/adj_factor.sql ⑧ shares_received_basis · ⑦ dps_share_factor(⑧ 단위) · EG3_adj_factor n_received_*",
+   "note": "2026-12-27 N-122 으로 신설. convention - 유무상증자에서 무상 권리락일을 가리는 첫 계단 세션 상한. 무상 권리락일은 유상 신주 상장 직전에 와서 배정비가 맞은 39 행 가운데 36 행이 첫 계단까지 7 ~ 10 세션이고, 38 ~ 40 세션인 3 행은 유상 권리락일이었다(12-27 확인). 바꾸면 adj_factor 재빌드."
   }
  ],
  "_derived": {

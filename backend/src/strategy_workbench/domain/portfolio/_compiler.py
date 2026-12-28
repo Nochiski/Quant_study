@@ -61,6 +61,7 @@ from ._models import (
     TargetFrame,
     TargetPosition,
     TargetTape,
+    published_factor_value,
 )
 
 _T = TypeVar("_T")
@@ -543,19 +544,16 @@ def _rank_candidates(
         primary = (1 if short else -1) * (item.composite_score or 0.0)
         if factor_id is None:
             return primary, False, 0.0
-        observation = observations[item.security_id]
-        value = next(
-            (factor for factor in observation.factor_values if factor.factor_id == factor_id), None
-        )
         # 결측 정책은 평가기에서 이미 적용했다. 공개 전 값은 순위에 누출하지 않는다.
-        if value is None or value.value is None or value.available_date > observation.as_of:
+        value = published_factor_value(observations[item.security_id], factor_id)
+        if value is None:
             return primary, True, 0.0
-        if not math.isfinite(value.value):
+        if not math.isfinite(value):
             raise ValueError(
                 f"동점 해소 팩터 값은 유한해야 합니다: factor_id={factor_id!r} "
-                f"security_id={item.security_id!r} value={value.value!r}"
+                f"security_id={item.security_id!r} value={value!r}"
             )
-        return primary, False, (-1 if direction is FactorDirection.HIGH else 1) * value.value
+        return primary, False, (-1 if direction is FactorDirection.HIGH else 1) * value
 
     return sorted(eligible, key=key)
 
@@ -1812,10 +1810,8 @@ def _risk_value(spec: StrategySpec, observation: PortfolioObservation) -> float 
     factor_id = inverse_risk_factor_id(spec)
     if factor_id is None:
         return _field(observation, spec.risk.risk_field_id)
-    value = next((item for item in observation.factor_values if item.factor_id == factor_id), None)
-    if value is None or value.available_date > observation.as_of or not _number(value.value):
-        return None
-    return float(value.value)
+    value = published_factor_value(observation, factor_id)
+    return float(value) if _number(value) else None
 
 
 def _field(observation: PortfolioObservation, field_id: str | None) -> float | None:

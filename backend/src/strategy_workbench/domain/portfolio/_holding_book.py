@@ -35,7 +35,12 @@ from strategy_workbench.domain.strategy.facade.specification import (
     exit_unsupported_settings,
 )
 
-from ._models import ExclusionReason, PortfolioObservation, TargetChange
+from ._models import (
+    ExclusionReason,
+    PortfolioObservation,
+    TargetChange,
+    published_factor_value,
+)
 
 _WIDE_ENOUGH_FOR_TWO_FLOAT_REPRS = Context(prec=60)
 
@@ -396,13 +401,13 @@ def _observed(observation: PortfolioObservation | None, factor_id: str) -> float
     """기준일까지 공개된 팩터 값. 행 · 값이 없거나 공개 전이면 `None` 이다(look-ahead 금지)."""
     if observation is None:
         return None
-    value = next((item for item in observation.factor_values if item.factor_id == factor_id), None)
-    if value is None or value.value is None or value.available_date > observation.as_of:
+    value = published_factor_value(observation, factor_id)
+    if value is None:
         return None
-    if not math.isfinite(value.value):
+    if not math.isfinite(value):
         raise ValueError(
             "exit rule factor value must be finite — "
             f"factor_id={factor_id!r} security_id={observation.security_id!r} "
-            f"as_of={observation.as_of} value={value.value!r}"
+            f"as_of={observation.as_of} value={value!r}"
         )
-    return float(value.value)
+    return float(value)

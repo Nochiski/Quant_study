@@ -101,6 +101,14 @@ class PortfolioObservation:
     previous_weight: float = 0.0
 
 
+def published_factor_value(observation: PortfolioObservation, factor_id: str) -> float | None:
+    """기준일까지 공개된 팩터 값. 값이 없거나 공개 전이면 `None` 이다(look-ahead 금지)."""
+    value = next((item for item in observation.factor_values if item.factor_id == factor_id), None)
+    if value is None or value.value is None or value.available_date > observation.as_of:
+        return None
+    return value.value
+
+
 @dataclass(frozen=True, slots=True)
 class CandidateDecision:
     as_of: date

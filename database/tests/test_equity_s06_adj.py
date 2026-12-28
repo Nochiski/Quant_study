@@ -2654,6 +2654,66 @@ def test_N122_유무상_배정비_없이_계단이_B이고_앞선_재설정이_�
     assert r["dps_available_date"] == cal[49]
 
 
+def _ratio_case(bonus: list[dict[str, object]]) -> dict[str, object]:
+    """유무상 꼴(무상 권리락일 B 2.0, 유상 신주 계단 1.3 이 cal[49] · 무상 신주 2.0 이 cal[52]) - 배정비로만 맞는다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    out = run_adj_sql(bonus, px, cal, disclosures=disc)
+    return out[f"A00133:krx_base:{cal[40]}"]
+
+
+def test_N122_배정비가_계단_뒤에_공개됐으면_주당_배당_배수를_채우지_않고_배수_모름으로_넘긴다() -> None:
+    """협업자 검토 12-28. 맞은 배정비가 계단(cal[49]) 뒤 cal[120] 에 공개됐으면 계단 날에는 배정비를 몰랐다.
+    알게 된 날을 공개일로 미루면 주당 배당 뷰가 그날을 '주식 수가 바뀐 날'로 읽어 그 사이 새 주식 기준
+    보고서까지 나누므로, ⑦ 배수를 비우고 공개일은 적용일(cal[40]) - N-110 의 배수 모름(다음 사업보고서까지
+    빈 값, 뒤 보고서는 나누지 않음은 `test_배수를_못_정한_분할_뒤는_다음_보고서까지_주당_배당이_빈다`).
+    근거 열은 그대로다. 배정비가 계단 날 전에 공개됐으면 지금처럼 B 를 계단 날에 안다."""
+    cal = sessions(200)
+    late = _ratio_case([{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41],
+                         "ratio": 2.6, "announce_date": cal[120]}])
+    assert late["shares_received_basis"] == "bonus_rights_notice"
+    assert (late["dps_share_factor"], late["dps_available_date"]) == (None, cal[40])
+    early = _ratio_case([{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41],
+                          "ratio": 2.6, "announce_date": cal[20]}])
+    assert early["shares_received_basis"] == "bonus_rights_notice"
+    assert early["dps_share_factor"] == pytest.approx(2.0, rel=1e-3)
+    assert early["dps_available_date"] == cal[49]
+
+
+def test_N122_배정비_정정이_뒤에_나와도_그_전에_맞은_판정은_그대로다() -> None:
+    """배정비는 판마다 맞춰 본다(협업자 검토 12-28). 처음 판(2.6, cal[30] 공개)으로 cal[49] 에 맞았으면, 뒤
+    (cal[120])에 다른 판(3.0, 기준일 정정)이 더해져도 근거 · 배수 · 알게 된 날이 같다. 거꾸로 처음 판이 맞지
+    않고 계단 뒤에 공개된 정정 판만 맞으면 배수를 채우지 않는다(배수 모름)."""
+    cal = sessions(200)
+    first = {"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+             "announce_date": cal[30]}
+    fix = {"ticker": "A00133", "event_type": "bonus", "effective_date": cal[43], "ratio": 3.0,
+           "announce_date": cal[120]}
+    keys = ("shares_received_basis", "dps_share_factor", "dps_available_date")
+    alone = _ratio_case([first])
+    both = _ratio_case([first, fix])
+    assert alone["dps_available_date"] == cal[49]
+    assert {k: both[k] for k in keys} == {k: alone[k] for k in keys}
+    wrong_first = _ratio_case([{**first, "ratio": 3.0}, {**fix, "ratio": 2.6}])
+    assert wrong_first["shares_received_basis"] == "bonus_rights_notice"
+    assert (wrong_first["dps_share_factor"], wrong_first["dps_available_date"]) == (None, cal[40])
+
+
+def test_N122_배수_모름으로_넘긴_받은_단위는_EG3_를_지난다() -> None:
+    """배수 빈칸은 분할 · 병합 행만이라는 불변식(n_dps_unknown_not_split)은 ⑧ 받은 단위를 뺀다."""
+    cal = sessions(200)
+    disc = [("A00133", cal[20], "주요사항보고서(유무상증자결정)")]
+    px = flat_prices("A00133", cal, 20000, jumps={40: 0.5}, base={40: 0.5},
+                     share_jumps={49: 1.3, 52: 2.0})
+    bonus = [{"ticker": "A00133", "event_type": "bonus", "effective_date": cal[41], "ratio": 2.6,
+              "announce_date": cal[120]}]
+    g = run_eg3(bonus, px, cal, disclosures=disc)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_dps_unknown"] == 1
+
+
 def test_N122_같은_공시의_판본이_쌓여도_판정은_그대로다() -> None:
     """stg_disclosure 는 재수집 판본이 쌓인다 - 같은 제목이 두 줄이어도 근거와 행 수가 같다(N-70 · N-75)."""
     cal = sessions(200)

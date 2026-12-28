@@ -192,7 +192,8 @@
 --   빈칸: 분할 · 병합(split · reverse_split, 억제 · ratio 없음 · factor_near 제외) 행이 있고 P · S · Sn 가운데
 --   하나라도 바뀌었는데 채우지 못한 단위 - 그 행의 배수는 빈 값, dps_available_date = 적용일. 주당 배당 뷰는
 --   그날부터 다음 사업보고서까지 빈 값(share_ratio_unknown)이다. 권리락 · 배당락 · 소각 · 유상증자처럼
---   1주의 몫이 그대로인 사건은 분할 · 병합이 아니라 빈칸 대상이 아니다.
+--   1주의 몫이 그대로인 사건은 분할 · 병합이 아니라 빈칸 대상이 아니다. 예외는 ⑧ 에서 배정비가 계단 뒤에
+--   공개돼 알게 된 날이 없는 받은 단위다(아래 ⑧) - 그 carrier 행도 같은 빈칸이다.
 -- ── ⑧ 보유자가 주식을 받은 사건 `shares_received_basis` (e1.49.0, N-122) ──────────────────────
 --   ⑤ 계수 행 가운데 사유가 unknown_price_only 인 행(기준가만 바뀌고 그날 주식 수는 그대로)은 권리락 ·
 --   주식배당락 · 무상 권리락이 섞여 있다. 그 가운데 보유자가 주식을 더 받은 날(주식배당 · 무상증자)을
@@ -222,6 +223,11 @@
 --   그 밖(유상 권리락 · 인적분할 · 근거가 엇갈린 행)은 NULL 이다 - 권리 가치는 이번 범위 밖이다.
 --   어느 재설정이 받은 사건인지는 신주 상장일(계단)을 보고서야 정해지는 행이 있다(bonus_* · shares_step ·
 --   유상 공시가 겹친 stock_dividend_notice) - ⑦ 주당 배당 배수는 전략이 읽으므로 그 공개일은 그 계단 날이다.
+--   배정비는 판마다 맞춰 본다. 배정비로 맞춘 행은 그 판이 맞은 계단 날이나 그 전에 공개됐을 때만 그 계단
+--   날에 알고, 맞은 판이 모두 계단 뒤에 공개됐으면 ⑦ 배수를 채우지 않고 '배수 모름'(배수 빈 값 · 공개일 =
+--   적용일)으로 넘긴다(협업자 검토 12-28). 주당 배당 뷰가 공개일을 '주식 수가 바뀐 날'로 읽어 몇 해 뒤
+--   공개일이면 그 사이 새 주식 기준 보고서까지 나누기 때문이다. 근거 열과 보유 수량 축은 그대로다. 배정비
+--   없이 계단만으로 맞는 행은 계단 날 그대로다.
 --   보유 수량 조정은 들고 있는 포지션의 회계라 전략 판단이 읽지 않는다(views.v_unfolded_event 의 PIT 예외).
 -- 숫자 리터럴은 0·1·2 만 쓴다(test_sql파일에_상수_하드코딩_없음) — 창 폭·허용치는 _const 로만 들어온다.
 WITH RECURSIVE
@@ -878,18 +884,19 @@ rxd AS (
     JOIN bp b ON b.ticker = x.ticker AND b.date >= n.sd_date AND b.date < x.d
 ),
 rxr AS (
-    -- 무상 결정 배정비(기준일 ± 공시 창). 여럿이면 가장 큰 것
-    SELECT x.event_id, max(e.ratio) AS br
+    -- 무상 결정 배정비(기준일 ± 공시 창)와 그 공개일(corp_event announce_date). 판마다 한 행
+    SELECT DISTINCT x.event_id, e.ratio AS br, e.announce_date AS ann
     FROM rx x CROSS JOIN k
     JOIN ev e ON e.ticker = x.ticker AND e.event_type = 'bonus' AND e.ratio > 0
      AND e.effective_date BETWEEN x.d - k.rcv_days AND x.d + k.rcv_days
-    GROUP BY x.event_id
 ),
 rxm AS (
-    -- 창 안 계단과 B 맞춤: 계단 하나 = B · 배정비 ÷ 계단 = B · 첫 계단 = B (맞은 첫 계단 날짜)
+    -- 창 안 계단과 B 맞춤: 계단 하나 = B · 배정비 ÷ 계단 = B · 첫 계단 = B (맞은 첫 계단 날짜).
+    -- 배정비는 판마다 맞춰 본다. ratio_ontime 은 그 판이 계단 날이나 그 전에 공개된 맞춤의 계단 날이다
     SELECT x.event_id,
            min(s.date) FILTER (WHERE abs(s.s - x.b) <= x.tol)                    AS step_date,
            min(s.date) FILTER (WHERE abs(r.br / s.s - x.b) <= x.tol)             AS ratio_date,
+           min(s.date) FILTER (WHERE abs(r.br / s.s - x.b) <= x.tol AND r.ann <= s.date) AS ratio_ontime,
            arg_min(s.s, s.n)                                                      AS s1,
            min(s.date)                                                            AS s1_date,
            min(s.n) - any_value(x.n)                                              AS s1_lag
@@ -900,15 +907,17 @@ rxm AS (
 ),
 rxb AS (
     -- 근거 하나와 알게 된 날(공시 근거는 기준일, 계단 근거는 맞은 계단 날 - 유상 결정이 겹쳐 계단으로
-    -- 확인한 주식배당도 계단 날)
+    -- 확인한 주식배당도 계단 날. 배정비 근거는 배정비가 계단 날이나 그 전에 공개됐을 때만 그 계단 날이고,
+    -- 맞은 배정비가 모두 계단 뒤에 공개됐으면 NULL - ⑦ 은 그 단위를 배수 모름으로 넘긴다)
     SELECT event_id, ticker, d, b, basis,
            CASE basis WHEN 'stock_dividend_notice' THEN CASE WHEN ri THEN step_date ELSE d END
                       WHEN 'exchange_notice' THEN d
-                      WHEN 'bonus_notice' THEN least(step_date, ratio_date)
-                      WHEN 'bonus_rights_notice' THEN coalesce(ratio_date, step_date)
+                      WHEN 'bonus_notice' THEN least(step_date, ratio_ontime)
+                      WHEN 'bonus_rights_notice' THEN CASE WHEN ratio_date IS NULL THEN step_date
+                                                           ELSE ratio_ontime END
                       ELSE s1_date END                                          AS known
     FROM (
-        SELECT x.event_id, x.ticker, x.d, x.b, m.step_date, m.ratio_date, m.s1_date,
+        SELECT x.event_id, x.ticker, x.d, x.b, m.step_date, m.ratio_date, m.ratio_ontime, m.s1_date,
                coalesce(n.ri, FALSE)                                              AS ri,
                CASE WHEN coalesce(n.ex_free AND n.ex_paid, FALSE) THEN NULL
                     WHEN coalesce(n.ex_free, FALSE) THEN 'exchange_notice'
@@ -1068,6 +1077,7 @@ dfill AS (
     SELECT u.carrier_id, r.b, r.known
     FROM du2 u
     JOIN rxb r ON r.ticker = u.ticker AND r.d = u.d
+    WHERE r.known IS NOT NULL
 ),
 dunk AS (
     -- 못 정함: 분할 · 병합 행이 있고 액면가나 주식 수가 실제로 바뀌었는데 채우지 못한 단위 - 배수 빈칸
@@ -1079,6 +1089,12 @@ dunk AS (
       AND NOT EXISTS (SELECT 1 FROM dga a WHERE a.ticker = g.ticker AND a.d = g.d)
       AND NOT EXISTS (SELECT 1 FROM dgb b WHERE b.ticker = g.ticker AND b.d = g.d)
       AND NOT EXISTS (SELECT 1 FROM rxb r WHERE r.ticker = g.ticker AND r.d = g.d)
+    UNION ALL
+    -- ⑧ 배정비가 계단 뒤에 공개돼 알게 된 날이 없는 단위 - 배수 모름(적용일부터 다음 사업보고서까지 빈 값)
+    SELECT u.carrier_id, u.d
+    FROM du2 u
+    JOIN rxb r ON r.ticker = u.ticker AND r.d = u.d
+    WHERE r.known IS NULL
 )
 SELECT r.*,
        f.v                                                                            AS dps_share_factor,

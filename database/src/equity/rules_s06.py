@@ -743,7 +743,8 @@ def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, obj
     ⑥ 은 게이트가 price_daily · security_span · 선언표에서 집합을 다시 세워(`_HALT_SHARE_CTE`) 산출의
     `krx_shares` 행과 (ticker, apply_date) · 주식 수 비를 대조한다. ⑦ 은 칸의 모양만 본다 - ok 행에는
     없다 · 배수가 있으면 날짜도 있다 · 배수 > 0 · 날짜 ≥ 적용일 · 단위 (ticker, apply_date) 마다 한 행 ·
-    보통주(`corp_ticker.is_common`)만 · 빈칸(날짜만)은 분할 · 병합 행만.
+    보통주(`corp_ticker.is_common`)만 · 빈칸(날짜만)은 분할 · 병합 행이나 ⑧ 받은 단위(배정비가 계단 뒤에
+    공개된 단위, 협업자 검토 12-28)만.
     """
     v = _q(ctx.out_view)
     sh = KRX_SHARES_APPLY_BASIS
@@ -785,7 +786,9 @@ def _halt_and_dps(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, obj
           (SELECT count(*) FROM d WHERE ticker NOT IN (SELECT ticker FROM corp_ticker
                                                        WHERE is_common)),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NULL
-             AND event_type NOT IN ('split', 'reverse_split')),
+             AND event_type NOT IN ('split', 'reverse_split')
+             AND NOT EXISTS (SELECT 1 FROM {v} r WHERE r.ticker = d.ticker
+                             AND r.apply_date = d.apply_date AND r.shares_received_basis IS NOT NULL)),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NOT NULL),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NULL),
           (SELECT count(*) FROM d WHERE dps_share_factor IS NOT NULL

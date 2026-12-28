@@ -124,8 +124,8 @@ PR에서 사람이 맞춥니다.
 | 18 | `financial.asset_growth` | financial | low | `financial.total_assets` | 5 | catalog_only |
 | 19 | `financial.accruals` | financial | low | `financial.operating_cash_flow`, `financial.net_income`, `financial.total_assets` | 5 | catalog_only |
 | 20 | `financial.leverage` | financial | low | `financial.total_liabilities`, `financial.total_assets` | 1 | catalog_only |
-| 21 | `consensus.forward_eps_growth` | consensus | high | `consensus.forward_eps` | 20 | implemented |
-| 22 | `consensus.earnings_revision_1m` | consensus | high | `consensus.forward_eps` | 21 | catalog_only |
+| 21 | `consensus.forward_eps_growth` | consensus | high | `consensus.forward_eps`, `consensus.forward_eps_period`, `consensus.forward_eps_fy2`, `consensus.forward_eps_fy2_period` | 20 | implemented |
+| 22 | `consensus.earnings_revision_1m` | consensus | high | `consensus.forward_eps`, `consensus.forward_eps_period`, `consensus.forward_eps_fy2`, `consensus.forward_eps_fy2_period` | 21 | catalog_only |
 | 23 | `consensus.target_price_upside` | consensus | high | `consensus.target_price`, `price.close` | 1 | catalog_only |
 | 24 | `consensus.recommendation_change` | consensus | high | `consensus.recommendation` | 21 | catalog_only |
 | 25 | `consensus.sales_revision_1m` | consensus | high | `consensus.forward_sales` | 21 | catalog_only |
@@ -165,7 +165,7 @@ validator/compiler/evaluator를 통과하며 UI(YAML source editor, 그리고 �
 |---|---|---|
 | price | `price.momentum_12_1` | 수정주가 `price.adj_close`의 252-session momentum, 21-session skip, cross-sectional rank |
 | financial | `financial.book_to_market` | PIT book equity / market cap(공개 랙은 원장 `dataset_profile`), rank |
-| consensus | `consensus.forward_eps_growth` | rolling forward EPS growth |
+| consensus | `consensus.forward_eps_growth` | 20-session forward EPS growth between estimates of the same fiscal period (N-119) |
 | flow | `flow.foreign_net_buy_20d` | 20-session foreign net-buy mean |
 | short | `short.short_balance_ratio` | short balance ratio |
 | credit | `credit.margin_balance_change_20d` | 20-session change of margin balance ratio (balance / shares outstanding) |

@@ -77,6 +77,10 @@ FETCH_SOURCE = "kiwoom_fetch"
 MERGE_SOURCE = "kiwoom_merge"
 COVER_SOURCE = "kiwoom_cover"   # 06:00 보강 판정(T-13) — 다시 받은 fetch 자체는 FETCH_SOURCE 에 따로 남는다
 _META_COLS = ("ticker", "src_api", "collected_at", "fetched_at")
+# 매일 받기 기록(N-109) - 종목마다 "물어봤고 무엇이 왔다"를 한 줄 남긴다. 나중에 공매도 0 과 빈칸을 가르는 근거라
+# 공매도만 적는다(대차 · 수급 · 외국인 보유는 적어도 더 풀리는 칸이 없다). 백필 재개 상태(ingest_shard)와는 따로 둔다.
+CALL_LOG_TABLE = "kw_daily_call"
+CALL_LOG_TRS = frozenset({"ka10014"})
 
 
 # ── TR 정의 (출처: backfill_kw.py:34-60 의 TRS. 백필 동결이라 복사한다) ─────────────
@@ -198,8 +202,35 @@ class CallOutcome:
 
 
 @dataclass(frozen=True)
+class CallRecord:
+    """매일 받기 기록 한 줄(N-109). `status` 는 ok(줄 있음) · empty(성공, 0줄) · nodata(종목 없음) · error."""
+
+    api_id: str
+    ticker: str
+    req_end: str
+    collected_at: str           # 그 응답으로 넣은 원장 줄의 `collected_at` 과 같은 값
+    status: str
+    n_rows: int
+    first_dt: str | None
+    last_dt: str | None
+    code: str | None
+
+
+def call_record(spec: TrSpec, ticker: str, req_end: str, stamp: str, out: CallOutcome) -> CallRecord:
+    """콜 하나의 결과를 기록 한 줄로. 토큰 실패는 실행 전체가 멈추므로 여기 오지 않는다."""
+    if out.status is CallStatus.OK:
+        status = "ok" if out.rows else "empty"
+    else:
+        status = out.status.value
+    dts = sorted(str(r["dt"]) for r in out.rows if r.get("dt") is not None)
+    return CallRecord(spec.api_id, ticker, req_end, stamp, status, len(out.rows),
+                      dts[0] if dts else None, dts[-1] if dts else None, out.code)
+
+
+@dataclass(frozen=True)
 class TrFetch:
-    """TR 하나의 fetch 결과. `holdings_*` 는 ka10008 에서만 채워진다(오염 게이트 입력)."""
+    """TR 하나의 fetch 결과. `holdings_*` 는 ka10008 에서만 채워진다(오염 게이트 입력).
+    `calls` 는 `CALL_LOG_TRS` 에서만 채워진다(매일 받기 기록, N-109)."""
 
     api_id: str
     n_calls: int
@@ -210,6 +241,7 @@ class TrFetch:
     detail: str
     holdings_d: dict[str, str] = field(default_factory=dict)
     holdings_prev: dict[str, str] = field(default_factory=dict)
+    calls: tuple[CallRecord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -247,6 +279,7 @@ class FetchResult:
     n_rows: int
     gate: StaleGate
     detail: str
+    calls: tuple[CallRecord, ...] = ()      # 통과한 실행에서만 싣는다 - 원장에 넣은 뒤 기록으로 쓴다(N-109)
 
     @property
     def ok(self) -> bool:
@@ -528,6 +561,7 @@ def fetch_tr(spec: TrSpec, tickers: Sequence[str], *, date: str, prev_date: str,
     holdings_d: dict[str, str] = {}
     holdings_prev: dict[str, str] = {}
     errors: list[str] = []
+    calls: list[CallRecord] = []
     con = sqlite3.connect(db_path, timeout=60)      # incoming 은 dry_run 에도 쓴다(스크래치)
     try:
         for ticker in tickers:
@@ -538,6 +572,8 @@ def fetch_tr(spec: TrSpec, tickers: Sequence[str], *, date: str, prev_date: str,
                 token_failed = True
                 errors.append(f"token code={out.code} ticker={ticker} msg={out.detail}")
                 break
+            if spec.api_id in CALL_LOG_TRS:
+                calls.append(call_record(spec, ticker, date, stamp, out))
             if out.status is CallStatus.ERROR:
                 n_error += 1
                 if len(errors) < 5:
@@ -569,7 +605,7 @@ def fetch_tr(spec: TrSpec, tickers: Sequence[str], *, date: str, prev_date: str,
         if con is not None:
             con.close()
     return TrFetch(spec.api_id, n_calls, n_rows, n_nodata, n_error, token_failed,
-                   "; ".join(errors), holdings_d, holdings_prev)
+                   "; ".join(errors), holdings_d, holdings_prev, tuple(calls))
 
 
 def commit_error_max(n_calls: int) -> int:
@@ -748,7 +784,8 @@ def fetch(tickers: Sequence[str], *, date: str, prev_date: str, db_path: str,
             return FetchResult(FetchStatus.COVERAGE_FAILED, date, len(tickers), n_calls, n_rows, gate,
                                detail + " | 저녁 직행 결손 게이트 실패(KRX 대조가 없는 경로라 여기서 막는다): "
                                         + "; ".join(broken))
-    return FetchResult(FetchStatus.OK, date, len(tickers), n_calls, n_rows, gate, detail)
+    return FetchResult(FetchStatus.OK, date, len(tickers), n_calls, n_rows, gate, detail,
+                       tuple(c for s in stats for c in s.calls))
 
 
 # ── merge (08:10 체인) ────────────────────────────────────────────────────────
@@ -911,18 +948,48 @@ def merge(*, date: str, db_path: str, krx_db: str, dry_run: bool = False) -> Mer
 
 
 # ── commit (18:05 저녁 슬롯) ──────────────────────────────────────────────────
-def commit_incoming(*, date: str, db_path: str, api_ids: Sequence[str]) -> CommitResult:
+def write_call_log(con: sqlite3.Connection, calls: Sequence[CallRecord]) -> int:
+    """매일 받기 기록(N-109)을 한 번에 넣는다. 키는 (요청 종류, 종목, 요청일, 받은 시각) - 다시 받으면 줄이 하나 더 생긴다."""
+    if not calls:
+        return 0
+    con.execute(f'CREATE TABLE IF NOT EXISTS "{CALL_LOG_TABLE}" (\n'
+                '  "src_api" TEXT NOT NULL, "ticker" TEXT NOT NULL, "req_end" TEXT NOT NULL,\n'
+                '  "collected_at" TEXT NOT NULL, "status" TEXT NOT NULL, "n_rows" INTEGER NOT NULL,\n'
+                '  "cap" INTEGER NOT NULL, "first_dt" TEXT, "last_dt" TEXT, "code" TEXT,\n'
+                '  PRIMARY KEY ("src_api", "ticker", "req_end", "collected_at")\n)')
+    con.executemany(
+        f'INSERT INTO "{CALL_LOG_TABLE}" (src_api, ticker, req_end, collected_at, status, n_rows, cap, '
+        'first_dt, last_dt, code) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [(c.api_id, c.ticker, c.req_end, c.collected_at, c.status, c.n_rows, TRS[c.api_id].cap,
+          c.first_dt, c.last_dt, c.code) for c in calls])
+    con.commit()
+    return len(calls)
+
+
+def commit_incoming(*, date: str, db_path: str, api_ids: Sequence[str],
+                    calls: Sequence[CallRecord] = ()) -> CommitResult:
     """선택 TR 의 incoming 을 KRX 대조 없이 본 테이블에 넣고, **넣은 TR 의 incoming 만** 비운다.
 
     저녁 슬롯(18:05, 결정 V2-1)용이다. 대조 상대인 KRX 는 T+1 08:00 공표라 그날 저녁엔 없다.
     통과 조건은 오염 게이트 (b) 하나뿐이고(`fetch` 가 판정한다), 넣는 규칙은 `merge_tr` 과 같다 —
     신규 (ticker, dt) 만 삽입하고 이미 있는 행은 덮어쓰지 않고 `n_changed` 로만 센다.
     비우는 이유: 08:10 `--merge` 가 같은 행을 다시 보지 않게 한다(아침 체인은 남은 incoming 만 처리).
+
+    `calls`(매일 받기 기록, N-109)는 **원장에 줄을 넣은 다음에** 적는다. 먼저 적으면 넣다가 죽은 날에 실제 공매도가
+    있던 종목까지 "답이 왔는데 줄이 없다"로 읽힌다. 기록 쓰기가 실패해도 원장 줄과 결과는 그대로이고 경고만 남긴다.
     """
     con = sqlite3.connect(db_path, timeout=60)
     try:
         merged = tuple(merge_tr(con, TRS[api_id], date, dry_run=False) for api_id in api_ids)
         clear_incoming(con, list(api_ids))
+        try:
+            n_logged = write_call_log(con, calls)
+            if n_logged:
+                print(f"[kw_daily] 매일 받기 기록 {CALL_LOG_TABLE} date={date} 줄={n_logged}")
+        except sqlite3.Error as e:
+            con.rollback()
+            print(f"[kw_daily] 경고: 매일 받기 기록 쓰기 실패 - 원장 줄은 그대로 table={CALL_LOG_TABLE} "
+                  f"date={date} 줄={len(calls)} db={db_path} err={type(e).__name__}: {e}", file=sys.stderr)
     finally:
         con.close()
     return CommitResult(merged)
@@ -1008,7 +1075,7 @@ def _run_fetch(*, date: str, prev_date: str, db_path: str, run_db: str, base: st
             print("[kw_daily] dry-run: commit 생략 — 원장·daily_run.db 에 쓰지 않는다(incoming 만 남는다)")
         elif result.ok:
             committed = commit_incoming(date=date, db_path=db_path,
-                                        api_ids=trs if trs is not None else tuple(TRS))
+                                        api_ids=trs if trs is not None else tuple(TRS), calls=result.calls)
             detail += " | " + committed.detail
             print(f"[kw_daily] commit {committed.detail}")
         else:

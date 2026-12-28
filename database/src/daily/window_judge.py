@@ -151,6 +151,9 @@ EXCLUDED_CRIT_PREFIXES: tuple[str, ...] = (
     # 주말 보강판(weekend_supplement.sh — N-45) — 정규 판과 섞지 않는 별도 판이라 정규 체인 판정 밖이다(휴일 줄은
     # 직전 거래일에 귀속되므로 세면 정규 판이 멀쩡한 D 가 실패가 된다)
     "주말 보강판 ",
+    # 백테스트 칸 값 감시(파이썬 `daily.value_watch.TITLE_PREFIX` — N-99) — 확정판이 나간 뒤 화면 칸만 본 결과라 점수 경로
+    # 밖이다. 셸 훑기 테스트에 안 잡혀 `tests/test_value_watch.py` 가 실제 제목으로 대조한다
+    "백테스트 칸 ",
     # 다시 받을 수 없는 KIS 자료(kis_extra.sh — N-90) — 점수 체인이 읽지 않는 별도 원장이다
     "kis_extra 직전 거래일 자료 빠짐",
 )

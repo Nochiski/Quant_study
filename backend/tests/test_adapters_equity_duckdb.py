@@ -154,6 +154,9 @@ ALL_FIELDS = (
     "financial.total_liabilities",
     "financial.book_equity",
     "consensus.forward_eps",
+    "consensus.forward_eps_period",
+    "consensus.forward_eps_fy2",
+    "consensus.forward_eps_fy2_period",
     "consensus.forward_sales",
     "consensus.eps_dispersion",
     "consensus.target_price",
@@ -957,6 +960,29 @@ def test_consensus_picks_the_nearest_target_period_and_the_measured_source(
     assert _field(result, date(2024, 1, 10), "005930:1", "consensus.target_price") == 97_000.0
 
 
+def test_consensus_exposes_fy1_period_and_the_next_fiscal_period_estimate(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """FY1 이 넘어가도 같은 결산기끼리 견줄 재료(N-119): FY1 결산기 · FY2 추정치와 그 결산기."""
+    result = _raw(adapter, start=date(2024, 1, 4), end=END, fields=ALL_FIELDS)
+
+    def seen(session: date) -> tuple[object, ...]:
+        return tuple(
+            _field(result, session, "005930:1", field_id)
+            for field_id in (
+                "consensus.forward_eps_period",
+                "consensus.forward_eps_fy2",
+                "consensus.forward_eps_fy2_period",
+            )
+        )
+
+    # 2023-12 관측점: FY1 202312, FY2 = 12개월 뒤 이후로 끝나는 가장 가까운 202412(6,000원)
+    assert seen(date(2024, 1, 5)) == (202312.0, 6_000.0, 202412.0)
+    # 2024-01 관측점(01-05 공개, 랙 1세션): FY1 이 202412 로 넘어가 창 처음의 FY2 와 같은 결산기다.
+    # 그 관측점에는 202501 이후로 끝나는 추정치가 없어 FY2 는 마지막 관측(12-29)을 이어 쓴다
+    assert seen(date(2024, 1, 8)) == (202412.0, 6_000.0, 202412.0)
+
+
 def test_event_fields_are_the_latest_filing_with_its_publication_date(
     adapter: EquityDuckdbAdapter,
 ) -> None:
@@ -973,6 +999,10 @@ def test_event_fields_are_the_latest_filing_with_its_publication_date(
     # 보고가 값 없이 하나뿐이면 합도 결측이다(0 으로 접지 않는다)
     empty = _cell(result, date(2024, 1, 10), "000660:1", "event.insider_net_buy")
     assert (empty.value, empty.kind) == (None, CellKind.MISSING)
+    # 한 보고서에 함께 실린 보고자의 같은 변동은 한 번만 센다. 다른 보고서의 같은 수는
+    # 더한다(N-115)
+    joint = _cell(result, date(2024, 1, 8), "035420:1", "event.insider_net_buy")
+    assert (joint.value, joint.available_date) == (600.0, date(2024, 1, 5))
     # 배당은 종류 축을 접어 보통주 값이 우선주 티커에도 간다(FIELD_MAP 부분 판정 ②)
     old = _cell(result, START, "005930:1", "event.dividend_per_share")
     assert (old.value, old.available_date) == (361.0, date(2023, 3, 7))
@@ -1328,7 +1358,7 @@ def test_grid_fields_carry_the_missing_reason_and_never_a_synthetic_zero(
     assert (absent.value, absent.kind) == (None, CellKind.NOT_COLLECTED)
     # ⑤ 원장 행이 아예 없는 세션은 셀 자체가 없다(직전 값을 물지 않는다) — START 는 01-05 를 본다
     assert not _has(result, START, "005930:1", "flow.foreign_net_buy")
-    # ⑥ short 는 원천을 고정한다 — 공매도는 키움 축, 대차는 KIS 축이고 사유 컬럼도 각자다
+    # ⑥ 공매도와 대차는 값도 사유도 각자다(N-105 뷰가 원천을 고른다 — 여기 KIS 축은 빈칸)
     assert _field(result, seen(START), "005930:1", "short.short_sale_value") == 70_000_000.0
     loan = _cell(result, seen(START), "005930:1", "short.borrowed_quantity")
     assert (loan.value, loan.kind) == (None, CellKind.NOT_COLLECTED)

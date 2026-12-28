@@ -591,7 +591,7 @@ FROM j;
 - **잡는 위험** §0-3 「조정 오류」 · (간접) 「생존편향」
 - **첫 빌드** 실행. 격리 비율 임계는 stage 초기값(`gates.py:DEFAULT_THRESHOLDS['G7']`)을 첫 빌드 기본으로 쓰고, 2회차부터 `bl('<table>','threshold_EG7')` 로 이관
 - **실패 시** 격리. 위반 행은 `_reject/<reason>/`, 셀 위반은 NULL + `miss_kind='out_of_range'`. **비율 초과일 때만 테이블 폐기**
-- **비율에서 빼는 행** `EquityTable.waiting_reasons` 에 적은 사유 — 다음 수집에서 저절로 풀리는 행이다. `_reject/` 에는 남고 metric `n_waiting` 으로 센다. 지금은 `macro_series` 의 `intraday` 하나다(N-101)
+- **비율에서 빼는 행** `EquityTable.waiting_reasons` 에 적은 사유 — 다음 수집에서 저절로 풀리는 행이다. `_reject/` 에는 남고 metric `n_waiting` 으로 센다. 지금은 `macro_series` 의 `intraday` · `after_close` 둘이다(N-101)
 
 | ID | 대상 | 격리 사유(`reject_reason`) | 술어 |
 |---|---|---|---|

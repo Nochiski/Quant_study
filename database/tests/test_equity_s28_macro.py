@@ -211,6 +211,60 @@ def test_two_values_on_one_day_leave_the_later_one(led: Ledger) -> None:
     assert led.rows("wti") == [(D(2026, 11, 6), 71.0)]
 
 
+# ── 랙 0 계열(K · U)이 장이 끝난 뒤 알게 된 값: 기간 끝 11-04(수), 규칙의 날 11-05(목) ─────────────────
+
+@pytest.mark.parametrize(("series_id", "revised", "expect"), [
+    ("spx", "15:29", [(D(2026, 11, 5), 101.0)]),                              # 장중에 고쳐 받으면 그날 값이다
+    ("spx", "15:30", [(D(2026, 11, 5), 100.0), (D(2026, 11, 6), 101.0)]),     # 장이 끝난 뒤면 다음 날부터
+    ("spx", "17:35", [(D(2026, 11, 5), 100.0), (D(2026, 11, 6), 101.0)]),
+    ("vkospi", "17:35", [(D(2026, 11, 5), 100.0), (D(2026, 11, 6), 101.0)]),
+    ("ktb3y", "17:35", [(D(2026, 11, 4), 100.0), (D(2026, 11, 5), 101.0)]),     # 랙 1 계열은 전과 같다(이미 하루 늦다)
+])
+def test_a_revision_seen_after_the_close_is_public_the_next_day(led: Ledger, series_id: str, revised: str,
+                                                                   expect: list[tuple[dt.date, float]]) -> None:
+    led.got(series_id, "20261104", 100.0, "2026-11-05 07:03")
+    led.got(series_id, "20261104", 101.0, f"2026-11-05 {revised}")
+    led.log(series_id, "20261105", "2026-11-06 07:03")
+    assert led.rows(series_id) == expect
+
+
+def test_a_signal_day_does_not_see_the_revision_learned_after_its_close(led: Ledger) -> None:
+    led.got("spx", "20261104", 100.0, "2026-11-05 07:03")
+    led.got("spx", "20261104", 101.0, "2026-11-05 17:35")
+    led.log("spx", "20261105", "2026-11-06 07:03")
+    got = seen(led, sessions("2026-11-02", "2026-11-06"), "spx")
+    assert (got[D(2026, 11, 5)], got[D(2026, 11, 6)]) == (100.0, 101.0)
+
+
+@pytest.mark.parametrize(("status", "expect"), [
+    ("empty", D(2026, 11, 6)),          # 아침에 원천이 답했는데 없던 값 — 장이 끝난 뒤 처음 안 값이다
+    ("error", D(2026, 11, 5)),          # 아침 수집이 실패했을 뿐이다 — 값은 제때 나와 있었다(③)
+])
+def test_a_first_value_seen_after_the_close_waits_only_if_the_source_had_answered_without_it(
+        led: Ledger, status: str, expect: dt.date) -> None:
+    led.log("spx", "20261104", "2026-11-05 10:20", status=status, n_rows=0)
+    led.got("spx", "20261104", 101.0, "2026-11-05 17:35")
+    led.log("spx", "20261105", "2026-11-06 07:03")
+    assert led.rows("spx") == [(expect, 101.0)]
+
+
+def test_a_late_first_value_seen_after_the_close_waits_for_the_next_day(led: Ledger) -> None:
+    """다음 날 판에 들어올 행이다 — 격리 비율에 넣지 않는다."""
+    led.log("spx", "20261104", "2026-11-05 10:20", status="empty", n_rows=0)
+    led.got("spx", "20261104", 101.0, "2026-11-05 17:35")
+    assert led.rows("spx") == []
+    assert led.rejects("spx") == ["after_close"]
+    assert "after_close" in rules_s28.MACRO_SERIES.waiting_reasons
+
+
+def test_a_spread_follows_a_leg_revised_after_the_close(led: Ledger) -> None:
+    led.got("us10y", "20261104", 4.0, "2026-11-05 07:03")
+    led.got("us1y", "20261104", 3.0, "2026-11-05 07:03")
+    led.got("us10y", "20261104", 4.5, "2026-11-05 17:35")
+    led.log("us10y", "20261105", "2026-11-06 07:03")
+    assert led.rows("us_term_10y1y") == [(D(2026, 11, 5), 1.0), (D(2026, 11, 6), 1.5)]
+
+
 def test_a_version_that_changed_elsewhere_is_not_a_new_value(led: Ledger) -> None:
     """KRX 는 그날 응답의 한 칸만 바뀌어도 전체가 새 판본이다."""
     led.got("vkospi", "20261105", 20.0, "2026-11-06 17:20")
@@ -575,7 +629,7 @@ def test_another_value_on_the_declared_day_is_kept(led: Ledger) -> None:
 @pytest.mark.parametrize("backfill", [False, True])
 def test_a_value_corrected_by_the_source_enters_the_day_it_arrives(led: Ledger, backfill: bool) -> None:
     _three_days(led, 9.0)
-    led.got("us1y", "20261104", 3.55, "2026-12-28 21:00", backfill=backfill)
+    led.got("us1y", "20261104", 3.55, "2026-12-28 10:20", backfill=backfill)      # 장 마감 뒤면 다음 날이다(아래 랙 0 시험)
     assert (D(2026, 12, 28), 3.55) in led.rows("us1y")
     assert 9.0 not in dict(led.rows("us1y")).values()
     assert led.rejects("us1y") == []

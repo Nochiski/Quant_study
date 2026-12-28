@@ -13,7 +13,8 @@ R = 규칙의 날(기간 끝 + `offset_days`), S = 그 값을 처음 받은 한�
   ② S > R, R 부터 받기 직전까지 원천이 답했는데 그 값이 없었다 → S (발표가 늦었다)
   ③ S > R, 그 사이 수집이 모두 실패했거나 없었다            → R (우리가 못 받았다)
   ④ 과거를 한꺼번에 받은 행(`is_backfill`)               → ① 이거나 R
-고쳐진 값은 늘 받은 날이다 — R 은 처음 발표의 날이라 고친 날을 말해 주지 않는다. ④ 의 근거로는 실시간 실행의 기록만 읽는다 —
+고쳐진 값은 늘 받은 날이다 — R 은 처음 발표의 날이라 고친 날을 말해 주지 않는다. 랙 0 계열이 고쳐진 값과 ② 의 값을
+한국 15:30(정규장 마감) 뒤에 받았으면 그날 장에서 쓸 수 없어 S 다음 날로 적는다(② 는 R 당일 아침 빈 답도 센다, ③ 은 그대로). ④ 의 근거로는 실시간 실행의 기록만 읽는다 —
 처음 전 구간을 받을 때의 빈 응답 한 번이 과거 전체를 받은 날로 밀지 않게 한다.
 
 **쓸 수 있는 판본** — 받은 뒤(해외는 그 시장이 닫힌 뒤) 다음 판본이 오기 전에 `ok` 수집 기록이 하나라도 있는 판본만 쓴다. 장중에
@@ -21,7 +22,8 @@ R = 규칙의 날(기간 끝 + `offset_days`), S = 그 값을 처음 받은 한�
 새 판본이 안 생기므로, 그 확인 기록으로 살린다. 그 값의 S 는 받은 날이 아니라 시장이 닫힌 한국 날짜다(미국 · 유럽은 다음 날).
 마감 뒤 답이 그 날짜를 빈 값으로 돌려줬으면 장중 값을 버린다.
 원천이 준 하루짜리 틀린 값(`WRONG_VALUES`)도 뺀다(`wrong_at_source`). 그날은 앞 거래일 값이 이어지고, 원천이 고쳐 주면 고친 값이 받은 날에 들어온다.
-마감 뒤 기록을 아직 못 받은 행(`intraday`)은 다음 수집에서 풀리는 날마다 있는 행이라 EG7 격리 비율에 넣지 않고 따로 센다.
+마감 뒤 기록을 아직 못 받은 행(`intraday`)과 장이 끝난 뒤 처음 알아 다음 날 공개될 행(`after_close`)은 다음 수집 · 다음 날 판에서
+풀리는 행이라 EG7 격리 비율에 넣지 않고 따로 센다.
 
 테이블 특화 술어(`extra_gates`):
   EG3_macro_series — 폐기형: 계획 6절 '멈추는 검사'.
@@ -254,7 +256,7 @@ USD_FUT_GAP_PCT, USDKRW_GAP_PCT, BASIS_MAX_PCT = 1.0, 3.0, 3.0
 STUCK_ROWS = 10
 
 VALUE_BASIS: tuple[str, ...] = ("final", "first_seen", "revised_history")
-REJECT_REASONS: tuple[str, ...] = ("not_whole", "not_published", "intraday", "wrong_at_source")
+REJECT_REASONS: tuple[str, ...] = ("not_whole", "not_published", "intraday", "after_close", "wrong_at_source")
 
 
 def _lit(v: object) -> str:
@@ -275,16 +277,18 @@ def declare(con: duckdb.DuckDBPyConnection, _rule: EquityTable) -> None:
         close = None if s.rule.close_utc is None else int(s.rule.close_utc[:2]) * 60 + int(s.rule.close_utc[3:])
         a, b = s.legs or (None, None)
         lo, hi = s.limits or (None, None)
-        rows.append((s.series_id, s.kind, s.source, s.log_series, s.item, s.unit, s.freq, s.rule.offset_days, close, a, b,
+        rows.append((s.series_id, s.kind, s.source, s.log_series, s.item, s.unit, s.freq, s.rule.offset_days,
+                     s.rule.lag_sessions, close, a, b,
                      lo, None if hi == float("inf") else hi, s.jump, s.sticky, s.start))
     values = ", ".join("(" + ", ".join(_lit(v) for v in r) + ")" for r in rows)
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _macro_series AS
         SELECT series_id, kind, source, log_series, item, CAST(unit AS VARCHAR) AS unit, freq,
-               CAST(offset_days AS INTEGER) AS offset_days, CAST(close_min AS INTEGER) AS close_min,
+               CAST(offset_days AS INTEGER) AS offset_days, CAST(lag_sessions AS INTEGER) AS lag_sessions,
+               CAST(close_min AS INTEGER) AS close_min,
                CAST(leg_a AS VARCHAR) AS leg_a, CAST(leg_b AS VARCHAR) AS leg_b, CAST(value_min AS DOUBLE) AS value_min,
                CAST(value_max AS DOUBLE) AS value_max, CAST(jump AS VARCHAR) AS jump, CAST(sticky AS BOOLEAN) AS sticky,
                CAST(start_month AS VARCHAR) AS start_month
-        FROM (VALUES {values}) t(series_id, kind, source, log_series, item, unit, freq, offset_days, close_min, leg_a,
+        FROM (VALUES {values}) t(series_id, kind, source, log_series, item, unit, freq, offset_days, lag_sessions, close_min, leg_a,
                                  leg_b, value_min, value_max, jump, sticky, start_month)""")
     wrong = ", ".join(f"({_lit(w.series_id)}, DATE {_lit(w.day)}, {_lit(w.mark)})" for w in WRONG_VALUES)
     con.execute(f"CREATE OR REPLACE TEMP TABLE _macro_wrong AS FROM (VALUES {wrong}) t(series_id, date, mark)")
@@ -568,7 +572,7 @@ MACRO_SERIES = register(EquityTable(
     available_basis=("measured", "convention", "derived"),
     content_date_column="date",
     reject_reasons=REJECT_REASONS,
-    waiting_reasons=("intraday",),
+    waiting_reasons=("intraday", "after_close"),
     extra_gates=(eg3_macro_series, eg_macro_alert),
     # `dataset_profile`(S19)에 올리지 않는다 — 이 표가 없는 equity 루트에서 S19 가 죽고, 필드의 랙 · 단위는 `SERIES` 가 정본이다
     field_profiles=(),

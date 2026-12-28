@@ -643,6 +643,10 @@ _BS_IDENTITY_GAP_RATIO = 0.01
 _OTHER_FIN_LARGE_RATIO = 0.10
 # 상환전환우선주 부채 줄 이름(N-116) - 차입금 합계에 넣지 않는 빚이라 합계 0 인 행에서 그 수를 남긴다
 _PREFERRED_LIAB_RE = "상환전환우선주|상환우선주|전환우선주부채"
+# 순이익 꼴 줄 이름(N-124) - 순이익이 빈 행에 이런 줄이 남아 있으면 이름 목록(`fin_map._NI_NAMES`)이 놓친 새 꼴이거나 값이 갈린 것이다.
+# 지배 · 계속영업 · 포괄손익처럼 순이익이 아닌 줄과 손익표 밖 설명 줄은 뺀다
+_NI_LIKE_RE = "순(이익|손실|손익)"
+_NI_LIKE_BAN_RE = "지배|계속|중단|포괄|주당|법인세|차감전|귀속|배분|조정|비율|처분|이월|증가|감소|합계|누계|률|지분|분류|항목|관련|거래|투자|평가"
 
 
 def _inferred_recent(ctx: EquityGateContext) -> dict[str, object]:
@@ -745,6 +749,17 @@ def _owners_sign_split(ctx: EquityGateContext) -> dict[str, object]:
                 "thstrm_add_amount", "(o.net_income_owners - o.net_income_owners_q4_derived)",
                 "(o.net_income - o.net_income_q4_derived)", "(o.eps_basic - o.eps_basic_q4_derived)"),
     }
+
+
+def _net_income_null_named_line(ctx: EquityGateContext) -> int:
+    """순이익이 빈 행 가운데 그 보고서 손익표에 순이익 꼴 이름 줄(`_NI_LIKE_RE`)이 값과 함께 있는 행(기록형, N-124).
+    늘면 회사가 새 이름 꼴을 쓰기 시작한 것이다 - 이름 목록에 더할지 줄을 보고 정한다."""
+    return _n(ctx, f"""SELECT count(*) FROM "{ctx.out_view}" o
+        WHERE o.net_income IS NULL AND EXISTS (
+            SELECT 1 FROM stg_fin l WHERE l.rcept_no = o.rcept_no AND l.corp_code = o.corp_code
+              AND l.fs_div = o.fs_div AND l.sj_div IN ('IS', 'CIS') AND l.thstrm_amount IS NOT NULL
+              AND regexp_matches(l.account_nm_norm, '{_NI_LIKE_RE}')
+              AND NOT regexp_matches(l.account_nm_norm, '{_NI_LIKE_BAN_RE}'))""")
 
 
 def _negatives(ctx: EquityGateContext, columns: tuple[str, ...]) -> dict[str, int]:
@@ -1096,6 +1111,8 @@ def eg3_fin_std(ctx: EquityGateContext) -> GateResult:
         "n_negative_by_account": _negatives(ctx, ADDED_ACCOUNTS_N116),
         "n_by_borrowings_parts_basis": _counts(ctx, "borrowings_parts_basis"),
         "coverage_borrowings_parts_sum": _coverage(ctx, ("borrowings_parts_sum",)),
+        # **기록형**(N-124). 순이익이 빈 행인데 손익표에 순이익 꼴 줄이 남은 행 - 이름 목록이 놓친 꼴을 드러낸다
+        "n_net_income_null_named_line": _net_income_null_named_line(ctx),
         "n_income_tax_identity_gap_gt_1pct": _n(
             ctx, f'SELECT count(*) FROM "{v}" WHERE income_tax_expense IS NOT NULL '
                  "AND pretax_income IS NOT NULL AND net_income IS NOT NULL "

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from equity import build, rules_s01, rules_s02, rules_s04, rules_s05, rules_s06
+from equity import build, rules_s01, rules_s02, rules_s04, rules_s05, rules_s06, views
 from equity.baseline import Baseline, load
 from equity.gates import GateStatus
 from equity.model import EquityTable
@@ -2315,17 +2315,70 @@ def test_N110_정지_뒤_정수배_감자와_곧_폐지는_krx_shares_ok_행이�
     assert g.metrics["n_halt_share_rows"] == 1
 
 
-@pytest.mark.parametrize(("share_jump", "last", "delisted"), [
-    (0.1, 35, False),     # 092630 형 - 폐지가 몇 해 뒤(구간이 폐지로 끝나지 않음)
-    (0.1, 50, True),      # 폐지가 재개 뒤 halt_delist_window_sessions 밖
-    (0.37, 35, True),     # 418250 · 263540 · 138360 차등감자 형 - 주식 수 비가 정수배가 아니다
+@pytest.mark.parametrize(("last", "delisted"), [
+    (35, False),     # 폐지가 몇 해 뒤(구간이 폐지로 끝나지 않음)
+    (50, True),      # 폐지가 재개 뒤 halt_delist_window_sessions 밖
 ])
-def test_N110_곧_폐지가_아니거나_정수배가_아니면_정지_뒤_주식_수_행이_없다(
-        share_jump: float, last: int, delisted: bool) -> None:
+def test_N110_곧_폐지가_아니면_정지_뒤_주식_수_행은_배수_없는_not_ok_행이고_창이_지난_날_공개된다(
+        last: int, delisted: bool) -> None:
+    """모양(기준가 = 앞 종가 · 정수배 주식 수)은 재개일 KRX 행에 보인다. 폐지로 확인되지 않으면 배수를 접지
+    않고 `halt_shares_unconfirmed` 행만 남긴다 - 공개일은 재개 뒤 halt_delist_window_sessions 가 지난 다음
+    세션(그날 '곧 폐지가 아니다' 를 안다). 행이 있어야 `v_adj_close` 가 폐지 여부와 상관없이 가린다."""
     cal = sessions(60)
-    px = _halt_resume("A00101", cal, share_jump, last)
-    out = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)
+    px = _halt_resume("A00101", cal, 0.1, last)
+    f = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)[f"A00101:krx_shares:{cal[30]}"]
+    assert (f["apply_basis"], f["factor_source"], f["factor_ok"]) == (
+        "krx_shares", "halt_shares_unconfirmed", False)
+    assert (f["share_factor"], f["price_factor"]) == (1.0, 1.0)
+    assert f["apply_date"] == cal[30] and f["available_date"] == cal[41]
+    g = run_eg3([], px, cal, delisted={"A00101"} if delisted else None)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_halt_share_unconfirmed"] == 1
+
+
+def test_N110_주식_수_비가_정수배가_아니면_정지_뒤_주식_수_행이_없다() -> None:
+    """418250 · 263540 · 138360 차등감자 형."""
+    cal = sessions(60)
+    px = _halt_resume("A00101", cal, 0.37)
+    out = run_adj_sql([], px, cal, delisted={"A00101"})
     assert not [e for e in out if ":krx_shares:" in e]
+
+
+def _halt_masks(px: list[dict[str, object]], cal: list[date], delisted: bool, as_of: date) -> list[date]:
+    """`run_adj_sql` 산출을 `v_adj_close` 에 넣어 as_of 에 가린 날을 돌려준다(조정가는 원종가 그대로)."""
+    out = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)
+    with duckdb.connect() as con:
+        con.execute("CREATE TEMP TABLE price_adj_daily (ticker VARCHAR, date DATE, adj_close DOUBLE, "
+                    "available_date DATE)")
+        con.executemany("INSERT INTO price_adj_daily VALUES (?, ?, ?, ?)",
+                        [(p["ticker"], p["date"], float(str(p["close"])), p["date"]) for p in px])
+        con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, available_date DATE, "
+                    "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR)")
+        for f in out.values():
+            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        [f["ticker"], f["apply_date"], f["available_date"], f["factor_ok"],
+                         f["factor_source"], f["apply_basis"], f["price_resolution"]])
+        views.install_temp_macros(con, {"price_adj_daily": "price_adj_daily", "adj_factor": "adj_factor"})
+        return [d for d, gap in con.execute(
+            "SELECT date, adj_gap FROM v_adj_close(?) ORDER BY date", [as_of]).fetchall() if gap]
+
+
+def test_N110_정지_뒤_주식_수_가림은_폐지를_알기_전과_뒤가_같다() -> None:
+    """같은 as_of 에서 뒤 사건(폐지)이 더해져도 지난 날의 가림이 바뀌지 않는다(협업자 검토 12-28).
+    폐지 전 판(가격이 cal[33] 까지 · 구간이 아직 안 끝남) · 폐지 뒤 판(cal[35] 에 폐지) · 폐지 없이 이어진 판
+    (cal[50] 까지)이 cal[33] 까지는 같은 날을 가린다. 옛 뷰는 폐지된 판에서만 가렸다."""
+    cal = sessions(60)
+    before = _halt_resume("A00101", cal, 0.1, 33)
+    after = _halt_resume("A00101", cal, 0.1, 35)
+    alive = _halt_resume("A00101", cal, 0.1, 50)
+    for as_of in (cal[29], cal[30], cal[33]):
+        want = [d for d in cal[30:34] if d <= as_of]
+        assert _halt_masks(before, cal, False, as_of) == want, as_of
+        assert _halt_masks(after, cal, True, as_of) == want, as_of
+        assert _halt_masks(alive, cal, False, as_of) == want, as_of
+    # 끝까지 보면: 폐지된 판은 마지막 날까지, 이어진 판은 창(재개 + 10 세션)까지만 가린다
+    assert _halt_masks(after, cal, True, cal[59]) == cal[30:36]
+    assert _halt_masks(alive, cal, False, cal[59]) == cal[30:41]
 
 
 def _placeholder(cal: list[date]) -> list[dict[str, object]]:
@@ -2383,6 +2436,20 @@ def test_N110_기준가_비가_액면가_비를_확인하면_주당_배당_배�
     g = run_eg3(ev, px, cal)
     assert g.status is GateStatus.PASS, g.detail
     assert g.metrics["n_dps_filled"] == 1
+
+
+def test_N110_여러_결정공시의_비를_곱한_배수는_마지막_공시가_나온_날_알게_된다() -> None:
+    """같은 적용일의 분할 결정공시 둘(비 2 는 일찍, 비 5 는 적용일 5 세션 뒤 공시)을 곱한 10 만 기준가 비와 맞는다.
+    곱에 든 공시가 모두 나온 날(cal[35])부터 알 수 있다 - 이른 공시일로 당기면 그날 모르던 비를 쓴다."""
+    cal = sessions(80)
+    px = flat_prices("A00107", cal, 50000, jumps={30: 0.1}, base={30: 0.1}, share_jumps={30: 11.0})
+    ev = [{"ticker": "A00107", "event_type": "split", "effective_date": cal[30], "ratio": 2.0,
+           "source": "event_fric", "announce_date": cal[5]},
+          {"ticker": "A00107", "event_type": "split", "effective_date": cal[30], "ratio": 5.0,
+           "source": "event_fric", "announce_date": cal[35]}]
+    filled = [f for f in run_adj_sql(ev, px, cal).values() if f["dps_share_factor"] is not None]
+    assert [(f["dps_share_factor"], f["dps_available_date"]) for f in filled] == [
+        (pytest.approx(10.0), cal[35])]
 
 
 def test_N110_근거가_어긋나면_배수는_비우고_그날을_적는다() -> None:

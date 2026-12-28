@@ -357,6 +357,7 @@
           "type": "string",
           "enum": [
             "mean",
+            "ema",
             "std",
             "momentum",
             "delta",
@@ -366,6 +367,7 @@
           "x-description-key": "strategy.field.node.operator",
           "x-operator": {
             "mean": "strategy.operator.time_series.mean",
+            "ema": "strategy.operator.time_series.ema",
             "std": "strategy.operator.time_series.std",
             "momentum": "strategy.operator.time_series.momentum",
             "delta": "strategy.operator.time_series.delta",

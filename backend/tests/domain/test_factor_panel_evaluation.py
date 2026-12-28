@@ -118,6 +118,23 @@ def test_time_series_checkpoints_per_chunk_and_window_offset_with_monotone_progr
     assert fractions == sorted(fractions) and fractions[-1] == 1.0
 
 
+def test_ema_kernel_checkpoints_once_per_read_cell() -> None:
+    def checkpoints(window: int) -> int:
+        graph = FactorGraph(
+            (_X, TimeSeriesNode("out", TimeSeriesOperator.EMA, "x", window, "time_series")), "out"
+        )
+        calls: list[None] = []
+        evaluate_panel_nodes(
+            graph,
+            panel=FactorPanel.from_observations(_rows(20), graph),
+            missing=MissingPolicy.DROP,
+            checkpoint=lambda: calls.append(None),
+        )
+        return len(calls)
+
+    assert checkpoints(2) - checkpoints(1) == 4 * 2 - 4 * 1
+
+
 def test_cross_sectional_median_fills_the_output_from_its_peers() -> None:
     """그래프 출력의 빈칸은 같은 (as_of, universe_member) 동료 값의 중앙값으로 채운다."""
     rows = list(_rows(8))

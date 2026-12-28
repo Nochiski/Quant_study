@@ -75,9 +75,10 @@
 | comparison gt/gte/lt/lte/eq | 숫자 아니면 None, 결과 bool(567-584) |
 | conditional | predicate `is True` → 참, `is False` → 거짓, 그 밖 None(410-416) |
 | fill (#608) | None 칸 → `float(fill_value)`, 숫자 칸 그대로, 그 밖(검증이 막는 bool 입력) None(618-634). 워밍업 칸도 채운다. 가린 칸과 구간이 가린 칸에 닿는 칸은 다른 노드처럼 뒤에서 다시 None(같은 자리 연산이라 입력 구간 그대로) |
-| time_series 공통 | 창 [p−(lag+window−1), p−lag], **정확히 window칸 모두 숫자**일 때만 값(630-633). 시작이 음수면 None |
+| time_series 공통 | 창 [p−(lag+window−1), p−lag], **정확히 window칸 모두 숫자**일 때만 값(630-633). 시작이 음수면 None. ema 만 창이 4×window칸이다(`_history.py`의 `node_read_window`) |
 | momentum / delta | `last/first − 1`(first == 0이면 None), `last − first`(636-641) |
 | mean / std | `statistics.mean`, `pstdev`(643-646) |
+| ema | 읽는 창 4×window칸의 정규화 가중 평균. 최근에서 i칸 앞의 가중치 `(1−α)^i`, `α = 2/(window+1)`. `_statistics.py`의 `exponential_mean` 하나가 오래된 칸부터 `cell + (average − cell)·몫`으로 접고, 객체 경로는 float을 열 경로는 창 자리마다 열을 넘긴다(같은 IEEE 연산 순서). 창 칸이 모두 같으면 그 값 그대로다 |
 | min / max | Python `min`/`max`. 같으면 앞 원소(647-650) |
 | cs.rank | `(평균순위−1)/max(n−1,1)`. 키 (값, 입력 순서), 동점 `==`(`_statistics.py:7-18`, 39-51) |
 | cs.zscore | `(v−mean)/pstdev`. 편차 0이면 모두 0.0(21-36) |

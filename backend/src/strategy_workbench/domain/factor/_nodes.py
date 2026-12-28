@@ -52,6 +52,7 @@ class BinaryOperator(StrEnum):
 
 class TimeSeriesOperator(StrEnum):
     MEAN = "mean"
+    EMA = "ema"
     STANDARD_DEVIATION = "std"
     MOMENTUM = "momentum"
     DELTA = "delta"

@@ -2030,6 +2030,11 @@ const ko = {
     "건너뛰는 세션(lag)만큼 물린 집계 기간(window)의 평균입니다. 이동평균이 이것입니다.",
   "strategy.operator.time_series.mean.formula":
     "mean(x[t-lag-window+1 … t-lag])",
+  "strategy.operator.time_series.ema": "지수이동평균",
+  "strategy.operator.time_series.ema.description":
+    "최근 값에 더 큰 가중치를 주는 이동평균입니다. 집계 기간(window)이 N이면 평활 계수는 2/(N+1)이고, 건너뛰는 세션(lag)만큼 물린 최근 4×N 세션을 읽습니다.",
+  "strategy.operator.time_series.ema.formula":
+    "Σ (1-α)^i · x[t-lag-i] / Σ (1-α)^i, α = 2/(window+1), i = 0 … 4·window-1",
   "strategy.operator.time_series.std": "기간 표준편차",
   "strategy.operator.time_series.std.description":
     "건너뛰는 세션(lag)만큼 물린 집계 기간(window)이 얼마나 출렁였는지 봅니다.",
@@ -5637,6 +5642,11 @@ export const messages = {
       "Average over the window sessions ending lag sessions back; this is the moving average.",
     "strategy.operator.time_series.mean.formula":
       "mean(x[t-lag-window+1 … t-lag])",
+    "strategy.operator.time_series.ema": "Exponential moving average",
+    "strategy.operator.time_series.ema.description":
+      "Moving average that weights recent sessions more. With window N the smoothing factor is 2/(N+1), read over the latest 4×N sessions ending lag sessions back.",
+    "strategy.operator.time_series.ema.formula":
+      "Σ (1-α)^i · x[t-lag-i] / Σ (1-α)^i, α = 2/(window+1), i = 0 … 4·window-1",
     "strategy.operator.time_series.std": "Standard deviation",
     "strategy.operator.time_series.std.description":
       "How much the value moved over the window sessions ending lag sessions back.",

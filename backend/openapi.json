@@ -16049,6 +16049,7 @@
       "TimeSeriesOperator": {
         "enum": [
           "mean",
+          "ema",
           "std",
           "momentum",
           "delta",

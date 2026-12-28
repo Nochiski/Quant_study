@@ -9780,7 +9780,7 @@ export type TimeSeriesNode = {
  * TimeSeriesOperator
  */
 export type TimeSeriesOperator =
-  "mean" | "std" | "momentum" | "delta" | "min" | "max";
+  "mean" | "ema" | "std" | "momentum" | "delta" | "min" | "max";
 
 /**
  * Timeframe

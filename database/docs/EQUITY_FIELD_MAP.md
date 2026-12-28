@@ -125,7 +125,7 @@
 
 ### `consensus.*` — S17 판정 (2026-09-06, `consensus_daily`·`v_consensus`)
 
-`consensus_daily` 는 (`ticker`, `obs_month`, `target_period`, `metric`, `src`) 격자에 **관측점별 최초 관측**을 싣는다. 어댑터는 `v_consensus(as_of)` 를 부르고, 그 뷰는 `available_date ≤ cutoff` 로만 자른 뒤 겹치는 달의 wise·v3 2행을 먼저 알 수 있던 한 행으로 접는다(DESIGN §5).
+`consensus_daily` 는 (`ticker`, `obs_month`, `target_period`, `metric`, `src`, `available_date`) 격자에 **관측점별 최초 관측**을 싣는다(wise 는 그 달 첫 판본 - 첫 판본이 빈칸이면 그 행을 두고 (ticker, obs_month, metric) 묶음마다 다음 관측월이 처음 온 날 앞에서 값이 처음 온 판본의 행(그 판본까지 나온 가장 가까운 결산기 행이 있을 때만, 가용일 = 그 판본을 받은 날)을 더한다, N-125). 어댑터는 `v_consensus(as_of)` 를 부르고, 그 뷰는 `available_date ≤ cutoff` 로만 자른 뒤 겹치는 달의 wise·v3 가운데 먼저 알 수 있던 원천 하나의 행만 낸다(같은 원천의 판본 행은 접지 않는다, DESIGN §5).
 
 | field_id | `metric` | 단위 | 판정(S17 뒤) |
 |---|---|---|---|
@@ -225,6 +225,8 @@ WISE 컨센서스 매트릭스·연간 실적/추정·재무비율을 equity 표
 | `flow.private_fund_net_buy` | `flow_daily.samo_fund_krw` | 사모펀드 순매수(키움 ∪ KIS, 다른 순매수와 같은 합집합) | KRW |
 
 - 1주·1개월·3개월 전 값은 우리 이력을 늦춰 만든 값이 아니라 WISE 가 그 수집일에 함께 준 비교값이다.
+- WISE 가 "추정 없음"을 0 으로 준 칸은 원장에서 빈 값이다(N-114 · N-125): 비교 시점(1년 전 포함) 묶음의 매출이 0 인 매출 ·
+  영업이익 · 순이익 0, 같은 날 연간 표 추정 칸이 빈 현재값 0, 같은 열 PER 이 빈 PBR 0(결산기 말에 아직 상장 전).
 - 매트릭스·연간 추정은 (종목, 지식 세션) 격자로 읽는다 — 그날 판에 없는 종목은 결측이고 옛 판 값을 잇지 않는다. 한 지식
   세션에 판이 둘이면(토요일·월요일 장 전 수집) 늦게 받은 판이다. 판이 통째로 빠진 세션만 직전 판을 5 세션까지 잇는다
   (워크벤치 읽기 규칙, 플랜 D2).

@@ -511,7 +511,7 @@ WHERE p.corp_code IS NOT NULL          -- 새로 나타난 행이 아니라 값�
 
 | ID | 대상 | 술어 | 상수 |
 |---|---|---|---|
-| EG6-P01 | `consensus_daily`(wise) | 선택 행의 `fetched_date` = 그 키 그룹의 min | — |
+| EG6-P01 | `consensus_daily`(wise) | 산출 행의 `fetched_date` = 그 달 첫 판본이거나, 첫 판본이 빈칸인 (ticker, obs_month, metric) 묶음에서 다음 관측월이 처음 온 날 앞에 결산기 하나라도 값이 처음 온 판본(그 판본까지 나온 가장 가까운 결산기 행이 있을 때만). 관측점마다 행 수 = 두 판본이 다르면 2, 같으면 1(e1.51.0 · N-125) | — |
 | EG6-P02 | `consensus_daily`(v3) | 선택 행의 관측일 = 월 내 min(`date`) | — |
 | EG6-P03 | 전 대상 | `is_latest`·`is_current` 류 컬럼 부재 | — |
 | EG6-P04 | `corp`·`security` | first_write_wins: `observed_date` 최소 판본 채택 | — |
@@ -522,6 +522,8 @@ WHERE p.corp_code IS NOT NULL          -- 새로 나타난 행이 아니라 값�
 
 ```sql
 -- EG6-P01 : "max 선택 0" 을 구현과 독립적으로 재계산해 확인한다(§5-C5 항진명제 해소)
+-- ★ e1.51.0(N-125) 부터 판본 규칙이 바뀌었다 - 첫 판본이 빈칸인 묶음은 값이 온 판본 행이 더해져 아래 식이 그 행을 센다. 지금 식의 정본은
+--   rules_s17.eg6_consensus_daily 다.
 SELECT count(*) AS n
 FROM consensus_daily c
 WHERE c.src = 'wise'
@@ -1198,7 +1200,8 @@ WITH wise AS (
     CASE m.metric WHEN 'revenue' THEN r.revenue WHEN 'op' THEN r.op WHEN 'ni' THEN r.ni
                   WHEN 'eps' THEN r.eps WHEN 'per' THEN r.per WHEN 'bps' THEN r.bps
                   WHEN 'pbr' THEN r.pbr WHEN 'roe_pct' THEN r.roe_pct END IS NOT NULL)
-SELECT (SELECT count(*) FROM consensus_daily)
+-- e1.51.0(N-125): wise 관측점 하나에 행이 둘일 수 있어 좌변은 가용일을 뺀 관측점 수다
+SELECT (SELECT count(*) FROM (SELECT DISTINCT ticker, obs_month, target_period, metric, src FROM consensus_daily))
      - (((SELECT count(*) FROM wise) + (SELECT count(*) FROM v3)) - eg1_tail('consensus_daily'))
        AS delta;
 ```
@@ -2944,3 +2947,20 @@ metrics 는 그대로 실린다(묶음 지표는 판정 밖).
 | `n_annual_period_start_missing` | 기간 시작일이 없는 사업보고서 — 짧은지 알 수 없어 TTM 을 그대로 세운다 |
 
 판 대 판 비교의 예상 변경 선언은 `docs/equity_diff/expect_e1_38_fin_std.json` 이다. `v_fin_latest` 는 표가 아니라 그 비교에 나타나지 않는다.
+
+## 20. 값이 없다는 뜻의 0 · 달 첫 판본 (규칙 e1.51.0, 2026-12-27)
+
+결정 N-125. 규칙의 정본은 `sql/consensus_matrix.sql` · `sql/fin_ratio_wise.sql` · `sql/consensus_daily.sql` 머리말이다.
+
+- `consensus_matrix`: 비교 시점 0 을 비우는 N-114 규칙이 1년 전까지 간다. 현재값 매출 · 영업이익 · 순이익 · EPS 0 은 같은 날
+  `stg_consensus_annual` 추정 열의 같은 결산기 칸이 비었으면 빈다(입력에 그 표가 는다). 새 게이트 축은 없다 - 행 수(EG1)와
+  가용일 재계산(EG3)은 그대로다.
+- `fin_ratio_wise`: PBR 0 인데 같은 수집분 · 같은 열 PER 이 빈 칸은 빈다. 새 게이트 축은 없다.
+- `consensus_daily`(wise): 그 달 첫 판본이 빈칸이면 첫 판본 행을 두고 값이 처음 온 판본의 행을 더한다(grain 에
+  `available_date` 가 는다). 판본은 (ticker, obs_month, metric) 묶음에 하나이고 다음 관측월 행이 처음 온 날 앞의 판본이다.
+  그 판본에 그때까지 나온 가장 가까운 결산기 행이 없으면 더하지 않는다. EG1 좌변은 가용일을 뺀 관측점 수를 센다.
+  EG6-P01 은 첫 판본과 값이 온 판본을 독립으로 다시 골라 산출 행이 둘 가운데 하나인지와 관측점마다 행 수(다르면 2, 같으면 1)를
+  센다(`n_wise_row_count_mismatch`). 가용일은 각 판본의 수집일이라 앞당겨지는 행은 없다. 뷰 `v_consensus` 는 원천만 고르고
+  판본 행을 접지 않는다.
+- **판 대 판 diff**: `docs/equity_diff/expect_e1_51_consensus_matrix.json` · `expect_e1_51_fin_ratio_wise.json` ·
+  `expect_e1_51_consensus_daily.json`.

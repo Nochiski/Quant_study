@@ -1,7 +1,7 @@
 """S26 WISE 컨센서스·재무비율 — `consensus_matrix` · `consensus_annual` · `fin_ratio_wise`
 (플랜 `2026-10-22-equity-wise-fields` T1, 사용자 10-22 "리비전 데이터는 공개 데이터잖아" · #608).
 
-세 표 모두 stage WISE 표 하나씩을 읽어 1단계 산출을 읽지 않는다(원장 → stage → 여기, 백필 없음 — 2026-09-01 부터).
+세 표 모두 stage WISE 표를 읽어(매트릭스는 현재값 0 을 가리려고 같은 날 연간 표도 읽는다, N-125) 1단계 산출을 읽지 않는다(원장 → stage → 여기, 백필 없음 — 2026-09-01 부터).
 TECH_DEBT B-23 의 equity 쪽 첫걸음이다 — fi·compat 가 '한시 예외'로 stage 를 직접 읽던 같은 원천을 equity 에 둔다
 (그 둘의 읽기 전환은 이 범위 밖).
 
@@ -209,7 +209,7 @@ def _matrix_field(metric: str, lookback: str) -> FieldProfile:
     name = _MATRIX_NAMES[metric]
     if lookback == "current":
         field_id, label = f"wise.consensus_{metric}", f"WISE 컨센서스 {name}(FY1)"
-        extra = ""
+        extra = "같은 날 받은 연간 표의 같은 결산기 추정이 비었는데 0 으로 온 값은 빈 값이다(N-125). "
     else:
         when = _LOOKBACK_NAMES[lookback]
         field_id, label = f"wise.consensus_{metric}_{lookback}_ago", f"WISE 컨센서스 {name}(FY1, {when})"
@@ -249,7 +249,9 @@ def _ratio_field(name: str, label: str, unit: str) -> FieldProfile:
         evidence=(f"fin_ratio_wise.value WHERE accode='{RATIO_ACCOUNTS[name]}' AND NOT is_estimate AND 12월기 — "
                   "그 가운데 가장 늦은 결산기를 고른다. 결산기 말 주가 기준이라 그해 안에서는 바뀌지 않는다. "
                   "stage 가 같은 원문을 접어 fetched_date 는 그 원문을 처음 본 날이고, 다음 판이 올 때까지 값이 "
-                  "이어진다(이월 한도는 소비 규칙, 플랜 D2). " + _SINCE),
+                  "이어진다(이월 한도는 소비 규칙, 플랜 D2). "
+                  + ("결산기 말에 주가가 없던 열(같은 열 PER 빈칸)의 0 은 빈 값이다(N-125). " if name == "pbr" else "")
+                  + _SINCE),
         coverage_axis="grid_security", scope="internal",
         row_filter=f"accode = '{RATIO_ACCOUNTS[name]}' AND NOT is_estimate AND period LIKE '____12'",
         axis_columns=("ticker", "fetched_date"))
@@ -278,7 +280,7 @@ CONSENSUS_MATRIX = register(EquityTable(
              "acc_cd": "VARCHAR", "lookback_idx": "VARCHAR", "lookback": "VARCHAR", "acc_nm": "VARCHAR",
              "base_date": "DATE", "value": "DECIMAL(24,6)", "fy_rank": "BIGINT",
              "fetched_at_utc": "TIMESTAMP", "available_date": "DATE", "available_basis": "VARCHAR"},
-    inputs=("stg_consensus_matrix", "trading_calendar"),
+    inputs=("stg_consensus_matrix", "stg_consensus_annual", "trading_calendar"),
     partition_class="date_axis",
     partition_key_expr="year(fetched_date)",
     available_rule=_AVAILABLE_RULE,
@@ -287,6 +289,9 @@ CONSENSUS_MATRIX = register(EquityTable(
     sql_path=SQL_DIR / "consensus_matrix.sql",
     input_columns={"stg_consensus_matrix": ("ticker", "fetched_date", "target_period", "acc_cd", "lookback_idx",
                                             "lookback", "acc_nm", "base_date", "value", "fetched_at_utc"),
+                  # 현재값 0 이 '추정 없음'인지 같은 날 연간 표로 가린다(N-125)
+                  "stg_consensus_annual": ("ticker", "fetched_date", "period", "period_kind",
+                                           "revenue", "op", "ni", "eps"),
                   "trading_calendar": ("date",)},
     # 가용일이 수집일보다 이를 수 있어(장 전 수집 → 직전 세션) 내용일 하한(EG2-P02)은 걸지 않는다 —
     # 대신 EG3_* 가 가용일을 다시 세어 대조하고 가용일 ≤ 수집일을 본다.

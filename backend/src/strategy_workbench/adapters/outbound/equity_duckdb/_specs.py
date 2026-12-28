@@ -1098,7 +1098,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
         evidence=(
             "equity.duckdb v_consensus(as_of) ← consensus_daily(metric='eps'), 겹치는 달은 먼저 "
-            "알 수 있던 한 행으로 접힌다"
+            "알 수 있던 원천 하나의 행만 남는다"
         ),
     ),
     # 대상 결산기(N-119)는 같은 결산기의 추정치끼리 견주는 비교용이다. 화면에서 숨기는 길이 없어

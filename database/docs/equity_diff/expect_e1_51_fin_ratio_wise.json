@@ -1,0 +1,9 @@
+{
+ "_note": [
+  "e1.51.0 - PBR 0(DECISIONS N-125). 결산기 말에 주가가 없던 열의 PBR 0(같은 열 PER 빈칸)이 빈다. 다른 계정 · 행 수 · 공개일은 그대로다. 허용오차는 0(--tol 0)으로 돌린다.",
+  "원장 사본 12-24 판에서 #781 판과 견준 결과: value 값 → 빈 25,436칸(179종목)."
+ ],
+ "expect": [
+  {"column": "value", "kind": "value_to_null", "where": "accode = '382500' AND before_value = 0", "note": "PBR 0 이고 같은 열 PER 이 빈 칸"}
+ ]
+}

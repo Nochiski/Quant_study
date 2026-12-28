@@ -71,7 +71,7 @@ def test_매크로_필드의_랙은_원장_공개_규칙의_세션_랙이다(ser
 def test_일별_계열의_짝_세션과_설명이_공개_규칙과_맞다(series: Any) -> None:
     """공개가 하루 이하인 일별 계열은 어느 요일이든 공개 지연(날 수 + 세션 랙)만큼 전 시장의 값이다.
 
-    공개를 며칠 늦춰 잡은 계열(한국은행 기준금리, 달력 6일)은 주말에 따라 거래일 수가 흔들린다.
+    공개를 며칠 늦춰 잡은 계열(한국은행 기준금리, 달력 3일)은 주말에 따라 거래일 수가 흔들린다.
     그런 계열의 설명은 "대개 N거래일 전"이라 적고, 같은 날끼리 짝이 된다고 말하지 않는다
     (#773 머리를 합친 뒤 검토).
     """
@@ -86,11 +86,11 @@ def test_일별_계열의_짝_세션과_설명이_공개_규칙과_맞다(series
         assert "같은 날끼리 짝이 됩니다" not in description
 
 
-def test_기준금리는_달력_6일_공개라_대개_5거래일_전_값이다() -> None:
+def test_기준금리는_달력_3일_공개라_대개_4거래일_전_값이다() -> None:
     rate = next(s for s in OPEN_MACRO_SERIES if s.series_id == "bok_base_rate")
-    assert (rate.offset_days, rate.lag_sessions) == (6, 1)
-    assert (rate.pairing_sessions, rate.pairing_is_exact) == (5, False)
-    assert "공개를 6일 늦춰 잡아" in FIELD_BY_ID[rate.field_id].description
+    assert (rate.offset_days, rate.lag_sessions) == (3, 1)
+    assert (rate.pairing_sessions, rate.pairing_is_exact) == (4, False)
+    assert "공개를 3일 늦춰 잡아" in FIELD_BY_ID[rate.field_id].description
 
 
 def test_늦게_여는_계열은_설명에_처음_보이는_날을_적는다() -> None:

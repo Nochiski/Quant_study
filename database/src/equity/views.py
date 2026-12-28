@@ -82,6 +82,8 @@ TTM_SPAN_MIN_DAYS, TTM_SPAN_MAX_DAYS = 240, 300
 # 인접 분기 보고서의 period_end 간격(일) — 실원장 90~92일(비분기말 결산도 분기 간격이다). 현금흐름
 # 분기값(누계 − 직전 누계)은 직전 행이 바로 앞 분기일 때만 선다.
 QUARTER_GAP_MIN_DAYS, QUARTER_GAP_MAX_DAYS = 80, 100
+# 12개월로 보는 사업보고서 기간의 일수(시작일 · 말일 포함, 365 ± 15 — N-85)
+FISCAL_YEAR_MIN_DAYS, FISCAL_YEAR_MAX_DAYS = 350, 380
 # 무상증자 척도 창의 길이(세션, #249) — `v_credit_balance` 가 권리락일부터 이만큼의 신용잔고 행을
 # 가린다. 실원장(2026-09-19 판) 무상증자 631건(권리락일 2019-06 이후)의 권리락일 → 신주 상장일은
 # 중앙값 15 · p95 22 · p99 약 35 세션이고, 상장 뒤에도 옛 단위 융자가 상환되는 동안 잔고율 20세션
@@ -887,6 +889,10 @@ WHERE rn = 1
     #      · 사업보고서 행 자기 TTM 은 **연간 값 그대로**다(항등식): `annual_ok` 이고 직전 3행 값이 셋이며
     #        매출은 기준이 하나일 때. 4분기를 9개월 누계로 세우면 앞 3행 + 4분기의 합이 연간과 달라질 수
     #        있는데, 그 시점 12개월 값은 보고된 연간이 가장 정확하다. 공개일은 창 규칙 그대로다.
+    #      · 회계연도가 12개월이 아닌 사업보고서(`short_fy`, 분할 신설 · 결산기 변경)의 자기 TTM 은 손익 · 현금흐름 모두
+    #        NULL 이다(N-85) — 창 폭은 분기말 간격이라 첫 분기가 한 달이어도 통과한다. 그 4분기는 바른 3개월 값이라 다음
+    #        해 창에는 그대로 쓴다. 단 사업보고서가 직전 분기 말 뒤에 시작하면(결산기 변경) 그 누계가 9개월 누계를
+    #        품지 않으므로 현금흐름 4분기를 만들지 않는다. 기간 시작일이 없으면 짧다는 증거가 없어 세운다.
     #      · 현금흐름: 1분기 보고서는 누계 그대로, 나머지는 누계 − 바로 앞 분기 보고서 누계(간격
     #        QUARTER_GAP, 같은 fs_div).
     #      · 분기값의 공개일 = 그 값을 만든 행들의 available_date max(창 밖 행에 기대는 파생 포함) —
@@ -968,7 +974,11 @@ chain AS (
                                                   WHEN '11011' THEN '11014' END
             AND r.p1_fs_div = r.fs_div
             AND date_diff('day', r.p1_period_end, r.period_end)
-                BETWEEN {quarter_gap_min} AND {quarter_gap_max})     AS cf_prev_ok
+                BETWEEN {quarter_gap_min} AND {quarter_gap_max}
+            AND (r.report_code = '11011' AND r.period_start > r.p1_period_end) IS NOT TRUE) AS cf_prev_ok,
+           (r.report_code = '11011'
+            AND date_diff('day', r.period_start, r.period_end) + 1
+                NOT BETWEEN {fiscal_year_min} AND {fiscal_year_max}) IS TRUE AS short_fy
     FROM prev r
 ),
 q AS (
@@ -986,14 +996,14 @@ q AS (
                      CASE WHEN NOT c.flow_3m_is_ytd THEN c.net_income END
                 WHEN c.q4_ok THEN c.net_income_q4_derived END        AS q_net_income,
            -- 사업보고서 행 자기 TTM(항등식) — 연간 값 그대로. 조건은 4분기를 뷰가 세우던 때와 같다.
-           CASE WHEN c.annual_ok AND c.p_cnt_revenue = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_revenue = 3
                      AND c.p_basis_min = c.revenue_basis AND c.p_basis_max = c.revenue_basis
                 THEN c.revenue END                                   AS a_revenue,
-           CASE WHEN c.annual_ok AND c.p_cnt_gross_profit = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_gross_profit = 3
                 THEN c.gross_profit END                              AS a_gross_profit,
-           CASE WHEN c.annual_ok AND c.p_cnt_op_profit = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_op_profit = 3
                 THEN c.op_profit END                                 AS a_op_profit,
-           CASE WHEN c.annual_ok AND c.p_cnt_net_income = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_net_income = 3
                 THEN c.net_income END                                AS a_net_income,
            CASE WHEN c.report_code = '11013' THEN c.cf_operating_ytd
                 WHEN c.cf_prev_ok
@@ -1062,7 +1072,7 @@ SELECT o.corp_code, o.period_end, o.report_code, o.fs_div AS fs_div_used,
        CASE WHEN o.report_code = '11011' THEN o.a_net_income
             WHEN o.ttm_window_ok AND o.ttm_cnt_net_income = 4
             THEN o.ttm_sum_net_income END                            AS ttm_net_income,
-       CASE WHEN o.ttm_window_ok AND o.ttm_cnt_cf_operating = 4
+       CASE WHEN o.ttm_window_ok AND NOT o.short_fy AND o.ttm_cnt_cf_operating = 4
             THEN o.ttm_sum_cf_operating END                          AS ttm_cf_operating,
        coalesce(d.first_correction_dt <= (SELECT cutoff FROM cut), FALSE) AS has_correction,
        o.ttm_income_available_date, o.ttm_cf_available_date,
@@ -1183,6 +1193,8 @@ def render_body(name: str, sources: dict[str, str], template: str | None = None)
                        ttm_span_min=TTM_SPAN_MIN_DAYS, ttm_span_max=TTM_SPAN_MAX_DAYS,
                        quarter_gap_min=QUARTER_GAP_MIN_DAYS,
                        quarter_gap_max=QUARTER_GAP_MAX_DAYS,
+                       fiscal_year_min=FISCAL_YEAR_MIN_DAYS,
+                       fiscal_year_max=FISCAL_YEAR_MAX_DAYS,
                        bonus_window=BONUS_SCALE_WINDOW_SESSIONS,
                        **fill).strip()
 
@@ -1251,7 +1263,7 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 
 __all__ = ["BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
-           "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
+           "FIN_LAG_SESSIONS", "FISCAL_YEAR_MAX_DAYS", "FISCAL_YEAR_MIN_DAYS", "MACRO_DEPENDS",
            "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
            "QUARTER_GAP_MAX_DAYS",
            "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES", "TTM_SPAN_MAX_DAYS",

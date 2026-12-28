@@ -1347,7 +1347,7 @@ uv run --project backend python database/scripts/run_mvp_backtest.py \
 
 ### B-66: 백테스트 두 어댑터는 미해결 사건을 세지도 경고하지도 않고 버린다(H-04) — ⑤ 는 보유 수량을 고치지 않는다
 
-- **상황**: 워크벤치·커널 어댑터는 `factor_ok` 행만 기업행위 사건으로 넘긴다. ⑤ 계수 행도 `factor_ok=false` 라(설계 — 보유 수량 경로 불변) 어댑터에는 그대로 안 보인다.
+- **상황**: 워크벤치 어댑터는 `factor_ok` 행과, 카탈로그 뷰 `v_unfolded_event` 가 싣는 `factor_ok` 거짓 행(`krx_base_inconsistent` 등 #369 · 주식을 받은 날 N-122 · 유상증자 권리락 N-127)을 기업행위 사건으로 넘긴다(2026-12-27 바로잡음). ⑤ 계수 행도 `factor_ok=false` 라(설계 — 보유 수량 경로 불변) 어댑터에는 그대로 안 보인다.
 - **인풋**: 인적분할·권리락·병합 등 `krx_base_inconsistent`·`unknown_price_only` 사건이 있는 종목을 사건일을 넘어 보유하는 전략(감사 H-04: 미해결 창 수익률 |r| > 30% 560건/453종목, 2016 이후 275).
 - **에러 위치**: `backend/src/strategy_workbench/adapters/outbound/equity_duckdb/_adapter.py:954`(`WHERE factor_ok`) · `backend/src/backtest_engine/adapters/equity_duckdb.py:650`(`factor_ok` 아니면 건너뜀). 정적 가드 `tests/test_equity_s23_price_adj.py::test_두_백테스트_어댑터는_가격_전용_계수를_읽지_않는다` 가 ⑤ 열을 읽지 않음을 지킨다.
 - **위험성**: 가짜 손익(silent) — 원주가 bar 가 기준가로 뛰는데 수량이 그대로라 재개일 가격으로 평가된다. ⑤ 는 연구 패널 `price.adj_close` 쪽(팩터 절반)만 고친다. main #369 포트가 krx_base_inconsistent 의 수량 조정·경고(`equity.unfolded_level_shift`)를 가져온다 — 병합(e1.27.0) 때 `v_adj_close` 가림 술어를 `price_resolution='unresolved'` 로 좁히는 것과 함께(플랜 'main 병합 때 맞출 것'). 나머지 유형의 경고는 §8-11.

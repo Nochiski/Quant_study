@@ -30,6 +30,7 @@ from equity import build, rules_s01, rules_s02, rules_s04, rules_s05, rules_s06,
 from equity.baseline import Baseline, load
 from equity.gates import GateStatus
 from equity.model import EquityTable
+from stage.manifest import BuildRecord
 
 STAGE_SLICE = Path(__file__).parent / "fixtures" / "stage_slice"
 ADJ = rules_s06.ADJ_FACTOR
@@ -361,7 +362,7 @@ def test_점프_상수가_없으면_EG8은_폐기되지만_metric은_계산한�
             if k in rules_s06.PRICE_MATCH_CONSTS
             or k in rules_s06.BASE_PRICE_CONSTS             # 매칭·기준가 · ⑥ · ⑦ 상수는 산출식이 요구한다
             or k in rules_s06.HALT_SHARE_CONSTS or k in rules_s06.DPS_CONSTS
-            or k in rules_s06.RECEIVED_CONSTS}
+            or k in rules_s06.RECEIVED_CONSTS or k in rules_s06.RIGHTS_CONSTS}
     r = build_chain(STAGE_SLICE, tmp_path / "equity", Baseline({**bl.data, "adj_factor": keep}))
     assert not r.ok
     eg8 = _gate(r, "EG8")
@@ -395,11 +396,13 @@ def test_같은_inputs_재빌드는_파티션_해시가_같다(built: build.Buil
 
 def test_상수는_두_네임스페이스에서_복제_없이_읽는다() -> None:
     own = (*rules_s06.PRICE_MATCH_CONSTS, *rules_s06.BASE_PRICE_CONSTS,
-           *rules_s06.HALT_SHARE_CONSTS, *rules_s06.DPS_CONSTS, *rules_s06.RECEIVED_CONSTS)
+           *rules_s06.HALT_SHARE_CONSTS, *rules_s06.DPS_CONSTS, *rules_s06.RECEIVED_CONSTS,
+           *rules_s06.RIGHTS_CONSTS)
     assert ADJ.consts == ("corp_event.near_dup_window_days",
                           *rules_s06.PRICE_MATCH_CONSTS, *rules_s06.BASE_PRICE_CONSTS,
                           "corp_event.krx_share_change_tol", *rules_s06.HALT_SHARE_CONSTS,
-                          *rules_s06.DPS_CONSTS, *rules_s06.RECEIVED_CONSTS)
+                          *rules_s06.DPS_CONSTS, *rules_s06.RECEIVED_CONSTS,
+                          *rules_s06.RIGHTS_CONSTS)
     assert build._split_const_key("adj_factor", "corp_event.near_dup_window_days") == (
         "corp_event", "near_dup_window_days")
     assert build._split_const_key("adj_factor", "own_metric") == ("adj_factor", "own_metric")
@@ -484,7 +487,9 @@ _CONST = {"near_dup_window_days": 5, "price_match_tol_rel": 0.15, "price_match_t
           # ⑧ (N-122, seed 값)
           "received_step_window_sessions": 120, "received_notice_window_days": 120,
           "received_effect_tol_rel": 0.2, "received_tol_abs": 0.002,
-          "received_exchange_notice_days": 6, "received_bonus_first_step_sessions": 15}
+          "received_exchange_notice_days": 6, "received_bonus_first_step_sessions": 15,
+          # ⑨ (N-127, seed 값)
+          "rights_notice_window_days": 120}
 _EV_DEFAULT = {"corp_code": "C0000001", "effective_basis": "disclosure_body", "rcept_no": None,
                "announce_date": date(2019, 12, 2)}
 
@@ -532,14 +537,17 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
            sec_types: dict[str, str] | None = None,
            delisted: set[str] | None = None,
            declared: list[tuple[str, date]] | None = None,
-           disclosures: list[tuple[str, date, str]] | None = None) -> None:
+           disclosures: list[tuple[str, date, str]] | None = None,
+           corp_codes: dict[str, str] | None = None) -> None:
     """합성 입력 뷰(corp_event·price_daily·trading_calendar·stg_event_cr·security·security_span)
     + `_const`. `spans` 를 주면 그 (ticker, span_seq, first_date) 가 security_span(S06-2 구간 첫날
     제외 축), 없으면 티커별 첫 가격 행 하나. 티커가 'ETF' 로 시작하면 sec_type etf, `sec_types`
     로 티커별 종류를 덮어쓴다(⑤ D6-1 종류 축). ⑥ · ⑦(N-110): 구간 끝 = 티커의 마지막 가격 행 ·
     `delisted` 티커는 end_reason 'delisted' · `declared` 는 `_declared_share_ratio` 선언 행 ·
     `corp_ticker.is_common` 은 etf · preferred 밖. ⑧(N-122): `disclosures` 는 stg_disclosure 의
-    (ticker, 공개일 available_date, report_nm)."""
+    (ticker, 공개일 available_date, report_nm). ⑨(N-127): 회사 코드는 "C" + 종목이고 `corp_codes` 로
+    종목별로 덮어쓴다(우선주가 보통주 회사의 공시를 읽는다) - corp_ticker · stg_disclosure 가 같이 쓴다."""
+    cc = corp_codes or {}
     ev_types = {"event_id": "VARCHAR", "ticker": "VARCHAR", "corp_code": "VARCHAR",
                 "event_type": "VARCHAR", "announce_date": "DATE", "effective_date": "DATE",
                 "effective_basis": "VARCHAR", "ratio": "DOUBLE", "rcept_no": "VARCHAR",
@@ -564,9 +572,11 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
     _view(con, "security", [{"ticker": t, "sec_type": types_[t], "corp_code": "C" + t}
                             for t in tickers],
           {"ticker": "VARCHAR", "sec_type": "VARCHAR", "corp_code": "VARCHAR"})
-    _view(con, "corp_ticker", [{"ticker": t, "is_common": types_[t] not in ("etf", "preferred")}
-                               for t in tickers] or [{"ticker": "x", "is_common": False}],
-          {"ticker": "VARCHAR", "is_common": "BOOLEAN"})
+    _view(con, "corp_ticker", [{"ticker": t, "is_common": types_[t] not in ("etf", "preferred"),
+                                "corp_code": cc.get(t, "C" + t)}
+                               for t in tickers] or [{"ticker": "x", "is_common": False,
+                                                      "corp_code": "x"}],
+          {"ticker": "VARCHAR", "is_common": "BOOLEAN", "corp_code": "VARCHAR"})
 
     px_dates: dict[str, list[date]] = {}
     for p in prices:
@@ -596,8 +606,10 @@ def _setup(con: duckdb.DuckDBPyConnection, events: list[dict[str, object]],
           {"rcept_no": "VARCHAR", "corp_code": "VARCHAR", "cr_mth": "VARCHAR",
            "cr_rs": "VARCHAR"})
     _view(con, "stg_disclosure",
-          [{"ticker": t, "available_date": d, "report_nm": nm} for t, d, nm in disclosures or []],
-          {"ticker": "VARCHAR", "available_date": "DATE", "report_nm": "VARCHAR"})
+          [{"ticker": t, "corp_code": cc.get(t, "C" + t), "available_date": d, "report_nm": nm}
+           for t, d, nm in disclosures or []],
+          {"ticker": "VARCHAR", "corp_code": "VARCHAR", "available_date": "DATE",
+           "report_nm": "VARCHAR"})
     k = {**_CONST, **(const or {})}
     con.execute("CREATE OR REPLACE TEMP TABLE _const AS SELECT "
                 + ", ".join(f"{_lit(v)} AS {c}" for c, v in k.items()))
@@ -610,12 +622,13 @@ def run_adj_sql(events: list[dict[str, object]], prices: list[dict[str, object]]
                 sec_types: dict[str, str] | None = None, delisted: set[str] | None = None,
                 declared: list[tuple[str, date]] | None = None,
                 disclosures: list[tuple[str, date, str]] | None = None,
+                corp_codes: dict[str, str] | None = None,
                 ) -> dict[str, dict[str, object]]:
     """`sql/adj_factor.sql` 을 합성 입력 뷰 위에서 그대로 실행한다(프레임·게이트 없이 산출식만)."""
     con = duckdb.connect()
     try:
         _setup(con, events, prices, cal, cr, const, spans, sec_types, delisted, declared,
-               disclosures)
+               disclosures, corp_codes)
         rel = con.execute(_body())
         cols = [d[0] for d in rel.description]
         return {str(r[cols.index("event_id")]): dict(zip(cols, r, strict=True))
@@ -630,9 +643,11 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
             sec_types: dict[str, str] | None = None, tamper: str | None = None,
             sql: str | None = None, delisted: set[str] | None = None,
             declared: list[tuple[str, date]] | None = None,
-            disclosures: list[tuple[str, date, str]] | None = None):
+            disclosures: list[tuple[str, date, str]] | None = None,
+            previous: BuildRecord | None = None):
     """같은 합성 입력 위에서 산출을 `out_pq` 로 올리고 `EG3_adj_factor` 만 돌린다. `tamper` 는
-    산출을 올린 뒤 실행할 변조 SQL, `sql` 은 산출 SQL 변형(둘 다 부정 픽스처)."""
+    산출을 올린 뒤 실행할 변조 SQL, `sql` 은 산출 SQL 변형(둘 다 부정 픽스처). `previous` 는 직전 빌드
+    기록(BuildRecord) - ⑨ 행 수 급변 경보가 읽는다."""
     from equity.gates import EquityGateContext
 
     con = duckdb.connect()
@@ -650,10 +665,13 @@ def run_eg3(events: list[dict[str, object]], prices: list[dict[str, object]],
                                                         *rules_s06.BASE_PRICE_CONSTS,
                                                         *rules_s06.HALT_SHARE_CONSTS,
                                                         *rules_s06.DPS_CONSTS,
-                                                        *rules_s06.RECEIVED_CONSTS)}})
+                                                        *rules_s06.RECEIVED_CONSTS,
+                                                        *rules_s06.RIGHTS_CONSTS)}
+                       | {"rights_count_change_rel_warn": 0.05}})
         ctx = EquityGateContext(con=con, rule=ADJ, out_view="out_pq", reject_view=None,
                                 pinned={}, n_out=int(n_out), n_reject=0, reject_by_reason={},
-                                inputs={}, partition_hashes={}, baseline=bl)
+                                inputs={}, partition_hashes={}, baseline=bl,
+                                previous=previous)
         return rules_s06.eg3_adj_factor(ctx)
     finally:
         con.close()
@@ -2371,12 +2389,12 @@ def _halt_masks(px: list[dict[str, object]], cal: list[date], delisted: bool, as
                         [(p["ticker"], p["date"], float(str(p["close"])), p["date"]) for p in px])
         con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, available_date DATE, "
                     "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR, "
-                    "shares_received_basis VARCHAR)")
+                    "shares_received_basis VARCHAR, rights_offering_basis VARCHAR)")
         for f in out.values():
-            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            con.execute("INSERT INTO adj_factor VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         [f["ticker"], f["apply_date"], f["available_date"], f["factor_ok"],
                          f["factor_source"], f["apply_basis"], f["price_resolution"],
-                         f["shares_received_basis"]])
+                         f["shares_received_basis"], f["rights_offering_basis"]])
         views.install_temp_macros(con, {"price_adj_daily": "price_adj_daily", "adj_factor": "adj_factor"})
         return [d for d, gap in con.execute(
             "SELECT date, adj_gap FROM v_adj_close(?) ORDER BY date", [as_of]).fetchall() if gap]
@@ -2792,3 +2810,145 @@ def test_N122_EG3는_근거_열이_계수_행_밖에_있으면_폐기하고_근�
                       tamper="UPDATE out_pq SET dps_available_date = NULL")
     assert no_date.status is GateStatus.FAIL
     assert no_date.metrics["n_received_dps_date_missing"] == 1
+
+
+# ── ⑨ 유상 권리락 rights_offering_basis (N-127, e1.53.0) ─────────────────────────────────
+
+def _rights_px(ticker: str, cal: list[date], b: float = 1.1) -> list[dict[str, object]]:
+    """세션 40 에 기준가가 앞 종가 ÷ b 로 바뀌고(유상 권리락 꼴) 25 세션 뒤 신주가 1.3배 상장한다."""
+    return flat_prices(ticker, cal, 11000, jumps={40: 1 / b}, base={40: 1 / b},
+                       share_jumps={65: 1.3})
+
+
+def test_N127_거래소_유상_권리락_안내면_exchange_notice이고_받음과_주당_배당은_그대로다() -> None:
+    """「권리락(유상증자)」 안내가 기준일 전 6일 안에 있으면 근거 exchange_notice. 받은 주식이 아니라
+    ⑧ 근거와 ⑦ 주당 배당 배수는 비어 있고 가격 축(price_only)도 그대로다. 안내가 없으면 비운다."""
+    cal = sessions(200)
+    px = _rights_px("A00140", cal)
+    r = _received(px, cal, [("A00140", cal[39], "권리락(유상증자)")])
+    assert r["rights_offering_basis"] == "exchange_notice"
+    assert r["shares_received_basis"] is None
+    assert (r["dps_share_factor"], r["dps_available_date"]) == (None, None)
+    assert r["factor_ok"] is False and r["price_resolution"] == "price_only"
+    assert _received(px, cal, [])["rights_offering_basis"] is None
+    early = cal[40] - dt.timedelta(days=7)
+    assert _received(px, cal, [("A00140", early, "권리락(유상증자)")]
+                     )["rights_offering_basis"] is None
+
+
+@pytest.mark.parametrize(("title", "days_before", "expect"), [
+    ("주요사항보고서(유상증자결정)", 30, "decision_notice"),
+    ("[기재정정]주요사항보고서(유상증자결정)", 120, "decision_notice"),
+    ("주요사항보고서(유무상증자결정)", 30, "decision_notice"),
+    ("주요사항보고서(유상증자결정)", 121, None),
+    ("주요사항보고서(유상증자결정)", -1, None),                 # 기준일 뒤 공시는 읽지 않는다
+    ("유상증자결정(종속회사의주요경영사항)", 30, None),
+    ("주요사항보고서(유상증자결정)(자회사의주요경영사항)", 30, None),
+    ("기타주요경영사항(유상증자결정철회)", 30, None),
+])
+def test_N127_자기_회사_유상증자_결정_공시가_창_안이면_decision_notice(
+        title: str, days_before: int, expect: str | None) -> None:
+    cal = sessions(200)
+    px = _rights_px("A00141", cal)
+    r = _received(px, cal, [("A00141", cal[40] - dt.timedelta(days=days_before), title)])
+    assert r["rights_offering_basis"] == expect
+    assert r["shares_received_basis"] is None
+
+
+def test_N127_우선주는_같은_회사의_결정_공시로_decision_notice() -> None:
+    """공시는 보통주 종목에 붙는다. 우선주도 같은 회사 코드(corp_ticker.corp_code)로 그 공시를 읽는다."""
+    cal = sessions(200)
+    px = flat_prices("A00145", cal, 8000, jumps={40: 1 / 1.05}, base={40: 1 / 1.05})
+    out = run_adj_sql([], px, cal, sec_types={"A00145": "preferred"},
+                      disclosures=[("A00140", cal[20], "주요사항보고서(유상증자결정)")],
+                      corp_codes={"A00145": "CA00140"})
+    assert out[f"A00145:krx_base:{cal[40]}"]["rights_offering_basis"] == "decision_notice"
+    other = run_adj_sql([], px, cal, sec_types={"A00145": "preferred"},
+                        disclosures=[("A00140", cal[20], "주요사항보고서(유상증자결정)")])
+    assert other[f"A00145:krx_base:{cal[40]}"]["rights_offering_basis"] is None
+
+
+def test_N127_기준가가_오른_날과_무상_안내_받음_행은_유상이_아니다() -> None:
+    """B <= 1 은 권리를 받은 날이 아니다. 무상 · 주식배당 안내가 있으면 비운다. ⑧ 이 받음으로 센 행은
+    유상 공시가 겹쳐도 그대로 받음이고 ⑨ 는 비어 있다."""
+    cal = sessions(200)
+    disc = [("A00142", cal[20], "주요사항보고서(유상증자결정)")]
+    up = flat_prices("A00142", cal, 10000, jumps={40: 1.25}, base={40: 1.25})
+    assert _received(up, cal, disc)["rights_offering_basis"] is None
+    px = _rights_px("A00142", cal)
+    assert _received(px, cal, [*disc, ("A00142", cal[39], "권리락(무상증자)")]
+                     )["rights_offering_basis"] is None
+    sd = flat_prices("A00142", cal, 10500, jumps={40: 1 / 1.05}, base={40: 1 / 1.05},
+                     share_jumps={110: 1.05})
+    r = _received(sd, cal, [("A00142", cal[30], "주식배당결정"), *disc])
+    assert r["shares_received_basis"] == "stock_dividend_notice"
+    assert r["rights_offering_basis"] is None
+
+
+def test_N127_같은_날_다른_계수_행이_있어도_미접힘_사건은_한_번이다() -> None:
+    """유상 권리락 날에 계수를 못 낸 무상 결정 행(ratio_null)이 같이 있어도 `v_unfolded_event` 는
+    (종목, 적용일) 하나만 낸다 - 어댑터가 그 한 행을 기준가 비 하나로 싣는다."""
+    from equity import views
+
+    cal = sessions(200)
+    px = _rights_px("A00143", cal)
+    ev = [{"ticker": "A00143", "event_type": "bonus", "effective_date": cal[40], "ratio": None}]
+    con = duckdb.connect()
+    try:
+        _setup(con, ev, px, cal, None, None,
+               disclosures=[("A00143", cal[20], "주요사항보고서(유무상증자결정)")])
+        con.execute(f"CREATE TABLE adj_factor AS {_body()}")
+        rows = con.execute("SELECT event_type, factor_source, rights_offering_basis FROM adj_factor "
+                           "ORDER BY event_type").fetchall()
+        assert rows == [("bonus", "ratio_null", None),
+                        ("unknown_price_only", "unknown_price_only", "decision_notice")]
+        views.install_temp_macros(con, {"adj_factor": "adj_factor"})
+        assert con.execute("SELECT ticker, apply_date, factor_ok FROM v_unfolded_event(?)",
+                           [cal[-1]]).fetchall() == [("A00143", cal[40], False)]
+    finally:
+        con.close()
+
+
+def test_N127_EG3는_근거_열이_계수_행_밖이거나_받음과_겹치면_폐기하고_근거별_수를_기록한다() -> None:
+    cal = sessions(200)
+    px = _rights_px("A00144", cal)
+    disc = [("A00144", cal[39], "권리락(유상증자)")]
+    g = run_eg3([], px, cal, disclosures=disc)
+    assert g.status is GateStatus.PASS, g.detail
+    assert g.metrics["n_rights_by_basis"] == {"exchange_notice": 1}
+    assert g.metrics["n_price_only_unreceived"] == 1
+    assert g.metrics["n_price_only_unmarked"] == 0
+    assert run_eg3([], px, cal).metrics["n_price_only_unmarked"] == 1
+    vocab = run_eg3([], px, cal, disclosures=disc,
+                    tamper="UPDATE out_pq SET rights_offering_basis = 'guess'")
+    assert vocab.status is GateStatus.FAIL
+    assert vocab.metrics["n_rights_basis_outside_vocab"] == 1
+    both = run_eg3([], px, cal, disclosures=disc,
+                   tamper="UPDATE out_pq SET shares_received_basis = 'shares_step'")
+    assert both.status is GateStatus.FAIL
+    assert both.metrics["n_rights_and_received"] == 1
+    carrier = run_eg3([], px, cal, disclosures=disc,
+                      tamper="UPDATE out_pq SET factor_source = 'krx_base_inconsistent'")
+    assert carrier.status is GateStatus.FAIL
+    assert carrier.metrics["n_rights_not_price_only_carrier"] == 1
+
+
+def test_N127_EG3는_유상_권리락_행_수가_직전_빌드보다_크게_바뀌면_경보만_한다() -> None:
+    """직전 커밋 빌드의 `n_rights` 와 견줘 `rights_count_change_rel_warn` 보다 크게 바뀌면 metrics.warn 이 참이고
+    판정은 통과다. 직전 기록에 `n_rights` 가 없으면(첫 빌드 · ⑨ 를 넣기 전 판본의 빌드) 견주지 않는다."""
+    cal = sessions(200)
+    px = _rights_px("A00146", cal)
+    disc = [("A00146", cal[39], "권리락(유상증자)")]
+
+    def prev(n: int) -> BuildRecord:
+        return BuildRecord(build_id="b_prev", snapshot_id="s", rules_version="e1.53.0",
+                           built_at_utc="2026-12-27T00:00:00Z", n_rows=1, content_hash="h",
+                           gates=[{"name": "EG3_adj_factor", "metrics": {"n_rights": n}}])
+
+    assert run_eg3([], px, cal, disclosures=disc).metrics["warn"] is False
+    assert run_eg3([], px, cal, disclosures=disc, previous=prev(1)).metrics["warn"] is False
+    jump = run_eg3([], px, cal, disclosures=disc, previous=prev(30))
+    assert jump.status is GateStatus.PASS
+    assert jump.metrics["warn"] is True
+    assert jump.metrics["n_rights_previous"] == 30
+    assert "warn" in jump.detail

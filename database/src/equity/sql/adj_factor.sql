@@ -6,9 +6,10 @@
 --   base_price_krw · shares_out — S06-2 KRX 기준가 원천) · stg_event_cr(감자 결정공시 본문 cr_mth·cr_rs —
 --   유·무상 축) · security(sec_type — ETF 는 기준가 원천 밖 · corp_code — 신규 행) · security_span(구간
 --   첫날 - 재상장 첫 행은 직전 행이 옛 구간이라 기준가 후보 밖 · 마지막 날 · end_reason - ⑥ 폐지 판정) ·
---   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common - ⑦ 보통주 축, 주당 배당 뷰와 같다) ·
+--   price_daily.par_value_krw(⑦ 액면가 비) · corp_ticker(is_common - ⑦ 보통주 축, 주당 배당 뷰와 같다 · corp_code - ⑨) ·
 --   선언표 `_declared_share_ratio`(⑥ 한 건 선언, rules_s06.install_declared_share_ratios) ·
---   stg_disclosure(report_nm · available_date - ⑧ 주식배당 · 무상 · 유상 결정 공시 제목, 공개일은 stage 가 고친 날).
+--   stg_disclosure(report_nm · available_date - ⑧ 주식배당 · 무상 · 유상 결정 공시 제목, 공개일은 stage 가 고친 날 ·
+--   corp_code - ⑨ 우선주가 같은 회사 공시를 읽는다).
 --
 -- 계수 정의 (결정 6 · 원칙 ②): 이벤트 **후** 기준으로 이전 가격·거래량을 맞추는 곱셈 계수.
 --   share_factor = corp_event.ratio (= 이벤트 후 주식수 / 전 주식수)  · price_factor = 1 / ratio
@@ -220,7 +221,7 @@
 --                             종목의 앞선 기준가 재설정이 있다). 유무상에서 무상 권리락일은 유상 신주 상장 직전에
 --                             오고(첫 계단이 7 ~ 10 세션 뒤), 첫 계단이 그보다 멀면 그날은 유상 권리락일이다.
 --     shares_step           : 주식배당 · 무상 · 유상 공시가 모두 없고 첫 계단이 B 와 맞는다(공시 목록 전 구간).
---   그 밖(유상 권리락 · 인적분할 · 근거가 엇갈린 행)은 NULL 이다 - 권리 가치는 이번 범위 밖이다.
+--   그 밖(유상 권리락 · 인적분할 · 근거가 엇갈린 행)은 NULL 이다 - 유상 권리락은 ⑨ `rights_offering_basis` 가 적는다.
 --   어느 재설정이 받은 사건인지는 신주 상장일(계단)을 보고서야 정해지는 행이 있다(bonus_* · shares_step ·
 --   유상 공시가 겹친 stock_dividend_notice) - ⑦ 주당 배당 배수는 전략이 읽으므로 그 공개일은 그 계단 날이다.
 --   배정비는 판마다 맞춰 본다. 배정비로 맞춘 행은 그 판이 맞은 계단 날이나 그 전에 공개됐을 때만 그 계단
@@ -229,6 +230,22 @@
 --   공개일이면 그 사이 새 주식 기준 보고서까지 나누기 때문이다. 근거 열과 보유 수량 축은 그대로다. 배정비
 --   없이 계단만으로 맞는 행은 계단 날 그대로다.
 --   보유 수량 조정은 들고 있는 포지션의 회계라 전략 판단이 읽지 않는다(views.v_unfolded_event 의 PIT 예외).
+-- ── ⑨ 유상증자 권리락 `rights_offering_basis` (e1.53.0, N-127) ─────────────────────────────
+--   ⑧ 이 받음으로 세지 않은 unknown_price_only 계수 행 가운데 B > 1 이고 유상증자 권리락 근거가 있는 행.
+--   보유자는 1주당 기준가의 B - 1 배 값을 신주인수권으로 받는다. v_unfolded_event 가 이 행을 실어 어댑터가 적용일에
+--   보유 수량을 B 배로 늘린다 - 권리를 그날 기준가에 팔아 같은 종목을 더 산 셈이다(권리 값을 현금으로 넣지
+--   않는다 - 엔진 판을 바꾸는 일이라 N-127 범위 밖이다). 받은 주식이 아니라 ⑦ 주당 배당 축은 이 열을 읽지 않는다.
+--   근거(앞이 이긴다, 모두 공개일 available_date <= 기준일):
+--     (무상 · 주식배당 안내)  : ⑧ rxn 의 ex_free(기준일 전 received_exchange_notice_days 일 안 「권리락(무상증자)」 ·
+--                              「배당락(주식배당)」 안내)면 비운다.
+--     exchange_notice        : ⑧ rxn 의 ex_paid(같은 창 안 「권리락(유상증자)」 안내, 종목에 붙는다).
+--     decision_notice        : 기준일 전 rights_notice_window_days 일 안 같은 회사(corp_ticker.corp_code - 우선주도
+--                              보통주 회사의 공시를 읽는다)의 「유상증자결정」 · 「유무상증자결정」 공시. 종속회사 ·
+--                              자회사 · 철회 제목은 아니다. 제3자배정 · 일반공모는 권리락이 없어 기준가 재설정이
+--                              생기지 않는다 - 배정 방식 stage(piic)는 공시 일부만 담아 거르는 데 쓰지 않는다.
+--   인적분할 재상장은 정지 뒤 첫 거래일이라 ⑤ 의 (c) 재발견으로 이 계수 행이 되지 않는다. ⑨ 근거는 그날까지
+--   공개된 안내 · 공시만 읽는다. 다만 ⑧ 이 뒤의 신주 계단을 보고 받음으로 정하면 그 행은 ⑨ 에서 ⑧ 로 옮겨
+--   간다 - 뷰에 실리는지(⑧ 또는 ⑨)는 그대로다.
 -- 숫자 리터럴은 0·1·2 만 쓴다(test_sql파일에_상수_하드코딩_없음) — 창 폭·허용치는 _const 로만 들어온다.
 WITH RECURSIVE
 cal AS (
@@ -252,7 +269,8 @@ k AS (
            CAST(received_effect_tol_rel AS DOUBLE)       AS rcv_rel,
            CAST(received_tol_abs AS DOUBLE)              AS rcv_abs,
            CAST(received_exchange_notice_days AS INTEGER) AS rcv_ex_days,
-           CAST(received_bonus_first_step_sessions AS INTEGER) AS rcv_um_win
+           CAST(received_bonus_first_step_sessions AS INTEGER) AS rcv_um_win,
+           CAST(rights_notice_window_days AS INTEGER)    AS rt_days          -- ⑨ (N-127)
     FROM _const
 ),
 cr_paid AS (
@@ -945,6 +963,28 @@ rxb AS (
     ) z
     WHERE basis IS NOT NULL
 ),
+-- ── ⑨ 유상증자 권리락 `rights_offering_basis` (머리말 ⑨, N-127) ───────────────────────────
+rgb AS (
+    -- 거래소 안내는 ⑧ rxn 의 판정(ex_free · ex_paid)을 그대로 읽는다
+    SELECT x.event_id,
+           CASE WHEN coalesce(n.ex_free, FALSE) THEN NULL
+                WHEN coalesce(n.ex_paid, FALSE) THEN 'exchange_notice'
+                WHEN EXISTS (SELECT 1 FROM corp_ticker ct
+                             JOIN stg_disclosure d ON d.corp_code = ct.corp_code
+                             WHERE ct.ticker = x.ticker AND d.available_date <= x.d
+                               AND d.available_date >= x.d - k.rt_days
+                               AND (replace(d.report_nm, ' ', '') LIKE '%유상증자결정%'
+                                    OR replace(d.report_nm, ' ', '') LIKE '%유무상증자결정%')
+                               AND replace(d.report_nm, ' ', '') NOT LIKE '%종속회사%'
+                               AND replace(d.report_nm, ' ', '') NOT LIKE '%자회사%'
+                               AND replace(d.report_nm, ' ', '') NOT LIKE '%철회%')
+                    THEN 'decision_notice'
+           END                                                                    AS basis
+    FROM rx x CROSS JOIN k
+    LEFT JOIN rxn n ON n.event_id = x.event_id
+    WHERE x.b > 1
+      AND NOT EXISTS (SELECT 1 FROM rxb r WHERE r.event_id = x.event_id)
+),
 -- ── ⑦ 주당 배당 축 `dps_share_factor` · `dps_available_date` (머리말 ⑦, N-110) ─────────
 dpx AS (
     -- 보통주(corp_ticker.is_common - 주당 배당 뷰와 같은 축) KRX 확정 행 + 직전 행(종가 · 액면가 · 주식 수)
@@ -1099,8 +1139,10 @@ dunk AS (
 SELECT r.*,
        f.v                                                                            AS dps_share_factor,
        coalesce(f.known, u.d)                                                         AS dps_available_date,
-       x.basis                                                                        AS shares_received_basis
+       x.basis                                                                        AS shares_received_basis,
+       g.basis                                                                        AS rights_offering_basis
 FROM res r
 LEFT JOIN dfill f ON f.carrier_id = r.event_id
 LEFT JOIN dunk u ON u.struct_id = r.event_id
 LEFT JOIN rxb x ON x.event_id = r.event_id
+LEFT JOIN rgb g ON g.event_id = r.event_id

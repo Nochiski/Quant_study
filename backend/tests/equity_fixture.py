@@ -233,6 +233,8 @@ def factor_table(
         # 원장 e1.49.0(N-122 ⑧) 보유자가 주식을 받은 사건의 근거 - `v_unfolded_event` 가 읽는다.
         # 이 손 픽스처에는 그 사건이 없어 빈 값이다.
         "shares_received_basis": pa.array([None for _ in rows], type=pa.string()),
+        # 원장 e1.53.0(N-127 ⑨) 유상증자 권리락의 근거 - `v_unfolded_event` 가 읽는다.
+        "rights_offering_basis": pa.array([None for _ in rows], type=pa.string()),
     }
     if apply_dates is not None:
         columns["apply_date"] = pa.array(apply_dates, type=pa.date32())

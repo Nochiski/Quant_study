@@ -147,6 +147,10 @@ RECEIVED_CONSTS: tuple[str, ...] = ("received_step_window_sessions", "received_n
 # ⑧ 근거 어휘(`shares_received_basis`). NULL 은 받지 않았거나 근거가 엇갈린 행
 RECEIVED_BASIS_VOCAB: tuple[str, ...] = ("exchange_notice", "stock_dividend_notice", "bonus_notice",
                                          "bonus_rights_notice", "shares_step")
+# ⑨ 유상증자 권리락(N-127). 정의는 `sql/adj_factor.sql` 머리말 ⑨.
+RIGHTS_CONSTS: tuple[str, ...] = ("rights_notice_window_days",)
+# ⑨ 근거 어휘(`rights_offering_basis`). NULL 은 유상 권리락 근거가 없는 행
+RIGHTS_BASIS_VOCAB: tuple[str, ...] = ("exchange_notice", "decision_notice")
 # ⑥ (나) 한 건짜리 선언 - 규칙으로 일반화하지 않는다(N-110 ④). 행마다 (ticker, 날, 근거).
 #   008080 2013-08-22: 정지 중 주식 수 비 1/924.47(정수비 아님). 그날부터 재개 전날까지 참고가 행의
 #   종가 · 기준가가 1원 자리표시라 기준가 비로 쓸 수 없다(⑥ 의 자리표시 제외). 재개일(2013-09-11)
@@ -717,10 +721,13 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
     checks.update(hd_checks)
     rv_checks, rv_metrics = _received(ctx)
     checks.update(rv_checks)
+    rt_checks, rt_metrics = _rights(ctx)
+    checks.update(rt_checks)
     metrics: dict[str, object] = {
         **po_metrics,
         **hd_metrics,
         **rv_metrics,
+        **rt_metrics,
         **_not_ok_buckets(ctx),                 # K1-6a 기록형(판정 밖)
         # ── S06-2 기준가 원천 분류 (a)(b)(c)(d) ──
         "n_base_price_candidates": int(str(n_bp_candidates)),
@@ -773,8 +780,11 @@ def eg3_adj_factor(ctx: EquityGateContext) -> GateResult:
         "apply_basis_vocab": list(APPLY_BASIS_VOCAB),
         "factor_bearing_events": list(FACTOR_BEARING_EVENTS),
     }
-    return _result("EG3_adj_factor", checks, metrics,
-                   "계수·apply_date 불변식·어휘·available 재계산 성립")
+    detail_ok = "계수·apply_date 불변식·어휘·available 재계산 성립"
+    if rt_metrics["warn"]:
+        detail_ok += (f" (warn: 유상 권리락 행 {rt_metrics['n_rights_previous']} -> "
+                      f"{rt_metrics['n_rights']})")
+    return _result("EG3_adj_factor", checks, metrics, detail_ok)
 
 
 eg3_adj_factor.gate_name = "EG3_adj_factor"     # type: ignore[attr-defined]
@@ -870,8 +880,8 @@ def _received(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]
     근거 열은 닫힌 어휘이고, ⑤ 계수 행 가운데 사유가 unknown_price_only 인 정상 아님 행에만 있다
     (그래야 `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 가진다). 같은 (종목, 적용일) 단위에 주당 배당
     배수가 있으면(⑦ 은 단위의 최소 event_id 행에 싣는다) 기준가 비와 같고 공개일이 있다(⑦ 이 같은 판정을
-    읽는다). 받지 않은 계수 행 수는 기록만 한다 - 유상 권리락 ·
-    인적분할의 권리 가치는 이번 범위 밖이라 그 수가 G-02 꼴(가짜 손실)이 남은 크기다."""
+    읽는다). 받지 않은 계수 행 수는 기록만 한다 - 그 가운데 ⑨ 유상 권리락도 아닌 행
+    (`n_price_only_unmarked`, `_rights`)이 G-02 꼴(가짜 손실)이 남은 크기다."""
     v = _q(ctx.out_view)
     (n_vocab, n_not_carrier, n_dps_bad, n_dps_date, n_unreceived) = _row(ctx, f"""
         SELECT
@@ -902,6 +912,53 @@ def _received(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]
         "n_received_by_basis": by_basis,
         "n_received": sum(by_basis.values()),
         "n_price_only_unreceived": int(str(n_unreceived)),
+    }
+    return checks, metrics
+
+
+def _rights(ctx: EquityGateContext) -> tuple[dict[str, int], dict[str, object]]:
+    """⑨ 유상증자 권리락(N-127) 불변식(폐기형) + 기록형 + 행 수 급변 경보(판정 밖).
+
+    근거 열은 `v_unfolded_event` 가 싣는 날이 그날 기준가 비를 갖도록 unknown_price_only 계수 행에만
+    있다. 경보는 공시 stage 가 비거나 제목 형식이 바뀐 날을 빌드 기록(metrics.warn · detail)에 남긴다 -
+    알림으로 보내는 길은 없어 배포 뒤 사람이 기록을 본다."""
+    v = _q(ctx.out_view)
+    (n_vocab, n_not_carrier, n_both, n_unmarked) = _row(ctx, f"""
+        SELECT
+          (SELECT count(*) FROM {v} WHERE rights_offering_basis IS NOT NULL
+             AND rights_offering_basis NOT IN ({_vocab_sql(RIGHTS_BASIS_VOCAB)})),
+          (SELECT count(*) FROM {v} WHERE rights_offering_basis IS NOT NULL
+             AND NOT (factor_source = 'unknown_price_only' AND NOT factor_ok
+                      AND price_resolution = '{PRICE_ONLY_RESOLUTION}')),
+          (SELECT count(*) FROM {v} WHERE rights_offering_basis IS NOT NULL
+             AND shares_received_basis IS NOT NULL),
+          (SELECT count(*) FROM {v} WHERE rights_offering_basis IS NULL
+             AND shares_received_basis IS NULL AND factor_source = 'unknown_price_only'
+             AND price_resolution = '{PRICE_ONLY_RESOLUTION}')""")
+    by_basis = {str(k): int(str(n)) for k, n in ctx.con.execute(
+        f"SELECT rights_offering_basis, count(*) FROM {v} "
+        "WHERE rights_offering_basis IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()}
+    n_rights = sum(by_basis.values())
+    prev = None
+    for g in ctx.previous.gates if ctx.previous is not None else []:
+        m = g.get("metrics") if isinstance(g, dict) and g.get("name") == "EG3_adj_factor" else None
+        if isinstance(m, dict) and isinstance(m.get("n_rights"), int):
+            prev = int(m["n_rights"])
+    rel = _const_or_none(ctx, ctx.rule.name, "rights_count_change_rel_warn")
+    warn = (prev is not None and rel is not None
+            and abs(n_rights - prev) > rel * max(prev, 1))
+    checks = {
+        "n_rights_basis_outside_vocab": int(str(n_vocab)),
+        "n_rights_not_price_only_carrier": int(str(n_not_carrier)),
+        "n_rights_and_received": int(str(n_both)),
+    }
+    metrics: dict[str, object] = {
+        "n_rights_by_basis": by_basis,
+        "n_rights": n_rights,
+        "n_rights_previous": prev,
+        "rights_count_change_rel_warn": rel,
+        "n_price_only_unmarked": int(str(n_unmarked)),
+        "warn": warn,
     }
     return checks, metrics
 
@@ -1336,7 +1393,9 @@ ADJ_FACTOR = register(EquityTable(
              "dps_share_factor": "DOUBLE", "dps_available_date": "DATE",
              # ⑧ 보유자가 주식을 받은 사건의 근거(e1.49.0, N-122) - 보유 수량 축(v_unfolded_event) ·
              # ⑦ 이 읽는다
-             "shares_received_basis": "VARCHAR"},
+             "shares_received_basis": "VARCHAR",
+             # ⑨ 유상증자 권리락의 근거(e1.53.0, N-127) - 보유 수량 축(v_unfolded_event)만 읽는다
+             "rights_offering_basis": "VARCHAR"},
     inputs=("corp_event", "price_daily", "trading_calendar", "stg_event_cr", "security",
             "security_span", "corp_ticker", "stg_disclosure"),
     partition_class="date_axis",
@@ -1380,15 +1439,17 @@ ADJ_FACTOR = register(EquityTable(
         # `last_date` · `end_reason` 는 ⑥ 의 폐지 판정과 그 공개일이다(e1.46.0).
         "security_span": ("ticker", "span_seq", "first_date", "last_date", "end_reason"),
         # ⑦ 보통주 축 - 주당 배당 뷰(`views._DPS_SHARE_EVENTS`)와 같은 `is_common`(e1.46.0)
-        "corp_ticker": ("ticker", "is_common"),
+        # `corp_code` 는 ⑨ 우선주가 같은 회사 공시를 읽는 축이다(e1.53.0)
+        "corp_ticker": ("ticker", "is_common", "corp_code"),
         # ⑧ 주식배당 · 무상 · 유상 결정 공시와 거래소 권리락 · 배당락 안내 제목(e1.49.0, N-122)
-        "stg_disclosure": ("ticker", "available_date", "report_nm")},
+        # `corp_code` 는 ⑨ 유상증자 결정 공시를 회사로 찾는다(e1.53.0, N-127)
+        "stg_disclosure": ("ticker", "available_date", "report_nm", "corp_code")},
     available_basis=("derived",),
     content_date_column=None,
     reject_reasons=(),
     consts=("corp_event.near_dup_window_days", *PRICE_MATCH_CONSTS, *BASE_PRICE_CONSTS,
             "corp_event.krx_share_change_tol", *HALT_SHARE_CONSTS, *DPS_CONSTS,
-            *RECEIVED_CONSTS),
+            *RECEIVED_CONSTS, *RIGHTS_CONSTS),
     extra_gates=(eg3_adj_factor, eg8_adj_jump),
     declarations=install_declared_share_ratios,
 ))
@@ -1408,7 +1469,9 @@ __all__ = ["ADJ_FACTOR", "APPLY_BASIS_VOCAB", "BASELINE_SEED", "BASE_PRICE_CONST
            "KRX_SHARES_APPLY_BASIS",
            "KRX_SHARES_EVENT_ID_INFIX", "install_declared_share_ratios",
            # N-122 ⑧
-           "RECEIVED_BASIS_VOCAB", "RECEIVED_CONSTS", "OK_FACTOR_SOURCE", "PRICE_MATCH_CONSTS",
+           "RECEIVED_BASIS_VOCAB", "RECEIVED_CONSTS",
+           # N-127 ⑨
+           "RIGHTS_BASIS_VOCAB", "RIGHTS_CONSTS", "OK_FACTOR_SOURCE", "PRICE_MATCH_CONSTS",
            "PRICE_ONLY_JUMP_GATE", "PRICE_ONLY_RESOLUTION", "PRICE_ONLY_SEC_TYPES",
            "PRICE_ONLY_SOURCES", "PRICE_RESOLUTION_VOCAB", "PRICE_UNRESOLVED",
            "FACTOR_NEAR_EXCLUDED_SOURCES", "SUPPRESSED_SOURCES", "RETURN_REPORT_LIMIT",

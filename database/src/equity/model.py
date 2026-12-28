@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.49.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.53.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -392,6 +392,10 @@ RULES_VERSION = "e1.49.0"                # BuildRecord.rules_version 에 실린�
 #          주식을 받은 날(주식배당 · 무상증자)의 근거(N-122, e1.47 · e1.48 은 다른 가지가 쓴다). `v_unfolded_event` 가
 #          그 행을 싣고 ⑦ 주당 배당 배수도 같은 판정으로 채운다. 입력 `stg_disclosure`(제목 · 공개일) 를 더 읽어
 #          `dataset_profile.source_stage_tables` 의 `adj_factor` · `price_adj_daily` 폐포에 그 표가 든다.
+# e1.53.0: `adj_factor` ⑨ 새 열 `rights_offering_basis` - ⑧ 이 받음으로 세지 않은 unknown_price_only 계수 행 가운데
+#          유상증자 권리락의 근거(N-127, e1.50 ~ e1.52 는 다른 가지가 쓴다). `v_unfolded_event` 가 그 행을 실어
+#          보유 수량을 기준가 비만큼 늘린다. ⑦ 주당 배당 축은 읽지 않는다. 입력 `stg_disclosure.corp_code` ·
+#          `corp_ticker.corp_code` 를 더 읽는다(새 표는 없다).
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -421,6 +425,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.46.0": frozenset({"adj_factor"}),
     # 보유자가 주식을 받은 사건의 근거 열 · 그 단위의 주당 배당 배수(N-122)
     "e1.49.0": frozenset({"adj_factor"}),
+    # 유상증자 권리락의 근거 열(N-127)
+    "e1.53.0": frozenset({"adj_factor"}),
 }
 
 

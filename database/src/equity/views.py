@@ -1160,7 +1160,11 @@ FROM bal
     #      권리락처럼 KRX 가 기준가만 고치고 신주는 몇 주 ~ 넉 달 뒤 상장되는 사건. 적용일에 기준가
     #      비만큼 수량을 늘려 평가를 맞춘다(신주 상장 전에 판 보유자는 상장 전 몫까지 그날 값에 판 셈 -
     #      엔진에 매도 제한 수량이 없다). 판정 근거는 `sql/adj_factor.sql` ⑧ 이 정본이다.
-    #   그 밖의 `unknown_price_only`(유상 권리락 등 기준가 변화, 권리 가치는 넣지 않는다)와 명목일
+    #   ④ 유상증자 권리락(`rights_offering_basis` 가 있는 행, N-127) - 보유자가 1주당 기준가의 B - 1 배
+    #      값을 신주인수권으로 받는 날(B = 앞 종가 ÷ 그날 기준가). 적용일에 기준가 비만큼 수량을 늘려 권리를 그날 기준가에 팔아 같은
+    #      종목을 더 산 것으로 둔다(권리 값을 현금으로 넣지 않는다 - 엔진 판 그대로). 판정 근거는
+    #      `sql/adj_factor.sql` ⑨ 가 정본이고 그날까지 공개된 공시만 읽는다.
+    #   그 밖의 `unknown_price_only`(근거 없는 기준가 변화)와 명목일
     #   사건(no_price_match·ratio_null 등 — 적용일에 점프가 거의 없다)은 싣지 않는다. 명목일·가격
     #   매칭으로 적용일을 정한 늦은 ok 계수도 싣지 않는다 — 그날 기준가 재설정이 없어 아래 PIT 근거가
     #   서지 않는다(2020-03-19 이후 17행, 그날 값 오차 −12%~+10%).
@@ -1176,7 +1180,8 @@ WHERE apply_date <= as_of
 GROUP BY ticker, apply_date
 HAVING bool_or((factor_ok AND available_date > apply_date AND apply_basis = 'krx_base_price')
                OR (NOT factor_ok AND factor_source = 'krx_base_inconsistent')
-               OR (NOT factor_ok AND shares_received_basis IS NOT NULL))
+               OR (NOT factor_ok AND shares_received_basis IS NOT NULL)
+               OR (NOT factor_ok AND rights_offering_basis IS NOT NULL))
 """,
     # 수정주가의 조정 공백(#220). S23 표 `price_adj_daily` 의 adj_close 를 그대로 내되, 원장이
     # 가격 축 사건을 접지 못한 **적용일 행**만(⑥ 은 공개일 전날까지) 결측으로 낸다 - 그 행의 원주가는

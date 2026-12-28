@@ -13,7 +13,8 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from threading import Condition, Event
 from typing import TYPE_CHECKING, cast
@@ -119,6 +120,7 @@ from tests.equity_fixture import (
     WB_WISE_FIELDS,
     build_workbench_root,
     fin_std_table,
+    price_adj_table,
     snapshot_id,
     table_builds,
     wb_close,
@@ -2874,3 +2876,116 @@ def test_price_mask_body_change_invalidates_contract_without_rebuilding_sources(
     assert _cell(
         _raw(after_adapter), WB_INCONSISTENT, "035420:1", "price.adj_close"
     ).kind is CellKind.MASKED
+
+
+# 035420 의 유상증자 권리락(N-127) 적용일과 기준가 비 B
+WB_RIGHTS_EX, WB_RIGHTS_B = date(2024, 1, 5), 1.25
+
+
+@pytest.fixture
+def rights_adapter(tmp_path: Path) -> EquityDuckdbAdapter:
+    """원장 e1.53.0 꼴: 01-05 의 unknown_price_only 계수 행이 가격 전용 계수로 적용일에 접히고
+    (⑤ 계수 행의 공개일은 적용일) `rights_offering_basis` 가 찬 유상 권리락이다. 기준가 · 계수 행만
+    바꾸고 조정가 표는 원장 S23 SQL 로 다시 굽는다."""
+    import duckdb
+
+    root = build_workbench_root(tmp_path / "rights")
+    prev = wb_close("035420", date(2024, 1, 4))
+    base = prev / WB_RIGHTS_B
+    with duckdb.connect() as con:
+        prices = con.execute(
+            "SELECT * REPLACE (CASE WHEN ticker = '035420' AND date = ? THEN ? "
+            "ELSE base_price_krw END AS base_price_krw) "
+            f"FROM read_parquet('{root}/price_daily/v=b_test/**/*.parquet', "
+            "hive_partitioning=false)",
+            [WB_RIGHTS_EX, base],
+        ).to_arrow_table()
+        factors = con.execute(
+            "SELECT * EXCLUDE (hit) REPLACE ("
+            "CASE WHEN hit THEN 'price_only' ELSE price_resolution END AS price_resolution, "
+            "CASE WHEN hit THEN ? ELSE price_only_factor END AS price_only_factor, "
+            "CASE WHEN hit THEN effective_date ELSE available_date END AS available_date, "
+            "CASE WHEN hit THEN 'exchange_notice' ELSE rights_offering_basis END "
+            "AS rights_offering_basis) "
+            "FROM (SELECT *, ticker = '035420' AND effective_date = ? AS hit "
+            f"FROM read_parquet('{root}/adj_factor/v=b_test/**/*.parquet', "
+            "hive_partitioning=false))",
+            [1 / WB_RIGHTS_B, WB_RIGHTS_EX],
+        ).to_arrow_table()
+    write_equity_table(root, "price_daily", prices, year_column="date")
+    write_equity_table(root, "adj_factor", factors, year_column="effective_date")
+    write_equity_table(root, "price_adj_daily", price_adj_table(root), year_column="date")
+    write_catalog(root)
+    return EquityDuckdbAdapter(root)
+
+
+@pytest.mark.parametrize("quantity", [100, -100])
+def test_rights_offering_ex_date_values_long_and_short_at_the_adjusted_return(
+    rights_adapter: EquityDuckdbAdapter, tmp_path: Path, quantity: int
+) -> None:
+    """유상증자 권리락 날(N-127): 어댑터가 수량을 기준가 비 B 배로 늘리는 사건을 싣고, 엔진
+    포트폴리오로 보유 평가액을 재면 그날 수익이 수정주가 수익(종가 ÷ 기준가)과 같다 - 롱은 가짜
+    손실이, 숏은 가짜 이익이 없다."""
+    import duckdb
+
+    from backtest_engine.engine.portfolio import Portfolio
+    from backtest_engine.types.events import (
+        CorporateActionEvent,
+        CorporateActionType,
+        FillEvent,
+    )
+    from backtest_engine.types.orders import Side
+    from tests.conftest import make_instrument
+
+    dataset = rights_adapter.load_backtest_dataset(
+        BacktestDataQuery(date(2024, 1, 2), END, ("035420:1",), None)
+    )
+    [action] = [a for a in dataset.corporate_actions if a.session == WB_RIGHTS_EX]
+    assert action.action_type == "split"
+    assert float(action.ratio) == pytest.approx(WB_RIGHTS_B)
+    assert any(
+        w.code == "equity.unfolded_level_shift" and "035420:1@2024-01-05" in w.message
+        for w in dataset.warnings
+    )
+    bars = {b.session: b for b in dataset.bars}
+    prev, ex = bars[date(2024, 1, 4)], bars[WB_RIGHTS_EX]
+    instrument = make_instrument("035420")
+    portfolio = Portfolio(1_000_000_000.0, allow_short=True)
+    portfolio.apply(
+        FillEvent(
+            fill_id="F-1",
+            order_id="O-1",
+            ts=datetime(2024, 1, 4),
+            instrument=instrument,
+            quantity=Decimal(abs(quantity)),
+            side=Side.BUY if quantity > 0 else Side.SELL,
+            price=prev.close,
+            fee=0.0,
+            slippage_per_share=0.0,
+            cap_volume=1_000_000,
+        )
+    )
+    cash_before = portfolio.cash
+    portfolio.apply_corporate_action(
+        CorporateActionEvent(
+            ts=datetime(2024, 1, 5),
+            instrument=instrument,
+            action_type=CorporateActionType.SPLIT,
+            ratio=Decimal(action.ratio),
+            detail=action.detail,
+        ),
+        ex.open,
+    )
+    value_after = float(portfolio.held_qty(instrument)) * ex.close + portfolio.cash - cash_before
+    with duckdb.connect() as con:
+        adj_prev, adj_ex = (
+            float(r[0])
+            for r in con.execute(
+                "SELECT adj_close FROM read_parquet(?, hive_partitioning=false) "
+                "WHERE ticker = '035420' AND date IN (DATE '2024-01-04', DATE '2024-01-05') "
+                "ORDER BY date",
+                [str(tmp_path / "rights" / "price_adj_daily" / "v=b_test" / "**" / "*.parquet")],
+            ).fetchall()
+        )
+    assert value_after / (quantity * prev.close) == pytest.approx(adj_ex / adj_prev, rel=1e-9)
+    assert adj_ex / adj_prev == pytest.approx(ex.close * WB_RIGHTS_B / prev.close)

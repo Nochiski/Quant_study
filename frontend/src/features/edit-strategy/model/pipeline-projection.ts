@@ -355,7 +355,7 @@ export const fieldFragment = (
   return missing ? null : filled;
 };
 
-/** 합성 점수에서 빠진 팩터(역가중 원천, P2-06)를 알리는 backend 진단. 제외 규칙을 여기서 다시 판정하지 않는다. */
+/** 합성 점수에서 빠진 팩터(역가중 원천 · 동점 해소 · 청산 규칙 참조)를 알리는 backend 진단. 제외 규칙을 여기서 다시 판정하지 않는다. */
 const EXCLUDED_FACTORS = new Set([
   "strategy.risk.risk_factor_excluded",
   "strategy.portfolio.tie_breaker_factor_excluded",

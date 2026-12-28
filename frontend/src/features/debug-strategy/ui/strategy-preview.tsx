@@ -220,11 +220,11 @@ export const StrategyPreview = ({
                   <tbody>
                     {summary.targets.map(({ position, security }) => (
                       <tr key={position.security_id}>
-                        <td>{position.rank}</td>
+                        <td>{position.rank ?? "—"}</td>
                         <td>
                           {security?.name ?? t("strategy.preview.unknownName")}
                         </td>
-                        <td>{position.composite_score}</td>
+                        <td>{position.composite_score ?? "—"}</td>
                         <td>{`${(position.weight * 100).toFixed(2)}%`}</td>
                         {onExplain === undefined ? null : (
                           <td>

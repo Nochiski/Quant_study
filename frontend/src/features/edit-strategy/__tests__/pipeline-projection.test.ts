@@ -285,6 +285,26 @@ describe("strategySummary", () => {
     );
   });
 
+  it("청산 규칙을 적은 문서는 보유 유지 모드와 규칙을 요약에 싣는다", () => {
+    const source = [
+      'schema_version: "1.2"',
+      "title: 청산 규칙",
+      "factors:",
+      "  - { factor_id: mom, label: 모멘텀, direction: high, graph: { nodes: [], output_node_id: '' } }",
+      "  - { factor_id: mark, label: 수정 종가, direction: high, graph: { nodes: [], output_node_id: '' } }",
+      "portfolio: { rebalance: every_n_sessions, rebalance_every_n_sessions: 1 }",
+      "exit: { price_factor_id: mark, stop_loss: 0.08, max_holding_sessions: 20, reentry_cooldown_sessions: 5 }",
+      "",
+    ].join("\n");
+    expect(
+      summary(parseSource(source, "yaml"), [
+        diagnostic("strategy.exit.factor_excluded", "/exit/price_factor_id"),
+      ]),
+    ).toBe(
+      "높은 모멘텀 순으로, 같은 비중으로, 1거래일마다, 상위 20종목을, 수정 종가 기준으로 청산할 때까지 들고 빈 자리만 채우며, 손절 8%, 최대 20거래일 보유, 재진입 대기 5거래일, 종목당 최대 10%, 섹터당 최대 30% 한도 안에서 골라 보유한다.",
+    );
+  });
+
   it("역가중 원천 팩터는 backend 진단으로 알고 알파 목록 대신 비중 조각에 둔다", () => {
     expect(
       summary(idea("inverse_volatility"), [

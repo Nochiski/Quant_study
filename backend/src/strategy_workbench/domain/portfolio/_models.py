@@ -39,6 +39,8 @@ class ExclusionReason(StrEnum):
     EXIT_HOLD_CONDITION = "exit_hold_condition"
     EXIT_UNCONFIRMED_ENTRY = "exit_unconfirmed_entry"
     EXIT_REENTRY_COOLDOWN = "exit_reentry_cooldown"
+    ENTRY_NOT_TRADED = "entry_not_traded"
+    ENTRY_SECTOR_CAP = "entry_sector_cap"
 
 
 class PortfolioWarningCode(StrEnum):

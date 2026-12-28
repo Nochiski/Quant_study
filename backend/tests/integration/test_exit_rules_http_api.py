@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -189,6 +190,32 @@ def test_an_ema_entry_condition_with_a_holding_period_exit_compiles_and_runs(cor
     assert {fill["side"] for fill in result["artifacts"]["fills"]} == {"buy", "sell"}
 
 
+@pytest.mark.parametrize("core", ["python", pytest.param("rust", marks=RUST_CORE)])
+def test_a_fully_invested_run_reports_the_entries_filled_short_of_their_order(core: str) -> None:
+    client = TestClient(build_http_app())
+    spec = _spec(client, _close_factor())
+    spec["risk"].update({"max_name_weight": 1.0, "max_sector_weight": 1.0})
+    frames = client.post(
+        "/api/v1/portfolio/preview", json={"spec": spec, "environment": ENVIRONMENT}
+    ).json()["tape"]["frames"]
+    entries = sum(change["weight"] > 0 for frame in frames for change in frame["changes"])
+
+    started = client.post(
+        "/api/v1/backtests", json={"strategy": spec, "core": core, "environment": ENVIRONMENT}
+    )
+    run_id = started.json()["run"]["run_id"]
+    assert wait_for_terminal_state(client, run_id)["status"] == "completed"
+    warnings = client.get(f"/api/v1/backtests/{run_id}/result").json()["manifest"]["warnings"]
+
+    (message,) = [
+        item["message"] for item in warnings if item["code"] == "portfolio.entry_partially_filled"
+    ]
+    assert f"entries={entries} partially_filled=" in message, (
+        "자리마다 1/3 씩 전액을 넣으면 판 대금이 새 자리 금액에 못 미치는 회전이 생긴다. 실행 "
+        "결과는 계획의 진입 건수와 덜 체결된 건수를 경고로 싣는다"
+    )
+
+
 def test_a_price_factor_that_is_not_a_price_level_is_a_coded_diagnostic() -> None:
     client = TestClient(build_http_app())
     negated = _field_factor(
@@ -247,7 +274,9 @@ def test_trace_with_starting_holdings_is_refused_for_an_exit_strategy() -> None:
     assert flat.json()["target"]["construction"][0]["estimated_order_delta"] == 0.1
     assert seeded.status_code == 422, seeded.text
     assert seeded.json()["detail"]["code"] == "trace.request.invalid"
-    assert "starting holdings cannot be combined with exit rules" in seeded.text
+    assert "청산 규칙이 있는 전략은 시작 보유를 받지 않습니다" in json.dumps(
+        seeded.json(), ensure_ascii=False
+    )
 
 
 def test_a_holding_without_a_rank_in_the_frame_is_traced_without_an_invented_rank() -> None:

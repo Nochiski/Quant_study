@@ -752,8 +752,9 @@ def _reject_starting_holdings_with_exit_rules(
     held = [item.security_id for item in options.starting_holdings or () if item.weight != 0]
     if held and exit_rules_enabled(spec):
         raise InvalidPortfolioTraceSelectionError(
-            "starting holdings cannot be combined with exit rules — the holding book starts "
-            f"empty: security_ids={sorted(held)[:5]!r} count={len(held)}"
+            "청산 규칙이 있는 전략은 시작 보유를 받지 않습니다. 보유 장부가 빈 상태에서 시작해 그 "
+            "종목의 진입 기준가를 알 수 없습니다. 시작 보유를 비우세요: "
+            f"security_ids={sorted(held)[:5]!r} count={len(held)}"
         )
 
 

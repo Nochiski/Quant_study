@@ -835,11 +835,19 @@ def _compile_holding_frame(
         [item.security_id for item in ranked_frame.ranked],
         sector_cap_tolerance=_SECTOR_CAP_TOLERANCE,
     )
+    observed = {
+        decision.security_id: _holding_decision(decision, step)
+        for decision in _checkpointed(ranked_frame.decisions, checkpoint)
+    }
     decisions = tuple(
         sorted(
             (
-                _holding_decision(decision, step)
-                for decision in _checkpointed(ranked_frame.decisions, checkpoint)
+                *observed.values(),
+                *(
+                    _unobserved_exit(signal_as_of, security_id, reason)
+                    for security_id, reason in step.exit_reasons.items()
+                    if security_id not in observed
+                ),
             ),
             key=lambda item: item.security_id,
         )
@@ -854,7 +862,7 @@ def _compile_holding_frame(
         tuple(
             _candidate_trace(
                 decision,
-                ranked_frame.contributions_by_id[decision.security_id],
+                ranked_frame.contributions_by_id.get(decision.security_id, ()),
                 previous_weights.get(decision.security_id, 0.0),
                 before_cap
                 if decision.security_id in step.entered
@@ -896,6 +904,22 @@ def _holding_target(
     )
 
 
+def _unobserved_exit(as_of: date, security_id: str, reason: ExclusionReason) -> CandidateDecision:
+    """관측 행이 없어 비중 0 만 나간 장부 종목의 감사 기록. 그날 그리드에 없어 유니버스 밖이다."""
+    return CandidateDecision(
+        as_of=as_of,
+        security_id=security_id,
+        eligible=False,
+        selected=False,
+        composite_score=None,
+        rank=None,
+        side=None,
+        target_weight=0.0,
+        sector_id=None,
+        exclusion_reasons=tuple(dict.fromkeys((ExclusionReason.NOT_IN_UNIVERSE, reason))),
+    )
+
+
 def _holding_decision(decision: CandidateDecision, step: HoldingBookStep) -> CandidateDecision:
     """후보 판정에 장부의 결과를 얹는다. 보유 종목은 진입 조건이 풀려도 선정으로 남는다."""
     weight = step.weights.get(decision.security_id)
@@ -907,7 +931,7 @@ def _holding_decision(decision: CandidateDecision, step: HoldingBookStep) -> Can
         reasons.append(
             ExclusionReason.EXIT_REENTRY_COOLDOWN
             if decision.security_id in step.cooling
-            else ExclusionReason.OUTSIDE_SELECTION
+            else step.passed_over.get(decision.security_id, ExclusionReason.OUTSIDE_SELECTION)
         )
     return replace(
         decision,

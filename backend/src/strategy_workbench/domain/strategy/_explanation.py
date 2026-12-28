@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from ._models import (
     SignalNormalization,
@@ -32,6 +33,11 @@ class StrategyExplanation:
     steps: tuple[StrategyExplanationStep, ...]
 
 
+def _percent(fraction: float) -> str:
+    """문서에 적은 비율을 반올림 없이 퍼센트로 적는다(`0.0825` → `8.25%`)."""
+    return f"{(Decimal(repr(fraction)) * 100).normalize():f}%"
+
+
 def _exit_steps(spec: StrategySpec) -> tuple[StrategyExplanationStep, ...]:
     """청산 규칙 구역이 활성일 때만 한 단계를 더한다 — 비활성 문서의 설명은 그대로다."""
     if not exit_rules_enabled(spec):
@@ -57,11 +63,11 @@ def _exit_steps(spec: StrategySpec) -> tuple[StrategyExplanationStep, ...]:
             f"거래 판정: {execution} 값이 있는 세션을 거래가 있던 세션으로 봄",
         ]
     if step.stop_loss is not None:
-        details.append(f"손절: 진입 기준가 대비 -{step.stop_loss:.1%} 이하")
+        details.append(f"손절: 진입 기준가 대비 -{_percent(step.stop_loss)} 이하")
     if step.trailing_stop is not None:
-        details.append(f"고점 대비 하락: 진입 뒤 최고값 대비 -{step.trailing_stop:.1%} 이하")
+        details.append(f"고점 대비 하락: 진입 뒤 최고값 대비 -{_percent(step.trailing_stop)} 이하")
     if step.take_profit is not None:
-        details.append(f"익절: 진입 기준가 대비 +{step.take_profit:.1%} 이상")
+        details.append(f"익절: 진입 기준가 대비 +{_percent(step.take_profit)} 이상")
     if step.hold_factor_id is not None:
         details.append(
             f"유지 조건: {name(step.hold_factor_id)} 값이 {step.hold_minimum} 미만이거나 "

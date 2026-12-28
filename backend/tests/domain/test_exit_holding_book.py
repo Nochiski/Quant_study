@@ -442,6 +442,10 @@ def test_a_candidate_without_a_price_on_the_signal_frame_is_skipped() -> None:
     assert _changes(tape)[:2] == [{"b": 0.5, "c": 0.5}, {}], (
         "1위 a 는 s0 에 가격이 없어 건너뛰고, s1 에 가격이 생겨도 자리가 없다"
     )
+    assert (_reasons(tape, 0, "a"), _reasons(tape, 1, "a")) == (
+        (ExclusionReason.ENTRY_NOT_TRADED,),
+        (ExclusionReason.OUTSIDE_SELECTION,),
+    ), "빈 자리가 있던 s0 은 거래 없음, 자리가 찬 s1 은 선정 순위 밖이다"
 
 
 def test_a_suspended_candidate_is_not_entered_even_though_its_price_carries_a_reference() -> None:
@@ -452,6 +456,7 @@ def test_a_suspended_candidate_is_not_entered_even_though_its_price_carries_a_re
         "1위 a 는 s0 · s1 에 거래정지다: 가격 팩터는 기준가 100 이 실려 값이 있지만 체결 기준가가 "
         "없어 진입 주문을 내지 않는다"
     )
+    assert _reasons(tape, 0, "a") == (ExclusionReason.ENTRY_NOT_TRADED,)
 
     without_execution_factor = _tape(_spec(stop_loss=0.5), rows)
     assert _changes(without_execution_factor)[:2] == [ENTER_A_B, {}], (
@@ -613,6 +618,54 @@ def test_a_holding_whose_rows_stop_is_exited_and_frees_its_slot() -> None:
         "(이후의 0 은 잔량 정리)"
     )
     assert _book(tape)[2:4] == [{"b": 0.5, "c": 0.5}] * 2
+    (audit,) = [item for item in tape.frames[2].candidates if item.security_id == "a"]
+    assert (audit.eligible, audit.selected, audit.composite_score, audit.rank) == (
+        False,
+        False,
+        None,
+        None,
+    ), (
+        "관측 행이 없어도 청산 주문을 낸 프레임에는 감사 기록이 남는다"
+        "(점수 · 순위는 지어내지 않는다)"
+    )
+    assert audit.exclusion_reasons == (ExclusionReason.NOT_IN_UNIVERSE,)
+    assert all(item.security_id != "a" for item in tape.frames[3].candidates), (
+        "장부에서 지운 뒤(잔량 정리)에는 기록할 판정이 없다"
+    )
+
+
+def test_an_entry_whose_row_is_missing_on_the_fill_session_is_recorded_as_reverted() -> None:
+    tape = _tape(_spec(stop_loss=0.5), _rows(absent={(1, "b")}, alpha={"c": NO_ALPHA}))
+
+    assert _changes(tape)[:2] == [ENTER_A_B, {"b": 0.0}]
+    assert _reasons(tape, 1, "b") == (
+        ExclusionReason.NOT_IN_UNIVERSE,
+        ExclusionReason.EXIT_UNCONFIRMED_ENTRY,
+    ), "체결일 s1 에 b 의 관측 행이 없다: 그날 그리드에 없고, 진입은 미확인으로 되돌린다"
+
+
+def test_trace_reports_the_exit_of_a_holding_without_an_observation_row() -> None:
+    spec, rows = _spec(stop_loss=0.1), _rows(absent={(index, "a") for index in range(2, 8)})
+    traced = compile_target_tape_with_trace(
+        spec,
+        environment=RunEnvironment(start=SESSIONS[0], end=SESSIONS[-1], universe_id="krx.x"),
+        data_snapshot_id="snapshot-1",
+        sessions=SESSIONS,
+        observations=rows,
+        trace_selection=PortfolioTraceSelection(
+            as_of=SESSIONS[2], security_ids=("a",), include_order_delta=True
+        ),
+    )
+
+    assert traced.trace is not None
+    (exited,) = traced.trace.candidates
+    assert (exited.selected, exited.previous_weight, exited.estimated_order_delta) == (
+        False,
+        0.5,
+        -0.5,
+    ), "s2 에 행이 없어 청산한 a: 구성 추적에도 같은 판정이 실린다"
+    assert exited.factor_contributions == ()
+    assert exited.exclusion_reasons == (ExclusionReason.NOT_IN_UNIVERSE,)
 
 
 def test_a_holding_whose_row_is_missing_for_one_frame_is_exited_for_leaving_the_universe() -> None:
@@ -706,7 +759,9 @@ def test_sector_cap_is_checked_only_when_entering() -> None:
     assert _changes(tape)[0] == {"a": 0.5, "c": 0.5}, (
         "상한 0.5: a(섹터 x 0.5)가 들어가면 b 는 x 가 1.0 이 되어 건너뛰고 c(섹터 y)가 든다"
     )
-    assert _reasons(tape, 0, "b") == (ExclusionReason.OUTSIDE_SELECTION,)
+    assert _reasons(tape, 0, "b") == (ExclusionReason.ENTRY_SECTOR_CAP,), (
+        "빈 자리가 있는데 섹터 상한 때문에 못 든 후보는 「선정 순위 밖」과 사유가 다르다"
+    )
     assert tape.warnings == ()
 
 

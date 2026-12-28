@@ -915,6 +915,10 @@ const ko = {
     "섹터를 모르는 종목은 섹터 제약에서 뺐습니다",
   "backtest.warning.portfolio.short_sale_banned":
     "공매도 금지 기간의 숏을 제한했습니다",
+  "backtest.warning.portfolio.entry_partially_filled":
+    "주문 수량보다 덜 체결된 진입이 있습니다",
+  "backtest.warning.portfolio.entry_unfilled":
+    "한 주도 체결되지 않은 진입이 있습니다",
   "backtest.warning.benchmark.no_bar_at_start":
     "벤치마크 첫 가격보다 앞선 구간이 있어 전체 구간 벤치마크 비교를 쓸 수 없습니다",
   "backtest.warning.benchmark.suspended_sessions_carried":
@@ -1202,6 +1206,8 @@ const ko = {
   "debugger.exclusion.exit_hold_condition": "유지 조건 미달·값 없음으로 청산",
   "debugger.exclusion.exit_unconfirmed_entry": "진입 체결을 확인하지 못해 되돌림",
   "debugger.exclusion.exit_reentry_cooldown": "청산 뒤 재진입 대기 중",
+  "debugger.exclusion.entry_not_traded": "진입할 날 거래 없음",
+  "debugger.exclusion.entry_sector_cap": "섹터 한도로 진입 못 함",
   // 추적 응답의 backend 어휘(owner backend enum). `features/debug-strategy` 의 `trace-copy.ts` 가
   // `tCode` 로 값마다 문구를 요구한다(#350). `masked` 는 원장이 가린 칸 때문에 결측이 된 칸이다.
   "debugger.status.ok": "계산됨",
@@ -1840,7 +1846,7 @@ const ko = {
     "손익을 재는 가격 수준 팩터입니다(예: 수정 종가). 청산 규칙을 쓰면 꼭 지정해야 하고, 이 팩터는 점수 합산에서 빠집니다. 체결 기준가 팩터를 비우면 이 값이 있는 날을 거래가 있던 날로 봅니다.",
   "strategy.field.exit_step.execution_price_factor_id": "체결 기준가 팩터",
   "strategy.field.exit_step.execution_price_factor_id.description":
-    "거래가 있던 날에만 값이 있는 팩터입니다(예: 수정 시가). 체결한 날의 이 값이 진입 기준가이고, 이 값이 있는 날을 거래가 있던 날로 봐서 체결 확인과 진입 후보 판정에 씁니다. 비우면 가격 팩터가 대신하는데, 가격은 거래정지일에도 기준가가 실려 정지 종목을 체결된 것으로 볼 수 있습니다. 이 팩터는 점수 합산에서 빠집니다.",
+    "거래가 있던 날에만 값이 있는 팩터입니다(예: 수정 시가). 체결한 날의 이 값이 진입 기준가이고, 이 값이 있는 날을 거래가 있던 날로 봐서 체결 확인과 진입 후보 판정에 씁니다. 비우면 가격 팩터가 대신하는데, 가격에는 거래정지일에도 거래소 기준가(직전 종가)가 실려 정지 종목을 체결된 것으로 볼 수 있습니다. 이 팩터는 점수 합산에서 빠집니다.",
   "strategy.field.exit_step.hold_factor_id": "유지 조건 팩터",
   "strategy.field.exit_step.hold_factor_id.description":
     "이 팩터 값이 기준값보다 낮거나 없으면 팝니다. 이 팩터는 점수 합산에서 빠집니다.",
@@ -1963,6 +1969,18 @@ const ko = {
     "상위 {selection_count}종목을",
   "strategy.contract.portfolio.selection_percentile.summary":
     "상위 {selection_percentile}를",
+  "strategy.field.exit_step.price_factor_id.summary":
+    "{price_factor_id} 기준으로 청산할 때까지 들고 빈 자리만 채우며",
+  "strategy.contract.exit.stop_loss.summary": "손절 {stop_loss.percent}",
+  "strategy.contract.exit.take_profit.summary": "익절 {take_profit.percent}",
+  "strategy.contract.exit.trailing_stop.summary":
+    "고점 대비 {trailing_stop.percent} 하락 시 청산",
+  "strategy.contract.exit.max_holding_sessions.summary":
+    "최대 {max_holding_sessions}거래일 보유",
+  "strategy.field.exit_step.hold_factor_id.summary":
+    "{hold_factor_id} {hold_minimum} 미만이면 청산",
+  "strategy.contract.exit.reentry_cooldown_sessions.summary":
+    "재진입 대기 {reentry_cooldown_sessions}거래일",
   "strategy.contract.risk.max_name_weight.summary": "종목당 최대 {max_name_weight}",
   "strategy.contract.risk.max_sector_weight.summary":
     "섹터당 최대 {max_sector_weight}",
@@ -4559,6 +4577,10 @@ export const messages = {
       "Securities without a sector were left out of sector constraints",
     "backtest.warning.portfolio.short_sale_banned":
       "Shorts were restricted during short-selling bans",
+    "backtest.warning.portfolio.entry_partially_filled":
+      "Some entries filled short of their order",
+    "backtest.warning.portfolio.entry_unfilled":
+      "Some entries were not filled at all",
     "backtest.warning.benchmark.no_bar_at_start":
       "Sessions before the benchmark's first price make the full-period benchmark comparison unavailable",
     "backtest.warning.benchmark.suspended_sessions_carried":
@@ -4847,6 +4869,8 @@ export const messages = {
     "debugger.exclusion.exit_hold_condition": "hold condition failed or missing",
     "debugger.exclusion.exit_unconfirmed_entry": "entry fill unconfirmed, reverted",
     "debugger.exclusion.exit_reentry_cooldown": "re-entry cooldown after an exit",
+    "debugger.exclusion.entry_not_traded": "no trading on the entry session",
+    "debugger.exclusion.entry_sector_cap": "entry blocked by the sector cap",
     "debugger.status.ok": "computed",
     "debugger.status.missing_input": "missing input",
     "debugger.status.warm_up": "not enough history",
@@ -5626,6 +5650,19 @@ export const messages = {
       "the top {selection_count} stocks",
     "strategy.contract.portfolio.selection_percentile.summary":
       "the top {selection_percentile}",
+    "strategy.field.exit_step.price_factor_id.summary":
+      "held until an exit judged on {price_factor_id}, filling only empty slots",
+    "strategy.contract.exit.stop_loss.summary": "stop-loss {stop_loss.percent}",
+    "strategy.contract.exit.take_profit.summary":
+      "take-profit {take_profit.percent}",
+    "strategy.contract.exit.trailing_stop.summary":
+      "trailing stop {trailing_stop.percent}",
+    "strategy.contract.exit.max_holding_sessions.summary":
+      "at most {max_holding_sessions} sessions held",
+    "strategy.field.exit_step.hold_factor_id.summary":
+      "exit when {hold_factor_id} is below {hold_minimum}",
+    "strategy.contract.exit.reentry_cooldown_sessions.summary":
+      "{reentry_cooldown_sessions}-session re-entry cooldown",
     "strategy.contract.risk.max_name_weight.summary":
       "at most {max_name_weight} per stock",
     "strategy.contract.risk.max_sector_weight.summary":

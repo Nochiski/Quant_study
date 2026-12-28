@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import asdict, replace
-from typing import Any
 
 from strategy_workbench.domain.canonical.facade.encoding import (
     canonical_json_hash,
@@ -80,7 +79,9 @@ def run_input_key(spec: BacktestRunSpec | ResolvedBacktestRunSpec) -> str:
     return canonical_json_hash(_run_spec_fields(spec))
 
 
-def _run_spec_fields(spec: BacktestRunSpec | ResolvedBacktestRunSpec) -> dict[str, Any]:
+def _run_spec_fields(
+    spec: BacktestRunSpec | ResolvedBacktestRunSpec,
+) -> dict[str, object]:
     """해시에 싣는 run spec. 전략은 `strategy_spec_fields` 로 실어 선택 구역의 빈 칸이 빠진다."""
     run_spec = fingerprint_run_spec(spec)
     fields = asdict(run_spec)

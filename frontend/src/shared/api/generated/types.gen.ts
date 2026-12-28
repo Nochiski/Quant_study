@@ -3527,7 +3527,9 @@ export type ExclusionReason =
   | "exit_holding_period"
   | "exit_hold_condition"
   | "exit_unconfirmed_entry"
-  | "exit_reentry_cooldown";
+  | "exit_reentry_cooldown"
+  | "entry_not_traded"
+  | "entry_sector_cap";
 
 /**
  * ExecutionCore

@@ -275,8 +275,9 @@ def _risk_source_issues(spec: StrategySpec) -> Iterator[ValidationIssue]:
         yield semantic_issue(
             "strategy.signal.no_alpha_factor",
             "factors",
-            "리스크 팩터를 빼고 나면 점수를 낼 알파 팩터가 없습니다. 알파 팩터를 하나 이상 "
-            f"추가하세요: risk_factor_id={excluded!r} factors={factor_ids!r}",
+            f"리스크 팩터{_also_exit_factors(spec)}를 빼고 나면 점수를 낼 알파 팩터가 없습니다. "
+            f"알파 팩터를 하나 이상 추가하세요: risk_factor_id={excluded!r}"
+            f"{_exit_factors_context(spec)} factors={factor_ids!r}",
         )
 
 
@@ -305,8 +306,9 @@ def _tie_breaker_issues(spec: StrategySpec) -> Iterator[ValidationIssue]:
         yield semantic_issue(
             "strategy.signal.no_alpha_factor",
             "factors",
-            "보조·역가중 팩터를 빼고 나면 점수를 낼 알파 팩터가 없습니다. 알파 팩터를 하나 이상 "
-            f"추가하세요: tie_breaker_factor_id={factor_id!r} factors={factor_ids!r}",
+            f"보조·역가중 팩터{_also_exit_factors(spec)}를 빼고 나면 점수를 낼 알파 팩터가 "
+            f"없습니다. 알파 팩터를 하나 이상 추가하세요: tie_breaker_factor_id={factor_id!r}"
+            f"{_exit_factors_context(spec)} factors={factor_ids!r}",
         )
 
 
@@ -364,8 +366,9 @@ def _exit_issues(spec: StrategySpec) -> Iterator[ValidationIssue]:
             "strategy.exit.execution_price_factor_recommended",
             "exit.execution_price_factor_id",
             "체결 기준가 팩터(execution_price_factor_id)가 없어 가격 팩터 값이 있는 세션을 거래가 "
-            "있던 세션으로 봅니다. 가격 필드는 거래정지일에도 기준가가 실릴 수 있어 정지 종목을 "
-            "체결된 것으로 볼 수 있습니다. 시가처럼 거래가 있어야 값이 서는 팩터를 지정하세요: "
+            "있던 세션으로 봅니다. 가격 필드에는 거래정지일에도 거래소 기준가(직전 종가)가 실릴 "
+            "수 있어 정지 종목을 체결된 것으로 볼 수 있습니다. 시가처럼 거래가 있어야 값이 서는 "
+            "팩터를 지정하세요: "
             f"price_factor_id={step.price_factor_id!r}",
             severity=ValidationSeverity.WARNING,
         )
@@ -395,10 +398,28 @@ def _exit_cells_no_rule_reads(step: ExitStep) -> Iterator[tuple[str, object]]:
 
 
 def _another_rule_reports_no_alpha(spec: StrategySpec) -> bool:
-    """동점 해소 · 역가중 팩터가 있으면 그 규칙이 `strategy.signal.no_alpha_factor` 를 낸다."""
+    """동점 해소 · 역가중 팩터가 있으면 그 규칙이 `strategy.signal.no_alpha_factor` 를 낸다.
+
+    그 문장은 청산 규칙이 읽는 팩터도 원인으로 함께 말한다(`_also_exit_factors`).
+    """
     return (
         spec.portfolio.tie_breaker_factor_id is not None or inverse_risk_factor_id(spec) is not None
     )
+
+
+def _excluded_exit_factors(spec: StrategySpec) -> list[str]:
+    declared = {factor.factor_id for factor in spec.factors}
+    return sorted(exit_reference_factor_ids(spec) & declared)
+
+
+def _also_exit_factors(spec: StrategySpec) -> str:
+    """다른 규칙의 「알파 0개」 문장에 붙는 주어 조각 — 청산 참조 팩터도 합성에서 빠졌을 때만."""
+    return "와 청산 규칙이 읽는 팩터" if _excluded_exit_factors(spec) else ""
+
+
+def _exit_factors_context(spec: StrategySpec) -> str:
+    excluded = _excluded_exit_factors(spec)
+    return f" exit_factors={excluded!r}" if excluded else ""
 
 
 def exit_price_issue(field_name: str, detail: str) -> ValidationIssue:

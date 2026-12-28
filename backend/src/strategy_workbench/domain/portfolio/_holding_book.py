@@ -119,6 +119,7 @@ class HoldingBookStep:
             `security_id` 오름차순이다.
         exit_reasons: 이 프레임에 비중 0 을 낸 종목 → 사유.
         cooling: 장부에는 없지만 재진입 대기라 진입 후보에서 뺀 종목.
+        passed_over: 빈 자리가 있었는데 못 들어간 후보 → 사유(거래 없음 · 섹터 상한).
         unknown_sector_ids: 섹터를 몰라 섹터 상한 계산에서 뺀 장부 종목. 상한이 걸릴 수 없는
             프레임이면 비어 있다.
     """
@@ -129,6 +130,7 @@ class HoldingBookStep:
     exit_reasons: Mapping[str, ExclusionReason]
     entered: frozenset[str]
     cooling: frozenset[str]
+    passed_over: Mapping[str, ExclusionReason]
     unknown_sector_ids: tuple[str, ...]
 
 
@@ -237,6 +239,7 @@ def advance_holding_book(
                 sector_weights.get(position.sector_id, 0.0) + position.weight
             )
     entered: set[str] = set()
+    passed_over: dict[str, ExclusionReason] = {}
     occupied = sum(not isinstance(position, _PendingExit) for position in positions.values())
     for security_id in ranked_ids:
         if occupied + len(entered) >= spec.portfolio.selection_count:
@@ -246,11 +249,13 @@ def advance_holding_book(
         observation = observations[security_id]
         traded_price = _traded_price(rules, observation)
         if traded_price is None:
+            passed_over[security_id] = ExclusionReason.ENTRY_NOT_TRADED
             continue
         sector_id = observation.sector_id
         if sector_id:
             sector_weight = sector_weights.get(sector_id, 0.0) + entry_weight
             if sector_weight - spec.risk.max_sector_weight > sector_cap_tolerance:
+                passed_over[security_id] = ExclusionReason.ENTRY_SECTOR_CAP
                 continue
             sector_weights[sector_id] = sector_weight
         positions[security_id] = _PendingEntry(entry_weight, traded_price, sector_id)
@@ -286,6 +291,7 @@ def advance_holding_book(
         exit_reasons=exit_reasons,
         entered=frozenset(entered),
         cooling=frozenset(book.reentry_cooldowns.keys() - positions.keys()),
+        passed_over=passed_over,
         unknown_sector_ids=tuple(unknown_sector_ids) if could_bind else (),
     )
 
@@ -310,9 +316,9 @@ def _next_reentry_cooldowns(
 def _traded_price(rules: ExitStep, observation: PortfolioObservation | None) -> float | None:
     """거래 판정: 이 프레임에 그 종목의 거래가 있었으면 그 근거가 된 값, 없었으면 `None`.
 
-    체결 기준가 팩터를 설정했으면 그 값을, 아니면 가격 팩터 값을 본다. 가격 필드는 거래정지일에도
-    기준가를 실을 수 있어 가격 팩터만으로는 정지 종목을 거래된 것으로 본다. 체결 확인 · 청산 주문의
-    유효성 · 진입 후보 자격이 모두 이 함수 하나를 읽는다.
+    체결 기준가 팩터를 설정했으면 그 값을, 아니면 가격 팩터 값을 본다. 가격 필드에는 거래정지일에도
+    거래소 기준가(직전 종가)가 실릴 수 있어 가격 팩터만으로는 정지 종목을 거래된 것으로 본다. 체결
+    확인 · 청산 주문의 유효성 · 진입 후보 자격이 모두 이 함수 하나를 읽는다.
     """
     if rules.execution_price_factor_id is None:
         return _price(observation, _price_factor_id(rules), "price_factor_id")

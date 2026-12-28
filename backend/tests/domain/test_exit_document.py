@@ -324,6 +324,19 @@ def test_no_alpha_is_left_when_every_factor_is_read_by_the_section() -> None:
     assert ("strategy.signal.no_alpha_factor", "factors") in _errors(spec)
 
 
+def test_no_alpha_reported_by_the_tie_breaker_rule_also_names_the_exit_factors() -> None:
+    spec = _spec(ExitStep(price_factor_id="mark", stop_loss=0.08), "mark", "keep")
+    tied = replace(spec, portfolio=replace(spec.portfolio, tie_breaker_factor_id="keep"))
+
+    (message,) = [
+        issue.message
+        for issue in validate_strategy(tied).issues
+        if issue.code == "strategy.signal.no_alpha_factor"
+    ]
+    assert message.startswith("보조·역가중 팩터와 청산 규칙이 읽는 팩터를 빼고 나면")
+    assert "tie_breaker_factor_id='keep' exit_factors=['mark']" in message
+
+
 def test_cells_that_only_modify_rules_are_unread_settings_without_any_rule() -> None:
     spec = _spec(
         ExitStep(
@@ -355,13 +368,17 @@ def test_explanation_adds_the_exit_step_only_when_the_section_is_active() -> Non
         "가격 팩터: mark 이름 (종가 뒤 관측 값으로 판정, 다음 세션 체결)",
         "진입 기준가: 체결 세션의 open 이름 값",
         "거래 판정: open 이름 값이 있는 세션을 거래가 있던 세션으로 봄",
-        "손절: 진입 기준가 대비 -8.0% 이하",
-        "고점 대비 하락: 진입 뒤 최고값 대비 -10.0% 이하",
-        "익절: 진입 기준가 대비 +20.0% 이상",
+        "손절: 진입 기준가 대비 -8% 이하",
+        "고점 대비 하락: 진입 뒤 최고값 대비 -10% 이하",
+        "익절: 진입 기준가 대비 +20% 이상",
         "유지 조건: keep 이름 값이 1.0 미만이거나 없으면 청산",
         "보유 기간: 체결 세션부터 20세션",
         "재진입 대기: 청산 주문을 낸 종목은 5세션 동안 다시 사지 않음",
     )
+    unrounded = _spec(ExitStep(price_factor_id="mark", stop_loss=0.0825))
+    assert explain_strategy(unrounded).steps[-1].details[-1] == (
+        "손절: 진입 기준가 대비 -8.25% 이하"
+    ), "문서에 적은 값이 반올림 없이 보인다"
     without_execution_factor = _spec(ExitStep(price_factor_id="mark", stop_loss=0.08))
     assert explain_strategy(without_execution_factor).steps[-1].details[1:3] == (
         "진입 기준가: 진입 신호 세션의 가격 팩터 값",

@@ -381,9 +381,6 @@ def inverse_risk_factor_id(spec: StrategySpec) -> str | None:
     return spec.risk.risk_factor_id
 
 
-# 청산 규칙 칸. 하나라도 적으면 구역이 활성이다. 나머지 칸(`price_factor_id`·
-# `execution_price_factor_id`·`hold_minimum`·`reentry_cooldown_sessions`)은 규칙이 읽는 설정이라
-# 혼자서는 활성이 아니다.
 EXIT_RULE_FIELDS: tuple[str, ...] = (
     "stop_loss",
     "take_profit",
@@ -394,9 +391,11 @@ EXIT_RULE_FIELDS: tuple[str, ...] = (
 
 
 def exit_rules_enabled(spec: StrategySpec) -> bool:
-    """청산 규칙 구역이 활성인가 — `EXIT_RULE_FIELDS` 중 하나라도 적었다.
+    """청산 규칙 구역이 활성인가 — 규칙 칸(`EXIT_RULE_FIELDS`) 중 하나라도 적었다.
 
-    이 판정의 유일한 owner 이고 컴파일러(보유 유지 모드)·검증·설명·합성 제외가 같은 함수를 읽는다.
+    나머지 칸(가격 · 체결 기준가 팩터, `hold_minimum`, `reentry_cooldown_sessions`)은 규칙이 읽는
+    설정이라 혼자서는 구역을 켜지 않는다. 이 판정의 유일한 owner 이고 컴파일러(보유 유지 모드)·
+    검증·설명·합성 제외가 같은 함수를 읽는다.
     """
     return any(getattr(spec.exit, name) is not None for name in EXIT_RULE_FIELDS)
 

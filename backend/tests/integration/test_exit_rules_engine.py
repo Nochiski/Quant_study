@@ -25,6 +25,7 @@ from strategy_workbench.adapters.outbound.backtest_engine.facade.executor import
 from strategy_workbench.adapters.outbound.strategy_memory.facade.repository import (
     InMemoryStrategyRepository,
 )
+from strategy_workbench.application.backtest_run._entry_fills import entry_fill_warnings
 from strategy_workbench.application.backtest_run.facade.ports import (
     BacktestDataset,
     BacktestExecutionRequest,
@@ -234,6 +235,14 @@ def _book_at_the_end(tape: TargetTape) -> set[str]:
     return {target.security_id for target in tape.frames[-1].targets}
 
 
+def _entry_warnings(tape: TargetTape, result: BacktestRunResult) -> list[tuple[str, str]]:
+    """진입 체결 경고의 (코드, 문장의 재현 컨텍스트)."""
+    return [
+        (warning.code, warning.message.split(" — ")[-1])
+        for warning in entry_fill_warnings(tape, result.artifacts)
+    ]
+
+
 @pytest.mark.parametrize("core", CORES)
 def test_an_exit_and_the_entry_that_takes_its_slot_fill_on_the_same_session(
     core: ExecutionCore,
@@ -261,6 +270,12 @@ def test_an_exit_and_the_entry_that_takes_its_slot_fill_on_the_same_session(
     )
     assert len(result.artifacts.orders) == 4, "잔량 정리의 0 은 팔 것이 없으면 주문을 만들지 않는다"
     assert _held_at_the_end(result) == _book_at_the_end(tape) == {B, C}
+    assert _entry_warnings(tape, result) == [
+        (
+            "portfolio.entry_partially_filled",
+            "entries=3 partially_filled=1 examples=[exit-c@2024-01-11 filled=890/1110]",
+        )
+    ], "진입 셋(A · B · C) 가운데 현금이 모자라 덜 체결된 C 하나를 실행 경고로 알린다"
 
 
 @pytest.mark.parametrize("core", CORES)
@@ -292,6 +307,35 @@ def test_a_partially_filled_exit_is_sold_down_over_the_following_sessions(
 
 
 @pytest.mark.parametrize("core", CORES)
+def test_an_entry_cut_by_the_participation_limit_is_reported_as_partially_filled(
+    core: ExecutionCore,
+) -> None:
+    thin_on_the_fill_session = _Stage(
+        closes={A: THREE_NAMES.closes[A]},
+        alphas={A: THREE_NAMES.alphas[A]},
+        selection_count=1,
+        participation_rate=0.1,
+        volumes={A: (1_000_000, 3_000, *(1_000_000,) * 6)},
+    )
+    hold = ExitStep(
+        price_factor_id="mark", execution_price_factor_id="execution", max_holding_sessions=40
+    )
+
+    tape, result = _run(core, hold, thin_on_the_fill_session)
+
+    assert _fills(result) == [(SESSIONS[1], A, "buy", "300")], (
+        "1,000주를 주문하지만 체결일 거래량 3,000 × 참여율 10% = 300주만 사고, 진입은 다시 "
+        "주문되지 않아 700주가 끝까지 모자란다"
+    )
+    assert _entry_warnings(tape, result) == [
+        (
+            "portfolio.entry_partially_filled",
+            "entries=1 partially_filled=1 examples=[exit-a@2024-01-08 filled=300/1000]",
+        )
+    ]
+
+
+@pytest.mark.parametrize("core", CORES)
 def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_agree(
     core: ExecutionCore,
 ) -> None:
@@ -313,13 +357,25 @@ def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_a
 
     reference_price_only, unfilled = _run(core, ExitStep(**hold), halted_on_the_fill_session)
     assert (_book_at_the_end(reference_price_only), _held_at_the_end(unfilled)) == ({A, B}, {B}), (
-        "체결 기준가 팩터가 없으면 기준가가 실린 s1 을 체결로 봐, 계좌에 없는 A 가 장부 자리를 "
-        "차지한다"
+        "체결 기준가 팩터가 없으면 거래소 기준가가 실린 s1 을 체결로 봐, 계좌에 없는 A 가 장부 "
+        "자리를 차지한다"
     )
+    assert _entry_warnings(reference_price_only, unfilled) == [
+        ("portfolio.entry_unfilled", "entries=2 unfilled=1 examples=[exit-a@2024-01-08]")
+    ], "그 갈림은 실행 경고로 드러난다"
+
+    halted_on_the_signal_session = replace(THREE_NAMES, halted=frozenset({(A, 0)}))
+    never_ordered_tape, never_ordered = _run(core, ExitStep(**hold), halted_on_the_signal_session)
+    assert [order.security_id for order in never_ordered.artifacts.orders] == [B], (
+        "신호일 s0 에 bar 가 없는 A 는 엔진이 주문을 만들지 않는다"
+    )
+    assert _entry_warnings(never_ordered_tape, never_ordered) == [
+        ("portfolio.entry_unfilled", "entries=2 unfilled=1 examples=[exit-a@2024-01-08]")
+    ], "주문조차 없던 진입도 한 주도 체결되지 않은 진입이다"
 
 
 @pytest.mark.parametrize("core", CORES)
-def test_an_entry_ordered_for_the_session_its_exit_went_unsold_is_never_bought(
+def test_known_limit_an_entry_left_unfilled_by_an_unsold_exit_stays_in_the_book(
     core: ExecutionCore,
 ) -> None:
     """알려진 한계: 살 돈이 없어 체결되지 않은 진입을 장부는 모른다(tape 는 실행 전에 만든다)."""
@@ -342,6 +398,9 @@ def test_an_entry_ordered_for_the_session_its_exit_went_unsold_is_never_bought(
         "현금으로 남는다"
     )
     assert result.artifacts.snapshots[-1].cash == 44_500.0
+    assert _entry_warnings(tape, result) == [
+        ("portfolio.entry_unfilled", "entries=3 unfilled=1 examples=[exit-c@2024-01-11]")
+    ], "고치지는 않되 조용히 두지 않는다: 한 주도 체결되지 않은 진입을 실행 경고로 알린다"
 
 
 @pytest.mark.parametrize("core", CORES)

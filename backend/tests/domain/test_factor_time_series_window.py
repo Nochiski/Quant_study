@@ -3,7 +3,8 @@
 평가기는 종목마다 숫자 변환·누적 개수를 한 번 만들어 창을 자른다. 결측이 섞인 무작위 시계열에서
 손으로 쓴 기준(창 칸을 숫자만 걸러 그 길이가 창 길이와 같을 때만 계산)과 모든 연산자·창·랙 조합을
 견준다. 지수이동평균은 읽는 창이 기간의 네 배이고, 기준은 가중치 (1 − α)^i 를 유리수로 계산한 정규화
-가중 평균이라 반올림 오차 범위에서 견준다.
+가중 평균이라 반올림 오차 범위에서 견준다. 그 창이 차도록 지수이동평균의 시계열에만 결측 없는 꼬리를
+붙인다 — 종목마다 마지막 네 칸은 값이 선다.
 """
 
 from __future__ import annotations
@@ -60,12 +61,15 @@ def _reference(operator: TimeSeriesOperator, window: list[float], span: int) -> 
     return max(window)
 
 
-def _series(seed: int) -> dict[str, list[float | None]]:
+def _series(seed: int, *, unbroken_tail: int = 0) -> dict[str, list[float | None]]:
     rng = random.Random(seed)
     return {
         security: [
-            None if rng.random() < 0.15 else rng.choice([0.0, rng.uniform(1, 200)])
-            for _ in range(rng.randint(0, 40))
+            *(
+                None if rng.random() < 0.15 else rng.choice([0.0, rng.uniform(1, 200)])
+                for _ in range(rng.randint(0, 40))
+            ),
+            *(rng.uniform(1, 200) for _ in range(unbroken_tail)),
         ]
         for security in ("A", "B", "C")
     }
@@ -77,7 +81,9 @@ def _series(seed: int) -> dict[str, list[float | None]]:
 def test_windows_match_filtering_each_window(
     seed: int, operator: TimeSeriesOperator, window: int, lag: int
 ) -> None:
-    series = _series(seed)
+    cells = _read_cells(operator, window)
+    is_ema = operator is TimeSeriesOperator.EMA
+    series = _series(seed, unbroken_tail=cells + lag + 3 if is_ema else 0)
     observations = tuple(
         FactorObservation(
             as_of=_START + timedelta(days=day),
@@ -97,7 +103,6 @@ def test_windows_match_filtering_each_window(
 
     evaluation = evaluate_factor_graph(graph, observations=observations, missing=MissingPolicy.DROP)
 
-    cells = _read_cells(operator, window)
     expected: dict[tuple[str, date], float | None] = {}
     for security, values in series.items():
         for position in range(len(values)):
@@ -109,7 +114,8 @@ def test_windows_match_filtering_each_window(
                 else None
             )
     actual = {(value.security_id, value.as_of): value.value for value in evaluation.values}
-    if operator is TimeSeriesOperator.EMA:
+    if is_ema:
+        assert sum(value is not None for value in expected.values()) >= 3 * 4
         assert actual == pytest.approx(expected, rel=1e-12, abs=0.0)
     else:
         assert actual == expected

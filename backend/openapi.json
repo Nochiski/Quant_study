@@ -16017,14 +16017,29 @@
         "type": "object"
       },
       "TargetPosition": {
+        "description": "목표 종목 하나. `composite_score` · `rank` 는 그 프레임의 후보 판정 값이다.\n\n보유 유지 모드에서 진입 조건이 풀렸거나 관측 행이 없는 보유 종목은 그 프레임의 점수 · 순위가\n없다(`None`). 그 밖의 프레임에서는 늘 값이 있다.",
         "properties": {
           "composite_score": {
-            "title": "Composite Score",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite Score"
           },
           "rank": {
-            "title": "Rank",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
           },
           "security_id": {
             "title": "Security Id",

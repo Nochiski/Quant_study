@@ -148,3 +148,35 @@ def test_trace_with_starting_holdings_is_refused_for_an_exit_strategy() -> None:
     assert seeded.status_code == 422, seeded.text
     assert seeded.json()["detail"]["code"] == "trace.request.invalid"
     assert "starting holdings cannot be combined with exit rules" in seeded.text
+
+
+def test_a_holding_without_a_rank_in_the_frame_is_traced_without_an_invented_rank() -> None:
+    client = TestClient(build_http_app())
+    spec = _spec(client, _close_factor())
+    spec["signal"].update({"normalization": "none", "score_threshold": 100_000.0})
+    spec["exit"] = {"price_factor_id": "mark", "max_holding_sessions": 40}
+
+    response = client.post(
+        "/api/v1/strategies/debug/trace",
+        json={
+            "strategy_source": {"kind": "inline_draft", "spec": spec},
+            "environment": ENVIRONMENT,
+            "as_of": "2024-01-03",
+            "security_ids": ["sec-005930-1"],
+            "factor_id": "mark",
+            "node_ids": ["close"],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    (position,) = payload["target"]["targets"]
+    (audit,) = payload["target"]["construction"]
+    assert (audit["eligible"], audit["selected"]) == (False, True), (
+        "알파(종가) 70,500 이 점수 하한 100,000 아래라 후보가 아니지만 보유 중이다"
+    )
+    assert (position["rank"], position["composite_score"]) == (None, 70_500.0)
+    assert (audit["rank"], audit["composite_score"]) == (None, 70_500.0)
+    assert [item["position"]["rank"] for item in payload["summary"]["targets"]][-1] is None, (
+        "선정 종목 표는 순위가 없는 보유 종목을 뒤에 둔다"
+    )

@@ -390,6 +390,12 @@ def test_holdings_stay_when_entry_conditions_lapse_and_full_slots_block_better_c
     assert (held.eligible, held.selected, held.target_weight) == (False, True, 0.5)
     assert (blocked.eligible, blocked.selected, blocked.rank) == (True, False, 1)
     assert blocked.exclusion_reasons == (ExclusionReason.OUTSIDE_SELECTION,)
+    assert [
+        (target.security_id, target.rank, target.composite_score)
+        for target in tape.frames[2].targets
+    ] == [("a", None, None), ("b", 2, 2.0)], (
+        "후보가 아닌 보유 종목 a 의 목표에는 순위 · 점수를 지어내지 않는다. b 는 c 다음 2위다"
+    )
 
 
 def test_a_candidate_without_a_price_on_the_signal_frame_is_skipped() -> None:

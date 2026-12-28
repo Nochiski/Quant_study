@@ -888,16 +888,12 @@ def _compile_holding_frame(
 def _holding_target(
     security_id: str, weight: float, decision: CandidateDecision | None
 ) -> TargetPosition:
-    """장부 종목 하나의 목표. 점수 · 순위는 이 프레임의 후보 판정 값이다.
-
-    진입 조건이 풀렸거나 관측 행이 없는 보유 종목은 이 프레임의 점수 · 순위가 없어 0 이다
-    (`_compile_frame` 이 점수 없는 선정 종목에 쓰는 값과 같다).
-    """
+    """장부 종목 하나의 목표. 점수 · 순위는 이 프레임의 후보 판정 값이고, 없으면 지어내지 않는다."""
     return TargetPosition(
         security_id=security_id,
         weight=weight,
-        composite_score=(None if decision is None else decision.composite_score) or 0.0,
-        rank=(None if decision is None else decision.rank) or 0,
+        composite_score=None if decision is None else decision.composite_score,
+        rank=None if decision is None else decision.rank,
         side=CandidateSide.LONG,
     )
 

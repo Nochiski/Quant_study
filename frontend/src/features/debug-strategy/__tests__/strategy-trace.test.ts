@@ -474,6 +474,60 @@ describe("strategy trace request contract", () => {
     }
   });
 
+  it("accepts a kept holding whose score and rank are unavailable in the frame", () => {
+    const prepared = prepareStrategyTrace(context(), {
+      asOf: "2026-08-31",
+      security: "sec-a",
+      factorId: "momentum",
+      nodeId: "ranked",
+    });
+    expect(prepared.kind).toBe("ready");
+    if (prepared.kind !== "ready") return;
+    const base = response();
+    const unranked = { eligible: false, composite_score: null, rank: null };
+    const held = {
+      ...base,
+      target: {
+        ...base.target!,
+        candidates: [
+          { ...base.target!.candidates[0]!, ...unranked, target_weight: 0.5 },
+        ],
+        construction: [
+          {
+            ...base.target!.construction[0]!,
+            ...unranked,
+            unconstrained_target_weight: 0.5,
+            constrained_target_weight: 0.5,
+          },
+        ],
+        targets: [
+          {
+            security_id: "sec-a",
+            weight: 0.5,
+            composite_score: null,
+            rank: null,
+            side: "long" as const,
+          },
+        ],
+      },
+    };
+
+    expect(
+      responseMatchesStrategyTrace(prepared, held),
+      "청산 규칙이 있는 전략의 보유 종목은 진입 조건이 풀려도 선정으로 남는다",
+    ).toBe(true);
+    expect(
+      responseMatchesStrategyTrace(prepared, {
+        ...held,
+        target: {
+          ...held.target,
+          targets: [{ ...held.target.targets[0]!, rank: 0 }],
+        },
+      }),
+      "목표에만 순위 0 을 지어내면 감사 값(null)과 달라 응답을 버린다",
+    ).toBe(false);
+  });
+
   it("keeps numeric zero distinct from unavailable values in the TargetTape projection", () => {
     expect(
       projectTargetTapeRows(response(), ["sec-a", "sec-missing"], "ranked"),

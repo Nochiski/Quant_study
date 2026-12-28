@@ -9734,16 +9734,21 @@ export type TargetFrame = {
 
 /**
  * TargetPosition
+ *
+ * 목표 종목 하나. `composite_score` · `rank` 는 그 프레임의 후보 판정 값이다.
+ *
+ * 보유 유지 모드에서 진입 조건이 풀렸거나 관측 행이 없는 보유 종목은 그 프레임의 점수 · 순위가
+ * 없다(`None`). 그 밖의 프레임에서는 늘 값이 있다.
  */
 export type TargetPosition = {
   /**
    * Composite Score
    */
-  composite_score: number;
+  composite_score: number | null;
   /**
    * Rank
    */
-  rank: number;
+  rank: number | null;
   /**
    * Security Id
    */

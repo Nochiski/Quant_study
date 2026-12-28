@@ -40,7 +40,7 @@ def _fin(corp: str, period_end: date, available: date, *, report: str | None = N
          cf_q: int | None = None, cf_q_available: date | None = None,
          revenue: int | None = None, revenue_q4: int | None = None,
          revenue_basis: str = "standard", fs_div: str = "CFS",
-         flow_3m_is_ytd: bool = False) -> tuple[object, ...]:
+         flow_3m_is_ytd: bool = False, period_start: date | None = None) -> tuple[object, ...]:
     """fin_std 1행. `report` 를 안 주면 12월 결산으로 보고 분기말 달에서 보고서 종류를 정한다.
 
     사업보고서의 4분기(`q4_derived`·`revenue_q4`)는 fin_std(S12)가 정한 값을 뷰가 그대로 읽는다(e1.32.0 연구 DB
@@ -52,7 +52,7 @@ def _fin(corp: str, period_end: date, available: date, *, report: str | None = N
     if q4_available is None and report == "11011" and (q4_derived, revenue_q4) != (None, None):
         q4_available = available
     return (corp, period_end, report, fs_div, str(period_end.year), f"R{corp}{period_end}",
-            None, "KRW", revenue, revenue_basis, None, None, net_income, None, None, None,
+            period_start, "KRW", revenue, revenue_basis, None, None, net_income, None, None, None,
             cf_ytd, cf_q, revenue_q4, None, None, q4_derived, available, "derived", "api_restated",
             q4_available, cf_q_available, flow_3m_is_ytd)
 
@@ -374,3 +374,70 @@ def test_반기_3개월_칸이_누계면_그_분기를_품은_TTM_을_비운다(
     assert _ttm(con, "Y8", date(2023, 3, 31)) is None
     assert _ttm(con, "Y8", date(2023, 6, 30)) == 12 + 13 + 14 + 15
     assert _ttm(con, "Y8", date(2022, 12, 31)) == 46
+
+
+# ── 짧은 회계연도 (N-85) ──────────────────────────────────────────────────────
+# 2022-03-01 분할 신설 법인 — 1분기 보고서가 한 달, 사업보고서가 열 달이다(453340 의 2023 모양).
+_FY_START = date(2022, 3, 1)
+_SHORT_FY = [
+    _fin("S9", date(2022, 3, 31), date(2022, 5, 16), revenue=100, cf_ytd=10, period_start=_FY_START),
+    _fin("S9", date(2022, 6, 30), date(2022, 8, 16), revenue=300, cf_ytd=40, period_start=_FY_START),
+    _fin("S9", date(2022, 9, 30), date(2022, 11, 14), revenue=300, cf_ytd=70, period_start=_FY_START),
+    _fin("S9", date(2022, 12, 31), date(2023, 3, 20), revenue=1000, revenue_q4=300, cf_ytd=100,
+         period_start=_FY_START),
+]
+
+
+@pytest.mark.parametrize("column", ["ttm_revenue", "ttm_cf_operating"])
+def test_짧은_회계연도_사업보고서는_연간_값을_TTM_으로_세우지_않는다(column: str) -> None:
+    con = _connect(_SHORT_FY)
+    assert _ttm(con, "S9", date(2022, 12, 31), column) is None
+
+
+def test_짧은_회계연도_다음_해_분기_TTM_은_그대로_선다() -> None:
+    """짧은 해의 4분기는 바른 3개월 값이다 — 다음 해 1~3분기 창은 12개월이다."""
+    con = _connect([
+        *_SHORT_FY,
+        _fin("S9", date(2023, 3, 31), date(2023, 5, 15), revenue=320, cf_ytd=31,
+             period_start=date(2023, 1, 1)),
+        _fin("S9", date(2023, 6, 30), date(2023, 8, 14), revenue=330, cf_ytd=63,
+             period_start=date(2023, 1, 1)),
+        _fin("S9", date(2023, 9, 30), date(2023, 11, 14), revenue=340, cf_ytd=96,
+             period_start=date(2023, 1, 1))])
+    ends = (date(2023, 3, 31), date(2023, 6, 30), date(2023, 9, 30))
+    assert [_ttm(con, "S9", e, "ttm_revenue") for e in ends] == [
+        300 + 300 + 300 + 320, 300 + 300 + 320 + 330, 300 + 320 + 330 + 340]
+    assert [_ttm(con, "S9", e, "ttm_cf_operating") for e in ends] == [
+        30 + 30 + 30 + 31, 30 + 30 + 31 + 32, 30 + 31 + 32 + 33]
+
+
+def test_9개월_누계를_품지_않는_사업보고서는_현금흐름_4분기를_만들지_않는다() -> None:
+    """법인 00125150 의 2020 모양 — 1~3분기 보고서 뒤 두 달짜리 사업보고서(11-01~12-31)가 왔다. 그 누계에서
+    9개월 누계를 빼면 4분기가 아니므로 그 분기를 품은 다음 해 1~3분기 TTM 도 비고, 다음 사업보고서부터 선다."""
+    old, new, following = date(2020, 1, 1), date(2020, 11, 1), date(2021, 1, 1)
+    con = _connect([
+        _fin("S8", date(2020, 3, 31), date(2020, 5, 15), cf_ytd=10, period_start=old),
+        _fin("S8", date(2020, 6, 30), date(2020, 8, 14), cf_ytd=25, period_start=old),
+        _fin("S8", date(2020, 9, 30), date(2020, 11, 16), cf_ytd=39, period_start=old),
+        _fin("S8", date(2020, 12, 31), date(2021, 3, 23), cf_ytd=-23, period_start=new),
+        _fin("S8", date(2021, 3, 31), date(2021, 5, 17), cf_ytd=30, period_start=following),
+        _fin("S8", date(2021, 6, 30), date(2021, 8, 17), cf_ytd=50, period_start=following),
+        _fin("S8", date(2021, 9, 30), date(2021, 11, 15), cf_ytd=70, period_start=following),
+        _fin("S8", date(2021, 12, 31), date(2022, 3, 23), cf_ytd=95, period_start=following)])
+    ends = (date(2020, 12, 31), date(2021, 3, 31), date(2021, 6, 30), date(2021, 9, 30))
+    assert [_ttm(con, "S8", e, "ttm_cf_operating") for e in ends] == [None] * 4
+    assert _ttm(con, "S8", date(2021, 12, 31), "ttm_cf_operating") == 95
+
+
+@pytest.mark.parametrize("period_start", [None, date(2022, 1, 1)], ids=["시작일_없음", "12개월"])
+def test_기간_시작일이_없는_사업보고서는_지금처럼_연간_값을_세운다(period_start: date | None) -> None:
+    """시작일이 없으면 짧은 해라는 증거가 없다(266690 의 2025 — 네 분기 합이 연간과 같은 12개월)."""
+    con = _connect([
+        _fin("S0", date(2022, 3, 31), date(2022, 5, 16), revenue=100, cf_ytd=10),
+        _fin("S0", date(2022, 6, 30), date(2022, 8, 16), revenue=110, cf_ytd=21),
+        _fin("S0", date(2022, 9, 30), date(2022, 11, 14), revenue=120, cf_ytd=33),
+        _fin("S0", date(2022, 12, 31), date(2023, 3, 20), revenue=460, revenue_q4=130, cf_ytd=46,
+             period_start=period_start),
+    ])
+    assert _ttm(con, "S0", date(2022, 12, 31), "ttm_revenue") == 460
+    assert _ttm(con, "S0", date(2022, 12, 31), "ttm_cf_operating") == 46

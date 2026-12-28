@@ -2365,8 +2365,9 @@ def _halt_masks(px: list[dict[str, object]], cal: list[date], delisted: bool, as
     out = run_adj_sql([], px, cal, delisted={"A00101"} if delisted else None)
     with duckdb.connect() as con:
         con.execute("CREATE TEMP TABLE price_adj_daily (ticker VARCHAR, date DATE, adj_close DOUBLE, "
-                    "available_date DATE)")
-        con.executemany("INSERT INTO price_adj_daily VALUES (?, ?, ?, ?)",
+                    "available_date DATE, adj_high DOUBLE, adj_low DOUBLE)")   # 고가 · 저가는 #779
+        con.executemany("INSERT INTO price_adj_daily (ticker, date, adj_close, available_date) "
+                        "VALUES (?, ?, ?, ?)",
                         [(p["ticker"], p["date"], float(str(p["close"])), p["date"]) for p in px])
         con.execute("CREATE TEMP TABLE adj_factor (ticker VARCHAR, apply_date DATE, available_date DATE, "
                     "factor_ok BOOLEAN, factor_source VARCHAR, apply_basis VARCHAR, price_resolution VARCHAR, "

@@ -72,61 +72,61 @@
 -- `restated_unknown = true`(4A).
 -- 격리 6종: non_krw · period_unresolved · rcept_lag_out_of_range · total_asset_nonpositive ·
 -- unit_scale_suspect · duplicate_vintage. 가운데 둘은 값 품질 격리다(e1.32.0 연구 DB S1-c, `judged`).
-WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family) AS (
+WITH _acct(metric, tier, kind, tokens, sjs, agg, require_tag, basis, family, ban_nms) AS (
     VALUES
-        ('revenue', 'a_concept', 'concept', ['Revenue'], ['IS', 'CIS'], 'pick', NULL, 'standard', 'flow'),
-        ('revenue', 'c_nm', 'nm', ['매출액', '수익(매출액)', '영업수익'], ['IS', 'CIS'], 'pick', NULL, 'standard', 'flow'),
-        ('cost_of_sales', 'a_concept', 'concept', ['CostOfSales'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('cost_of_sales', 'c_nm', 'nm', ['매출원가'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('gross_profit', 'a_concept', 'concept', ['GrossProfit'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('gross_profit', 'c_nm', 'nm', ['매출총이익', '매출총이익(손실)'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('op_profit', 'a_concept', 'concept', ['OperatingIncomeLoss', 'ProfitLossFromOperatingActivities'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('op_profit', 'c_nm', 'nm', ['영업이익', '영업이익(손실)'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('pretax_income', 'a_concept', 'concept', ['ProfitLossBeforeTax'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('pretax_income', 'c_nm', 'nm', ['법인세비용차감전순이익'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('net_income', 'a_concept', 'concept', ['ProfitLoss'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('net_income', 'c_nm', 'nm', ['당기순이익', '당기순이익(손실)', '연결당기순이익'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('net_income_owners', 'a_concept', 'concept', ['ProfitLossAttributableToOwnersOfParent'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('eps_basic', 'a_concept', 'concept', ['BasicEarningsLossPerShare'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('eps_basic', 'c_nm', 'nm', ['기본주당이익', '기본주당순이익', '보통주기본주당이익', '보통주기본주당순손실'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('depreciation', 'a_concept', 'concept', ['DepreciationAndAmortisationExpense'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('depreciation', 'b_concept_alt', 'concept', ['DepreciationExpense'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('depreciation', 'c_nm', 'nm', ['감가상각비및상각비', '감가상각비'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('interest_expense', 'a_concept', 'concept', ['InterestExpense'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('interest_expense', 'c_nm', 'nm', ['이자비용'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow'),
-        ('total_asset', 'a_concept', 'concept', ['Assets'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('total_asset', 'c_nm', 'nm', ['자산총계'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('total_liab', 'a_concept', 'concept', ['Liabilities'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('total_liab', 'c_nm', 'nm', ['부채총계'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('total_equity', 'a_concept', 'concept', ['Equity'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('total_equity', 'c_nm', 'nm', ['자본총계'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('equity_owners', 'a_concept', 'concept', ['EquityAttributableToOwnersOfParent'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('cash', 'a_concept', 'concept', ['CashAndCashEquivalents'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('cash', 'b_concept_alt', 'concept', ['CashAndDuefromBanks'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('cash', 'c_nm', 'nm', ['현금및현금성자산'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('inventories', 'a_concept', 'concept', ['Inventories'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('inventories', 'c_nm', 'nm', ['재고자산'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('current_assets', 'a_concept', 'concept', ['CurrentAssets'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('current_assets', 'c_nm', 'nm', ['유동자산'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('current_liab', 'a_concept', 'concept', ['CurrentLiabilities'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('current_liab', 'c_nm', 'nm', ['유동부채'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('lease_liab', 'a_concept', 'concept', ['CurrentLeaseLiabilities', 'NoncurrentLeaseLiabilities'], ['BS'], 'sum', NULL, NULL, 'stock'),
-        ('lease_liab', 'b_concept_alt', 'concept', ['LeaseLiabilities'], ['BS'], 'sum', NULL, NULL, 'stock'),
-        ('borrowings', 'a_concept', 'concept', ['Borrowings'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('borrowings', 'c_nm', 'nm', ['차입부채'], ['BS'], 'pick', NULL, NULL, 'stock'),
-        ('cf_operating_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInOperatingActivities'], ['CF'], 'pick', NULL, NULL, 'cf'),
-        ('cf_operating_ytd', 'c_nm', 'nm', ['영업활동현금흐름', '영업활동으로인한현금흐름', '영업활동순현금흐름', '영업활동으로인한순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf'),
-        ('cf_investing_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInInvestingActivities'], ['CF'], 'pick', NULL, NULL, 'cf'),
-        ('cf_investing_ytd', 'c_nm', 'nm', ['투자활동현금흐름', '투자활동으로인한현금흐름', '투자활동순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf'),
-        ('cf_financing_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInFinancingActivities'], ['CF'], 'pick', NULL, NULL, 'cf'),
-        ('cf_financing_ytd', 'c_nm', 'nm', ['재무활동현금흐름', '재무활동으로인한현금흐름', '재무활동순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf'),
-        ('capex_ytd', 'a_concept', 'concept', ['PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'], ['CF'], 'pick', NULL, 'standard', 'cf'),
-        ('capex_ytd', 'c_nm', 'nm', ['유형자산의취득', '유형자산취득'], ['CF'], 'pick', NULL, 'standard', 'cf'),
-        ('revenue', 'd_insurance_gross', 'concept', ['OperatingIncomeInsurance', 'InvestmentIncome'], ['IS', 'CIS'], 'sum', 'InvestmentIncome', 'insurance_gross', 'flow'),
-        ('revenue', 'e_banking_gross', 'concept', ['RevenueFromInterest', 'FeeAndCommissionIncome', 'OperatingIncomeInsurance'], ['IS', 'CIS'], 'sum', 'RevenueFromInterest', 'banking_gross', 'flow'),
-        ('capex_ytd', 'd_ppe_parts', 'concept', ['PurchaseOfLand', 'PurchaseOfBuildings', 'PurchaseOfStructure', 'PurchaseOfMachinery', 'PurchaseOfVehicles', 'PurchaseOfOfficeEquipment', 'PurchaseOfConstructionInProgress', 'PurchaseOfOtherPropertyPlantAndEquipment', 'PurchaseOfFixturesAndFittings'], ['CF'], 'sum_abs', NULL, 'ppe_parts', 'cf'),
-        ('capex_ytd', 'd_ppe_parts', 'nm_nonstd', ['토지의취득', '토지취득', '건물의취득', '건물취득', '구축물의취득', '구축물취득', '기계장치의취득', '기계장치취득', '차량운반구의취득', '차량운반구취득', '비품의취득', '비품취득', '집기의취득', '집기취득', '집기비품의취득', '집기비품취득', '사무용비품의취득', '사무용비품취득', '공구의취득', '공구취득', '공구와기구의취득', '공구와기구취득', '공구기구의취득', '공구기구취득', '시설장치의취득', '시설장치취득', '시설물의취득', '시설물취득', '금형의취득', '금형취득', '건설중인자산의취득', '건설중인자산취득', '건설중자산의취득', '건설중자산취득', '건설중인유형자산의취득', '건설중인유형자산취득', '건설중인자산(유형자산)의취득', '건설중인자산(유형자산)취득', '기타유형자산의취득', '기타유형자산취득', '기타의유형자산의취득', '기타의유형자산취득', '건물부속설비의취득', '건물부속설비취득', '임차자산개량의취득', '임차자산개량취득', '리스개량자산의취득', '리스개량자산취득'], ['CF'], 'sum_abs', NULL, 'ppe_parts', 'cf'),
-        ('capex_ytd', 'e_ppe_combined', 'nm_nonstd', ['유형자산및투자부동산의취득', '투자부동산및유형자산의취득'], ['CF'], 'pick', NULL, 'ppe_incl_invprop', 'cf')
+        ('revenue', 'a_concept', 'concept', ['Revenue'], ['IS', 'CIS'], 'pick', NULL, 'standard', 'flow', ['영업이익', '영업이익(손실)']),
+        ('revenue', 'c_nm', 'nm', ['매출액', '수익(매출액)', '영업수익'], ['IS', 'CIS'], 'pick', NULL, 'standard', 'flow', NULL),
+        ('cost_of_sales', 'a_concept', 'concept', ['CostOfSales'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('cost_of_sales', 'c_nm', 'nm', ['매출원가'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('gross_profit', 'a_concept', 'concept', ['GrossProfit'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('gross_profit', 'c_nm', 'nm', ['매출총이익', '매출총이익(손실)'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('op_profit', 'a_concept', 'concept', ['OperatingIncomeLoss', 'ProfitLossFromOperatingActivities'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', ['매출액', '수익(매출액)', '영업수익']),
+        ('op_profit', 'c_nm', 'nm', ['영업이익', '영업이익(손실)'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('pretax_income', 'a_concept', 'concept', ['ProfitLossBeforeTax'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('pretax_income', 'c_nm', 'nm', ['법인세비용차감전순이익'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('net_income', 'a_concept', 'concept', ['ProfitLoss'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('net_income', 'c_nm', 'nm', ['당기순이익', '당기순이익(손실)', '연결당기순이익'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('net_income_owners', 'a_concept', 'concept', ['ProfitLossAttributableToOwnersOfParent'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('eps_basic', 'a_concept', 'concept', ['BasicEarningsLossPerShare'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('eps_basic', 'c_nm', 'nm', ['기본주당이익', '기본주당순이익', '보통주기본주당이익', '보통주기본주당순손실'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('depreciation', 'a_concept', 'concept', ['DepreciationAndAmortisationExpense'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('depreciation', 'b_concept_alt', 'concept', ['DepreciationExpense'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('depreciation', 'c_nm', 'nm', ['감가상각비및상각비', '감가상각비'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('interest_expense', 'a_concept', 'concept', ['InterestExpense'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('interest_expense', 'c_nm', 'nm', ['이자비용'], ['IS', 'CIS'], 'pick', NULL, NULL, 'flow', NULL),
+        ('total_asset', 'a_concept', 'concept', ['Assets'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('total_asset', 'c_nm', 'nm', ['자산총계'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('total_liab', 'a_concept', 'concept', ['Liabilities'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('total_liab', 'c_nm', 'nm', ['부채총계'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('total_equity', 'a_concept', 'concept', ['Equity'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('total_equity', 'c_nm', 'nm', ['자본총계'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('equity_owners', 'a_concept', 'concept', ['EquityAttributableToOwnersOfParent'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('cash', 'a_concept', 'concept', ['CashAndCashEquivalents'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('cash', 'b_concept_alt', 'concept', ['CashAndDuefromBanks'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('cash', 'c_nm', 'nm', ['현금및현금성자산'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('inventories', 'a_concept', 'concept', ['Inventories'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('inventories', 'c_nm', 'nm', ['재고자산'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('current_assets', 'a_concept', 'concept', ['CurrentAssets'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('current_assets', 'c_nm', 'nm', ['유동자산'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('current_liab', 'a_concept', 'concept', ['CurrentLiabilities'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('current_liab', 'c_nm', 'nm', ['유동부채'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('lease_liab', 'a_concept', 'concept', ['CurrentLeaseLiabilities', 'NoncurrentLeaseLiabilities'], ['BS'], 'sum', NULL, NULL, 'stock', NULL),
+        ('lease_liab', 'b_concept_alt', 'concept', ['LeaseLiabilities'], ['BS'], 'sum', NULL, NULL, 'stock', NULL),
+        ('borrowings', 'a_concept', 'concept', ['Borrowings'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('borrowings', 'c_nm', 'nm', ['차입부채'], ['BS'], 'pick', NULL, NULL, 'stock', NULL),
+        ('cf_operating_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInOperatingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_operating_ytd', 'c_nm', 'nm', ['영업활동현금흐름', '영업활동으로인한현금흐름', '영업활동순현금흐름', '영업활동으로인한순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_investing_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInInvestingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_investing_ytd', 'c_nm', 'nm', ['투자활동현금흐름', '투자활동으로인한현금흐름', '투자활동순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_financing_ytd', 'a_concept', 'concept', ['CashFlowsFromUsedInFinancingActivities'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('cf_financing_ytd', 'c_nm', 'nm', ['재무활동현금흐름', '재무활동으로인한현금흐름', '재무활동순현금흐름'], ['CF'], 'pick', NULL, NULL, 'cf', NULL),
+        ('capex_ytd', 'a_concept', 'concept', ['PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'], ['CF'], 'pick', NULL, 'standard', 'cf', NULL),
+        ('capex_ytd', 'c_nm', 'nm', ['유형자산의취득', '유형자산취득'], ['CF'], 'pick', NULL, 'standard', 'cf', NULL),
+        ('revenue', 'd_insurance_gross', 'concept', ['OperatingIncomeInsurance', 'InvestmentIncome'], ['IS', 'CIS'], 'sum', 'InvestmentIncome', 'insurance_gross', 'flow', NULL),
+        ('revenue', 'e_banking_gross', 'concept', ['RevenueFromInterest', 'FeeAndCommissionIncome', 'OperatingIncomeInsurance'], ['IS', 'CIS'], 'sum', 'RevenueFromInterest', 'banking_gross', 'flow', NULL),
+        ('capex_ytd', 'd_ppe_parts', 'concept', ['PurchaseOfLand', 'PurchaseOfBuildings', 'PurchaseOfStructure', 'PurchaseOfMachinery', 'PurchaseOfVehicles', 'PurchaseOfOfficeEquipment', 'PurchaseOfConstructionInProgress', 'PurchaseOfOtherPropertyPlantAndEquipment', 'PurchaseOfFixturesAndFittings'], ['CF'], 'sum_abs', NULL, 'ppe_parts', 'cf', NULL),
+        ('capex_ytd', 'd_ppe_parts', 'nm_nonstd', ['토지의취득', '토지취득', '건물의취득', '건물취득', '구축물의취득', '구축물취득', '기계장치의취득', '기계장치취득', '차량운반구의취득', '차량운반구취득', '비품의취득', '비품취득', '집기의취득', '집기취득', '집기비품의취득', '집기비품취득', '사무용비품의취득', '사무용비품취득', '공구의취득', '공구취득', '공구와기구의취득', '공구와기구취득', '공구기구의취득', '공구기구취득', '시설장치의취득', '시설장치취득', '시설물의취득', '시설물취득', '금형의취득', '금형취득', '건설중인자산의취득', '건설중인자산취득', '건설중자산의취득', '건설중자산취득', '건설중인유형자산의취득', '건설중인유형자산취득', '건설중인자산(유형자산)의취득', '건설중인자산(유형자산)취득', '기타유형자산의취득', '기타유형자산취득', '기타의유형자산의취득', '기타의유형자산취득', '건물부속설비의취득', '건물부속설비취득', '임차자산개량의취득', '임차자산개량취득', '리스개량자산의취득', '리스개량자산취득'], ['CF'], 'sum_abs', NULL, 'ppe_parts', 'cf', NULL),
+        ('capex_ytd', 'e_ppe_combined', 'nm_nonstd', ['유형자산및투자부동산의취득', '투자부동산및유형자산의취득'], ['CF'], 'pick', NULL, 'ppe_incl_invprop', 'cf', NULL)
 ),
 _qcode(reprt_code) AS (
     -- 3개월 손익을 싣는 분기 판본. q4 파생은 이 셋이 다 있어야 선다(부분합 금지).
@@ -300,6 +300,8 @@ hit AS (
       ON r.corp_code = f.corp_code AND r.bsns_year = f.bsns_year
      AND r.reprt_code = f.reprt_code AND r.fs_div = f.fs_div AND r.rp = f.rp
     WHERE f.thstrm_amount IS NOT NULL
+      -- 계정 ID 와 줄 이름이 다른 계정을 가리키는 줄은 이름을 믿는다(N-85, `rules_s12._MISTAGGED_WITH`)
+      AND list_contains(a.ban_nms, f.account_nm_norm) IS NOT TRUE
       AND (a.require_tag IS NULL
            OR (a.require_tag = 'InvestmentIncome' AND r.has_investment_income)
            OR (a.require_tag = 'RevenueFromInterest' AND r.has_interest_revenue))
@@ -724,6 +726,39 @@ wide_acct AS (
      AND a.reprt_code = g.reprt_code AND a.fs_div = g.fs_div AND a.rp = g.rp
     GROUP BY g.corp_code, g.bsns_year, g.reprt_code, g.fs_div, g.rp
 ),
+owners_unproven AS (
+    -- 비울 지배순이익(N-85) — 순이익 · 기본EPS 와 부호가 둘 다 반대인데 같은 보고서의 비지배 순이익으로도 설명되지
+    -- 않는 값. 비지배 몫이 크면 부호는 정상으로 갈리므로 `순이익 = 지배 + 비지배` 가 맞으면 여기 들지 않는다. 비지배
+    -- 줄이 없으면 확인할 길이 없어 든다. axis 'own' = 3개월(연간) 값, 'ytd' = 연초 누계 — 둘은 따로 틀린다.
+    -- 허용 차이는 세 값의 공통 표시 단위(`_display_unit`, `rules_s12.DISPLAY_UNITS`) 하나다: 셋을 저마다 반올림한
+    -- 오차는 1.5단위 이하이고 차이는 단위의 배수다.
+    SELECT x.corp_code, x.bsns_year, x.reprt_code, x.fs_div, x.rp, x.axis
+    FROM (SELECT corp_code, bsns_year, reprt_code, fs_div, rp, s.axis,
+                 max(CASE s.axis WHEN 'own' THEN v ELSE v_ytd END)
+                     FILTER (WHERE metric = 'net_income_owners')           AS owners,
+                 max(CASE s.axis WHEN 'own' THEN v ELSE v_ytd END)
+                     FILTER (WHERE metric = 'net_income')                  AS net_income,
+                 max(CASE s.axis WHEN 'own' THEN v ELSE v_ytd END)
+                     FILTER (WHERE metric = 'eps_basic')                   AS eps
+          FROM val
+          CROSS JOIN (VALUES ('own'), ('ytd')) s(axis)
+          WHERE metric IN ('net_income_owners', 'net_income', 'eps_basic')
+          GROUP BY corp_code, bsns_year, reprt_code, fs_div, rp, s.axis) x
+    LEFT JOIN (SELECT corp_code, bsns_year, reprt_code, fs_div, rp, thstrm_amount, thstrm_add_amount
+               FROM fin
+               WHERE sj_div IN ('IS', 'CIS')
+                 AND concept = 'ProfitLossAttributableToNoncontrollingInterests') n
+      ON n.corp_code = x.corp_code AND n.bsns_year = x.bsns_year
+     AND n.reprt_code = x.reprt_code AND n.fs_div = x.fs_div AND n.rp = x.rp
+    CROSS JOIN LATERAL (SELECT CASE x.axis WHEN 'own' THEN n.thstrm_amount
+                                           ELSE n.thstrm_add_amount END AS nci) c
+    CROSS JOIN _display_unit d
+    WHERE x.owners <> 0 AND sign(x.owners) = -sign(x.net_income) AND sign(x.owners) = -sign(x.eps)
+    GROUP BY x.corp_code, x.bsns_year, x.reprt_code, x.fs_div, x.rp, x.axis
+    HAVING NOT coalesce(bool_or(
+        x.net_income % d.unit = 0 AND x.owners % d.unit = 0 AND c.nci % d.unit = 0
+        AND abs(x.net_income - x.owners - c.nci) <= d.unit), FALSE)
+),
 capex_zero AS (
     -- **유형자산 취득 줄이 없는 그룹**(F-A3) — 값 있는 PPE 취득 줄이 하나도 없는 현금흐름표.
     -- 현금흐름표는 그 기간의 현금흐름을 **다 적는 표**다. 리스·무형자산·소프트웨어·금융자산
@@ -762,7 +797,10 @@ wide AS (
     -- 뒤집어 쓴다: 영업·투자 소계가 둘 다 없으면 현금흐름표를 읽은 적이 없고
     -- (`no_cf_statement`), 있으면 표는 있었는데 못 잡은 것이다(`unmapped`). 매출은 같은 자리를
     -- `req`(IS·CIS 행이 있는 그룹)가 맡는다 — 행이 없으면 `no_is_statement`, 있으면 `unmapped`.
+    -- `owners_unproven` 의 지배순이익은 비운다. 이름 줄로 대신하지 않는다 — 포괄손익의 지배주주 몫과 이름이
+    -- 같다(fin_map 규칙 4).
     SELECT w.* REPLACE (
+             CASE WHEN u.corp_code IS NULL THEN w.net_income_owners END AS net_income_owners,
              CASE WHEN w.revenue_basis IS NOT NULL THEN w.revenue_basis
                   WHEN r.corp_code IS NOT NULL     THEN 'unmapped'
                   ELSE 'no_is_statement' END                    AS revenue_basis,
@@ -783,6 +821,9 @@ wide AS (
     LEFT JOIN req r
       ON r.corp_code = w.corp_code AND r.bsns_year = w.bsns_year
      AND r.reprt_code = w.reprt_code AND r.fs_div = w.fs_div AND r.rp = w.rp
+    LEFT JOIN owners_unproven u
+      ON u.corp_code = w.corp_code AND u.bsns_year = w.bsns_year
+     AND u.reprt_code = w.reprt_code AND u.fs_div = w.fs_div AND u.rp = w.rp AND u.axis = 'own'
 ),
 basis_prev AS (
     -- 직전 회계연도(`bsns_year` − 1) 의 같은 `report_code`·`fs_div` 행이 어떤 매출 기준으로
@@ -820,7 +861,9 @@ q4gate AS (
     SELECT m.corp_code, m.bsns_year, m.fs_div, m.rp,
            CASE WHEN wa.revenue_basis IS DISTINCT FROM w3.revenue_basis THEN 'revenue_basis_mismatch'
                 WHEN r.v < 0                                          THEN 'negative_revenue'
-                ELSE 'ytd_9m' END                                AS basis
+                ELSE 'ytd_9m' END                                AS basis,
+           -- 연간 값을 비웠거나 뺄 누계를 믿을 수 없으면 지배순이익 4분기도 비운다(N-85)
+           wa.net_income_owners IS NOT NULL AND u.corp_code IS NULL AS owners_ok
     FROM q4meta m
     JOIN q4member t
       ON t.corp_code = m.corp_code AND t.bsns_year = m.bsns_year AND t.fs_div = m.fs_div
@@ -834,6 +877,9 @@ q4gate AS (
     LEFT JOIN q4 r
       ON r.corp_code = m.corp_code AND r.bsns_year = m.bsns_year AND r.fs_div = m.fs_div
      AND r.rp = m.rp AND r.metric = 'revenue'
+    LEFT JOIN owners_unproven u
+      ON u.corp_code = t.corp_code AND u.bsns_year = t.m_bsns_year
+     AND u.reprt_code = t.m_reprt_code AND u.fs_div = t.fs_div AND u.rp = t.m_rp AND u.axis = 'ytd'
     WHERE m.n_rows = 1 + (SELECT count(*) FROM _qcode)
 ),
 q4ok AS (
@@ -842,7 +888,8 @@ q4ok AS (
     FROM q4 q
     JOIN q4gate g ON g.corp_code = q.corp_code AND g.bsns_year = q.bsns_year AND g.fs_div = q.fs_div
                  AND g.rp = q.rp
-    WHERE g.basis = 'ytd_9m' OR (g.basis = 'revenue_basis_mismatch' AND q.metric <> 'revenue')
+    WHERE (g.basis = 'ytd_9m' OR (g.basis = 'revenue_basis_mismatch' AND q.metric <> 'revenue'))
+      AND (q.metric <> 'net_income_owners' OR g.owners_ok)
 ),
 q4wide AS (
     SELECT corp_code, bsns_year, fs_div, rp,

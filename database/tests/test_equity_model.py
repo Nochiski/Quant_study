@@ -80,7 +80,8 @@ def test_input_columns는_선언한_입력만_가리킨다() -> None:
 
 def test_fill_kind_어휘_폐쇄() -> None:
     assert model.FILL_KINDS == ("measured", "src_omitted", "empty_response", "not_collected")
-    assert model.FILL_EVIDENCE == ("shard_done", "unit_ok", "shard_empty", "unit_empty", "none")
+    assert model.FILL_EVIDENCE == ("shard_done", "later_row", "unit_ok", "shard_empty",
+                                   "unit_empty", "none")
 
 
 def test_레지스트리는_rules_모듈이_채운다() -> None:

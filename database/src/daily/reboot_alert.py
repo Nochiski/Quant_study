@@ -18,9 +18,10 @@
 판정
   · 꺼진 때 = 부팅의 마지막 기록과 그 부팅 동안 notify.log 의 마지막 줄 중 늦은 쪽(journald 는 몇 분씩 모아 쓴다).
   · 판정할 꺼짐 = -1 부팅의 꺼짐부터 거슬러, 재부팅 알림 줄(`TITLE_PREFIX` · `TITLE_ERROR` - 걸린 것 없음 info 도 같은
-    제목)을 남긴 부팅까지. 알리기 전에 다시 꺼진 부팅의 꺼짐도 함께 본다. 거슬러 가는 끝은 마지막 꺼짐의 12시간 전이다
-    (처음 배포한 뒤의 첫 재부팅이 오래전 끊김까지 가지 않게).
-  · 끊김 - 그 구간(마지막 꺼짐 12시간 전부터)에 시작해 끝나지 않은 실행 기록(`running` · `ended_utc` 없음). 그보다 앞
+    제목)을 남긴 부팅까지 시간 한도 없이. 알리기 전에 다시 꺼진 부팅(인터넷을 기다리는 중 등)의 꺼짐도 함께 본다.
+    notify.log 에 알림 줄이 하나도 없으면(처음 배포 - 배포 때 info 한 줄로 표시해 두면 이 갈래는 오지 않는다) 마지막
+    꺼짐에서 12시간 안의 꺼짐만 본다(첫 재부팅이 오래전 끊김까지 가지 않게).
+  · 끊김 - 그 구간(가장 이른 꺼짐 12시간 전부터)에 시작해 끝나지 않은 실행 기록(`running` · `ended_utc` 없음). 그보다 앞
     줄은 영원히 남으므로 보지 않는다. 켜진 뒤 같은 일(같은 source · 날짜)이 다시 시작했으면 세지 않는다.
     실행 기록 줄은 그 줄보다 먼저 시작 시각이 온 크론 작업에 붙인다. 그 작업의 끝 표시가 실행 기록 시작보다 앞에 있으면
     손으로 돌린 것으로 본다.
@@ -374,18 +375,18 @@ def _times(ts: list[dt.datetime], cap: int = 5) -> str:
 def _downs(boots: dict[int, tuple[dt.datetime, dt.datetime]], up: dt.datetime,
            notes: list[tuple[dt.datetime, str]]) -> list[tuple[dt.datetime, dt.datetime, dt.datetime]]:
     """판정할 꺼짐 [(그 부팅 첫 기록, 꺼진 때, 다음에 켜진 때)], 오래된 것부터. -1 부팅부터 거슬러 재부팅 알림 줄을 남긴
-    부팅에서 멈춘다. 마지막 꺼짐보다 12시간 넘게 앞선 꺼짐은 보지 않는다."""
+    부팅에서 멈춘다. notify.log 에 알림 줄이 하나도 없으면(처음 배포) 마지막 꺼짐에서 12시간 안의 꺼짐만 본다."""
+    judged = [t for t, title in notes if title.startswith((TITLE_PREFIX, TITLE_ERROR))]
     out: list[tuple[dt.datetime, dt.datetime, dt.datetime]] = []
     i = -1
     while i in boots:
         first, last = boots[i]
         nxt = boots[i + 1][0] if i + 1 in boots and i + 1 != 0 else up
-        mine = [(t, title) for t, title in notes if first <= t < nxt]
-        down = max([last, *(t for t, _ in mine)])
-        if out and down < out[0][1] - END_LOOKBACK:
+        down = max([last, *(t for t, _ in notes if first <= t < nxt)])
+        if not judged and out and down < out[-1][1] - END_LOOKBACK:
             break
         out.insert(0, (first, down, nxt))
-        if any(title.startswith((TITLE_PREFIX, TITLE_ERROR)) for _, title in mine):
+        if any(first <= t < nxt for t in judged):
             break
         i -= 1
     return out
@@ -455,7 +456,7 @@ def _affected(home: Path, tasks: list[Task], downs: list[tuple[dt.datetime, dt.d
               up: dt.datetime, notes: list[tuple[dt.datetime, str]] | None, unknown: list[str]
               ) -> tuple[list[str], list[str], list[str]]:
     last_down = downs[-1][1]
-    lo = max(downs[0][0], last_down - END_LOOKBACK)        # 이보다 앞에 시작한 것은 보지 않는다
+    lo = max(downs[0][0], downs[0][1] - END_LOOKBACK)      # 가장 이른 꺼짐 12시간 전보다 앞에 시작한 것은 보지 않는다
     gaps = [(down, nxt + CRON_START_GRACE) for _, down, nxt in downs]
 
     def alive_fires(t: Task, a: dt.datetime, b: dt.datetime) -> list[dt.datetime]:

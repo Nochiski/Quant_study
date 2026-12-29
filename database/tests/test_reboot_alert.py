@@ -401,6 +401,45 @@ def test_first_reboot_after_deploy_does_not_reach_old_cuts(home: Home) -> None:
     assert not v.alert, v.body
 
 
+def test_a_long_middle_boot_still_reports_what_the_first_cut_stopped(home: Home) -> None:
+    """2차 중-A ① 12-24 20:00 꺼짐(18:05 저녁 작업 도는 중) → 20:01 켜짐, 알리기 전 12-25 07:00 다시 꺼짐: 실행 기록을
+    보는 범위는 가장 이른 꺼짐에서 잰다."""
+    home.run("20261224", "evening_chain", "2026-12-24T09:05:02Z", None, "running")
+    home.run("20261224", "dart", "2026-12-24T09:05:10Z", None, "running")
+    v = home.judge(boot_list((-2, "2026-12-21 01:05:00", "2026-12-24 11:00:00"),
+                             (-1, "2026-12-24 11:01:00", "2026-12-24 22:00:00"),
+                             (0, "2026-12-24 22:02:00", "2026-12-24 22:02:00")), "2026-12-24T22:02:00")
+    assert v.alert
+    assert "12-24(목) 20:00" in v.title
+    assert "저녁 공시와 엑셀 - 12-24(목) 18:05 시작" in v.body.split("끊긴 작업", 1)[1]
+
+
+def test_a_boot_that_waited_over_twelve_hours_is_still_carried_over(home: Home) -> None:
+    """2차 중-A ② 알림 줄이 전에 한 번이라도 있었으면(배포 뒤), 그 줄을 남긴 부팅까지 시간 한도 없이 거슬러 간다 -
+    18:12 꺼짐 뒤 인터넷을 12시간 넘게 기다리다 다시 꺼져도 저녁 작업 끊김을 적는다."""
+    _evening_cut_1228(home)
+    home.note("2026-12-21T01:08:00Z", "info", "서버가 꺼졌다 켜짐 - 12-21(월) 10:00 쯤 꺼짐 · 12-21(월) 10:05 켜짐")
+    v = home.judge(boot_list((-3, "2026-12-14 00:00:00", "2026-12-21 01:00:00"),
+                             (-2, "2026-12-21 01:05:00", "2026-12-28 09:12:30"),
+                             (-1, "2026-12-28 09:13:25", "2026-12-28 21:30:00"),
+                             (0, "2026-12-28 21:32:00", "2026-12-28 21:32:00")), "2026-12-28T21:32:00")
+    assert v.alert
+    assert "12-28(월) 18:12" in v.title
+    assert "저녁 공시와 엑셀 - 12-28(월) 18:05 시작" in v.body.split("끊긴 작업", 1)[1]
+
+
+def test_first_deploy_looks_back_twelve_hours_from_the_last_cut(home: Home) -> None:
+    """2차 경-A 알림 줄이 하나도 없으면(첫 배포) 마지막 꺼짐에서 12시간 안의 꺼짐만 본다 - 9 ~ 10시간 간격으로 이어진
+    꺼짐을 끝없이 거슬러 가지 않는다."""
+    v = home.judge(boot_list((-4, "2026-12-21 01:05:00", "2026-12-27 05:00:00"),
+                             (-3, "2026-12-27 05:01:00", "2026-12-27 14:00:00"),
+                             (-2, "2026-12-27 14:01:00", "2026-12-27 23:00:00"),
+                             (-1, "2026-12-27 23:01:00", "2026-12-28 09:12:30"),
+                             (0, "2026-12-28 09:14:00", "2026-12-28 09:14:00")), "2026-12-28T09:14:00")
+    assert "12-28(월) 08:00 쯤 꺼짐" in v.title, v.title
+    assert "12-27" not in v.body
+
+
 def test_run_rows_older_than_twelve_hours_in_the_same_boot_are_not_reported(home: Home) -> None:
     """경-1 같은 부팅 안에서 이틀 전에 죽은 실행 기록은 「꺼질 때 도는 중」이 아니다. 시각에는 날짜를 붙인다."""
     home.run("20261226", "dart_intraday", "2026-12-26T08:15:00Z", None, "running")     # 이틀 전 - 볼 거리 밖

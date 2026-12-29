@@ -27,8 +27,12 @@
     휴장으로 보는 KST 날짜를 뺀다(달력을 못 읽으면 빼지 않는다).
   · 알리지 않는 줄 - `@` 줄, 시(hour) 칸이 `*` 인 줄(5분마다 도는 것 등 - 다음 차례가 곧 온다), 감시 줄(watchdog 등).
   · 하나라도 못 읽으면 「확인 못 함」에 적고 알린다 - 조용히 넘어가지 않는다.
+  · 이름을 정하지 않은 크론 줄(`JOBS` 에도 `local/reboot_alert.conf` 에도 없는 것 - 서버에는 다른 프로그램 줄이 많다)은
+    혼자서 알림을 만들지 않는다. 이름 있는 것이 걸려 알릴 때 끝에 수만 적고, 목록은 표준 오류(→ logs/reboot_alert.log)에만 남긴다.
+  · 저녁 작업은 그날 실행 기록에서 ok 로 끝난 단계(`EVENING_STEPS`)를 빼고 못 끝낸 것만 적는다 - 이미 나간 엑셀을
+    「안 나갔다」고 적으면 다시 보내 두 번 나간다. 다른 작업은 단계까지 가르지 않고 「빠질 수 있다」로 적는다.
 
-출력 · rc: 첫 줄 제목, 나머지 본문. rc 1 = 알림(crit), 0 = 걸린 것 없음(셸이 info 한 줄만 남긴다), 2 = 판정 실패.
+출력 · rc: 첫 줄 제목, 나머지 본문(표준 출력). rc 1 = 알림(crit), 0 = 걸린 것 없음(셸이 info 한 줄만 남긴다), 2 = 판정 실패.
   사용: PYTHONPATH=src python -m daily.reboot_alert --home <QL_HOME> --boots <파일> --crontab <파일> [--booted <epoch>]
 """
 from __future__ import annotations
@@ -60,6 +64,13 @@ NO_END_WINDOW = dt.timedelta(minutes=30)
 _WATCHERS = re.compile(r"watchdog\.sh|cutover_watch|reboot_alert")
 _CRON_ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _LOCK_END = "이미 대기 중인 실행 있음|락 실패|원장 락 대기 중 날짜가 바뀜"   # scripts/raw_lock.sh 가 남기는 끝
+# 저녁 작업(daily_evening.sh)의 단계 - 실행 기록 source → 하는 일. 그날(date = 시작한 KST 날짜) 시작 뒤 ok 로 끝난 것은 뺀다
+EVENING_STEPS: tuple[tuple[str, str], ...] = (
+    ("dart", "공시 받기"),                     # daily.dart_daily.RUN_SOURCE
+    ("postclose_excel", "저녁 엑셀"),          # daily.runlog.POSTCLOSE_EVENING_STEPS
+    ("kiwoom_fetch", "키움 수급과 공매도"),    # daily.kw_daily.FETCH_SOURCE
+)
+UNNAMED_NOTE = "그 밖에 이름을 정하지 않은 작업 {n}개도 이때 걸렸다(목록은 logs/reboot_alert.log)"
 
 
 @dataclass(frozen=True)
@@ -72,34 +83,37 @@ class Job:
     end: str | None = None               # notify.log 제목 정규식 - 체인이 끝날 때 남기는 줄
     run_db: str | None = None            # 끝나지 않은 실행 기록을 볼 원장 이름(data/raw/<이름>.db)
     trading_only: bool = False           # 휴장일에는 할 일이 없다
+    steps: tuple[tuple[str, str], ...] = ()  # 단계별로 끝났는지 볼 실행 기록 source · 하는 일
 
 
 # 각 체인의 끝 알림 제목은 scripts/<체인>.sh 맨 끝의 notify 줄이 정본이다
 JOBS: tuple[Job, ...] = (
     Job(r"scripts/daily_ledger\.sh", "아침 원장 수집",
-        "전 거래일 키움 · KIS · DART · WISE 수집이 원장에 빠진다",
+        "어제 장의 키움 · KIS · 공시 · 증권사 추정치 자료가 쌓이지 않을 수 있다",
         end=rf"^daily_ledger (완료|실패|중단|건너뜀|{_LOCK_END})", run_db="daily_run"),
     Job(r"scripts/daily_build\.sh", "아침 빌드와 아침 엑셀",
-        "전 거래일 확정판(KRX 대조 · stage · equity)과 그 뒤 모델 단계가 빠진다",
+        "어제 자료를 정리한 표가 만들어지지 않아 백테스트와 점수가 하루 전 자료로 남을 수 있다",
         end=rf"^daily_build (완료|실패|중단|건너뜀|확정 빌드 후처리 실패|{_LOCK_END})", run_db="daily_run"),
     Job(r"scripts/daily_evening\.sh", "저녁 공시와 엑셀",
-        "그날 저녁 키움 수급 · DART 공시가 원장에 빠지고 장 마감 판 엑셀이 나가지 않는다",
-        end=rf"^daily_evening (완료|실패|중단|.+ — 건너뜀|{_LOCK_END})", run_db="daily_run", trading_only=True),
+        "오늘 공시 · 저녁 엑셀 · 키움 수급과 공매도가 빠질 수 있다",
+        end=rf"^daily_evening (완료|실패|중단|.+ — 건너뜀|{_LOCK_END})", run_db="daily_run", trading_only=True,
+        steps=EVENING_STEPS),
     Job(r"scripts/postclose_chain\.sh close", "장 마감 수집",
-        "그날 장 마감 가격 · 수급 수집과 장 마감 stage 가 빠져 저녁 장 마감 판을 짓지 못한다",
+        "오늘 장 마감 가격 · 수급을 받지 못해 저녁 엑셀을 만들지 못할 수 있다",
         end=r"^장 마감 (수집·stage 준비|체인 (?!.*락 대기))", run_db="daily_run", trading_only=True),
     Job(r"scripts/dart_intraday\.sh", "낮 공시 나눠 받기",
-        "그날 공시를 18:05 저녁 수집이 한 번에 받아 저녁 엑셀이 늦어진다", run_db="daily_run", trading_only=True),
-    Job(r"scripts/backup_raw\.sh", "주간 원장 백업", "이번 주 원장 백업이 없다(지난 사본만 남는다)",
+        "낮 공시를 미리 받지 못해 저녁에 한꺼번에 받느라 저녁 엑셀이 늦어질 수 있다", run_db="daily_run",
+        trading_only=True),
+    Job(r"scripts/backup_raw\.sh", "주간 자료 백업", "이번 주 자료 백업이 없어 지난주 사본만 남을 수 있다",
         end=r"^backup_raw (완료|실패)"),
-    Job(r"scripts/gc\.sh", "주간 정리", "캐시 · 오래된 로그 정리가 한 주 밀린다",
+    Job(r"scripts/gc\.sh", "주간 정리", "임시 파일 · 오래된 로그 정리가 한 주 밀릴 수 있다",
         end=r"^gc (완료|실패|건너뜀)"),
-    Job(r"scripts/wics_weekly\.sh --retry", "WICS 업종 스냅샷 재시도",
-        "03:00 에 빈 응답이었던 업종 코드를 다시 받지 못한다",
+    Job(r"scripts/wics_weekly\.sh --retry", "업종 분류 다시 받기",
+        "새벽에 비어 온 업종 분류를 다시 받지 못할 수 있다",
         end=rf"^(WICS 주간 스냅샷 dt=|wics_weekly ({_LOCK_END}))"),
-    Job(r"scripts/wics_weekly\.sh", "WICS 업종 주간 스냅샷", "이번 주 업종 분류 스냅샷이 빠진다",
+    Job(r"scripts/wics_weekly\.sh", "주간 업종 분류 받기", "이번 주 업종 분류 자료가 빠질 수 있다",
         end=rf"^(WICS 주간 스냅샷 dt=|wics_weekly ({_LOCK_END}))"),
-    Job(r"scripts/macro_collect\.sh", "거시 지표 수집", "그날 거시 지표가 다음 실행 때까지 빈다", run_db="macro"),
+    Job(r"scripts/macro_collect\.sh", "거시 지표 받기", "그날 금리 · 환율 같은 거시 지표가 다음 실행 때까지 빌 수 있다", run_db="macro"),
     Job(r"scripts/kis_extra\.sh", "KIS 추가 자료 받기", "다시 받을 수 없는 KIS 자료가 그날 빠질 수 있다",
         run_db="kis_extra"),
 )
@@ -181,6 +195,7 @@ class Task:
     name: str
     loses: str
     job: Job | None
+    named: bool = True                   # JOBS · local/reboot_alert.conf 에 이름이 있다
     lines: list[CronLine] = field(default_factory=list)
 
 
@@ -224,10 +239,9 @@ def tasks_from_crontab(text: str, home: Path, unknown: list[str]) -> list[Task]:
             if hit is not None:
                 key, name, loses = hit[1], hit[1], hit[2]
             else:
-                m = re.search(r"([\w.-]+\.(?:sh|py))", line.command)
-                key = name = f"이름 모를 크론 작업({m.group(1) if m else line.command[:30]})"
+                key = name = line.text
                 loses = ""
-        tasks.setdefault(key, Task(name, loses, job)).lines.append(line)
+        tasks.setdefault(key, Task(name, loses, job, named=job is not None or name != line.text)).lines.append(line)
     return list(tasks.values())
 
 
@@ -312,6 +326,17 @@ def open_runs(home: Path, db: str, lo: dt.datetime, booted: dt.datetime) -> list
         con.close()
 
 
+def done_steps(home: Path, sources: Sequence[str], date: str, since: dt.datetime) -> set[str]:
+    """그날(date) since 뒤 시작해 ok 로 끝난 단계 source."""
+    con = _ro(home / RUN_DB)
+    try:
+        rows = con.execute(f"SELECT source, started FROM run WHERE status = 'ok' AND date = ? "
+                           f"AND source IN ({','.join('?' * len(sources))})", (date, *sources)).fetchall()
+    finally:
+        con.close()
+    return {s for s, st in rows if (t := _ts(st)) is not None and t >= since}
+
+
 def read_notify(home: Path, booted: dt.datetime) -> list[tuple[dt.datetime, str]]:
     """notify.log 의 켜지기 전 줄 (시각, 제목)."""
     out = []
@@ -331,6 +356,7 @@ class Verdict:
     alert: bool
     title: str
     body: str
+    unnamed: list[str] = field(default_factory=list)   # 걸린 이름 없는 크론 줄 - logs/reboot_alert.log 에만
 
 
 _WD = "월화수목금토일"
@@ -381,10 +407,11 @@ def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, boote
 
     cut: list[str] = []
     missed: list[str] = []
+    unnamed: list[str] = []
     if down is None or boots.prev_first is None:
         unknown.append("끊긴 작업 · 못 돈 작업 - 꺼진 시각을 몰라 가리지 못했다. 체인 로그를 직접 본다")
     else:
-        cut, missed = _affected(home, tasks, boots.prev_first, down, up, notes, unknown)
+        cut, missed, unnamed = _affected(home, tasks, boots.prev_first, down, up, notes, unknown)
 
     title = f"{TITLE_PREFIX}{kst(down) + ' 쯤 꺼짐' if down else '꺼진 시각 모름'} · {kst(up)} 켜짐"
     body: list[str] = [f"꺼진 때: {kst(down) + ' KST 쯤(마지막 기록)' if down else '모름'}",
@@ -395,13 +422,18 @@ def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, boote
         body += ["못 돈 작업(꺼진 사이에 시작 시각이 지나감):", *missed]
     if unknown:
         body += ["확인 못 함:", *(f" · {u}" for u in unknown)]
-    if not (cut or missed or unknown):
+    unknown = list(dict.fromkeys(unknown))       # 같은 사유가 두 번 나오면 한 번만
+    alert = bool(cut or missed or unknown)
+    if not alert:
         body.append("걸린 작업 없음")
-    return Verdict(bool(cut or missed or unknown), title, "\n".join(body))
+    if unnamed:
+        body.append(UNNAMED_NOTE.format(n=len(unnamed)))
+    return Verdict(alert, title, "\n".join(body), unnamed)
 
 
 def _affected(home: Path, tasks: list[Task], prev_first: dt.datetime, down: dt.datetime, up: dt.datetime,
-              notes: list[tuple[dt.datetime, str]] | None, unknown: list[str]) -> tuple[list[str], list[str]]:
+              notes: list[tuple[dt.datetime, str]] | None, unknown: list[str]
+              ) -> tuple[list[str], list[str], list[str]]:
     # 끝나지 않은 실행 기록 - 원장마다 한 번 읽는다. 크론에 없는 원장(kis_extra · macro 미등록)은 보지 않는다
     dbs = ["daily_run"] + sorted({t.job.run_db for t in tasks if t.job and t.job.run_db and t.job.run_db != "daily_run"})
     runs: list[OpenRun] = []
@@ -436,11 +468,13 @@ def _affected(home: Path, tasks: list[Task], prev_first: dt.datetime, down: dt.d
 
     cut: list[str] = []
     missed: list[str] = []
+    unnamed: list[str] = []
     calendar_gap = False
     for t in tasks:
-        loses = f" 빠지는 것: {t.loses}." if t.loses else ""
         last = max((f for ln in t.lines for f in ln.fires(max(prev_first, down - END_LOOKBACK)
                                                           - dt.timedelta(minutes=1), down)), default=None)
+        loses = _loses(home, t, last, unknown) if t.name in owned or last is not None else ""
+        n_cut = len(cut)
         if t.name in owned:
             start = min(r.started for r in owned[t.name])
             cut.append(f" · {t.name} - {kst(start, False)} 시작, 꺼질 때 도는 중이었다(실행 기록이 '진행 중'으로 멈춤).{loses}")
@@ -457,12 +491,37 @@ def _affected(home: Path, tasks: list[Task], prev_first: dt.datetime, down: dt.d
             else:
                 fires = [f for f in fires if _trading(days, f)]
         if fires:
-            missed.append(f" · {t.name} - {_times(fires)}.{loses}")
+            missed.append(f" · {t.name} - {_times(fires)}.{_loses(home, t, None, unknown)}")
+        if not t.named:
+            unnamed += [f"{ln[3:]}" for ln in cut[n_cut:]] + ([f"{t.name} - 못 돎 {_times(fires)}"] if fires else [])
+            del cut[n_cut:]
+            if fires:
+                missed.pop()
     for r in stray:
-        cut.append(f" · 크론 밖에서 시작한 작업(기록 이름 {r.source}) - {kst(r.started)} 시작, '진행 중'으로 멈춤")
+        cut.append(f" · 예약 밖에서 손으로 시작한 작업(기록 이름 {r.source}) - {kst(r.started)} 시작, '진행 중'으로 멈춤")
     if calendar_gap:
         unknown.append("휴장 달력을 못 읽어 거래일 전용 작업의 휴장일도 못 돈 작업에 넣었다")
-    return cut, missed
+    return cut, missed, unnamed
+
+
+def _loses(home: Path, t: Task, started: dt.datetime | None, unknown: list[str]) -> str:
+    """「그대로 두면」 문구. 단계가 있는 작업은 시작 뒤 그날 ok 로 끝난 단계를 빼고 못 끝낸 것만 적는다
+    (started 가 None 이면 시작하지 않은 것 - 전부 못 끝냄)."""
+    if t.job is not None and t.job.steps:
+        done: set[str] = set()
+        if started is not None:
+            try:
+                done = done_steps(home, [s for s, _ in t.job.steps], f"{started.astimezone(KST):%Y%m%d}", started)
+            except (OSError, sqlite3.Error) as e:
+                unknown.append(f"저녁 작업 단계 - 실행 기록을 못 읽어 끝난 단계를 가리지 못함({type(e).__name__})")
+                return f" 그대로 두면: {t.loses}." if t.loses else ""
+        left = [label for s, label in t.job.steps if s not in done]
+        if not left:
+            return " 공시 받기 · 저녁 엑셀 · 키움 수급은 끝났다. 뒤 정리만 빠질 수 있다."
+        finished = [label for s, label in t.job.steps if s in done]
+        head = f" 끝낸 것: {' · '.join(finished)}." if finished else ""
+        return f"{head} 못 끝낸 것: {' · '.join(left)} - 빠질 수 있다."
+    return f" 그대로 두면: {t.loses}." if t.loses else ""
 
 
 def _trading(days: cal.Calendar, fire: dt.datetime) -> bool:
@@ -498,6 +557,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     print(v.title)
     print(v.body)
+    if v.unnamed:
+        print("이름을 정하지 않은 작업(알림에는 수만 적음):", file=sys.stderr)
+        for u in v.unnamed:
+            print(f"  {u}", file=sys.stderr)
     return 1 if v.alert else 0
 
 

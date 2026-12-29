@@ -119,10 +119,78 @@ def test_evening_chain_cut_by_power_loss_is_reported_as_cut(home: Home) -> None:
     assert "끊긴 작업" in v.body
     assert "저녁 공시와 엑셀" in v.body and "18:05" in v.body
     assert "도는 중이었다" in v.body                         # 실행 기록이 있어 '끊겼을 수 있음'이 아니다
+    assert "못 끝낸 것: 공시 받기 · 저녁 엑셀 · 키움 수급과 공매도" in v.body
     for done in ("아침 원장 수집", "아침 빌드", "장 마감 수집", "낮 공시"):
         assert done not in v.body
     assert "못 돈 작업" not in v.body
     assert "다시 돌" not in v.body                            # 다시 돌리는 명령은 적지 않는다
+
+
+def test_evening_steps_already_done_are_not_reported_as_lost(home: Home) -> None:
+    """19:30 에 꺼지면 공시와 저녁 엑셀은 이미 끝났다 - 남은 키움만 적는다(엑셀을 두 번 보내지 않게)."""
+    _normal_day_1228(home)
+    home.run("20261228", "dart", "2026-12-28T03:00:00Z", "2026-12-28T03:20:00Z", "ok")   # 낮 - 저녁 시작 전
+    home.run("20261228", "evening_chain", "2026-12-28T09:05:02Z", None, "running")
+    home.run("20261228", "dart", "2026-12-28T09:05:10Z", "2026-12-28T09:40:00Z", "ok")
+    home.run("20261228", "postclose_excel", "2026-12-28T09:50:00Z", "2026-12-28T09:55:00Z", "ok")
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 10:30:00", "2026-12-28 10:33:00"),
+                   "2026-12-28T10:33:00")
+    assert v.alert
+    assert "끝낸 것: 공시 받기 · 저녁 엑셀." in v.body
+    assert "못 끝낸 것: 키움 수급과 공매도 - 빠질 수 있다" in v.body
+
+
+def test_evening_cut_before_any_step_lists_all_three(home: Home) -> None:
+    """낮에 같은 날짜로 끝난 dart 런은 저녁 단계로 세지 않는다(체인 시작 뒤만 본다)."""
+    _normal_day_1228(home)
+    home.run("20261228", "dart", "2026-12-28T03:00:00Z", "2026-12-28T03:20:00Z", "ok")
+    home.run("20261228", "evening_chain", "2026-12-28T09:05:02Z", None, "running")
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 09:12:30", "2026-12-28 09:20:05"),
+                   "2026-12-28T09:20:05")
+    assert "못 끝낸 것: 공시 받기 · 저녁 엑셀 · 키움 수급과 공매도" in v.body
+    assert "끝낸 것: 공시" not in v.body.replace("못 끝낸 것", "")
+
+
+UNNAMED_CRON = """\
+0 21 * * * /bin/bash ~/quant-ledger/scripts/daily_ledger.sh >> ~/quant-ledger/logs/cron_daily_ledger.log 2>&1
+10 23 * * * /bin/bash ~/quant-ledger/scripts/daily_build.sh >> ~/quant-ledger/logs/cron_daily_build.log 2>&1
+0 0 * * * $HOME/other-app/job.sh >> $HOME/logs/other.log 2>&1
+"""
+
+
+def test_unnamed_cron_lines_alone_do_not_alert(home: Home) -> None:
+    """이름을 정하지 않은 줄(다른 프로그램)은 혼자서 알림을 만들지 않고 info 줄에 수만 남긴다."""
+    home.note("2026-12-28T22:31:00Z", "info", "daily_ledger 완료")
+    home.note("2026-12-28T23:50:00Z", "info", "daily_build 완료")
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 23:58:00", "2026-12-29 00:05:00"),
+                   "2026-12-29T00:05:00", crontab=UNNAMED_CRON)
+    assert not v.alert, v.body
+    assert "이름을 정하지 않은 작업 1개" in v.body
+    assert "other-app" not in v.body
+    assert len(v.unnamed) == 1 and "other-app" in v.unnamed[0]
+
+
+def test_unnamed_cron_lines_are_counted_at_the_end_of_a_real_alert(home: Home) -> None:
+    home.note("2026-12-28T22:31:00Z", "info", "daily_ledger 완료")
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 23:58:00", "2026-12-29 00:05:00"),
+                   "2026-12-29T00:05:00", crontab=UNNAMED_CRON)
+    assert v.alert
+    assert "아침 빌드" in v.body
+    assert v.body.splitlines()[-1] == ("그 밖에 이름을 정하지 않은 작업 1개도 이때 걸렸다"
+                                       "(목록은 logs/reboot_alert.log)")
+    assert "other-app" not in v.body
+
+
+def test_main_writes_unnamed_list_to_stderr_only(home: Home, capsys: pytest.CaptureFixture[str]) -> None:
+    home.note("2026-12-28T22:31:00Z", "info", "daily_ledger 완료")
+    (home.root / "b.txt").write_text(boots("2026-12-21 01:05:00", "2026-12-28 23:58:00", "2026-12-29 00:05:00"),
+                                     encoding="utf-8")
+    (home.root / "c.txt").write_text(UNNAMED_CRON, encoding="utf-8")
+    rc = ra.main(["--home", str(home.root), "--boots", str(home.root / "b.txt"), "--crontab",
+                  str(home.root / "c.txt"), "--booted", str(int(utc("2026-12-29T00:05:00").timestamp()))])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    assert "other-app" in err and "other-app" not in out
 
 
 # ② 아침 빌드 도중 꺼짐 - 실행 기록이 없어 notify.log 끝 표시로 본다

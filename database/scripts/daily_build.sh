@@ -151,12 +151,7 @@ if [ "$RC" -eq 0 ] && [ -z "$NOBUILD" ] && [ -z "$DRY" ]; then
   # 원장 게이트가 통과한 날만 확정판을 짓는다. 빌드 락은 build_chain 이 새로 잡고(raw 락은 물려준다),
   # stage·equity·인계 JSON·스냅샷 GC·알림은 전부 build_morning 안에 있다.
   export QL_BUILD_LOCK_HELD=""
-  # 하루 전 판 다시 받기(N-129) — 06:00 다시 받기 뒤에도 기준일이 그날 최댓값보다 앞선 WISE 요약 화면만 stage 를 짓기
-  # 전에 한 번 더 받는다(어긋난 화면은 묻지 않는다 — N-118 하루 한 번). 원장 락 안, 확정판이 서는 날만. 벽시계 2분 상한 —
-  # 수집기가 스스로 80초 · 09:00 KST 에 새 호출을 멈추고, timeout 은 뒷받침이다. SIGINT 로 보내 쓰던 트랜잭션이 롤백되게 한다
-  # (SIGTERM 은 롤백 없이 죽어 원장에 저널이 남고 바로 뒤 스냅샷이 읽기 전용으로 못 연다). 실패해도 알림 없이 이 로그에만
-  # 남기고 빌드로 이어 간다 — 끝까지 묵은 판은 그대로 두고 기준일이 stage 에 남는다. 두 줄은 '──── … 종료' 꼴이 아니라
-  # 알림 요약 창(아래 SUMMARY)에 들지 않는다.
+  # 하루 전 판 다시 받기(N-129) - 실패해도 로그만 남기고 빌드로 간다. SIGINT 라야 쓰던 트랜잭션이 롤백돼 원장에 저널이 남지 않는다
   echo "  WISE 하루 전 판 다시 받기 시작 $(kst)"
   timeout -s INT -k 10 120 $PY src/backfill_wise.py --refetch-stale 2>&1 | grep -vE "Deprecation|datetime\.datetime"
   echo "  WISE 하루 전 판 다시 받기 끝 rc=${PIPESTATUS[0]} $(kst) - 실패여도 확정 빌드로 이어 간다"

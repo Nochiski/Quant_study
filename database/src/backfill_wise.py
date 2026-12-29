@@ -79,10 +79,8 @@ SUPPLEMENT_RUN_MODE = "supplement"
 # 12-25(372종목) 규모는 c1010001 평균 37ms + 지터, 10 스레드로 약 7초 - 대기 5분을 더해 06:13 안팎에 끝난다.
 REFETCH_DELAY_S = 300
 REFETCH_END_KST = "06:55"
-# 하루 전 판 다시 받기(N-129). 06:00 런이 받은 c1010001 가운데 기준일(`[기준:YYYY.MM.DD]`)이 그날 받은 화면 기준일의
-# 최댓값보다 앞선 종목(9-01 ~ 12-29 에 12-16 · 12-22 · 12-29 셋뿐)을 위 다시 받기에 더한다 - 대기 · 끝 시각 · 하루 한 번은
-# 같다. 새 화면이 어긋나지 않고 기준일이 그 최댓값과 같거나 뒤일 때만 바꾼다. 06:00 뒤에도 묵은 판인 종목은 08:10
-# 확정 빌드 앞에서 한 번 더 묻는다(`--refetch-stale`, `daily_build.sh`). 끝까지 묵은 판은 그대로 둔다.
+# 하루 전 판 다시 받기(N-129): 기준일이 그날 받은 화면 기준일의 최댓값보다 앞선 c1010001 도 위 다시 받기에 더하고,
+# 06:00 뒤에도 묵은 판인 종목은 08:10 확정 빌드 앞에서 한 번 더 묻는다(`--refetch-stale`).
 # 런 로그 mode - 건전성 wise.* 와 06:00 체인 실패 콜 수가 세지 않는다. 이 줄의 칸 뜻은 다르다: n_stocks 다시 받을 대상 수 ·
 # n_req 다시 받은 수 · n_ok 바뀐 수 · n_bad 그대로 남은 수 · bad_summary 결과 수 JSON(묵은 판이 있던 날은 stale ·
 # stale_fixed · stale_left · newest(그날 최댓값 기준일 - 08:10 갈래의 잣대), 08:10 줄은 phase 도) - 읽는 쪽은 mode 로 거른다
@@ -91,9 +89,9 @@ REFETCH_STATUS = "refetch/"             # 호출 원장 status 접두어 - `last
 REFETCH_REASON = "summary_contradicted_broker"
 REFETCH_STALE_REASON = "stale_base_date"
 REFETCH_LATE_PHASE = "08:10"
-# 08:10 갈래가 새 호출을 멈추는 때: 장 시작(09:00 KST) - 그 뒤 받은 화면은 그날 장중 정보가 섞일 수 있는데 가용일은
-# 수집일(fetched_date)이라 look-ahead 가 된다(원장 락 대기 · 손 재빌드로 늦게 도는 날). 그리고 시작 뒤 80초 - 호출 하나가
-# 30초까지 걸려도 `daily_build.sh` 의 2분 timeout 전에 스스로 끝난다
+# 08:10 갈래가 새 호출을 멈추는 때. 09:00 KST: 요약 화면을 읽는 equity 표(opinion_daily · coverage_daily ·
+# opinion_broker_daily)는 가용일이 수집일(fetched_date)이라 장중에 받은 화면이 그날 값이 된다. 80초: 호출 하나가 30초까지
+# 걸려도 `daily_build.sh` 의 2분 timeout 전에 끝난다
 REFETCH_LATE_END_KST = "09:00"
 REFETCH_LATE_BUDGET_S = 80
 
@@ -331,9 +329,8 @@ def _kst_hhmm_utc(day_iso: str, hhmm: str) -> str:
 
 def _todays_summaries(con: sqlite3.Connection, today: str,
                       newest: str | None = None) -> tuple[list[tuple[str, str, bool, bool]], str | None]:
-    """그날 받은 c1010001 마다 (종목, 받은 시각, 어긋남(N-118), 묵은 판(N-129))와 그날 화면 기준일의 최댓값.
-    묵은 판 = 기준일이 그 최댓값보다 앞선 화면. 기준일을 못 읽은 화면은 묵은 판으로 보지 않는다. newest 를 주면 그 값을
-    최댓값으로 쓴다(08:10 갈래 - 06:00 다시 받기가 기준일이 넘어간 새 판을 받아 지금 최댓값이 올라갔어도 06:00 의 잣대로 센다)."""
+    """그날 받은 c1010001 마다 (종목, 받은 시각, 어긋남, 묵은 판)와 그날 화면 기준일의 최댓값(newest 를 주면 그 값).
+    기준일을 못 읽은 화면은 묵은 판이 아니다."""
     # 지연 import: 이 모듈은 건전성 · 장 마감 수집기도 상수 때문에 읽는다 - 그쪽에 stage 를 끌어오지 않는다
     # (test_compat_evening_t `test_collector_import_stays_light`)
     from stage.parsers import analyst_summary_base_date, analyst_summary_contradicted
@@ -351,15 +348,11 @@ def _todays_summaries(con: sqlite3.Connection, today: str,
 
 def _ask_again(con: sqlite3.Connection, today: str, targets: list[tuple[str, str, bool, bool]], newest: str | None,
                end: str | None, late: bool, n: dict[str, int]) -> int:
-    """targets 의 c1010001 을 다시 받아 바꿀 만하면 처음 원문을 `ws_raw_superseded` 에 옮기고 `ws_raw` 를 바꾼다.
-    바꾸는 조건: 본문 검증을 넘고, 어긋났던 종목은 풀렸고(N-118), 묵은 판이던 종목은 새 화면이 어긋나지 않으며 기준일이
-    그날 최댓값과 같거나 뒤다(N-129). 둘 다면 둘 다. 결과 수는 n 에 더하고, 풀린 묵은 판 수를 돌려준다."""
-    from stage.parsers import (
-        analyst_summary_base_date,
-        analyst_summary_contradicted,
-        analyst_summary_settled,
-    )
-    want = {c: (contra, stale) for c, _f, contra, stale in targets}
+    """targets 의 c1010001 을 다시 받아, 본문 검증을 넘고 요약이 의견 행(`analyst_summary_settled`)이며 묵은 판이던
+    종목은 기준일이 그날 최댓값 이상일 때만 처음 원문을 `ws_raw_superseded` 에 옮기고 `ws_raw` 를 바꾼다.
+    결과 수는 n 에 더하고, 풀린 묵은 판 수를 돌려준다."""
+    from stage.parsers import analyst_summary_base_date, analyst_summary_settled
+    want = {c: (contra, stale) for c, _f, contra, stale in targets}   # contra 는 까닭(reason)에만 쓴다
     stale_fixed = 0
 
     def again(cmp_cd: str):
@@ -380,9 +373,8 @@ def _ask_again(con: sqlite3.Connection, today: str, targets: list[tuple[str, str
                 v = f"bad/{bad}" if bad else v
             text = body.decode("utf-8", errors="replace")
             base = analyst_summary_base_date(text) if v == "ok" else None
-            resolved = (v == "ok" and (not contra or analyst_summary_settled(text))
-                        and (not stale or (base is not None and newest is not None and base >= newest
-                                           and not analyst_summary_contradicted(text, today))))
+            resolved = (v == "ok" and analyst_summary_settled(text)
+                        and (not stale or (base is not None and newest is not None and base >= newest)))
             reason = "+".join(r for r, on in ((REFETCH_REASON, contra), (REFETCH_STALE_REASON, stale)) if on)
             ts = now_utc()
             with con:                       # 옮겨 적기와 바꾸기는 한 트랜잭션
@@ -410,10 +402,7 @@ def _log_refetch(con: sqlite3.Connection, n_targets: int, n: Mapping[str, int | 
 
 def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] | None:
     """갱신 중 화면(N-118) · 하루 전 판(N-129) 다시 받기 - 위 REFETCH_* 주석. 이미 그날 했으면 None. 대상이 있었으면
-    결과 수를 런 로그 한 줄(mode `REFETCH_RUN_MODE`)로 남긴다 - 그 줄이 '그날 했다'의 기록이다.
-
-    다시 받은 응답을 먼저 검사해 바꿀 만할 때만(`_ask_again`), 한 트랜잭션에서 처음 원문 행을
-    `ws_raw_superseded` 에 옮겨 적고 `ws_raw` 행을 새 원문으로 바꾼다. 실패했거나 여전히 어긋나거나 묵었으면 `ws_raw` 는 그대로다."""
+    결과 수를 런 로그 한 줄(mode `REFETCH_RUN_MODE`)로 남긴다 - 그 줄이 '그날 했다'의 기록이다."""
     if con.execute("SELECT 1 FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=?",
                    (REFETCH_RUN_MODE, today)).fetchone():
         return None
@@ -441,13 +430,12 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
 
 
 def refetch_stale(con: sqlite3.Connection, today: str) -> dict[str, int | str]:
-    """08:10 확정 빌드 앞 한 번 더(N-129) - 06시에 여전히 묵은 판이던 종목만 기다림 없이 다시 받는다. 새 호출은 09:00 KST 와
-    시작 뒤 `REFETCH_LATE_BUDGET_S` 가운데 이른 때에 멈춘다. 어긋난 종목은 묻지 않는다(N-118 하루 한 번). 대상이 있었으면
-    런 로그 한 줄(mode `REFETCH_RUN_MODE`, phase `REFETCH_LATE_PHASE`)을 남긴다 - 06:00 의 '그날 했다' 판정은 그대로 막힌다.
-
-    잣대는 06:00 다시 받기 줄이 남긴 그날 최댓값(`newest`)이다 - 06:05 에 받은 새 판이 기준일이 넘어간 화면이면 지금
-    ws_raw 로 다시 센 최댓값이 올라가 06시에 묵지 않던 종목까지 대상이 된다. 그 줄에 `newest` 가 없으면 06시에 묵은 판이
-    없었다(대상 0). 줄이 없으면 06:00 뒤 ws_raw 가 바뀌지 않았으므로 지금 다시 센 값이 06:00 의 값이다."""
+    """08:10 확정 빌드 앞 한 번 더(N-129) - 06시에 여전히 묵은 판이고 어긋나지 않은 종목만, 하루 한 번(phase 줄).
+    잣대는 06:00 줄의 `newest` 다. 그 줄에 `newest` 가 없으면 06시에 묵은 판이 없었고, 줄이 없으면 지금 다시 센다."""
+    if con.execute("SELECT 1 FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=? "
+                   "AND json_extract(bad_summary, '$.phase') = ?", (REFETCH_RUN_MODE, today, REFETCH_LATE_PHASE)).fetchone():
+        print("  ④ 확정 빌드 앞 다시 받기(c1010001, N-129) 그날 이미 했다 - 건너뜀", flush=True)
+        return {}
     early = con.execute("SELECT bad_summary FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=? "
                         "AND json_extract(bad_summary, '$.phase') IS NULL ORDER BY run_at, rowid LIMIT 1",
                         (REFETCH_RUN_MODE, today)).fetchone()

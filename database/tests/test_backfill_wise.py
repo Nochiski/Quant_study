@@ -550,8 +550,13 @@ def test_stale_page_is_refetched_and_replaced_by_the_new_page(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("again", [("ok", _OLD), ("http503", b""), ("ok", "접속장애".encode()),
-                                   ("ok", _summary_page(f'<td colspan="5">{_NO_OP}</td>'))],
-                         ids=["still_old", "http_fail", "bad_page", "new_but_contradicted"])
+                                   ("ok", _summary_page(f'<td colspan="5">{_NO_OP}</td>')),
+                                   ("ok", _summary_page("<td></td>" * 5)),
+                                   ("ok", _summary_page(f'<td colspan="5">{_NO_OP}</td>').replace(
+                                       b'id="cTB24"', b'id="gone"')),
+                                   ("ok", ("<html>[기준:2026.10.05]투자의견" + "x" * 6000 + "</html>").encode())],
+                         ids=["still_old", "http_fail", "bad_page", "new_but_contradicted", "empty_cells",
+                              "no_opinion_and_no_broker_table", "no_summary_table"])
 def test_stale_page_stays_unless_the_new_page_is_current(tmp_path, monkeypatch, again):
     import zlib
     db = tmp_path / "wisereport.db"
@@ -707,6 +712,19 @@ def test_late_refetch_asks_nothing_after_the_market_opens(tmp_path, monkeypatch)
     assert late_calls == [] and zlib.decompress(_raw_page(db, a)) == _OLD and _superseded(db) == []
     summary = _refetch_summary(db, 1)[1]
     assert (summary["deadline"], summary["stale_left"]) == (1, 1)
+
+
+def test_late_refetch_runs_once_a_day(tmp_path, monkeypatch):
+    """08:10 갈래를 같은 날 다시 불러도(손 재빌드) 이미 08:10 줄이 있으면 묻지 않는다."""
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, _calls, _ = _refetch_world(monkeypatch, db, first={a: _OLD, b: _NEW}, again=lambda t: ("ok", _OLD))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    first, _ = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: ("http503", b""))
+    again, _ = _late(monkeypatch, db, "2026-10-05T23:40:00", lambda t: ("ok", _NEW))
+    assert first == [a] and again == []
+    with closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT count(*) FROM ws_run_log WHERE mode=?", (bw.REFETCH_RUN_MODE,)).fetchone() == (2,)
 
 
 def test_late_refetch_with_nothing_stale_asks_nothing(tmp_path, monkeypatch):

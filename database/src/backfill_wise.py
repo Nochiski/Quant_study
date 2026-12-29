@@ -28,6 +28,7 @@ import threading
 import time
 import urllib.parse
 import zlib
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -78,11 +79,18 @@ SUPPLEMENT_RUN_MODE = "supplement"
 # 12-25(372종목) 규모는 c1010001 평균 37ms + 지터, 10 스레드로 약 7초 - 대기 5분을 더해 06:13 안팎에 끝난다.
 REFETCH_DELAY_S = 300
 REFETCH_END_KST = "06:55"
-# 런 로그 mode - 건전성 wise.* 와 06:00 체인 실패 콜 수가 세지 않는다. 이 줄의 칸 뜻은 다르다: n_stocks 어긋난 수 ·
-# n_req 다시 받은 수 · n_ok 바뀐 수 · n_bad 그대로 남은 수 · bad_summary 결과 수 JSON - 읽는 쪽은 mode 로 거른다
+# 하루 전 판 다시 받기(N-129). 06:00 런이 받은 c1010001 가운데 기준일(`[기준:YYYY.MM.DD]`)이 그날 받은 화면 기준일의
+# 최댓값보다 앞선 종목(9-01 ~ 12-29 에 12-16 · 12-22 · 12-29 셋뿐)을 위 다시 받기에 더한다 - 대기 · 끝 시각 · 하루 한 번은
+# 같다. 새 화면이 어긋나지 않고 기준일이 그 최댓값과 같거나 뒤일 때만 바꾼다. 06:00 뒤에도 묵은 판인 종목은 08:10
+# 확정 빌드 앞에서 한 번 더 묻는다(`--refetch-stale`, `daily_build.sh`). 끝까지 묵은 판은 그대로 둔다.
+# 런 로그 mode - 건전성 wise.* 와 06:00 체인 실패 콜 수가 세지 않는다. 이 줄의 칸 뜻은 다르다: n_stocks 다시 받을 대상 수 ·
+# n_req 다시 받은 수 · n_ok 바뀐 수 · n_bad 그대로 남은 수 · bad_summary 결과 수 JSON(묵은 판이 있던 날은 stale ·
+# stale_fixed · stale_left, 08:10 줄은 phase 도) - 읽는 쪽은 mode 로 거른다
 REFETCH_RUN_MODE = "refetch"
 REFETCH_STATUS = "refetch/"             # 호출 원장 status 접두어 - `last_call_status` 가 세지 않는다
 REFETCH_REASON = "summary_contradicted_broker"
+REFETCH_STALE_REASON = "stale_base_date"
+REFETCH_LATE_PHASE = "08:10"
 
 DDL = """
 CREATE TABLE IF NOT EXISTS ws_raw (
@@ -316,41 +324,44 @@ def _kst_hhmm_utc(day_iso: str, hhmm: str) -> str:
     return (kst - timedelta(hours=9)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] | None:
-    """갱신 중 화면 다시 받기(N-118) - 위 REFETCH_* 주석. 이미 그날 했으면 None. 어긋난 종목이 있었으면 결과 수를
-    런 로그 한 줄(mode `REFETCH_RUN_MODE`)로 남긴다 - 그 줄이 '그날 했다'의 기록이다.
-
-    다시 받은 응답을 먼저 검사해 본문 검증을 넘고 어긋남이 풀렸을 때만, 한 트랜잭션에서 처음 원문 행을
-    `ws_raw_superseded` 에 옮겨 적고 `ws_raw` 행을 새 원문으로 바꾼다. 실패했거나 여전히 어긋나면 `ws_raw` 는 그대로다."""
+def _todays_summaries(con: sqlite3.Connection, today: str) -> tuple[list[tuple[str, str, bool, bool]], str | None]:
+    """그날 받은 c1010001 마다 (종목, 받은 시각, 어긋남(N-118), 묵은 판(N-129))와 그날 화면 기준일의 최댓값.
+    묵은 판 = 기준일이 그 최댓값보다 앞선 화면. 기준일을 못 읽은 화면은 묵은 판으로 보지 않는다."""
     # 지연 import: 이 모듈은 건전성 · 장 마감 수집기도 상수 때문에 읽는다 - 그쪽에 stage 를 끌어오지 않는다
     # (test_compat_evening_t `test_collector_import_stays_light`)
-    from stage.parsers import analyst_summary_contradicted, analyst_summary_settled
-    if con.execute("SELECT 1 FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=?",
-                   (REFETCH_RUN_MODE, today)).fetchone():
-        return None
-    targets: list[tuple[str, str]] = []
+    from stage.parsers import analyst_summary_base_date, analyst_summary_contradicted
+    pages: list[tuple[str, str, bool, str | None]] = []
     for cmp_cd, body, fetched_at in con.execute(
             "SELECT cmp_cd, body, fetched_at FROM ws_raw WHERE fetched_date=? AND ep='c1010001' AND pkey=''",
             (today,)):
-        if analyst_summary_contradicted(zlib.decompress(body).decode("utf-8", errors="replace"), today):
-            targets.append((cmp_cd, fetched_at))
-    n = {"contradicted": len(targets), "refetched": 0, "replaced": 0, "kept": 0, "deadline": 0}
-    if not targets:                     # 할 일이 없으면 런 로그를 남기지 않는다 - 같은 날 뒤 런이 새로 받은 화면을 본다
-        return n
-    end = _kst_hhmm_utc(today, REFETCH_END_KST)
-    ready = datetime.strptime(max(f for _c, f in targets), "%Y-%m-%dT%H:%M:%S") + timedelta(seconds=REFETCH_DELAY_S)
-    wait = (ready - datetime.strptime(now_utc(), "%Y-%m-%dT%H:%M:%S")).total_seconds()
-    late = ready.strftime("%Y-%m-%dT%H:%M:%S") >= end   # 5분을 다 기다리면 끝 시각을 넘는다 - 일찍 묻지 않는다
-    if 0 < wait and not late:
-        time.sleep(wait)
+        text = zlib.decompress(body).decode("utf-8", errors="replace")
+        pages.append((cmp_cd, fetched_at, analyst_summary_contradicted(text, today), analyst_summary_base_date(text)))
+    newest = max((b for *_x, b in pages if b), default=None)
+    return [(c, f, contra, base is not None and newest is not None and base < newest)
+            for c, f, contra, base in pages], newest
+
+
+def _ask_again(con: sqlite3.Connection, today: str, targets: list[tuple[str, str, bool, bool]], newest: str | None,
+               end: str | None, late: bool, n: dict[str, int]) -> int:
+    """targets 의 c1010001 을 다시 받아 바꿀 만하면 처음 원문을 `ws_raw_superseded` 에 옮기고 `ws_raw` 를 바꾼다.
+    바꾸는 조건: 본문 검증을 넘고, 어긋났던 종목은 풀렸고(N-118), 묵은 판이던 종목은 새 화면이 어긋나지 않으며 기준일이
+    그날 최댓값과 같거나 뒤다(N-129). 둘 다면 둘 다. 결과 수는 n 에 더하고, 풀린 묵은 판 수를 돌려준다."""
+    from stage.parsers import (
+        analyst_summary_base_date,
+        analyst_summary_contradicted,
+        analyst_summary_settled,
+    )
+    want = {c: (contra, stale) for c, _f, contra, stale in targets}
+    stale_fixed = 0
 
     def again(cmp_cd: str):
-        if late or now_utc() >= end:
+        if late or (end is not None and now_utc() >= end):
             return cmp_cd, None
         return cmp_cd, fetch(cmp_cd, "c1010001", "", f"{WISE}/v2/company/c1010001.aspx?cmp_cd={cmp_cd}&cn=")
 
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
-        for cmp_cd, got in ex.map(again, [c for c, _f in targets]):
+        for cmp_cd, got in ex.map(again, [c for c, *_x in targets]):
+            contra, stale = want[cmp_cd]
             if got is None:
                 n["deadline"] += 1
                 continue
@@ -359,13 +370,18 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
             if v == "ok":
                 bad = validate("c1010001", body)
                 v = f"bad/{bad}" if bad else v
-            resolved = v == "ok" and analyst_summary_settled(body.decode("utf-8", errors="replace"))
+            text = body.decode("utf-8", errors="replace")
+            base = analyst_summary_base_date(text) if v == "ok" else None
+            resolved = (v == "ok" and (not contra or analyst_summary_settled(text))
+                        and (not stale or (base is not None and newest is not None and base >= newest
+                                           and not analyst_summary_contradicted(text, today))))
+            reason = "+".join(r for r, on in ((REFETCH_REASON, contra), (REFETCH_STALE_REASON, stale)) if on)
             ts = now_utc()
             with con:                       # 옮겨 적기와 바꾸기는 한 트랜잭션
                 if resolved:
                     con.execute("INSERT INTO ws_raw_superseded SELECT cmp_cd, ep, pkey, fetched_date, body, sha256, "
                                 "bytes, fetched_at, ?, ? FROM ws_raw WHERE cmp_cd=? AND ep='c1010001' AND pkey='' "
-                                "AND fetched_date=?", (ts, REFETCH_REASON, cmp_cd, today))
+                                "AND fetched_date=?", (ts, reason, cmp_cd, today))
                     con.execute("INSERT OR REPLACE INTO ws_raw VALUES (?,?,?,?,?,?,?,?)",
                                 (cmp_cd, "c1010001", "", today, zlib.compress(body, 6),
                                  hashlib.sha256(body).hexdigest(), nb, ts))
@@ -373,13 +389,64 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
                 con.execute("INSERT INTO ws_call_log VALUES (?,?,?,?,?,?,?)",
                             (ts, cmp_cd, "c1010001", "", REFETCH_STATUS + verdict, nb, ms))
             n["replaced" if resolved else "kept"] += 1
+            stale_fixed += stale and resolved
+    return stale_fixed
+
+
+def _log_refetch(con: sqlite3.Connection, n_targets: int, n: Mapping[str, int | str]) -> None:
+    """다시 받기 런 로그 한 줄(mode `REFETCH_RUN_MODE`) - 위 REFETCH_RUN_MODE 주석의 칸 뜻."""
     with con:
         con.execute("INSERT INTO ws_run_log VALUES (?,?,?,?,?,?,?)",
-                    (now_utc(), REFETCH_RUN_MODE, n["contradicted"], n["refetched"], n["replaced"],
-                     n["kept"], json.dumps(n)))
-    print(f"  ④ 종료 뒤 다시 받기(c1010001, N-118) 어긋남 {n['contradicted']} · 다시 받음 {n['refetched']} · "
-          f"바뀜 {n['replaced']} · 그대로 {n['kept']} · 시간 상한 {n['deadline']}", flush=True)
+                    (now_utc(), REFETCH_RUN_MODE, n_targets, n["refetched"], n["replaced"], n["kept"], json.dumps(n)))
+
+
+def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] | None:
+    """갱신 중 화면(N-118) · 하루 전 판(N-129) 다시 받기 - 위 REFETCH_* 주석. 이미 그날 했으면 None. 대상이 있었으면
+    결과 수를 런 로그 한 줄(mode `REFETCH_RUN_MODE`)로 남긴다 - 그 줄이 '그날 했다'의 기록이다.
+
+    다시 받은 응답을 먼저 검사해 바꿀 만할 때만(`_ask_again`), 한 트랜잭션에서 처음 원문 행을
+    `ws_raw_superseded` 에 옮겨 적고 `ws_raw` 행을 새 원문으로 바꾼다. 실패했거나 여전히 어긋나거나 묵었으면 `ws_raw` 는 그대로다."""
+    if con.execute("SELECT 1 FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=?",
+                   (REFETCH_RUN_MODE, today)).fetchone():
+        return None
+    pages, newest = _todays_summaries(con, today)
+    targets = [p for p in pages if p[2] or p[3]]
+    n = {"contradicted": sum(p[2] for p in targets), "refetched": 0, "replaced": 0, "kept": 0, "deadline": 0}
+    if not targets:                     # 할 일이 없으면 런 로그를 남기지 않는다 - 같은 날 뒤 런이 새로 받은 화면을 본다
+        return n
+    n_stale = sum(p[3] for p in targets)
+    end = _kst_hhmm_utc(today, REFETCH_END_KST)
+    ready = datetime.strptime(max(p[1] for p in targets), "%Y-%m-%dT%H:%M:%S") + timedelta(seconds=REFETCH_DELAY_S)
+    wait = (ready - datetime.strptime(now_utc(), "%Y-%m-%dT%H:%M:%S")).total_seconds()
+    late = ready.strftime("%Y-%m-%dT%H:%M:%S") >= end   # 5분을 다 기다리면 끝 시각을 넘는다 - 일찍 묻지 않는다
+    if 0 < wait and not late:
+        time.sleep(wait)
+    fixed = _ask_again(con, today, targets, newest, end, late, n)
+    if n_stale:                         # 묵은 판이 없던 날의 줄은 N-118 그대로다
+        n.update(stale=n_stale, stale_fixed=fixed, stale_left=n_stale - fixed)
+    _log_refetch(con, len(targets), n)
+    print(f"  ④ 종료 뒤 다시 받기(c1010001, N-118 · N-129) 어긋남 {n['contradicted']} · 묵은 판 {n_stale} · "
+          f"다시 받음 {n['refetched']} · 바뀜 {n['replaced']} · 그대로 {n['kept']} · 시간 상한 {n['deadline']} · "
+          f"묵은 판 풀림 {fixed} · 여전히 묵음 {n_stale - fixed}", flush=True)
     return n
+
+
+def refetch_stale(con: sqlite3.Connection, today: str) -> dict[str, int | str]:
+    """08:10 확정 빌드 앞 한 번 더(N-129) - 06:00 다시 받기 뒤에도 묵은 판인 종목만 기다림 · 끝 시각 없이 다시 받는다
+    (벽시계 상한은 부르는 `daily_build.sh` 몫). 어긋난 종목은 묻지 않는다(N-118 하루 한 번). 대상이 있었으면 런 로그
+    한 줄(mode `REFETCH_RUN_MODE`, phase `REFETCH_LATE_PHASE`)을 남긴다 - 06:00 의 '그날 했다' 판정은 그대로 막힌다."""
+    pages, newest = _todays_summaries(con, today)
+    targets = [p for p in pages if p[3] and not p[2]]
+    n = {"refetched": 0, "replaced": 0, "kept": 0, "deadline": 0}
+    fixed = _ask_again(con, today, targets, newest, None, False, n) if targets else 0
+    summary: dict[str, int | str] = {"phase": REFETCH_LATE_PHASE, "refetched": n["refetched"], "replaced": n["replaced"],
+                                     "kept": n["kept"], "stale": len(targets), "stale_fixed": fixed,
+                                     "stale_left": len(targets) - fixed}
+    if targets:
+        _log_refetch(con, len(targets), summary)
+    print(f"  ④ 확정 빌드 앞 다시 받기(c1010001, N-129) 묵은 판 {len(targets)} · 다시 받음 {n['refetched']} · "
+          f"풀림 {fixed} · 여전히 묵음 {len(targets) - fixed}", flush=True)
+    return summary
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -394,6 +461,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--run-tag", default=None, choices=(SUPPLEMENT_RUN_MODE,),
                     help="런 로그 mode 열에 --mode 대신 남길 표식. supplement = 주말 보강판 수집(N-45) — "
                          "수집 동작은 full 그대로이고, 건전성 wise.run 이 정규 수집으로 세지 않는다")
+    ap.add_argument("--refetch-stale", action="store_true",
+                    help="수집하지 않고 그날 여전히 하루 전 판인 c1010001 만 다시 받는다(N-129, 08:10 확정 빌드 앞)")
     return ap.parse_args(argv)
 
 
@@ -404,6 +473,10 @@ def main() -> None:
     con = sqlite3.connect(DB, timeout=60)
     con.execute("PRAGMA busy_timeout=60000")
     con.executescript(DDL)
+    if a.refetch_stale:
+        refetch_stale(con, kst_today())
+        con.close()
+        return
 
     tks = universe(con)
     if a.limit:

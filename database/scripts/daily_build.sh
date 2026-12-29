@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → DART 다시 묻기 되돌리기 → 원장 건전성 → 확정 빌드
+# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → DART 다시 묻기 되돌리기 → 원장 건전성 → WISE 하루 전 판 다시 받기(N-129) → 확정 빌드
 # (되돌리기: 다시 묻다 죽은 DART 런이 남긴 받음 표시를 판정 · 스냅샷 전에 되살린다, 콜 없음 - N-117 리뷰 중 1)
 # → 모델 단계(fi → 모델 → 일간 엑셀 발송, scripts/model_daily.sh — N-25 Q0)
 # → 장 마감 판 아침 잇기(v3 아침 KRX 재반영 · 두 판 대조, scripts/postclose_chain.sh morning — 컷오버 PR-8)
@@ -151,6 +151,12 @@ if [ "$RC" -eq 0 ] && [ -z "$NOBUILD" ] && [ -z "$DRY" ]; then
   # 원장 게이트가 통과한 날만 확정판을 짓는다. 빌드 락은 build_chain 이 새로 잡고(raw 락은 물려준다),
   # stage·equity·인계 JSON·스냅샷 GC·알림은 전부 build_morning 안에 있다.
   export QL_BUILD_LOCK_HELD=""
+  # 하루 전 판 다시 받기(N-129) — 06:00 다시 받기 뒤에도 기준일이 그날 최댓값보다 앞선 WISE 요약 화면만 stage 를 짓기
+  # 전에 한 번 더 받는다(어긋난 화면은 묻지 않는다 — N-118 하루 한 번). 원장 락 안, 확정판이 서는 날만. 벽시계 2분 상한,
+  # 실패해도 알림 없이 이 로그에만 남기고 빌드로 이어 간다 — 끝까지 묵은 판은 그대로 두고 기준일이 stage 에 남는다.
+  echo "──── WISE 하루 전 판 다시 받기 시작 $(kst) ────"
+  timeout -k 10 120 $PY src/backfill_wise.py --refetch-stale 2>&1 | grep -vE "Deprecation|datetime\.datetime"
+  echo "──── WISE 하루 전 판 다시 받기 종료 rc=${PIPESTATUS[0]} $(kst) — 실패여도 확정 빌드로 이어 간다 ────"
   # build_chain 은 stage·equity·인계가 다 ok 이고 스냅샷 GC 만 실패하면 rc 1 로 끝난다(결정 V2-7 —
   # 판은 쓸 수 있다). 그걸 step() 에 맡기면 같은 사건에 info("준비")·warn("부분 실패")·crit("실패") 세
   # 등급이 동시에 나갔다(DEFECT-D07). rc 1 은 warn, rc >= 2 만 crit 이다.

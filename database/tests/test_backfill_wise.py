@@ -377,10 +377,10 @@ def test_supplement_run_is_not_read_as_d_by_the_next_morning_fallback(tmp_path, 
 _NO_OP = "최근3개월 이내에 제시된 의견이 없습니다"
 
 
-def _summary_page(cells: str, broker_date: str = "26/10/05") -> bytes:
+def _summary_page(cells: str, broker_date: str = "26/10/05", base: str = "2026.10.05") -> bytes:
     """c1010001 축약 화면 - 요약 표(cTB15) 마지막 행 + 제공처별 표(cTB24) 7셀 한 행. 검증을 넘는 크기."""
     broker = "".join(f"<td>{c}</td>" for c in ["LS", broker_date, "1", "1", "0", "Buy", "Buy"])
-    return ("<html><p>[기준:2026.10.05]</p><table id=\"cTB15\"><tr><th>투자의견</th></tr>"
+    return (f"<html><p>[기준:{base}]</p><table id=\"cTB15\"><tr><th>투자의견</th></tr>"
             f"<tr>{cells}</tr></table><table id=\"cTB24\"><tbody><tr>{broker}</tr></tbody></table>"
             + "x" * 5000 + "</html>").encode()
 
@@ -511,3 +511,170 @@ def test_refetch_does_not_ask_early_when_five_minutes_would_pass_the_deadline(tm
         summary = con.execute("SELECT bad_summary FROM ws_run_log WHERE mode=?",
                               (bw.REFETCH_RUN_MODE,)).fetchone()[0]
     assert json.loads(summary)["deadline"] == 1
+
+
+# ── 하루 전 판 다시 받기(N-129) ──────────────────────────────────────────────────────────────
+# 12-16 · 12-22 · 12-29 06:00 런의 c1010001 일부는 화면은 온전한데 기준일만 앞 거래일이었다. 그날 받은 화면 기준일의
+# 최댓값보다 앞선 종목을 N-118 다시 받기에 더하고, 08:10 확정 빌드 앞에서 여전히 묵은 판만 한 번 더 묻는다.
+_OPINION = "".join(f"<td>{c}</td>" for c in ["4.00", "1,000", "10", "5.0", "3"])
+_OLD = _summary_page(_OPINION, base="2026.10.02")            # 하루 전 판(앞 거래일 기준)
+_NEW = _summary_page(_OPINION, base="2026.10.05")            # 그날 최댓값 기준일
+_OLD_CONTRADICTED = _summary_page(f'<td colspan="5">{_NO_OP}</td>', base="2026.10.02")
+_FEW = TICKERS[:12]              # 건전성을 보지 않는 시험의 유니버스 - 커버 종목 앞 넷이 들어 있다
+
+
+def _refetch_summary(db, nth=0):
+    with closing(sqlite3.connect(db)) as con:
+        rows = con.execute("SELECT n_stocks, n_req, n_ok, n_bad, bad_summary FROM ws_run_log WHERE mode=? "
+                           "ORDER BY run_at, rowid", (bw.REFETCH_RUN_MODE,)).fetchall()
+    return rows[nth][:4], json.loads(rows[nth][4])
+
+
+def test_stale_page_is_refetched_and_replaced_by_the_new_page(tmp_path, monkeypatch):
+    """기준일이 섞인 하루: 그날 최댓값보다 앞선 종목만 다시 받고, 새 판이면 바꾸며 처음 원문은 까닭과 함께 남는다."""
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _OLD, b: _NEW}, again=lambda c: ("ok", _NEW))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
+    assert calls == [a]
+    assert zlib.decompress(_raw_page(db, a)) == _NEW and zlib.decompress(_raw_page(db, b)) == _NEW
+    assert [(c, zlib.decompress(body), why) for c, body, why in _superseded(db)] == [
+        (a, _OLD, bw.REFETCH_STALE_REASON)]
+    cols, summary = _refetch_summary(db)
+    assert cols == (1, 1, 1, 0)
+    assert summary == {"contradicted": 0, "refetched": 1, "replaced": 1, "kept": 0, "deadline": 0,
+                       "stale": 1, "stale_fixed": 1, "stale_left": 0}
+    checks = _health(db)
+    assert set(checks) == WISE_CHECKS and _not_pass(checks) == {}
+
+
+@pytest.mark.parametrize("again", [("ok", _OLD), ("http503", b""), ("ok", "접속장애".encode()),
+                                   ("ok", _summary_page(f'<td colspan="5">{_NO_OP}</td>'))],
+                         ids=["still_old", "http_fail", "bad_page", "new_but_contradicted"])
+def test_stale_page_stays_unless_the_new_page_is_current(tmp_path, monkeypatch, again):
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _OLD, b: _NEW}, again=lambda c: again)
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    assert calls == [a]
+    assert zlib.decompress(_raw_page(db, a)) == _OLD and _superseded(db) == []
+    assert _refetch_summary(db)[1]["stale_left"] == 1
+
+
+def test_stale_page_is_not_asked_after_the_deadline(tmp_path, monkeypatch):
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _OLD, b: _NEW}, again=lambda c: ("ok", _NEW))
+    monkeypatch.setattr(bw, "REFETCH_END_KST", "06:00")
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    assert calls == [] and zlib.decompress(_raw_page(db, a)) == _OLD and _superseded(db) == []
+    assert _refetch_summary(db)[1]["deadline"] == 1
+
+
+@pytest.mark.parametrize("pages", ["all_new", "all_old"], ids=["same_day", "holiday_all_previous"])
+def test_one_base_date_for_the_day_asks_nothing(tmp_path, monkeypatch, pages):
+    """그날 화면이 모두 같은 기준일이면(휴장일 다음 날처럼 모두 앞 날짜여도) 부르는 수 0, 다시 받기 줄도 없다."""
+    db = tmp_path / "wisereport.db"
+    page = _NEW if pages == "all_new" else _OLD
+    first = dict.fromkeys(sorted(COVERED), page)
+    fail, calls, sleeps = _refetch_world(monkeypatch, db, first=first, again=lambda c: ("ok", _NEW))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    assert calls == [] and sleeps == []
+    with closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT count(*) FROM ws_run_log WHERE mode=?", (bw.REFETCH_RUN_MODE,)).fetchone() == (0,)
+
+
+@pytest.mark.parametrize(("again", "replaced"), [(_RESOLVED, True), (_OLD, False), (_CONTRADICTED, False)],
+                         ids=["settled_and_new", "settled_but_old", "new_but_contradicted"])
+def test_stale_and_contradicted_page_must_pass_both(tmp_path, monkeypatch, again, replaced):
+    """어긋남과 묵은 판이 겹친 종목은 두 조건을 모두 넘어야 바꾼다. 까닭은 둘 다 남긴다."""
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _OLD_CONTRADICTED, b: _NEW},
+                                    again=lambda c: ("ok", again))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    assert calls == [a]
+    assert zlib.decompress(_raw_page(db, a)) == (again if replaced else _OLD_CONTRADICTED)
+    want = [(a, _OLD_CONTRADICTED, f"{bw.REFETCH_REASON}+{bw.REFETCH_STALE_REASON}")] if replaced else []
+    assert [(c, zlib.decompress(body), why) for c, body, why in _superseded(db)] == want
+    summary = _refetch_summary(db)[1]
+    assert (summary["contradicted"], summary["stale"], summary["stale_fixed"]) == (1, 1, int(replaced))
+
+
+# ── 08:10 확정 빌드 앞 한 번 더(`--refetch-stale`) ──
+def _late(monkeypatch, db, ts, again):
+    """08:10 갈래 한 번 - `again(cmp_cd)` 가 (verdict, body). 부른 종목과 잠든 초를 돌려준다."""
+    calls: list[str] = []
+    sleeps: list[float] = []
+
+    def fetch(cmp_cd, ep, pk, url):
+        assert ep == "c1010001"
+        calls.append(cmp_cd)
+        v, body = again(cmp_cd)
+        return cmp_cd, v, body, len(body), 1
+    monkeypatch.setattr(bw, "DB", str(db))
+    monkeypatch.setattr(bw, "universe", lambda con: pytest.fail("08:10 갈래는 유니버스를 읽지 않는다"))
+    monkeypatch.setattr(bw, "fetch", fetch)
+    monkeypatch.setattr(bw, "kst_today", lambda: DAY)
+    monkeypatch.setattr(bw, "now_utc", lambda: ts)
+    monkeypatch.setattr(bw.time, "sleep", sleeps.append)
+    monkeypatch.setattr(sys, "argv", ["backfill_wise.py", "--refetch-stale"])
+    bw.main()
+    return calls, sleeps
+
+
+def test_late_refetch_asks_only_pages_still_stale_after_six(tmp_path, monkeypatch):
+    """06:00 에 풀린 종목 · 어긋난 종목은 다시 부르지 않고, 여전히 묵은 판만 기다림 없이 묻는다. 결과는 08:10 줄로 따로
+    남고 건전성 wise.* 는 그대로다. 그 뒤 같은 날 수집기를 다시 돌려도 다시 받기는 하지 않는다(하루 한 번)."""
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b, c, d = sorted(COVERED)[:4]
+    first = {a: _OLD, b: _OLD, c: _CONTRADICTED, d: _OLD_CONTRADICTED}
+    fail, calls, _ = _refetch_world(monkeypatch, db, first=first,
+                                    again=lambda t: ("ok", _NEW) if t == b else ("http503", b""))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail)
+    assert sorted(calls) == [a, b, c, d]
+    late_calls, sleeps = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: ("ok", _NEW))
+    assert late_calls == [a] and sleeps == []
+    assert zlib.decompress(_raw_page(db, a)) == _NEW
+    assert zlib.decompress(_raw_page(db, c)) == _CONTRADICTED
+    assert zlib.decompress(_raw_page(db, d)) == _OLD_CONTRADICTED
+    assert [(t, why) for t, _body, why in _superseded(db)] == [(a, bw.REFETCH_STALE_REASON),
+                                                                (b, bw.REFETCH_STALE_REASON)]
+    early, late = _refetch_summary(db, 0)[1], _refetch_summary(db, 1)
+    assert (early["stale"], early["stale_fixed"], early["stale_left"]) == (3, 1, 2)
+    assert late[0] == (1, 1, 1, 0)
+    assert late[1] == {"phase": "08:10", "refetched": 1, "replaced": 1, "kept": 0,
+                       "stale": 1, "stale_fixed": 1, "stale_left": 0}
+    checks = _health(db)
+    assert set(checks) == WISE_CHECKS and _not_pass(checks) == {}
+    fail2, calls2, _ = _refetch_world(monkeypatch, db, first={}, again=lambda t: ("ok", _RESOLVED))
+    _collect(monkeypatch, db, "2026-10-05T23:40:00", fail=fail2, tickers=TICKERS + ["999999"])
+    assert calls2 == []
+
+
+@pytest.mark.parametrize("again", [("ok", _OLD), ("http503", b"")], ids=["still_old", "http_fail"])
+def test_late_refetch_leaves_the_page_when_still_old_or_failing(tmp_path, monkeypatch, again):
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, _calls, _ = _refetch_world(monkeypatch, db, first={a: _OLD, b: _NEW}, again=lambda t: ("ok", _OLD))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    late_calls, _ = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: again)
+    assert late_calls == [a] and zlib.decompress(_raw_page(db, a)) == _OLD and _superseded(db) == []
+    assert _refetch_summary(db, 1)[1]["stale_left"] == 1
+
+
+def test_late_refetch_with_nothing_stale_asks_nothing(tmp_path, monkeypatch):
+    db = tmp_path / "wisereport.db"
+    a = min(COVERED)
+    fail, _calls, _ = _refetch_world(monkeypatch, db, first={a: _NEW}, again=lambda t: ("ok", _NEW))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    late_calls, _ = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: ("ok", _NEW))
+    assert late_calls == []
+    with closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT count(*) FROM ws_run_log WHERE mode=?", (bw.REFETCH_RUN_MODE,)).fetchone() == (0,)

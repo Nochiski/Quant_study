@@ -210,6 +210,51 @@ def test_composite_rank_threshold_regime_and_long_short_selection() -> None:
     assert ExclusionReason.REGIME_BLOCKED in decisions["regime-off"].exclusion_reasons
 
 
+@pytest.mark.parametrize("gate", ["regime", "eligibility"])
+def test_a_rebalance_blocked_for_every_name_is_an_empty_frame_not_a_skipped_one(gate: str) -> None:
+    """국면 조건이나 유니버스 조건에 그날 모든 종목이 걸리면 그 회차는 현금이다(N-111).
+
+    매크로 필드는 그날 모든 종목에 같은 값이라 조건에 걸리면 전부 빠진다. 그 회차의 프레임이
+    빠지면 엔진이 직전 보유를 그대로 들고 가므로, 목표가 빈 프레임이 남아야 한다 — 엔진 어댑터는
+    빈 프레임을 "목록에 없는 보유는 0"(REPLACE)으로 보낸다(`test_portfolio_engine_adapter`).
+    """
+    spec = _spec()
+    field_id = "macro.kr_term_10y3y" if gate == "regime" else "macro.vkospi"
+    if gate == "regime":
+        spec = replace(
+            spec, signal=replace(spec.signal, regime_field_id=field_id, regime_minimum=0.0)
+        )
+        passing, blocked, reason = 0.4, -0.1, ExclusionReason.REGIME_BLOCKED
+    else:
+        spec = replace(
+            spec,
+            eligibility=EligibilityStep(
+                (EligibilityRule(field_id, EligibilityOperator.LESS_THAN_OR_EQUAL, 25.0),)
+            ),
+        )
+        passing, blocked, reason = 18.0, 31.0, ExclusionReason.ELIGIBILITY_FAILED
+    sessions = (date(2026, 1, 2), date(2026, 1, 5), date(2026, 1, 6))
+    observations = tuple(
+        _observation(
+            day,
+            security_id,
+            score,
+            fields=(PortfolioFieldValue(field_id, value, day),),
+            sector_id=security_id,
+        )
+        for day, value in ((sessions[0], passing), (sessions[1], blocked))
+        for security_id, score in (("a", 2.0), ("b", 1.0))
+    )
+
+    frames = _compile(spec, observations, sessions).frames
+
+    assert [frame.signal_as_of for frame in frames] == list(sessions[:2])
+    assert [item.security_id for item in frames[0].targets] == ["a"]
+    assert frames[1].targets == ()
+    assert all(reason in item.exclusion_reasons for item in frames[1].candidates)
+    assert len(frames[1].candidates) == 2
+
+
 @pytest.mark.parametrize("weighting", tuple(WeightingMethod))
 def test_equal_factor_rank_and_risk_weighting(weighting: WeightingMethod) -> None:
     # 가중 방식 자체의 산술을 보는 테스트라 원시 점수(`none`)로 고정한다. 기본값 `rank` 에서는

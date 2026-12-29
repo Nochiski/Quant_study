@@ -1,3 +1,4 @@
+from strategy_workbench.domain.equity._macro_series import OPEN_MACRO_SERIES
 from strategy_workbench.domain.equity._models import (
     SNAPSHOT_CONTRACT_SEPARATOR,
     CellKind,
@@ -9,6 +10,7 @@ from strategy_workbench.domain.equity._models import (
     FieldFrequency,
     FieldLag,
     FieldValueType,
+    MacroSeries,
     ResearchPanelCell,
     ResearchPanelQuery,
     ResearchPanelResult,
@@ -24,6 +26,7 @@ from strategy_workbench.domain.equity._models import (
 )
 
 __all__ = [
+    "OPEN_MACRO_SERIES",
     "SNAPSHOT_CONTRACT_SEPARATOR",
     "CellKind",
     "DataLoadStatus",
@@ -34,6 +37,7 @@ __all__ = [
     "FieldFrequency",
     "FieldLag",
     "FieldValueType",
+    "MacroSeries",
     "ResearchPanelCell",
     "ResearchPanelQuery",
     "ResearchPanelResult",

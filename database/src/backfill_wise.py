@@ -329,9 +329,11 @@ def _kst_hhmm_utc(day_iso: str, hhmm: str) -> str:
     return (kst - timedelta(hours=9)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _todays_summaries(con: sqlite3.Connection, today: str) -> tuple[list[tuple[str, str, bool, bool]], str | None]:
+def _todays_summaries(con: sqlite3.Connection, today: str,
+                      newest: str | None = None) -> tuple[list[tuple[str, str, bool, bool]], str | None]:
     """그날 받은 c1010001 마다 (종목, 받은 시각, 어긋남(N-118), 묵은 판(N-129))와 그날 화면 기준일의 최댓값.
-    묵은 판 = 기준일이 그 최댓값보다 앞선 화면. 기준일을 못 읽은 화면은 묵은 판으로 보지 않는다."""
+    묵은 판 = 기준일이 그 최댓값보다 앞선 화면. 기준일을 못 읽은 화면은 묵은 판으로 보지 않는다. newest 를 주면 그 값을
+    최댓값으로 쓴다(08:10 갈래 - 06:00 다시 받기가 기준일이 넘어간 새 판을 받아 지금 최댓값이 올라갔어도 06:00 의 잣대로 센다)."""
     # 지연 import: 이 모듈은 건전성 · 장 마감 수집기도 상수 때문에 읽는다 - 그쪽에 stage 를 끌어오지 않는다
     # (test_compat_evening_t `test_collector_import_stays_light`)
     from stage.parsers import analyst_summary_base_date, analyst_summary_contradicted
@@ -341,7 +343,8 @@ def _todays_summaries(con: sqlite3.Connection, today: str) -> tuple[list[tuple[s
             (today,)):
         text = zlib.decompress(body).decode("utf-8", errors="replace")
         pages.append((cmp_cd, fetched_at, analyst_summary_contradicted(text, today), analyst_summary_base_date(text)))
-    newest = max((b for *_x, b in pages if b), default=None)
+    if newest is None:
+        newest = max((b for *_x, b in pages if b), default=None)
     return [(c, f, contra, base is not None and newest is not None and base < newest)
             for c, f, contra, base in pages], newest
 
@@ -427,9 +430,10 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
     if 0 < wait and not late:
         time.sleep(wait)
     fixed = _ask_again(con, today, targets, newest, end, late, n)
-    if n_stale:                         # 묵은 판이 없던 날의 줄은 N-118 그대로다
-        n.update(stale=n_stale, stale_fixed=fixed, stale_left=n_stale - fixed)
-    _log_refetch(con, len(targets), n)
+    summary: dict[str, int | str] = dict(n)
+    if n_stale:                         # 묵은 판이 없던 날의 줄은 N-118 그대로다. newest 는 08:10 갈래의 잣대
+        summary.update(stale=n_stale, stale_fixed=fixed, stale_left=n_stale - fixed, newest=newest or "")
+    _log_refetch(con, len(targets), summary)
     print(f"  ④ 종료 뒤 다시 받기(c1010001, N-118 · N-129) 어긋남 {n['contradicted']} · 묵은 판 {n_stale} · "
           f"다시 받음 {n['refetched']} · 바뀜 {n['replaced']} · 그대로 {n['kept']} · 시간 상한 {n['deadline']} · "
           f"묵은 판 풀림 {fixed} · 여전히 묵음 {n_stale - fixed}", flush=True)
@@ -437,11 +441,19 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
 
 
 def refetch_stale(con: sqlite3.Connection, today: str) -> dict[str, int | str]:
-    """08:10 확정 빌드 앞 한 번 더(N-129) - 06:00 다시 받기 뒤에도 묵은 판인 종목만 기다림 · 끝 시각 없이 다시 받는다
-    - 새 호출은 09:00 KST 와 시작 뒤 `REFETCH_LATE_BUDGET_S` 가운데 이른 때에 멈춘다. 어긋난 종목은 묻지 않는다(N-118 하루 한 번). 대상이 있었으면 런 로그
-    한 줄(mode `REFETCH_RUN_MODE`, phase `REFETCH_LATE_PHASE`)을 남긴다 - 06:00 의 '그날 했다' 판정은 그대로 막힌다."""
-    pages, newest = _todays_summaries(con, today)
-    targets = [p for p in pages if p[3] and not p[2]]
+    """08:10 확정 빌드 앞 한 번 더(N-129) - 06시에 여전히 묵은 판이던 종목만 기다림 없이 다시 받는다. 새 호출은 09:00 KST 와
+    시작 뒤 `REFETCH_LATE_BUDGET_S` 가운데 이른 때에 멈춘다. 어긋난 종목은 묻지 않는다(N-118 하루 한 번). 대상이 있었으면
+    런 로그 한 줄(mode `REFETCH_RUN_MODE`, phase `REFETCH_LATE_PHASE`)을 남긴다 - 06:00 의 '그날 했다' 판정은 그대로 막힌다.
+
+    잣대는 06:00 다시 받기 줄이 남긴 그날 최댓값(`newest`)이다 - 06:05 에 받은 새 판이 기준일이 넘어간 화면이면 지금
+    ws_raw 로 다시 센 최댓값이 올라가 06시에 묵지 않던 종목까지 대상이 된다. 그 줄에 `newest` 가 없으면 06시에 묵은 판이
+    없었다(대상 0). 줄이 없으면 06:00 뒤 ws_raw 가 바뀌지 않았으므로 지금 다시 센 값이 06:00 의 값이다."""
+    early = con.execute("SELECT bad_summary FROM ws_run_log WHERE mode=? AND date(run_at, '+9 hours')=? "
+                        "AND json_extract(bad_summary, '$.phase') IS NULL ORDER BY run_at, rowid LIMIT 1",
+                        (REFETCH_RUN_MODE, today)).fetchone()
+    early_newest = json.loads(early[0] or "{}").get("newest") if early else None
+    pages, newest = _todays_summaries(con, today, early_newest or None)
+    targets = [p for p in pages if p[3] and not p[2]] if early is None or early_newest else []
     n = {"refetched": 0, "replaced": 0, "kept": 0, "deadline": 0}
     budget = (datetime.strptime(now_utc(), "%Y-%m-%dT%H:%M:%S")
               + timedelta(seconds=REFETCH_LATE_BUDGET_S)).strftime("%Y-%m-%dT%H:%M:%S")

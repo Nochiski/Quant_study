@@ -544,7 +544,7 @@ def test_stale_page_is_refetched_and_replaced_by_the_new_page(tmp_path, monkeypa
     cols, summary = _refetch_summary(db)
     assert cols == (1, 1, 1, 0)
     assert summary == {"contradicted": 0, "refetched": 1, "replaced": 1, "kept": 0, "deadline": 0,
-                       "stale": 1, "stale_fixed": 1, "stale_left": 0}
+                       "stale": 1, "stale_fixed": 1, "stale_left": 0, "newest": "2026-10-05"}
     checks = _health(db)
     assert set(checks) == WISE_CHECKS and _not_pass(checks) == {}
 
@@ -667,6 +667,32 @@ def test_late_refetch_leaves_the_page_when_still_old_or_failing(tmp_path, monkey
     late_calls, _ = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: again)
     assert late_calls == [a] and zlib.decompress(_raw_page(db, a)) == _OLD and _superseded(db) == []
     assert _refetch_summary(db, 1)[1]["stale_left"] == 1
+
+
+def test_late_refetch_keeps_the_six_oclock_yardstick_after_a_rollover(tmp_path, monkeypatch):
+    """06:05 다시 받기가 기준일이 넘어간 새 판(10.06)을 받아 지금 최댓값이 올라가도, 08:10 은 06:00 의 최댓값(10.05)으로
+    센다 - 06시에 묵지 않던 종목 · 06시에 이미 풀린 종목을 다시 부르지 않는다(최종 리뷰 재현)."""
+    db = tmp_path / "wisereport.db"
+    a, b, c = sorted(COVERED)[:3]
+    after = _summary_page(_OPINION, base="2026.10.06")
+    fail, calls, _ = _refetch_world(monkeypatch, db, first={a: _CONTRADICTED, b: _OLD, c: _NEW},
+                                    again=lambda t: ("ok", after) if t == a else ("ok", _NEW))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    assert sorted(calls) == [a, b]
+    late_calls, _ = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: ("ok", after))
+    assert late_calls == []
+    assert [t for t, _body, _why in _superseded(db)] == [a, b]
+
+
+def test_late_refetch_asks_nothing_when_six_oclock_had_no_stale_page(tmp_path, monkeypatch):
+    """06:00 다시 받기 줄에 묵은 판이 없었으면(어긋난 종목만) 08:10 대상은 0 이다 - 그 뒤 ws_raw 가 바뀌어도."""
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    after = _summary_page(_OPINION, base="2026.10.06")
+    fail, _calls, _ = _refetch_world(monkeypatch, db, first={a: _CONTRADICTED, b: _NEW}, again=lambda t: ("ok", after))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    late_calls, _ = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: ("ok", after))
+    assert late_calls == []
 
 
 def test_late_refetch_asks_nothing_after_the_market_opens(tmp_path, monkeypatch):

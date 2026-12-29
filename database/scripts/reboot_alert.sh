@@ -34,14 +34,16 @@ if [ "$RC" -eq 0 ]; then
   scripts/notify.sh info "$TITLE" "$(printf '%s' "$BODY" | tr '\n' ' ')"
   exit 0
 fi
-if [ "$RC" -ne 1 ]; then
-  TITLE="재부팅 알림 판정 실패(rc=$RC)"
-  BODY="서버가 다시 켜졌는데 끊긴 작업을 가리지 못했다 - 체인 로그를 직접 본다 | logs/reboot_alert.log"
-fi
 
 # 켜진 직후에는 인터넷이 없을 수 있다 - 응답이 오면(HTTP 코드와 상관없이) 붙은 것으로 본다
 for _ in $(seq 1 "$TRIES"); do
   curl -s -o /dev/null -m 10 https://api.telegram.org && break
   sleep "$GAP"
 done
-scripts/notify.sh crit "$TITLE" "$BODY"
+# 제목 앞부분은 글자 그대로 적는다 - 연속 창 판정(window_judge)이 이 앞부분으로 crit 을 가른다(TITLE_PREFIX · TITLE_ERROR)
+if [ "$RC" -eq 1 ]; then
+  scripts/notify.sh crit "서버가 꺼졌다 켜짐 - ${TITLE#서버가 꺼졌다 켜짐 - }" "$BODY"
+else
+  scripts/notify.sh crit "재부팅 알림 판정 실패(rc=$RC)" \
+    "서버가 다시 켜졌는데 끊긴 작업을 가리지 못했다 - 체인 로그를 직접 본다 | logs/reboot_alert.log"
+fi

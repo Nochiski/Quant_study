@@ -48,6 +48,9 @@ from daily import calendar as cal
 KST = dt.timezone(dt.timedelta(hours=9))
 LOCAL_CONF = Path("local/reboot_alert.conf")
 NOTIFY_LOG = Path("logs/notify.log")
+# crit 제목 앞부분 - scripts/reboot_alert.sh 가 글자 그대로 적고 `window_judge.EXCLUDED_CRIT_PREFIXES` 가 이 앞부분으로 가른다
+TITLE_PREFIX = "서버가 꺼졌다 켜짐 - "
+TITLE_ERROR = "재부팅 알림 판정 실패(rc="
 RUN_DB = Path("data/raw/daily_run.db")
 # 끝 표시를 찾는 거리 - 가장 긴 체인(저녁 18:05 → 원장 락 대기를 넘겨 자정 전)보다 길게
 END_LOOKBACK = dt.timedelta(hours=12)
@@ -383,7 +386,7 @@ def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, boote
     else:
         cut, missed = _affected(home, tasks, boots.prev_first, down, up, notes, unknown)
 
-    title = f"서버가 꺼졌다 켜짐 - {kst(down) + ' 쯤 꺼짐' if down else '꺼진 시각 모름'} · {kst(up)} 켜짐"
+    title = f"{TITLE_PREFIX}{kst(down) + ' 쯤 꺼짐' if down else '꺼진 시각 모름'} · {kst(up)} 켜짐"
     body: list[str] = [f"꺼진 때: {kst(down) + ' KST 쯤(마지막 기록)' if down else '모름'}",
                        f"켜진 때: {kst(up)} KST"]
     if cut:

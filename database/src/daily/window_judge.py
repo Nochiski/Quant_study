@@ -156,6 +156,10 @@ EXCLUDED_CRIT_PREFIXES: tuple[str, ...] = (
     "백테스트 칸 ",
     # 다시 받을 수 없는 KIS 자료(kis_extra.sh — N-90) — 점수 체인이 읽지 않는 별도 원장이다
     "kis_extra 직전 거래일 자료 빠짐",
+    # 재부팅 알림(scripts/reboot_alert.sh - 제목 앞부분은 `daily.reboot_alert.TITLE_PREFIX` · `TITLE_ERROR`) - 다른 실패를 모아
+    # 알리는 줄이다. 점수 체인이 끊겼으면 그날 런 로그가 ok 가 아니거나 아침 빌드 · 장 마감 watchdog 이 따로 세어 그날은 이미
+    # 실패가 된다(테스트 `test_재부팅_crit_은_세지_않고_끊긴_체인은_런_로그로_실패`)
+    "서버가 꺼졌다 켜짐 - ", "재부팅 알림 판정 실패(rc=",
 )
 _YMD_RE = re.compile(r"^\d{8}$")
 _WEEKDAY = "월화수목금토일"

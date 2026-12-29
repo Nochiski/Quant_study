@@ -34,7 +34,7 @@ ENTRY_POINTS = ("daily_ledger.sh", "daily_build.sh", "daily_evening.sh", "dart_i
                 "build_evening.sh",
                 "watchdog.sh", "backup_raw.sh", "gc.sh", "wics_weekly.sh", "postclose_chain.sh",
                 "model_daily.sh", "daily_wise.sh", "dart_company_gap.sh", "weekend_supplement.sh",
-                "macro_collect.sh", "kis_extra.sh")
+                "macro_collect.sh", "kis_extra.sh", "reboot_alert.sh")
 
 
 def _sentinel_home(tmp_path: Path) -> Path:

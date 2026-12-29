@@ -999,6 +999,30 @@ def test_second_fetch_on_the_same_day_adds_another_set_of_rows(tmp_path, monkeyp
     assert _call_log(tmp_path) == EXPECTED_CALL_LOG * 2
 
 
+# ka10014 는 창(372줄)이 꽉 찬 종목의 답 끝에 합계 줄을 하나 더 준다 - `dt` 가 날짜가 아니라 'A'+종목코드다
+# (12-29 서버 첫 저녁: 1,218종목의 last_dt 가 그 값, n_rows 373). 기록은 날짜 줄만 센다
+def _short_window(n):
+    end = dt.date(2026, 9, 8)
+    return [{"dt": (end - dt.timedelta(days=i)).strftime("%Y%m%d"), "close_pric": "-1", "shrts_qty": "7"}
+            for i in range(n)]
+
+
+TOTAL_ROW = {"dt": "A000020", "close_pric": "0", "shrts_qty": "2604"}
+
+
+def test_call_record_skips_the_window_total_row():
+    rows = _short_window(372)
+    out = kw_daily.CallOutcome(kw_daily.CallStatus.OK, [*rows, TOTAL_ROW], None, "")
+    rec = kw_daily.call_record(kw_daily.TRS["ka10014"], "000020", D, "2026-09-08T12:05:00", out)
+    assert (rec.status, rec.n_rows, rec.first_dt, rec.last_dt) == ("ok", 372, rows[-1]["dt"], D)
+
+
+def test_call_record_with_only_the_total_row_is_empty():
+    out = kw_daily.CallOutcome(kw_daily.CallStatus.OK, [TOTAL_ROW], None, "")
+    rec = kw_daily.call_record(kw_daily.TRS["ka10014"], "000020", D, "2026-09-08T12:05:00", out)
+    assert (rec.status, rec.n_rows, rec.first_dt, rec.last_dt) == ("empty", 0, None, None)
+
+
 def test_no_call_log_when_the_short_selling_gate_blocks_the_rows(tmp_path, monkeypatch):
     # 먼저 적으면 관문에 걸려 줄이 안 들어간 날, 실제 공매도가 있던 종목까지 0 으로 읽힌다
     _prepare_call_log(tmp_path, monkeypatch)

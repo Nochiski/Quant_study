@@ -168,6 +168,7 @@ uv run --project backend pytest database/tests -q
 | 토 10:00 | `0 1 * * 6` | `wics_weekly.sh --retry` — 빈 코드만 다시 콜(행>0 판본은 skip). 그래도 비면 crit | 가동 (09-20) |
 | 토 11:30 | `30 2 * * 6` | `watchdog.sh wics_weekly` — 원장에 금요일 dt 스냅샷 38코드(행>0)가 없으면 crit(잡 크론이 안 돈 경우까지 잡는다) | 가동 (09-20) |
 | 일요일 04:30 | `30 19 * * 6` | `gc.sh --apply` — 빌드 락을 잡고 캐시·`_failed` 정리, 끝에서 `rotate_logs.sh` 호출, 완료 info / 실패 warn | 가동 (09-11 18:50 등록) |
+| 켜진 뒤 2분 | `@reboot` | `reboot_alert.sh` - 서버가 다시 켜지면 한 번: 꺼질 때 끊긴 작업 · 꺼진 사이에 시작 시각이 지나간 작업을 crit 한 통으로 알린다(알리기만 - 다시 돌리지 않는다). 판정 `python -m daily.reboot_alert`(크론 줄 · 실행 기록 · `logs/notify.log` 끝 표시 · `journalctl --list-boots`), 인터넷이 붙을 때까지 기다렸다 보낸다. 걸린 것이 없으면 info 한 줄. 저장소 밖 프로그램 이름은 서버 전용 `local/reboot_alert.conf` | 등록 전 |
 | ~~매시~~ | — | ~~키움 확정 시각 프로브~~ (09-16 제거 — 09-14 촘촘 프로브로 20:15 정착 확인, `data/evidence/after_market_20260914.db`) | 제거 |
 
 crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2줄 `#` · 낮 분할 수집 2줄은 11-17 배포 때 등록 — 이 표와 같은 값이다. 경로는 `~/` 로 적었다 — 크론은 /bin/sh 로 돌고 HOME 이 있어 그대로 넣어도 된다(서버의 실제 줄은 펼친 경로라 글자 대조는 다르게 나온다, F-13 10-06). WICS 3줄은 10-06 에 빠진 것을 채웠다. 서버가 초기화되면 이대로 넣는다 — 예전 표는 잠정 빌드를
@@ -191,6 +192,7 @@ crontab 복구용 원문 16줄(10-14 장 마감 2줄 추가 · 잠정 빌드 2�
 0 18 * * 5 cd ~/quant-ledger && /bin/bash scripts/wics_weekly.sh >> logs/cron_wics_weekly.log 2>&1
 0 1 * * 6 cd ~/quant-ledger && /bin/bash scripts/wics_weekly.sh --retry >> logs/cron_wics_weekly.log 2>&1
 30 2 * * 6 cd ~/quant-ledger && /bin/bash scripts/watchdog.sh wics_weekly >> logs/watchdog.log 2>&1
+@reboot sleep 120; cd ~/quant-ledger && /bin/bash scripts/reboot_alert.sh >> logs/reboot_alert.log 2>&1
 ```
 
 장 마감 체인 크론 — **10-14 10:57 등록·위 복구용 원문에 옮김**(시험 운영 시작, 서버 백업 `~/cutover_tools/crontab.bak-20261014`). 원래 제안 글(컷오버 PR-8 — 등록·삭제는 컨트롤러가 그림자 시작(10-14) 때 한다. 같은 날 `config/postclose_chain.env` 의 `POSTCLOSE_ENABLED=1` 을 배포한다 — 꺼져 있으면 체인은 info 한 줄로 끝나고 16:30 워치독이 crit 을 낸다. 등록하면 위 복구용 원문에 옮긴다):

@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --boots) cp "$2" "$QL_HOME/py_boots.txt" ;; --crontab) cp "$2" "$QL_HOME/py_crontab.txt" ;; esac
   shift
 done
-echo "서버가 꺼졌다 켜짐 - 시험"
+echo "${FAKE_TITLE-서버가 꺼졌다 켜짐 - 시험}"
 echo "끊긴 작업:"
 echo " · 저녁 공시와 엑셀 - 18:05 시작"
 exit "$FAKE_RC"
@@ -34,7 +34,7 @@ esac
 """
 
 
-def _run(tmp: Path, *, rc: int, net_down: int = 0) -> tuple[subprocess.CompletedProcess[str], Path]:
+def _run(tmp: Path, *, rc: int, net_down: int = 0, title: str | None = None) -> tuple[subprocess.CompletedProcess[str], Path]:
     home = tmp / "home"
     root = home / "quant-ledger"
     stubs = {".venv/bin/python": _PY, "bin/curl": _CURL,
@@ -57,6 +57,8 @@ def _run(tmp: Path, *, rc: int, net_down: int = 0) -> tuple[subprocess.Completed
     env.update(HOME=str(home), PATH=f"{root / 'bin'}{os.pathsep}{env['PATH']}", FAKE_RC=str(rc),
                FAKE_NET_DOWN=str(net_down), CURL_LOG=str(tmp / "curl.txt"), NET_COUNT=str(tmp / "net.txt"),
                QL_NOTIFY_STAMP_DIR=str(tmp / "stamp"), QL_REBOOT_NET_TRIES="5", QL_REBOOT_NET_GAP="0")
+    if title is not None:
+        env["FAKE_TITLE"] = title
     p = subprocess.run(["bash", str(root / "scripts/reboot_alert.sh")], cwd=home, env=env, capture_output=True,
                        text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
     return p, root
@@ -102,3 +104,15 @@ def test_judge_crash_is_a_crit(tmp_path: Path) -> None:
     notes = _log(root / "logs/notify.log")
     assert len(notes) == 1 and " crit 재부팅 알림 판정 실패(rc=2)" in notes[0]
     assert _log(tmp_path / "curl.txt")[-1] == "send"
+
+
+def test_empty_title_is_treated_as_a_judge_failure(tmp_path: Path) -> None:
+    """판정 모듈이 import 에서 죽으면 파이썬도 rc 1 이다 - 빈 제목 알림 대신 판정 실패 crit 을 낸다."""
+    _, root = _run(tmp_path, rc=1, title="")
+    notes = _log(root / "logs/notify.log")
+    assert len(notes) == 1 and " crit 재부팅 알림 판정 실패(rc=" in notes[0]
+
+
+def test_network_wait_defaults_to_twelve_hours_of_one_minute_tries() -> None:
+    text = (SCRIPTS / "reboot_alert.sh").read_text(encoding="utf-8")
+    assert 'TRIES="${QL_REBOOT_NET_TRIES:-720}"' in text and 'GAP="${QL_REBOOT_NET_GAP:-60}"' in text

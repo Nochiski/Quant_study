@@ -4,16 +4,17 @@
 #   크론: @reboot sleep 120; cd ~/quant-ledger && /bin/bash scripts/reboot_alert.sh >> logs/reboot_alert.log 2>&1
 #   · 입력: `TZ=UTC journalctl --list-boots`(꺼진 시각) · `crontab -l`(시작 시각) · /proc/stat btime(켜진 시각).
 #     못 읽은 것은 빈 파일로 넘기고, 판정이 「확인 못 함」으로 적는다.
-#   · 걸린 것이 없으면 info 한 줄(기록만). 있으면 인터넷이 붙을 때까지 기다렸다 notify.sh crit 을 부른다 -
-#     notify.sh 는 보내기에 실패해도 다시 시도하지 않는다. 제목에 켜진 시각이 들어가 연달아 꺼져도 부팅마다 한 통이다.
-#   · 판정이 죽으면(rc 2) 그 사실을 crit 으로 알린다.
+#   · 걸린 것이 없으면 info 한 줄(기록만). 있으면 인터넷이 붙을 때까지(1분마다, 12시간까지) 기다렸다 notify.sh crit 을
+#     부른다 - notify.sh 는 보내기에 실패해도 다시 시도하지 않는다. 부팅마다 한 번만 도니 오래 기다려도 비용이 없다.
+#     알림 줄(info 포함)은 이 부팅을 판정했다는 표시다 - 알리기 전에 다시 꺼지면 다음 부팅이 이 꺼짐까지 함께 본다.
+#   · 판정이 죽으면(rc 2, 또는 제목이 비면 - import 에서 죽으면 파이썬은 rc 1 이다) 그 사실을 crit 으로 알린다.
 #   QL_REBOOT_NET_TRIES · QL_REBOOT_NET_GAP 은 테스트 전용(인터넷 확인 횟수 · 간격 초)이다.
 set -uo pipefail
 cd "$HOME/quant-ledger" || exit 2
 export QL_HOME="$HOME/quant-ledger" PYTHONPATH="$HOME/quant-ledger/src"
 export QL_ENV="$HOME/quant-ledger/.env"   # 비밀 파일 고정(RG-C7-4)
 PY=.venv/bin/python
-TRIES="${QL_REBOOT_NET_TRIES:-30}"
+TRIES="${QL_REBOOT_NET_TRIES:-720}"
 GAP="${QL_REBOOT_NET_GAP:-60}"
 
 TMP=$(mktemp -d)
@@ -27,6 +28,7 @@ $PY -m daily.reboot_alert --home "$QL_HOME" --boots "$TMP/boots.txt" --crontab "
 RC=$?
 TITLE=$(head -n 1 "$TMP/msg.txt")
 BODY=$(tail -n +2 "$TMP/msg.txt")
+[ -n "$TITLE" ] || RC=2
 echo "reboot_alert rc=$RC $(date -u +%FT%TZ)"
 cat "$TMP/msg.txt"
 

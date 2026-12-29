@@ -16,17 +16,21 @@
         sample-app | 예시 앱 주문 | 그날 예시 주문이 나가지 않는다
 
 판정
-  · 마지막으로 살아 있던 때 = 부팅 목록 -1 줄의 마지막 기록과 notify.log 의 켜지기 전 마지막 줄 중 늦은 쪽
-    (journald 는 몇 분씩 모아 쓴다).
-  · 끊김 - 꺼지기 전 부팅 동안 시작해 끝나지 않은 실행 기록(`running` · `ended_utc` 없음). 그보다 앞 부팅의 줄은
-    영원히 남으므로 보지 않는다. 켜진 뒤 같은 일(같은 source · 날짜)이 다시 시작했으면 세지 않는다.
-    실행 기록 줄은 그 줄보다 먼저 시작 시각이 온 크론 작업에 붙인다.
+  · 꺼진 때 = 부팅의 마지막 기록과 그 부팅 동안 notify.log 의 마지막 줄 중 늦은 쪽(journald 는 몇 분씩 모아 쓴다).
+  · 판정할 꺼짐 = -1 부팅의 꺼짐부터 거슬러, 재부팅 알림 줄(`TITLE_PREFIX` · `TITLE_ERROR` - 걸린 것 없음 info 도 같은
+    제목)을 남긴 부팅까지. 알리기 전에 다시 꺼진 부팅의 꺼짐도 함께 본다. 거슬러 가는 끝은 마지막 꺼짐의 12시간 전이다
+    (처음 배포한 뒤의 첫 재부팅이 오래전 끊김까지 가지 않게).
+  · 끊김 - 그 구간(마지막 꺼짐 12시간 전부터)에 시작해 끝나지 않은 실행 기록(`running` · `ended_utc` 없음). 그보다 앞
+    줄은 영원히 남으므로 보지 않는다. 켜진 뒤 같은 일(같은 source · 날짜)이 다시 시작했으면 세지 않는다.
+    실행 기록 줄은 그 줄보다 먼저 시작 시각이 온 크론 작업에 붙인다. 그 작업의 끝 표시가 실행 기록 시작보다 앞에 있으면
+    손으로 돌린 것으로 본다.
   · 끊겼을 수 있음 - 꺼지기 전 12시간 안에 시작한 체인에 끝 표시가 없음. 끝 표시가 없는 저장소 밖 프로그램은
     꺼지기 30분 안에 시작했으면.
-  · 못 돈 작업 - 크론 시작 시각이 (마지막으로 살아 있던 때, 켜진 때) 안에 든 것. 거래일에만 일하는 작업은 휴장 달력이
+  · 못 돈 작업 - 크론 시작 시각이 (꺼진 때, 켜진 때 + 30초) 안에 든 것(`CRON_START_GRACE`). 거래일에만 일하는 작업은 휴장 달력이
     휴장으로 보는 KST 날짜를 뺀다(달력을 못 읽으면 빼지 않는다).
   · 알리지 않는 줄 - `@` 줄, 시(hour) 칸이 `*` 인 줄(5분마다 도는 것 등 - 다음 차례가 곧 온다), 감시 줄(watchdog 등).
-  · 하나라도 못 읽으면 「확인 못 함」에 적고 알린다 - 조용히 넘어가지 않는다.
+  · 하나라도 못 읽으면 「확인 못 함」에 적고 알린다 - 조용히 넘어가지 않는다. 켜진 시각이 꺼진 시각보다 앞이면 시계가
+    틀린 것이라 끊김 · 못 돈 작업을 만들지 않고 「확인 못 함」만 적는다.
   · 이름을 정하지 않은 크론 줄(`JOBS` 에도 `local/reboot_alert.conf` 에도 없는 것 - 서버에는 다른 프로그램 줄이 많다)은
     혼자서 알림을 만들지 않는다. 이름 있는 것이 걸려 알릴 때 끝에 수만 적고, 목록은 표준 오류(→ logs/reboot_alert.log)에만 남긴다.
   · 저녁 작업은 그날 실행 기록에서 ok 로 끝난 단계(`EVENING_STEPS`)를 빼고 못 끝낸 것만 적는다 - 이미 나간 엑셀을
@@ -58,10 +62,13 @@ TITLE_ERROR = "재부팅 알림 판정 실패(rc="
 RUN_DB = Path("data/raw/daily_run.db")
 # 끝 표시를 찾는 거리 - 가장 긴 체인(저녁 18:05 → 원장 락 대기를 넘겨 자정 전)보다 길게
 END_LOOKBACK = dt.timedelta(hours=12)
+# 켜진 그 분의 크론 작업은 돌지 않는다고 본다 - cron 데몬은 켜지고 몇십 초 뒤에 뜨고(12-28 실측: 켜짐 18:13:25 →
+# cron 시작 18:13:50, 25초) 뜬 분의 작업은 건너뛴다. 그래서 켜짐 + 30초 앞의 시작 시각은 못 돈 작업이다
+CRON_START_GRACE = dt.timedelta(seconds=30)
 # 끝 표시가 없는 프로그램(저장소 밖)이 끊겼을 수 있다고 보는 거리
 NO_END_WINDOW = dt.timedelta(minutes=30)
 # 알리지 않는 감시 줄 - 놓쳐도 다음 차례에 다시 본다
-_WATCHERS = re.compile(r"watchdog\.sh|cutover_watch|reboot_alert")
+_WATCHERS = re.compile(r"watchdog\.sh|cutover_watch")
 _CRON_ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _LOCK_END = "이미 대기 중인 실행 있음|락 실패|원장 락 대기 중 날짜가 바뀜"   # scripts/raw_lock.sh 가 남기는 끝
 # 저녁 작업(daily_evening.sh)의 단계 - 실행 기록 source → 하는 일. 그날(date = 시작한 KST 날짜) 시작 뒤 ok 로 끝난 것은 뺀다
@@ -115,7 +122,7 @@ JOBS: tuple[Job, ...] = (
         end=rf"^(WICS 주간 스냅샷 dt=|wics_weekly ({_LOCK_END}))"),
     Job(r"scripts/macro_collect\.sh", "거시 지표 받기", "그날 금리 · 환율 같은 거시 지표가 다음 실행 때까지 빌 수 있다", run_db="macro"),
     Job(r"scripts/kis_extra\.sh", "KIS 추가 자료 받기", "다시 받을 수 없는 KIS 자료가 그날 빠질 수 있다",
-        run_db="kis_extra"),
+        run_db="kis_extra", trading_only=True),
 )
 
 
@@ -246,19 +253,12 @@ def tasks_from_crontab(text: str, home: Path, unknown: list[str]) -> list[Task]:
 
 
 # ── 기록 읽기 ──────────────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class Boots:
-    prev_first: dt.datetime | None
-    prev_last: dt.datetime | None
-    now_first: dt.datetime | None
-
-
 _TS = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?: (\w+))?")
 
 
-def parse_boots(text: str) -> Boots:
-    """`TZ=UTC journalctl --list-boots` 출력에서 -1 · 0 줄의 시각. UTC 가 아닌 시각이 있으면 ValueError."""
-    rows: dict[int, list[dt.datetime]] = {}
+def parse_boots(text: str) -> dict[int, tuple[dt.datetime, dt.datetime]]:
+    """`TZ=UTC journalctl --list-boots` 출력 → 부팅 번호별 (첫 기록, 마지막 기록). UTC 가 아닌 시각이 있으면 ValueError."""
+    rows: dict[int, tuple[dt.datetime, dt.datetime]] = {}
     for ln in text.splitlines():
         m = re.match(r"\s*(-?\d+)\s+\S+\s+(.*)$", ln)
         if not m:
@@ -269,9 +269,8 @@ def parse_boots(text: str) -> Boots:
                 raise ValueError(f"부팅 목록 시각이 UTC 가 아님({tz}) - TZ=UTC 로 읽어야 한다")
             stamps.append(dt.datetime.fromisoformat(ts).replace(tzinfo=dt.UTC))
         if stamps:
-            rows[int(m.group(1))] = stamps
-    prev, now = rows.get(-1), rows.get(0)
-    return Boots(prev[0] if prev else None, prev[-1] if prev else None, now[0] if now else None)
+            rows[int(m.group(1))] = (stamps[0], stamps[-1])
+    return rows
 
 
 def _ts(s: str | None) -> dt.datetime | None:
@@ -326,15 +325,15 @@ def open_runs(home: Path, db: str, lo: dt.datetime, booted: dt.datetime) -> list
         con.close()
 
 
-def done_steps(home: Path, sources: Sequence[str], date: str, since: dt.datetime) -> set[str]:
-    """그날(date) since 뒤 시작해 ok 로 끝난 단계 source."""
+def done_steps(home: Path, sources: Sequence[str], date: str, since: dt.datetime, until: dt.datetime) -> set[str]:
+    """그날(date) [since, until) 에 시작해 ok 로 끝난 단계 source - 켜진 뒤 손으로 다시 돌린 것은 세지 않는다."""
     con = _ro(home / RUN_DB)
     try:
         rows = con.execute(f"SELECT source, started FROM run WHERE status = 'ok' AND date = ? "
                            f"AND source IN ({','.join('?' * len(sources))})", (date, *sources)).fetchall()
     finally:
         con.close()
-    return {s for s, st in rows if (t := _ts(st)) is not None and t >= since}
+    return {s for s, st in rows if (t := _ts(st)) is not None and since <= t < until}
 
 
 def read_notify(home: Path, booted: dt.datetime) -> list[tuple[dt.datetime, str]]:
@@ -372,10 +371,30 @@ def _times(ts: list[dt.datetime], cap: int = 5) -> str:
     return shown + (f" 외 {len(ts) - cap}번" if len(ts) > cap else "")
 
 
+def _downs(boots: dict[int, tuple[dt.datetime, dt.datetime]], up: dt.datetime,
+           notes: list[tuple[dt.datetime, str]]) -> list[tuple[dt.datetime, dt.datetime, dt.datetime]]:
+    """판정할 꺼짐 [(그 부팅 첫 기록, 꺼진 때, 다음에 켜진 때)], 오래된 것부터. -1 부팅부터 거슬러 재부팅 알림 줄을 남긴
+    부팅에서 멈춘다. 마지막 꺼짐보다 12시간 넘게 앞선 꺼짐은 보지 않는다."""
+    out: list[tuple[dt.datetime, dt.datetime, dt.datetime]] = []
+    i = -1
+    while i in boots:
+        first, last = boots[i]
+        nxt = boots[i + 1][0] if i + 1 in boots and i + 1 != 0 else up
+        mine = [(t, title) for t, title in notes if first <= t < nxt]
+        down = max([last, *(t for t, _ in mine)])
+        if out and down < out[0][1] - END_LOOKBACK:
+            break
+        out.insert(0, (first, down, nxt))
+        if any(title.startswith((TITLE_PREFIX, TITLE_ERROR)) for _, title in mine):
+            break
+        i -= 1
+    return out
+
+
 def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, booted: dt.datetime | None
           ) -> Verdict:
     unknown: list[str] = []
-    boots = Boots(None, None, None)
+    boots: dict[int, tuple[dt.datetime, dt.datetime]] = {}
     if boots_text is None:
         unknown.append("꺼진 시각 - 서버 부팅 기록(journalctl)을 못 읽음")
     else:
@@ -384,9 +403,9 @@ def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, boote
         except ValueError as e:
             unknown.append(f"꺼진 시각 - 부팅 기록을 못 읽음({e})")
         else:
-            if boots.prev_last is None:
+            if -1 not in boots:
                 unknown.append("꺼진 시각 - 부팅 기록에 앞 부팅 줄이 없음")
-    up = booted or boots.now_first or dt.datetime.now(dt.UTC)
+    up = booted or (boots[0][0] if 0 in boots else dt.datetime.now(dt.UTC))
 
     notes: list[tuple[dt.datetime, str]] | None
     try:
@@ -394,10 +413,7 @@ def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, boote
     except OSError as e:
         notes = None
         unknown.append(f"체인 끝 표시 - {NOTIFY_LOG} 를 못 읽음({type(e).__name__})")
-
-    down = boots.prev_last
-    if down is not None and notes:
-        down = max(down, notes[-1][0])
+    downs = _downs(boots, up, notes or [])
 
     tasks: list[Task] = []
     if crontab_text is None or not crontab_text.strip():
@@ -408,21 +424,25 @@ def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, boote
     cut: list[str] = []
     missed: list[str] = []
     unnamed: list[str] = []
-    if down is None or boots.prev_first is None:
+    if not downs:
         unknown.append("끊긴 작업 · 못 돈 작업 - 꺼진 시각을 몰라 가리지 못했다. 체인 로그를 직접 본다")
+    elif up <= downs[-1][1]:
+        unknown.append(f"서버 시계가 맞지 않음 - 켜진 시각({kst(up)})이 꺼진 시각보다 앞이라 끊긴 작업 · 못 돈 작업을 "
+                       "가리지 못했다. 체인 로그를 직접 본다")
     else:
-        cut, missed, unnamed = _affected(home, tasks, boots.prev_first, down, up, notes, unknown)
+        cut, missed, unnamed = _affected(home, tasks, downs, up, notes, unknown)
 
-    title = f"{TITLE_PREFIX}{kst(down) + ' 쯤 꺼짐' if down else '꺼진 시각 모름'} · {kst(up)} 켜짐"
-    body: list[str] = [f"꺼진 때: {kst(down) + ' KST 쯤(마지막 기록)' if down else '모름'}",
-                       f"켜진 때: {kst(up)} KST"]
+    first_down = downs[0][1] if downs else None
+    title = f"{TITLE_PREFIX}{kst(first_down) + ' 쯤 꺼짐' if first_down else '꺼진 시각 모름'} · {kst(up)} 켜짐"
+    body = [f"꺼진 때: {kst(first_down) + ' KST 쯤(마지막 기록)' if first_down else '모름'}"]
+    body += [f"다시 꺼짐: {kst(downs[k - 1][2])} 에 켜졌다가 {kst(downs[k][1])} 쯤 다시 꺼짐" for k in range(1, len(downs))]
+    body.append(f"켜진 때: {kst(up)} KST")
     if cut:
         body += ["끊긴 작업:", *cut]
     if missed:
         body += ["못 돈 작업(꺼진 사이에 시작 시각이 지나감):", *missed]
     if unknown:
         body += ["확인 못 함:", *(f" · {u}" for u in unknown)]
-    unknown = list(dict.fromkeys(unknown))       # 같은 사유가 두 번 나오면 한 번만
     alert = bool(cut or missed or unknown)
     if not alert:
         body.append("걸린 작업 없음")
@@ -431,35 +451,42 @@ def judge(*, home: Path, boots_text: str | None, crontab_text: str | None, boote
     return Verdict(alert, title, "\n".join(body), unnamed)
 
 
-def _affected(home: Path, tasks: list[Task], prev_first: dt.datetime, down: dt.datetime, up: dt.datetime,
-              notes: list[tuple[dt.datetime, str]] | None, unknown: list[str]
+def _affected(home: Path, tasks: list[Task], downs: list[tuple[dt.datetime, dt.datetime, dt.datetime]],
+              up: dt.datetime, notes: list[tuple[dt.datetime, str]] | None, unknown: list[str]
               ) -> tuple[list[str], list[str], list[str]]:
+    last_down = downs[-1][1]
+    lo = max(downs[0][0], last_down - END_LOOKBACK)        # 이보다 앞에 시작한 것은 보지 않는다
+    gaps = [(down, nxt + CRON_START_GRACE) for _, down, nxt in downs]
+
+    def alive_fires(t: Task, a: dt.datetime, b: dt.datetime) -> list[dt.datetime]:
+        """[a, b] 의 시작 시각 중 서버가 켜져 있던 것."""
+        return sorted(f for ln in t.lines for f in ln.fires(a - dt.timedelta(minutes=1), b + dt.timedelta(seconds=1))
+                      if not any(d < f < n for d, n in gaps))
+
+    def ended(t: Task, a: dt.datetime, b: dt.datetime) -> bool:
+        return bool(t.job and t.job.end and notes and any(a <= n <= b and re.search(t.job.end, x) for n, x in notes))
+
     # 끝나지 않은 실행 기록 - 원장마다 한 번 읽는다. 크론에 없는 원장(kis_extra · macro 미등록)은 보지 않는다
     dbs = ["daily_run"] + sorted({t.job.run_db for t in tasks if t.job and t.job.run_db and t.job.run_db != "daily_run"})
     runs: list[OpenRun] = []
     for db in dbs:
         try:
-            runs += open_runs(home, db, prev_first, up)
+            runs += open_runs(home, db, lo, up)
         except (OSError, sqlite3.Error) as e:
             unknown.append(f"끊긴 작업 - 실행 기록 {db}.db 를 못 읽음({type(e).__name__}: {e})")
 
-    # 실행 기록 줄 → 그보다 먼저 시작 시각이 온 크론 작업(같은 원장을 쓰는 것 중 가장 늦게 시작한 것)
+    # 실행 기록 줄 → 그보다 먼저 시작 시각이 온 크론 작업(같은 원장을 쓰는 것 중 가장 늦게 시작한 것). 그 작업이 실행 기록
+    # 시작 전에 이미 끝났으면 손으로 돌린 것이다
     owned: dict[str, list[OpenRun]] = {}
     stray: list[OpenRun] = []
     for r in runs:
-        best: tuple[dt.datetime, Task] | None = None
-        for t in tasks:
-            if not (t.job and t.job.run_db == r.db):
-                continue
-            for ln in t.lines:
-                fs = ln.fires(max(prev_first, r.started - END_LOOKBACK) - dt.timedelta(minutes=1),
-                              r.started + dt.timedelta(minutes=1))
-                if fs and (best is None or fs[-1] > best[0]):
-                    best = (fs[-1], t)
-        if best is None:
+        cands = [(fs[-1], t) for t in tasks if t.job and t.job.run_db == r.db
+                 if (fs := alive_fires(t, max(lo, r.started - END_LOOKBACK), r.started))]
+        fire, task = max(cands, key=lambda c: c[0], default=(None, None))
+        if task is None or fire is None or ended(task, fire, r.started):
             stray.append(r)
         else:
-            owned.setdefault(best[1].name, []).append(r)
+            owned.setdefault(task.name, []).append(r)
 
     try:
         days = cal.load(home / "data" / "calendar")
@@ -471,57 +498,53 @@ def _affected(home: Path, tasks: list[Task], prev_first: dt.datetime, down: dt.d
     unnamed: list[str] = []
     calendar_gap = False
     for t in tasks:
-        last = max((f for ln in t.lines for f in ln.fires(max(prev_first, down - END_LOOKBACK)
-                                                          - dt.timedelta(minutes=1), down)), default=None)
-        loses = _loses(home, t, last, unknown) if t.name in owned or last is not None else ""
-        n_cut = len(cut)
+        to_cut, to_missed = (cut, missed) if t.named else (unnamed, unnamed)
+        fires = alive_fires(t, lo, last_down)
+        last = fires[-1] if fires else None
         if t.name in owned:
             start = min(r.started for r in owned[t.name])
-            cut.append(f" · {t.name} - {kst(start, False)} 시작, 꺼질 때 도는 중이었다(실행 기록이 '진행 중'으로 멈춤).{loses}")
+            to_cut.append(f" · {t.name} - {kst(start)} 시작, 꺼질 때 도는 중이었다(실행 기록이 '진행 중'으로 멈춤)."
+                          f"{_loses(home, t, last, up, unknown)}")
         elif last is not None and t.job is not None and t.job.end is not None:
-            if notes is not None and not any(n >= last and re.search(t.job.end, title) for n, title in notes):
-                cut.append(f" · {t.name} - {kst(last, False)} 시작, 끝난 기록이 없다(끊겼을 수 있음).{loses}")
-        elif last is not None and t.job is None and down - last <= NO_END_WINDOW:
-            cut.append(f" · {t.name} - {kst(last, False)} 시작, 그 시간대에 꺼져 끊겼을 수 있음.{loses}")
+            if notes is not None and not ended(t, last, last_down):
+                to_cut.append(f" · {t.name} - {kst(last)} 시작, 끝난 기록이 없다(끊겼을 수 있음)."
+                              f"{_loses(home, t, last, up, unknown)}")
+        elif last is not None and t.job is None and next(d for d, _ in gaps if d >= last) - last <= NO_END_WINDOW:
+            to_cut.append(f" · {t.name} - {kst(last)} 시작, 그 시간대에 꺼져 끊겼을 수 있음.{_loses(home, t, None, up, unknown)}")
 
-        fires = sorted(f for ln in t.lines for f in ln.fires(down, up))
-        if t.job is not None and t.job.trading_only and fires:
+        gone = sorted(f for ln in t.lines for d, n in gaps for f in ln.fires(d, n))
+        if t.job is not None and t.job.trading_only and gone:
             if days is None:
                 calendar_gap = True
             else:
-                fires = [f for f in fires if _trading(days, f)]
-        if fires:
-            missed.append(f" · {t.name} - {_times(fires)}.{_loses(home, t, None, unknown)}")
-        if not t.named:
-            unnamed += [f"{ln[3:]}" for ln in cut[n_cut:]] + ([f"{t.name} - 못 돎 {_times(fires)}"] if fires else [])
-            del cut[n_cut:]
-            if fires:
-                missed.pop()
+                gone = [f for f in gone if _trading(days, f)]
+        if gone:
+            to_missed.append(f" · {t.name} - {_times(gone)}.{_loses(home, t, None, up, unknown)}")
     for r in stray:
         cut.append(f" · 예약 밖에서 손으로 시작한 작업(기록 이름 {r.source}) - {kst(r.started)} 시작, '진행 중'으로 멈춤")
     if calendar_gap:
         unknown.append("휴장 달력을 못 읽어 거래일 전용 작업의 휴장일도 못 돈 작업에 넣었다")
-    return cut, missed, unnamed
+    return cut, missed, [u[3:] for u in unnamed]
 
 
-def _loses(home: Path, t: Task, started: dt.datetime | None, unknown: list[str]) -> str:
+def _loses(home: Path, t: Task, started: dt.datetime | None, up: dt.datetime, unknown: list[str]) -> str:
     """「그대로 두면」 문구. 단계가 있는 작업은 시작 뒤 그날 ok 로 끝난 단계를 빼고 못 끝낸 것만 적는다
     (started 가 None 이면 시작하지 않은 것 - 전부 못 끝냄)."""
-    if t.job is not None and t.job.steps:
-        done: set[str] = set()
-        if started is not None:
-            try:
-                done = done_steps(home, [s for s, _ in t.job.steps], f"{started.astimezone(KST):%Y%m%d}", started)
-            except (OSError, sqlite3.Error) as e:
-                unknown.append(f"저녁 작업 단계 - 실행 기록을 못 읽어 끝난 단계를 가리지 못함({type(e).__name__})")
-                return f" 그대로 두면: {t.loses}." if t.loses else ""
-        left = [label for s, label in t.job.steps if s not in done]
-        if not left:
-            return " 공시 받기 · 저녁 엑셀 · 키움 수급은 끝났다. 뒤 정리만 빠질 수 있다."
-        finished = [label for s, label in t.job.steps if s in done]
-        head = f" 끝낸 것: {' · '.join(finished)}." if finished else ""
-        return f"{head} 못 끝낸 것: {' · '.join(left)} - 빠질 수 있다."
-    return f" 그대로 두면: {t.loses}." if t.loses else ""
+    if t.job is None or not t.job.steps:
+        return f" 그대로 두면: {t.loses}." if t.loses else ""
+    done: set[str] = set()
+    if started is not None:
+        try:
+            done = done_steps(home, [s for s, _ in t.job.steps], f"{started.astimezone(KST):%Y%m%d}", started, up)
+        except (OSError, sqlite3.Error) as e:
+            unknown.append(f"저녁 작업 단계 - 실행 기록을 못 읽어 끝난 단계를 가리지 못함({type(e).__name__})")
+            return " 실행 기록을 못 읽어 어느 단계까지 끝냈는지 모른다(엑셀이 나갔는지는 확인하지 못했다)."
+    finished = [label for s, label in t.job.steps if s in done]
+    left = [label for s, label in t.job.steps if s not in done]
+    if not left:
+        return f" {' · '.join(finished)}은 끝났다. 뒤 정리만 빠질 수 있다."
+    head = f" 끝낸 것: {' · '.join(finished)}." if finished else ""
+    return f"{head} 못 끝낸 것: {' · '.join(left)} - 빠질 수 있다."
 
 
 def _trading(days: cal.Calendar, fire: dt.datetime) -> bool:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -49,6 +50,12 @@ def boots(prev_first: str, prev_last: str, now_first: str) -> str:
             " -2 0123456789abcdef0123456789abcdef Mon 2026-12-14 00:00:00 UTC Mon 2026-12-21 01:00:00 UTC\n"
             f" -1 1123456789abcdef0123456789abcdef Mon {prev_first} UTC Mon {prev_last} UTC\n"
             f"  0 2123456789abcdef0123456789abcdef Mon {now_first} UTC Mon {now_first} UTC\n")
+
+
+def boot_list(*rows: tuple[int, str, str]) -> str:
+    """부팅 여러 개 - (번호, 첫 기록, 마지막 기록)."""
+    return ("IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY\n"
+            + "".join(f"{i:3d} {i + 5:x}123456789abcdef0123456789abcdef Mon {a} UTC Mon {b} UTC\n" for i, a, b in rows))
 
 
 def utc(s: str) -> dt.datetime:
@@ -350,3 +357,192 @@ def test_cron_fields_follow_vixie_rules() -> None:
     assert sunday is not None and sunday.fires(utc("2026-12-26T23:00:00"), utc("2026-12-27T01:00:00"))
     with pytest.raises(ValueError):
         ra.CronLine.parse("0 0 * jan * run.sh")
+
+
+# ── 검토 반영(PR #796 독립 검토) ────────────────────────────────────────────
+def _evening_cut_1228(h: Home) -> None:
+    _normal_day_1228(h)
+    h.run("20261228", "evening_chain", "2026-12-28T09:05:02Z", None, "running")
+    h.run("20261228", "dart", "2026-12-28T09:05:10Z", None, "running")
+
+
+def test_two_cuts_in_a_row_still_report_the_first_cut(home: Home) -> None:
+    """중-1 ① 18:12 끊김 → 18:13 켜짐 → 알리기 전 18:14 다시 끊김 → 18:16 켜짐: 앞 부팅이 알림 줄을 남기지 못했으면
+    그 앞 꺼짐까지 본다."""
+    _evening_cut_1228(home)
+    v = home.judge(boot_list((-2, "2026-12-21 01:05:00", "2026-12-28 09:12:30"),
+                             (-1, "2026-12-28 09:13:40", "2026-12-28 09:14:30"),
+                             (0, "2026-12-28 09:16:00", "2026-12-28 09:16:00")), "2026-12-28T09:16:00")
+    assert v.alert
+    assert "저녁 공시와 엑셀" in v.body and "도는 중이었다" in v.body
+    assert "12-28(월) 18:12" in v.title and "18:16" in v.title
+    assert "18:13" in v.body and "18:14" in v.body                 # 사이에 켜졌다 다시 꺼진 것도 적는다
+
+
+def test_a_boot_that_already_alerted_is_not_reported_again(home: Home) -> None:
+    """중-1 ② 앞 부팅이 이미 알렸으면(알림 줄이 notify.log 에 있음) 그 앞 꺼짐은 다시 보지 않는다."""
+    _evening_cut_1228(home)
+    home.note("2026-12-28T09:15:40Z", "crit", "서버가 꺼졌다 켜짐 - 12-28(월) 18:12 쯤 꺼짐 · 12-28(월) 18:13 켜짐")
+    v = home.judge(boot_list((-2, "2026-12-21 01:05:00", "2026-12-28 09:12:30"),
+                             (-1, "2026-12-28 09:13:40", "2026-12-28 09:16:30"),
+                             (0, "2026-12-28 09:18:00", "2026-12-28 09:18:00")), "2026-12-28T09:18:00")
+    assert not v.alert, v.body
+
+
+def test_first_reboot_after_deploy_does_not_reach_old_cuts(home: Home) -> None:
+    """중-1 ③ 처음 배포한 뒤의 첫 재부팅 - notify.log 에 알림 줄이 하나도 없어도 12시간 넘게 지난 옛 끊김은 보지 않는다."""
+    _evening_cut_1228(home)
+    home.note("2026-12-28T22:31:00Z", "info", "daily_ledger 완료")
+    home.note("2026-12-29T00:41:00Z", "info", "daily_build 완료")
+    v = home.judge(boot_list((-2, "2026-12-21 01:05:00", "2026-12-28 09:12:30"),
+                             (-1, "2026-12-28 09:13:25", "2026-12-29 03:00:00"),
+                             (0, "2026-12-29 03:05:00", "2026-12-29 03:05:00")), "2026-12-29T03:05:00")
+    assert "저녁 공시와 엑셀" not in v.body and "18:05" not in v.body
+    assert not v.alert, v.body
+
+
+def test_run_rows_older_than_twelve_hours_in_the_same_boot_are_not_reported(home: Home) -> None:
+    """경-1 같은 부팅 안에서 이틀 전에 죽은 실행 기록은 「꺼질 때 도는 중」이 아니다. 시각에는 날짜를 붙인다."""
+    home.run("20261226", "dart_intraday", "2026-12-26T08:15:00Z", None, "running")     # 이틀 전 - 볼 거리 밖
+    home.run("20261228", "dart_intraday", "2026-12-28T08:15:00Z", None, "running")
+    home.note("2026-12-28T07:20:05Z", "info", "장 마감 수집·stage 준비 16:20")
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 08:30:00", "2026-12-28 08:35:00"),
+                   "2026-12-28T08:35:00")
+    cut = v.body.split("끊긴 작업", 1)[1]
+    assert "낮 공시 나눠 받기 - 12-28(월) 17:15 시작" in cut
+    assert "12-26" not in v.body
+
+
+def test_manual_run_after_the_job_ended_is_not_named_after_the_job(home: Home) -> None:
+    """경-2 아침 빌드가 끝난 뒤 손으로 돌린 수집이 꺼질 때 돌고 있었다 - 아침 빌드 이름을 붙이지 않는다."""
+    home.note("2026-12-27T22:30:01Z", "info", "daily_ledger 완료")
+    home.note("2026-12-28T00:41:00Z", "info", "daily_build 완료")
+    home.run("20261228", "kiwoom_fetch", "2026-12-28T01:30:00Z", None, "running")
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 01:40:00", "2026-12-28 01:45:00"),
+                   "2026-12-28T01:45:00")
+    assert v.alert
+    assert "아침 빌드" not in v.body
+    assert "예약 밖에서 손으로 시작한 작업(기록 이름 kiwoom_fetch) - 12-28(월) 10:30 시작" in v.body
+
+
+def test_kis_extra_is_trading_day_only(home: Home) -> None:
+    """경-4 KIS 추가 자료는 휴장일에 부르지 않고 끝난다."""
+    home.holidays(["20261225"])
+    con = sqlite3.connect(home.root / "data/raw/kis_extra.db")
+    con.execute("CREATE TABLE run_log (run_id INTEGER PRIMARY KEY, started_utc TEXT NOT NULL, ended_utc TEXT, "
+                "mode TEXT NOT NULL, args TEXT NOT NULL, summary TEXT)")
+    con.commit()
+    con.close()
+    cron = "30,55 8 * * 1-5 /bin/bash ~/quant-ledger/scripts/kis_extra.sh >> ~/quant-ledger/logs/kx.log 2>&1\n"
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-25 08:00:00", "2026-12-25 10:00:00"),
+                   "2026-12-25T10:00:00", crontab=cron)
+    assert "KIS 추가 자료" not in v.body
+    assert not v.alert, v.body
+
+
+def test_boot_time_before_down_time_is_a_clock_problem(home: Home) -> None:
+    """경-5 켜진 시각이 꺼진 시각보다 앞이면 시계가 틀렸다 - 틀린 시각으로 만든 끊김 · 못 돈 작업은 적지 않는다."""
+    _evening_cut_1228(home)
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 09:12:30", "2026-12-28 09:13:25"),
+                   "2026-12-27T09:13:25")
+    assert v.alert
+    assert "서버 시계가 맞지 않음" in v.body
+    assert "끊긴 작업:" not in v.body and "못 돈 작업(" not in v.body
+
+
+@pytest.mark.parametrize(("booted", "missed"), [("2026-12-28T09:04:50", True), ("2026-12-28T09:04:20", False)])
+def test_a_start_in_the_boot_minute_counts_as_missed(home: Home, booted: str, missed: bool) -> None:
+    """9 cron 은 켜진 그 분의 작업을 건너뛴다고 본다(12-28 실측: 켜짐 뒤 25초에 cron 시작) - 켜짐 + 30초까지 못 돈 작업."""
+    _normal_day_1228(home)
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 09:00:00", booted[:10] + " " + booted[11:]), booted)
+    assert ("저녁 공시와 엑셀" in v.body) is missed
+    assert v.alert is missed
+
+
+def test_unreadable_run_log_does_not_read_as_excel_not_sent(home: Home) -> None:
+    """경-7 실행 기록 DB 를 못 읽으면 단계를 가를 수 없다 - 엑셀이 안 나갔다고 읽히지 않게 적는다."""
+    _normal_day_1228(home)
+    home.run_db.unlink()
+    home.run_db.mkdir()
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 10:30:00", "2026-12-28 10:33:00"),
+                   "2026-12-28T10:33:00")
+    line = next(ln for ln in v.body.splitlines() if "저녁 공시와 엑셀" in ln)
+    assert "엑셀이 나갔는지는 확인하지 못했다" in line
+    assert "빠질 수 있다" not in line
+
+
+def test_done_steps_after_boot_are_not_counted(home: Home) -> None:
+    """켜진 뒤에 끝난 단계(손으로 다시 돌림)는 꺼질 때 끝낸 것으로 세지 않는다."""
+    _evening_cut_1228(home)
+    home.run("20261228", "postclose_excel", "2026-12-28T11:00:00Z", "2026-12-28T11:05:00Z", "ok")
+    v = home.judge(boots("2026-12-21 01:05:00", "2026-12-28 09:12:30", "2026-12-28 09:20:05"),
+                   "2026-12-28T09:20:05")
+    assert "못 끝낸 것: 공시 받기 · 저녁 엑셀 · 키움 수급과 공매도" in v.body
+
+
+# ── 경-3 끝 표시 정규식 ↔ 스크립트 notify 제목 ──────────────────────────────
+_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+# 체인마다 끝 줄(그 job 의 end 에 맞아야 한다). 스크립트에 그대로 있어야 한다 - 제목이 바뀌면 여기서 깨진다
+END_TITLES: dict[str, tuple[str, list[str]]] = {
+    "아침 원장 수집": ("daily_ledger", ["daily_ledger 실패: X", "daily_ledger 중단 — 대상 거래일 산출 실패",
+                                     "daily_ledger 완료", "daily_ledger 건너뜀(D=X 이미 수집 완료)"]),
+    "아침 빌드와 아침 엑셀": ("daily_build", ["daily_build 실패: X", "daily_build 중단 — 대상 거래일 산출 실패",
+                                         "daily_build 완료", "daily_build 건너뜀(D=X 확정판 완료)",
+                                         "daily_build 확정 빌드 후처리 실패: X"]),
+    "저녁 공시와 엑셀": ("daily_evening", ["daily_evening 실패:X", "daily_evening 중단 — 캘린더 판정 불가",
+                                       "daily_evening 완료", "daily_evening 휴장 — 건너뜀",
+                                       "daily_evening 이미 완료 — 건너뜀"]),
+    "장 마감 수집": ("postclose_chain", ["장 마감 수집·stage 준비 X", "장 마감 체인 실패: X", "장 마감 체인 X — 건너뜀",
+                                    "장 마감 체인 완료", "장 마감 체인 설정 오류 — X 거부", "장 마감 체인 꺼짐 — X 건너뜀",
+                                    "장 마감 체인 이미 실행 중 — 건너뜀", "장 마감 체인 락 실패",
+                                    "장 마감 체인 체인 락 열기 실패", "장 마감 체인 실패: 빌드 락 열기(rc=3)",
+                                    "장 마감 체인 — 두 판 대조 불일치", "장 마감 체인 게이트 경고",
+                                    "장 마감 체인 기록형 단계 실패: X", "장 마감 체인 — 오늘 공시 미반영(전 거래일 공시로)",
+                                    "장 마감 체인 — 두 판 대조 건너뜀(fi 규칙 바뀐 첫날)",
+                                    "장 마감 체인 완료 — 그날 장 마감 체인 런 없음"]),
+    "주간 자료 백업": ("backup_raw", ["backup_raw 실패:X", "backup_raw 완료 X"]),
+    "주간 정리": ("gc", ["gc 완료 X", "gc 건너뜀", "gc 실패"]),
+    "주간 업종 분류 받기": ("wics_weekly", ["WICS 주간 스냅샷 dt=X L1 검산 불일치", "WICS 주간 스냅샷 dt=X 실패 rc=X",
+                                       "WICS 주간 스냅샷 dt=X 재시도 뒤에도 빈 응답", "WICS 주간 스냅샷 dt=X 완료",
+                                       "WICS 주간 스냅샷 dt=X 빈 응답 있음"]),
+}
+# 원장 락(scripts/raw_lock.sh)의 끝 줄 - 락을 쓰는 체인마다 `<이름> …` 으로 남는다
+LOCK_END = ["{n} 원장 락 대기 중 날짜가 바뀜(시작 X → 지금 X) — 이번 실행 중단", "{n} 이미 대기 중인 실행 있음 — 이번 실행 건너뜀",
+            "{n} 락 실패"]
+
+
+def _titles(script: str) -> list[str]:
+    """notify 제목을 펼친다 - 변수는 X, `${A:-기본}` 은 기본값과 X 둘, $LABEL 은 스크립트의 LABEL 값 전부."""
+    text = (_SCRIPTS / f"{script}.sh").read_text(encoding="utf-8")
+    labels = re.findall(r'\bLABEL="([^"$]+)"', text) or ["X"]
+    skipped = re.findall(r'SKIPPED="([^"]+)"', text)
+    out: list[str] = []
+    for raw in re.findall(r'notify\.sh "?\$?\w*"? "([^"]*)"', text):
+        cands = [raw.replace("$LABEL", lab) for lab in labels]
+        if "SKIPPED" in raw:
+            cands = [re.sub(r"\$\{SKIPPED:-[^}]*\}|\$SKIPPED", sk, c) for c in cands for sk in skipped] + (cands if "${SKIPPED:-" in raw else [])
+        for c in cands:
+            c = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", c)
+            out.append(re.sub(r"\$\([^)]*\)|\$\{\w+\}|\$\w+", "X", c))
+    return out
+
+
+@pytest.mark.parametrize("name", list(END_TITLES))
+def test_end_regex_matches_script_end_titles_and_not_middle_ones(name: str) -> None:
+    script, ends = END_TITLES[name]
+    job = next(j for j in ra.JOBS if j.name == name)
+    assert job.end is not None
+    titles = _titles(script)
+    assert len(titles) >= len(ends)
+    for t in ends:
+        assert t in titles, f"{script}: 끝 줄 없음 {t!r}"
+        assert re.search(job.end, t), f"{name}: 끝 줄이 끝으로 안 읽힘 {t!r}"
+    for t in titles:
+        if t not in ends:
+            assert not re.search(job.end, t), f"{name}: 중간 줄이 끝으로 읽힘 {t!r}"
+    if "raw_lock_acquire" in (_SCRIPTS / f"{script}.sh").read_text(encoding="utf-8"):
+        lock = (_SCRIPTS / "raw_lock.sh").read_text(encoding="utf-8")
+        assert "원장 락 대기 중 날짜가 바뀜" in lock and "이미 대기 중인 실행 있음" in lock
+        for t in LOCK_END:
+            assert re.search(job.end, t.format(n=script)), f"{name}: 원장 락 끝 줄 {t!r}"
+        assert not re.search(job.end, f"{script} 원장 락 대기")

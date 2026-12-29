@@ -91,6 +91,11 @@ REFETCH_STATUS = "refetch/"             # 호출 원장 status 접두어 - `last
 REFETCH_REASON = "summary_contradicted_broker"
 REFETCH_STALE_REASON = "stale_base_date"
 REFETCH_LATE_PHASE = "08:10"
+# 08:10 갈래가 새 호출을 멈추는 때: 장 시작(09:00 KST) - 그 뒤 받은 화면은 그날 장중 정보가 섞일 수 있는데 가용일은
+# 수집일(fetched_date)이라 look-ahead 가 된다(원장 락 대기 · 손 재빌드로 늦게 도는 날). 그리고 시작 뒤 80초 - 호출 하나가
+# 30초까지 걸려도 `daily_build.sh` 의 2분 timeout 전에 스스로 끝난다
+REFETCH_LATE_END_KST = "09:00"
+REFETCH_LATE_BUDGET_S = 80
 
 DDL = """
 CREATE TABLE IF NOT EXISTS ws_raw (
@@ -113,7 +118,7 @@ CREATE TABLE IF NOT EXISTS ws_coverage (
   cmp_cd TEXT PRIMARY KEY,
   status TEXT NOT NULL,             -- covered · none
   checked_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS ws_raw_superseded (  -- 다시 받기로 바뀐 ws_raw 의 처음 원문(N-118). 지우지 않는다
+CREATE TABLE IF NOT EXISTS ws_raw_superseded (  -- 다시 받기로 바뀐 ws_raw 의 처음 원문(N-118 · N-129). 지우지 않는다
   cmp_cd TEXT NOT NULL, ep TEXT NOT NULL, pkey TEXT NOT NULL, fetched_date TEXT NOT NULL,
   body BLOB NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, fetched_at TEXT NOT NULL,
   superseded_at TEXT NOT NULL,
@@ -433,19 +438,22 @@ def refetch_contradicted(con: sqlite3.Connection, today: str) -> dict[str, int] 
 
 def refetch_stale(con: sqlite3.Connection, today: str) -> dict[str, int | str]:
     """08:10 확정 빌드 앞 한 번 더(N-129) - 06:00 다시 받기 뒤에도 묵은 판인 종목만 기다림 · 끝 시각 없이 다시 받는다
-    (벽시계 상한은 부르는 `daily_build.sh` 몫). 어긋난 종목은 묻지 않는다(N-118 하루 한 번). 대상이 있었으면 런 로그
+    - 새 호출은 09:00 KST 와 시작 뒤 `REFETCH_LATE_BUDGET_S` 가운데 이른 때에 멈춘다. 어긋난 종목은 묻지 않는다(N-118 하루 한 번). 대상이 있었으면 런 로그
     한 줄(mode `REFETCH_RUN_MODE`, phase `REFETCH_LATE_PHASE`)을 남긴다 - 06:00 의 '그날 했다' 판정은 그대로 막힌다."""
     pages, newest = _todays_summaries(con, today)
     targets = [p for p in pages if p[3] and not p[2]]
     n = {"refetched": 0, "replaced": 0, "kept": 0, "deadline": 0}
-    fixed = _ask_again(con, today, targets, newest, None, False, n) if targets else 0
+    budget = (datetime.strptime(now_utc(), "%Y-%m-%dT%H:%M:%S")
+              + timedelta(seconds=REFETCH_LATE_BUDGET_S)).strftime("%Y-%m-%dT%H:%M:%S")
+    end = min(_kst_hhmm_utc(today, REFETCH_LATE_END_KST), budget)
+    fixed = _ask_again(con, today, targets, newest, end, False, n) if targets else 0
     summary: dict[str, int | str] = {"phase": REFETCH_LATE_PHASE, "refetched": n["refetched"], "replaced": n["replaced"],
-                                     "kept": n["kept"], "stale": len(targets), "stale_fixed": fixed,
-                                     "stale_left": len(targets) - fixed}
+                                     "kept": n["kept"], "deadline": n["deadline"], "stale": len(targets),
+                                     "stale_fixed": fixed, "stale_left": len(targets) - fixed}
     if targets:
         _log_refetch(con, len(targets), summary)
     print(f"  ④ 확정 빌드 앞 다시 받기(c1010001, N-129) 묵은 판 {len(targets)} · 다시 받음 {n['refetched']} · "
-          f"풀림 {fixed} · 여전히 묵음 {len(targets) - fixed}", flush=True)
+          f"풀림 {fixed} · 여전히 묵음 {len(targets) - fixed} · 시간 상한 {n['deadline']}", flush=True)
     return summary
 
 

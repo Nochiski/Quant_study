@@ -648,7 +648,7 @@ def test_late_refetch_asks_only_pages_still_stale_after_six(tmp_path, monkeypatc
     early, late = _refetch_summary(db, 0)[1], _refetch_summary(db, 1)
     assert (early["stale"], early["stale_fixed"], early["stale_left"]) == (3, 1, 2)
     assert late[0] == (1, 1, 1, 0)
-    assert late[1] == {"phase": "08:10", "refetched": 1, "replaced": 1, "kept": 0,
+    assert late[1] == {"phase": "08:10", "refetched": 1, "replaced": 1, "kept": 0, "deadline": 0,
                        "stale": 1, "stale_fixed": 1, "stale_left": 0}
     checks = _health(db)
     assert set(checks) == WISE_CHECKS and _not_pass(checks) == {}
@@ -667,6 +667,20 @@ def test_late_refetch_leaves_the_page_when_still_old_or_failing(tmp_path, monkey
     late_calls, _ = _late(monkeypatch, db, "2026-10-05T23:10:00", lambda t: again)
     assert late_calls == [a] and zlib.decompress(_raw_page(db, a)) == _OLD and _superseded(db) == []
     assert _refetch_summary(db, 1)[1]["stale_left"] == 1
+
+
+def test_late_refetch_asks_nothing_after_the_market_opens(tmp_path, monkeypatch):
+    """원장 락 대기 · 손 재빌드로 08:10 갈래가 09:00 KST 뒤에 돌면 새로 묻지 않는다 - 장중 화면이 가용일 = 수집일인
+    그날 값으로 들어가면 look-ahead 다. 묵은 판은 그대로 남고 시간 상한 수가 남는다."""
+    import zlib
+    db = tmp_path / "wisereport.db"
+    a, b = sorted(COVERED)[:2]
+    fail, _calls, _ = _refetch_world(monkeypatch, db, first={a: _OLD, b: _NEW}, again=lambda t: ("ok", _OLD))
+    _collect(monkeypatch, db, "2026-10-05T21:01:00", fail=fail, tickers=_FEW)
+    late_calls, _ = _late(monkeypatch, db, "2026-10-06T00:30:00", lambda t: ("ok", _NEW))   # 09:30 KST
+    assert late_calls == [] and zlib.decompress(_raw_page(db, a)) == _OLD and _superseded(db) == []
+    summary = _refetch_summary(db, 1)[1]
+    assert (summary["deadline"], summary["stale_left"]) == (1, 1)
 
 
 def test_late_refetch_with_nothing_stale_asks_nothing(tmp_path, monkeypatch):

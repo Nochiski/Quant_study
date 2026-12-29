@@ -85,7 +85,7 @@ REFETCH_END_KST = "06:55"
 # 확정 빌드 앞에서 한 번 더 묻는다(`--refetch-stale`, `daily_build.sh`). 끝까지 묵은 판은 그대로 둔다.
 # 런 로그 mode - 건전성 wise.* 와 06:00 체인 실패 콜 수가 세지 않는다. 이 줄의 칸 뜻은 다르다: n_stocks 다시 받을 대상 수 ·
 # n_req 다시 받은 수 · n_ok 바뀐 수 · n_bad 그대로 남은 수 · bad_summary 결과 수 JSON(묵은 판이 있던 날은 stale ·
-# stale_fixed · stale_left, 08:10 줄은 phase 도) - 읽는 쪽은 mode 로 거른다
+# stale_fixed · stale_left · newest(그날 최댓값 기준일 - 08:10 갈래의 잣대), 08:10 줄은 phase 도) - 읽는 쪽은 mode 로 거른다
 REFETCH_RUN_MODE = "refetch"
 REFETCH_STATUS = "refetch/"             # 호출 원장 status 접두어 - `last_call_status` 가 세지 않는다
 REFETCH_REASON = "summary_contradicted_broker"

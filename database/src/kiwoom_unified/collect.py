@@ -10,17 +10,24 @@
              간격으로 `WAIT_MAX` 까지 기다리고(그날 끝난 줄이 아직 없어도 기다린다), 그래도 안 끝나면 부르지 않는다(`evening_busy`) - 초당 상한이 키 하나에 묶여 있다.
              부르기 시작한 뒤 `RUN_LIMIT` 를 넘기면 남은 종목은 부르지 않는다(`deadline`). 토큰 실패(`api.kiwoom` 이 다시
              받은 뒤에도 8005 · 8001)는 그 자리에서 멈춘다(`stopped`). 받은 것은 종목마다 바로 저장돼 남는다.
+             `api.kiwoom` 은 8005 마다 토큰을 강제로 다시 받고 상한 · 기록이 없다 - 같은 키를 쓰는 다른 프로그램의 토큰이
+             그때마다 무효가 된다. 그래서 콜 앞뒤로 `api._kw_tok` 이 바뀌면 그 종목 기록과 실행 기록에 적고, 한 실행에서
+             `MAX_TOKEN_CHANGES` 번째로 바뀌면 그 종목까지 저장하고 멈춘다(`stopped`). 토큰 받기가 계속 실패하면 종목마다
+             error 가 되므로 error 가 `MAX_ERROR_STREAK` 종목 이어져도 멈춘다(사이에 다른 결과가 있으면 다시 센다).
   저장       표 `ka10060_al_investor_flows` - 칸은 응답 칸 이름 그대로, 값은 받은 문자열 그대로. 판본 규칙은
              `macro.store.store_versions`(키 = 종목 · 날짜 · 받은 시각, 직전 판본과 같으면 넣지 않고 다르면 새 판본을 더하며
-             옛 판본은 둔다). 종목을 처음 받은 실행이 넣은 줄은 `is_backfill=1` 이다(받은 시각이 그 날 값의 공개 시각이 아니다).
+             옛 판본은 둔다). 종목을 처음 받은 실행이 넣은 줄은 `is_backfill=1` 이다. `is_backfill` 은 종목을 처음 받은
+             실행의 표시일 뿐이고, 그날 알 수 있던 값은 `fetched_at_utc` 로 자른다((종목, 날짜)마다 그 시각 이하의 가장 늦은 판본).
              `FIELDS` 밖의 칸이 오면 칸을 더해 함께 저장한다. 판본은 18칸 + 그 응답에 온 칸으로 견주므로 새 칸이 처음 온
              날(사라진 날)은 그 칸이 오는(사라진) 종목의 100거래일만 새 판본이 된다. 대소문자만 다른 칸은 그 종목 error 다.
              날짜(8자리 숫자) 꼴이 아닌 `dt` 줄은 저장하지도 세지도 않는다(N-109 의 합계 줄과 같은 실수를 막는다).
-  기록       `unified_run`(실행 한 줄: 시작 · 끝 · 대상 수 · 부른 수 · 상태) · `unified_call`(종목 한 줄: ok · empty ·
+  기록       `unified_run`(실행 한 줄: 시작 · 끝 · 대상 수 · 부른 수 · 상태, detail 에 쓴 마스터 스냅샷 날짜 · 토큰 바뀐 수) ·
+             `unified_call`(종목 한 줄: ok · empty ·
              nodata · error, 고른 까닭 nxt · keep, 줄 수, 새 판본 줄 수, 첫 날짜, 끝 날짜). `macro.store` 의 `run_log` 는
              부른 수 · 상태 칸이 없고 `ingest_log` 는 요청 구간만 적어 받은 첫 날 · 끝 날을 둘 곳이 없어 기록에는 쓰지 않는다
              (`--init` 이 만든 때만 `run_log` 에 남는다). 종목 한 줄은 `kw_daily_call`(N-109) 꼴이다.
   검사       기록하고 warn 까지만(종료코드 5). 아침 · 저녁 체인의 판정에 들어가지 않고 `daily_run.db` 에 쓰지 않는다.
+             다음 날 아침 건전성 검사가 `unified_run` 을 읽어 그날 끝난 실행이 없으면 warn 으로 싣는다(`kiwoom_unified.run`).
              ① 그날 줄이 온 종목 ≥ 대상의 `MIN_RATIO` ② 그날 거래량이 KRX 원장(`kiwoom.db` `ka10060`, 칸은
              `kw_daily.FIELD_MOVES`)보다 작은 종목 0 ③ 투자자 13칸(`kw_daily.FLOW_KEYS`)이 모두 KRX 원장과 같은 종목이 견준
              종목의 절반 이하 - 넘으면 원천이 합치지 않은 값을 준 것일 수 있다 ④ 받은 칸 이름 = `FIELDS`.
@@ -63,8 +70,12 @@ WAIT_STEP = dt.timedelta(minutes=1)
 WAIT_MAX = dt.timedelta(minutes=20)
 RUN_LIMIT = dt.timedelta(minutes=6)              # 기다림을 뺀 부르기 상한
 MAX_CALLS = 800
+MAX_TOKEN_CHANGES = 2                            # 한 실행에서 토큰이 이만큼 바뀌면 멈춘다(한 번은 만료 갱신일 수 있다)
+MAX_ERROR_STREAK = 5
 KEEP_DAYS = 10
 MIN_RATIO = 0.98
+RUN_TABLE = "unified_run"                        # 아침 건전성 검사(`daily.ledger_health`)가 읽는다
+FINISHED = ("ok", "warn")                        # 다 부르고 끝난 실행의 상태
 RC_EARLY = 4
 RC_WARN = 5
 _DATE = re.compile(r"\d{8}")
@@ -94,6 +105,8 @@ class Tally:
     unknown: set[str] = field(default_factory=set)                # 응답 줄에 있던 `FIELDS` 밖 칸
     missing: set[str] = field(default_factory=set)                # 응답 줄에 없던 `FIELDS` 칸(줄마다 본다)
     stopped: str = ""
+    token_changes: int = 0
+    error_streak: int = 0
 
 
 def open_ledger(path: Path) -> sqlite3.Connection:
@@ -112,9 +125,10 @@ def _read_only(path: Path) -> sqlite3.Connection | None:
 
 
 def evening_busy(run_db: Path, day: str) -> bool:
-    """그날 저녁 키움 받기(`kw_daily` 의 런 source)가 아직 `running` 이거나 아직 끝난 줄이 없는가.
+    """그날 저녁 키움 받기(`kw_daily` 의 런 source)의 마지막 줄이 `running` 이거나 그날 줄이 아직 없는가.
 
-    끝난 줄이 없는 것도 기다린다 - 저녁 받기는 21:05 뒤 요청 종목을 고른 다음에야 `running` 줄을 남기므로, 늦게 시작한
+    마지막 줄만 본다 - 예외로 끊겨 `running` 이 남은 줄 뒤에 손으로 다시 돌려 끝났으면 부른다.
+    줄이 없는 것도 기다린다 - 저녁 받기는 21:05 뒤 요청 종목을 고른 다음에야 `running` 줄을 남기므로, 늦게 시작한
     날에 그 줄이 생기기 전이면 같은 키의 초당 상한을 함께 쓰게 된다.
     """
     con = _read_only(run_db)
@@ -123,36 +137,37 @@ def evening_busy(run_db: Path, day: str) -> bool:
     try:
         if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='run'").fetchone() is None:
             return True
-        states = {str(r[0]) for r in con.execute("SELECT status FROM run WHERE source=? AND date=?",
-                                                  (kw_daily.FETCH_SOURCE, day))}
+        last = con.execute("SELECT status FROM run WHERE source=? AND date=? ORDER BY run_id DESC LIMIT 1",
+                           (kw_daily.FETCH_SOURCE, day)).fetchone()
     finally:
         con.close()
-    return "running" in states or not states
+    return last is None or last[0] == "running"
 
 
-def targets(kiwoom_db: Path, con: sqlite3.Connection, day: str, keep_from: str) -> tuple[dict[str, str], str]:
-    """(부를 종목 → 고른 까닭 `nxt` · `keep`, 못 고른 이유). 넥스트레이드 종목을 앞에, 최근에 받았던 종목을 뒤에 둔다.
+def targets(kiwoom_db: Path, con: sqlite3.Connection, day: str,
+            keep_from: str) -> tuple[dict[str, str], str, str | None]:
+    """(부를 종목 → 고른 까닭 `nxt` · `keep`, 못 고른 이유, 쓴 마스터 스냅샷 날짜). 넥스트레이드 종목을 앞에, 최근에 받았던 종목을 뒤에 둔다.
 
     `keep` 은 넥스트레이드 종목으로 받은(`target='nxt'` · `ok`) 날만 센다 - `keep` 으로 받은 날까지 세면 한 번 빠진 종목을
     끝없이 부른다.
     """
     kw = _read_only(kiwoom_db)
     if kw is None:
-        return {}, "kiwoom.db 없음"
+        return {}, "kiwoom.db 없음", None
     try:
         snap = kw.execute("SELECT MAX(snap_date) FROM ka10099_stock_master WHERE snap_date<=?", (day,)).fetchone()[0]
         nxt = sorted(str(r[0]) for r in kw.execute(
             "SELECT code FROM ka10099_stock_master WHERE snap_date=? AND nxtEnable='Y'", (snap,)))
     except sqlite3.OperationalError as e:             # 표 · 칸이 없다
-        return {}, f"마스터 스냅샷을 읽을 수 없다: {e}"
+        return {}, f"마스터 스냅샷을 읽을 수 없다: {e}", None
     finally:
         kw.close()
     if not nxt:
-        return {}, f"마스터 스냅샷 {snap or '없음'} 의 nxtEnable='Y' 0종목"
+        return {}, f"마스터 스냅샷 {snap or '없음'} 의 nxtEnable='Y' 0종목", snap
     recent = {str(r[0]) for r in con.execute(
         "SELECT DISTINCT ticker FROM unified_call WHERE target='nxt' AND status='ok' AND trade_date>=? "
         "AND trade_date<?", (keep_from, day))}
-    return dict.fromkeys(nxt, "nxt") | dict.fromkeys(sorted(recent - set(nxt)), "keep"), ""
+    return dict.fromkeys(nxt, "nxt") | dict.fromkeys(sorted(recent - set(nxt)), "keep"), "", snap
 
 
 def _stored_columns(con: sqlite3.Connection) -> list[str]:
@@ -184,9 +199,12 @@ def store(con: sqlite3.Connection, ctx: ledger.RunContext, ticker: str, day: str
 
 def fetch_one(con: sqlite3.Connection, ctx: ledger.RunContext, client: ModuleType, ticker: str, target: str,
               day: str, tally: Tally) -> bool:
-    """종목 하나를 받아 저장하고 기록 한 줄을 남긴다. 토큰 실패면 False(멈춘다)."""
+    """종목 하나를 받아 저장하고 기록 한 줄을 남긴다. 멈춰야 하면 False(토큰 실패 · 토큰이 두 번 바뀜 · error 연속)."""
     fetched_at = ctx.now()
+    token = getattr(client, "_kw_tok", None)         # `api.py` 는 다시 받은 횟수를 내주지 않는다 - 비공개 이름에 기댄다
     out = kw_daily.call_tr(client, SPEC, ticker + SUFFIX, day)
+    changed = token is not None and getattr(client, "_kw_tok", None) != token
+    tally.token_changes += changed
     tally.n_calls += 1
     rows = [r for r in out.rows if _DATE.fullmatch(str(r.get("dt", "")))]
     odd = len(out.rows) - len(rows)
@@ -210,13 +228,18 @@ def fetch_one(con: sqlite3.Connection, ctx: ledger.RunContext, client: ModuleTyp
     with con:
         con.execute("INSERT INTO unified_call VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (ctx.run_id, day, ticker, fetched_at, target, status, len(rows) if status == "ok" else 0, n_new,
-                     dts[0] if dts else None, dts[-1] if dts else None, out.code, note))
+                     dts[0] if dts else None, dts[-1] if dts else None, out.code,
+                     " | ".join(filter(None, (f"토큰 바뀜 {tally.token_changes}번째" if changed else "", note)))))
     tally.status[status] = tally.status.get(status, 0) + 1
     tally.n_new += n_new
+    tally.error_streak = tally.error_streak + 1 if status == "error" else 0
     if out.status is kw_daily.CallStatus.TOKEN:
         tally.stopped = f"token {out.code}"
-        return False
-    return True
+    elif tally.token_changes >= MAX_TOKEN_CHANGES:
+        tally.stopped = f"토큰 {tally.token_changes}번 바뀜"
+    elif tally.error_streak >= MAX_ERROR_STREAK:
+        tally.stopped = f"error {tally.error_streak}종목 연속"
+    return not tally.stopped
 
 
 def krx_day(kiwoom_db: Path, day: str, tickers: Sequence[str]) -> dict[str, dict[str, object]]:
@@ -324,7 +347,7 @@ def _run(con: sqlite3.Connection, run_id: int, head: str, tally: Tally, *, base:
     except KeyError:                                 # 달력이 앞 해를 덮지 않는다 - 최근 받은 종목은 이번에 더하지 못한다
         keep_from = day
         notes.append(f"달력이 {KEEP_DAYS}거래일 앞을 덮지 않아 넥스트레이드 종목만 부름")
-    chosen, why = targets(kiwoom_db, con, day, keep_from)
+    chosen, why, snap = targets(kiwoom_db, con, day, keep_from)
     if not chosen:
         return skip("no_snapshot", why)
     tickers = list(chosen)
@@ -349,7 +372,8 @@ def _run(con: sqlite3.Connection, run_id: int, head: str, tally: Tally, *, base:
     failed = sum(n for s, n in tally.status.items() if s in ("error", "nodata"))
     status = "stopped" if tally.stopped else "warn" if (warn or notes or failed) else "ok"
     counts = " ".join(f"{s}={n}" for s, n in sorted(tally.status.items()))
-    detail = (f"대상={len(tickers)} calls={tally.n_calls} new={tally.n_new} {counts} KRX대조={len(krx)} 기다림={waited}"
+    detail = (f"대상={len(tickers)} 스냅샷={snap} calls={tally.n_calls} new={tally.n_new} {counts} KRX대조={len(krx)} "
+              f"토큰바뀜={tally.token_changes} 기다림={waited}"
               + (f" 멈춤={tally.stopped.strip()}" if tally.stopped else "")
               + (" | 검사: " + ", ".join(warn) if warn else "") + (" | " + ", ".join(notes) if notes else ""))
     _finish(con, run_id, clock, status=status, n_requested=len(tickers), n_calls=tally.n_calls, detail=detail)

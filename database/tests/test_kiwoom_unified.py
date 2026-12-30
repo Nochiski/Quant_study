@@ -29,6 +29,12 @@ def flow_row(d: str, value: str = "5", volume: str = "1000", **extra: str) -> di
             **dict.fromkeys(kw_daily.FLOW_KEYS, value), **extra}
 
 
+class FakeApi(types.ModuleType):
+    """`api` 모듈 대역 - 수집기는 `kiwoom` 과 비공개 토큰 `_kw_tok` 만 본다."""
+
+    _kw_tok: str | None = None
+
+
 class Server:
     """`api.kiwoom` 대역. 종목마다 최신부터 날짜 줄 셋을 준다."""
 
@@ -36,11 +42,21 @@ class Server:
         self.asked: list[str] = []
         self.rows: dict[str, list[dict[str, str]]] = {}
         self.token_after: int | None = None          # 이만큼 부른 뒤로는 8005
+        self.module: FakeApi | None = None           # `api` 대역 - 토큰(`_kw_tok`)을 바꾼다
+        self.renew_at: set[int] = set()              # 이 번째 콜에서 토큰이 새로 바뀐다(다시 받기)
+        self.broken: set[str] = set()                # 이 종목은 JSON 이 아닌 응답(재시도 뒤 error)
 
     def kiwoom(self, api_id: str, url: str, body: Mapping[str, str], cont: object = None,
                next_key: object = None) -> tuple[dict[str, object], dict[str, str]]:
         assert (api_id, url) == ("ka10060", "/api/dostk/chart")
         self.asked.append(body["stk_cd"])
+        if self.module is not None:
+            if self.module._kw_tok is None:          # 첫 콜의 처음 받기는 다시 받기가 아니다
+                self.module._kw_tok = "t0"
+            if len(self.asked) in self.renew_at:
+                self.module._kw_tok = f"t{len(self.asked)}"
+        if body["stk_cd"].removesuffix("_AL") in self.broken:
+            raise ValueError("가짜 점검 화면")
         if self.token_after is not None and len(self.asked) > self.token_after:
             return {"return_code": 3, "return_msg": "[8005:토큰이 유효하지 않습니다]"}, {}
         code = body["stk_cd"].removesuffix("_AL")
@@ -131,8 +147,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
         (cal / f"kis_holidays_{year}.json").write_text(json.dumps({"year": year, "holidays": holidays}),
                                                        encoding="utf-8")
     server = Server()
-    module = types.ModuleType("api")
+    module = FakeApi("api")
     monkeypatch.setattr(module, "kiwoom", server.kiwoom, raising=False)
+    server.module = module
     monkeypatch.setitem(sys.modules, "api", module)
     monkeypatch.setattr(kw_daily, "BACKOFF_SEC", 0)
     monkeypatch.setattr(collect.signal, "signal", lambda *_a: None)   # pytest 프로세스의 SIGTERM 처리를 바꾸지 않는다
@@ -244,6 +261,7 @@ def test_the_latest_snapshot_is_used_when_today_has_none(world: World) -> None:
     world.master("20261229", {C: "Y"})
     world.run(day=dt.date(2027, 1, 4))
     assert world.server.asked == [A + "_AL", B + "_AL"]                 # 12-30 이 그 앞 가장 최근
+    assert "스냅샷=20261230" in str(world.last_run()[3])               # 며칠 묵은 목록인지 나중에 본다
 
 
 def test_targets_above_the_cap_are_cut(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,6 +325,18 @@ def test_it_gives_up_after_twenty_minutes_of_evening_fetch(world: World) -> None
     assert world.last_run()[0] == "evening_busy"
 
 
+@pytest.mark.parametrize(("states", "waits"), [(("running", "ok"), False), (("ok", "running"), True)])
+def test_only_the_last_evening_fetch_line_of_the_day_counts(world: World, states: tuple[str, ...],
+                                                             waits: bool) -> None:
+    # 끊겨 running 이 남은 줄 뒤에 손으로 다시 돌려 ok 가 났으면 부른다. 마지막 줄이 도는 중이면 기다린다
+    world.auto_evening = False
+    for s in states:
+        world.evening(s)
+    assert world.run() == (collect.RC_WARN if waits else 0)
+    assert (world.last_run()[0] == "evening_busy") == waits
+    assert (world.slept == 20 * 60) == waits
+
+
 def test_a_finished_or_other_day_evening_fetch_does_not_block(world: World) -> None:
     world.auto_evening = False
     world.evening("running", day="20261229")
@@ -344,6 +374,53 @@ def test_token_failure_stops_there_and_keeps_what_was_received(world: World) -> 
     assert world.last_run()[:3] == ("stopped", 3, 2)
     assert world.sql("SELECT ticker, status FROM unified_call ORDER BY ticker") == [(A, "ok"), (C, "error")]
     assert world.sql("SELECT DISTINCT series FROM ka10060_al_investor_flows") == [(A,)]
+
+
+# 다른 프로그램과 번갈아 토큰을 다시 받으면 서로의 토큰을 죽인다 - `api.py` 는 상한이 없어 수집기에서 막는다
+NINE = [f"0001{i:02d}" for i in range(1, 10)]
+
+
+def _only(world: World, codes: list[str]) -> None:
+    world.master(D, {A: "N", B: "N", **dict.fromkeys(codes, "Y")})
+
+
+def test_one_token_change_is_recorded_and_the_run_goes_on(world: World) -> None:
+    _only(world, NINE[:4])
+    world.server.renew_at = {2}
+    assert world.run() == 0
+    assert world.server.asked == [c + "_AL" for c in NINE[:4]]
+    assert world.sql("SELECT ticker, note FROM unified_call WHERE note!='' ORDER BY ticker") == [
+        (NINE[1], "토큰 바뀜 1번째")]
+    assert world.last_run()[0] == "ok" and "토큰바뀜=1" in str(world.last_run()[3])
+
+
+def test_a_second_token_change_stores_that_ticker_and_stops(world: World) -> None:
+    _only(world, NINE[:4])
+    world.server.renew_at = {2, 3}
+    assert world.run() == collect.RC_WARN
+    assert world.server.asked == [c + "_AL" for c in NINE[:3]]
+    assert world.sql("SELECT DISTINCT series FROM ka10060_al_investor_flows ORDER BY 1") == [(c,) for c in NINE[:3]]
+    status, _, calls, detail = world.last_run()
+    assert (status, calls) == ("stopped", 3)
+    assert "토큰바뀜=2" in str(detail) and "멈춤=토큰 2번 바뀜 남은 1종목" in str(detail)
+
+
+def test_five_errors_in_a_row_stop_the_run(world: World) -> None:
+    _only(world, NINE[:7])
+    world.server.broken = set(NINE[:5])
+    assert world.run() == collect.RC_WARN
+    assert sorted(set(world.server.asked)) == [c + "_AL" for c in NINE[:5]]
+    status, _, calls, detail = world.last_run()
+    assert (status, calls) == ("stopped", 5)
+    assert "멈춤=error 5종목 연속 남은 2종목" in str(detail)
+
+
+def test_an_ok_between_errors_resets_the_streak(world: World) -> None:
+    _only(world, NINE)
+    world.server.broken = set(NINE) - {NINE[4]}
+    assert world.run() == collect.RC_WARN
+    assert sorted(set(world.server.asked)) == [c + "_AL" for c in NINE]
+    assert world.last_run()[:3] == ("warn", 9, 9)
 
 
 # ── 검사 ────────────────────────────────────────────────────────────────────

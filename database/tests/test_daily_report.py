@@ -499,3 +499,29 @@ def test_build_chain_이_쓰는_dict_모양의_health_와_elapsed_를_판정한�
     _latest(home, "evening", health={"stage": "ok", "equity": "ok"},
             elapsed_s={"stage": 1350, "equity": 480})
     assert _build(home).status is not dr.ReportStatus.CRIT
+
+
+def test_합친_수급_실행_경고는_08시_10분_리포트에_검사_이름으로_실린다(tmp_path: Path) -> None:
+    # 실제 건전성 판정이 남긴 JSON 을 그대로 읽힌다 - 합친 수급 실행이 D 에 없으면 경고 줄에 이름이 나온다(N-130)
+    import datetime as dt
+
+    from daily import ledger_health as lh
+    from kis_extra import store as kis_store
+    from kiwoom_unified import collect
+    home = _full(tmp_path)
+    cal = tmp_path / "kis_holidays_2026.json"
+    cal.write_text(json.dumps({"year": 2026, "holidays": []}), encoding="utf-8")
+    db = home / "data" / "raw" / "kiwoom_unified.db"
+    kis_store.create(db, lambda: dt.datetime(2026, 9, 1, tzinfo=dt.UTC))
+    con = collect.open_ledger(db)
+    con.execute("INSERT INTO unified_run (trade_date, started_utc, status) VALUES ('20260909', 't', 'ok')")
+    con.commit()
+    con.close()
+    none = str(tmp_path / "none.db")
+    paths = lh.Paths(krx=none, kiwoom=none, kis=none, dart=none, wise=none, calendar=str(cal),
+                     kiwoom_unified=str(db))
+    lh.write_report(lh.run(D, paths, skip=frozenset({"krx", "kiwoom", "wise", "dart"})),
+                    str(home / "logs" / "health"))
+    r = _build(home)
+    assert r.status is dr.ReportStatus.WARN
+    assert "원장 경고 kiwoom_unified.run" in r.text

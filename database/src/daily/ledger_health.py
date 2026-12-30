@@ -152,6 +152,7 @@ class Paths:
     universe_state: str = ""
     prev_report: str = ""       # 전날 리포트(JSON) — KIS 중복쌍 증가분 비교용
     run_db: str = ""            # 실행 기록(`daily_run.db`) - 공매도 기록 검사가 런마다 물어본 종목 수를 읽는다(N-109)
+    kiwoom_unified: str = ""    # 합친 수급 원장(N-130) - 비어 있으면 판정하지 않는다
 
     @classmethod
     def from_home(cls, home: str) -> Paths:
@@ -161,7 +162,7 @@ class Paths:
                    wise=os.path.join(raw, "wisereport.db"), wiseindex=os.path.join(raw, "wiseindex.db"),
                    calendar=os.path.join(home, "data", "calendar", "kis_holidays.json"),
                    universe_state=os.path.join(home, "data", "daily", "universe_kw.json"),
-                   run_db=os.path.join(raw, "daily_run.db"))
+                   run_db=os.path.join(raw, "daily_run.db"), kiwoom_unified=os.path.join(raw, "kiwoom_unified.db"))
 
 
 def _ro(path: str) -> sqlite3.Connection | None:
@@ -469,6 +470,38 @@ def _call_log_check(con: sqlite3.Connection, run_db: str, d: str, trading_day: b
                   expected, why)]
 
 
+def check_kiwoom_unified_run(path: str, d: str, trading_day: bool) -> list[Check]:
+    """합친 수급 매일 받기(N-130) - 거래일 D 의 저녁에 부른 실행이 있고 `ok` 또는 `warn` 으로 끝났다(warn).
+
+    수집기는 `daily_run.db` 에 쓰지 않아 일일 리포트의 런 절이 보지 못한다. 크론 줄이 빠진 날 · 파일 · 달력이 없어
+    실행이 줄을 남기지 못한 날도 이 검사가 FAIL 로 잡는다. 파일이 없거나(`--init` 전) D 앞에 실행이 하나도 없으면
+    (첫 실행 전) · 휴장일이면 SKIP 이다. 읽다 난 `sqlite3.Error` 는 이 검사의 warn FAIL 로 돌린다."""
+    from kiwoom_unified.collect import FINISHED, RUN_TABLE  # 표 이름 · 끝난 상태의 정본은 수집기다
+    name = "kiwoom_unified.run"
+    expected = f"거래일 D 의 저녁에 부른 실행이 있고 {' 또는 '.join(FINISHED)} 으로 끝났다"
+    if not path or not os.path.exists(path):
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, "원장 파일 없음 - --init 전")]
+    if not trading_day:
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, "휴장일 - 부르지 않는다")]
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=CALL_LOG_READ_TIMEOUT_SEC)
+        try:
+            first = _one(con, f"SELECT MIN(trade_date) FROM {RUN_TABLE}") if _has_table(con, RUN_TABLE) else None
+            states = [str(r[0]) for r in con.execute(
+                f"SELECT status FROM {RUN_TABLE} WHERE trade_date=? ORDER BY run_id", (d,))] if first else []
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        return [Check(name, Level.WARN, Status.FAIL, None, expected,
+                      f"합친 수급 원장을 읽지 못했다 - path={os.path.basename(path)} d={d} err={type(e).__name__}: {e}")]
+    if first is None or str(first) > d:
+        return [Check(name, Level.WARN, Status.SKIP, None, expected, "첫 실행 전")]
+    ok = any(s in FINISHED for s in states)
+    why = ("" if ok else "D 에 실행 기록이 없다 - 크론 줄 · 원장 파일 · 달력을 본다(notify.log 의 kiwoom_unified 경고)"
+           if not states else "끝난 실행이 없다 - unified_run.detail 을 본다")
+    return [Check(name, Level.WARN, Status.PASS if ok else Status.FAIL, states, expected, why)]
+
+
 # ── KIS (A §6-3) ───────────────────────────────────────────────────────────
 def check_kis(con: sqlite3.Connection, d_prev: str, d_prev3: str, d_minus40: str, n_req: int,
               prev_pairs: int | None) -> list[Check]:
@@ -758,6 +791,8 @@ def run(d: str, paths: Paths, *, today: dt.date | None = None,
             checks += check_wise(wise, dd.isoformat(), (dd + dt.timedelta(days=1)).isoformat())
         if wics is not None and "wics" not in skip:
             checks += check_wics(wics, krx, d, dd)
+        if paths.kiwoom_unified:
+            checks += check_kiwoom_unified_run(paths.kiwoom_unified, d, cal.is_trading_day(dd))
     finally:
         for c in (krx, kw, kis, dart, wise, wics):
             if c is not None:

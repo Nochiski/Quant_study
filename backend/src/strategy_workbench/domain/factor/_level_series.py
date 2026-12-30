@@ -17,6 +17,7 @@ from ._nodes import (
     UnaryNode,
     UnaryOperator,
 )
+from ._validation import node_dependencies
 
 LEVEL_SERIES_OPERATORS = frozenset(
     {
@@ -49,9 +50,18 @@ class LevelSeriesNode:
 def level_series_nodes(graph: FactorGraph) -> tuple[LevelSeriesNode, ...]:
     """그래프 선언 순서로 수준 시계열 노드를 돌려준다.
 
-    입력이 필드이거나, 필드로 거슬러 올라가는 수준 시계열 · 시차(`lag`)인 노드만 든다.
+    입력이 필드이거나, 필드로 거슬러 올라가는 수준 시계열 · 시차(`lag`)인 노드만 든다. 출력에 닿지
+    않는 노드(연결을 끊고 남겨 둔 노드)는 평가되지 않아 값이 없으므로 들지 않는다.
     """
     nodes = {node.node_id: node for node in graph.nodes}
+    reachable: set[str] = set()
+    pending = [graph.output_node_id]
+    while pending:
+        node_id = pending.pop()
+        if node_id in reachable or node_id not in nodes:
+            continue
+        reachable.add(node_id)
+        pending.extend(node_dependencies(nodes[node_id]))
     resolved: dict[str, tuple[str, str, str] | None] = {}
 
     def source(node_id: str) -> tuple[str, str, str] | None:
@@ -81,7 +91,11 @@ def level_series_nodes(graph: FactorGraph) -> tuple[LevelSeriesNode, ...]:
 
     series: list[LevelSeriesNode] = []
     for node in graph.nodes:
-        if not isinstance(node, TimeSeriesNode) or node.operator not in LEVEL_SERIES_OPERATORS:
+        if (
+            node.node_id not in reachable
+            or not isinstance(node, TimeSeriesNode)
+            or node.operator not in LEVEL_SERIES_OPERATORS
+        ):
             continue
         found = source(node.node_id)
         if found is not None:

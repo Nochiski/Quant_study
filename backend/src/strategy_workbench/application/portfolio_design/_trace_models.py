@@ -332,4 +332,8 @@ class SelectionFunnelResponse:
     # 합성에 드는 팩터가 하나이고 그 출력이 조건들의 곱일 때만 싣는다. 아니면 None 이다.
     condition_factor_id: str | None
     condition_sampled_frames: int
+    # 조건을 보기 전의 수: 조건을 읽은 같은 표본 프레임에서 거르기를 지난 종목의 하루 평균.
+    # 단계 표와 표본이 달라(`sampled_frames` 대 `condition_sampled_frames`) 조건 표의 출발점을
+    # 따로 싣는다.
+    condition_base: float | None
     conditions: tuple[ConditionPassAverage, ...]

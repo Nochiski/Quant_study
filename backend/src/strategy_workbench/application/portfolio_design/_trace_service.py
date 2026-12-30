@@ -373,6 +373,8 @@ class StrategyTraceService:
                 ),
                 cancelled=cancelled,
             )
+        except InvalidPortfolioTraceSelectionError as error:
+            raise InvalidStrategyTraceRequestError(str(error)) from error
         except TraceObservationCapabilityError as error:
             raise StrategyTraceCapabilityError(error.capability, str(error)) from error
         except PortfolioPipelineCancelledError as error:
@@ -474,6 +476,8 @@ class StrategyTraceService:
                 ),
                 cancelled=cancelled,
             )
+        except InvalidPortfolioTraceSelectionError as error:
+            raise InvalidStrategyTraceRequestError(str(error)) from error
         except TraceObservationCapabilityError as error:
             raise StrategyTraceCapabilityError(error.capability, str(error)) from error
         except PortfolioPipelineCancelledError as error:
@@ -493,8 +497,8 @@ class StrategyTraceService:
             None,
         )
         # 행 상한에 걸린 계열은 일부 종목만 담겨 통과 수가 틀린다 — 조건별 수를 싣지 않는다.
-        conditions, condition_frames = (
-            ((), 0)
+        conditions, condition_frames, condition_base = (
+            ((), 0, None)
             if trace is None or trace.truncated
             else _condition_passes(tape.frames, trace, condition_ids, cancelled=cancelled)
         )
@@ -518,6 +522,7 @@ class StrategyTraceService:
                 condition_factor.factor_id if condition_factor is not None and conditions else None
             ),
             condition_sampled_frames=condition_frames,
+            condition_base=condition_base if conditions else None,
             conditions=conditions,
         )
 
@@ -590,8 +595,10 @@ def _condition_passes(
     condition_ids: tuple[str, ...],
     *,
     cancelled: Callable[[], bool],
-) -> tuple[tuple[ConditionPassAverage, ...], int]:
-    """거르기를 지난 종목이 조건을 차례로 지날 때마다 남는 수의 프레임 평균과 읽은 프레임 수.
+) -> tuple[tuple[ConditionPassAverage, ...], int, float | None]:
+    """조건을 차례로 지날 때마다 남는 종목 수의 프레임 평균 · 읽은 프레임 수 · 출발 수.
+
+    출발 수는 같은 프레임에서 거르기를 지난 종목의 평균이다(조건을 보기 전).
 
     조건 값은 평가기가 낸 판정 노드 값이다. 참이 아닌 값(거짓 · 결측)은 통과가 아니다.
     """
@@ -606,6 +613,7 @@ def _condition_passes(
                 by_date.setdefault(value.as_of, set()).add(value.security_id)
     traced_dates = {value.as_of for node in trace.nodes for value in node.values}
     totals = [0] * len(condition_ids)
+    base_total = 0
     frame_count = 0
     for frame in frames:
         if frame.signal_as_of not in traced_dates:
@@ -613,17 +621,19 @@ def _condition_passes(
         _raise_if_cancelled(cancelled)
         frame_count += 1
         alive = {item.security_id for item in frame.candidates if passed_filters(item)}
+        base_total += len(alive)
         for index, node_id in enumerate(condition_ids):
             alive &= passed_by_node[node_id].get(frame.signal_as_of, set())
             totals[index] += len(alive)
     if frame_count == 0:
-        return (), 0
+        return (), 0, None
     return (
         tuple(
             ConditionPassAverage(node_id, total / frame_count)
             for node_id, total in zip(condition_ids, totals, strict=True)
         ),
         frame_count,
+        base_total / frame_count,
     )
 
 

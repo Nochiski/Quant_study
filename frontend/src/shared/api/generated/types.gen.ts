@@ -8849,6 +8849,10 @@ export type SelectionFunnelBody = {
  */
 export type SelectionFunnelResponse = {
   /**
+   * Condition Base
+   */
+  condition_base: number | null;
+  /**
    * Condition Factor Id
    */
   condition_factor_id: string | null;

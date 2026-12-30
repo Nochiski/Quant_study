@@ -154,6 +154,17 @@ def test_display_prices_use_the_same_scale_as_the_candles() -> None:
         service.display_prices(InstrumentRef(InstrumentKind.STOCK, "999999"), [1.0])
 
 
+def test_matches_daily_close_tells_whether_a_price_belongs_to_this_instrument() -> None:
+    # 저장 좌표의 종가는 첫 세션 100 에서 하루 1 씩 오른다. 그날 봉과 같은 값만 이 대상의 가격이다.
+    service = _service()
+    last = SESSIONS[-1]
+    close = 100.0 + (len(SESSIONS) - 1)
+
+    assert service.matches_daily_close(STOCK, last, close) is True
+    assert service.matches_daily_close(STOCK, last, close * 5) is False
+    assert service.matches_daily_close(STOCK, date(1999, 1, 1), close) is False
+
+
 def test_candles_and_lines_show_stored_prices_times_k() -> None:
     drawings = FakeDrawings()
     service = _service(drawings)

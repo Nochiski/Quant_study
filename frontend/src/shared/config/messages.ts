@@ -2077,7 +2077,7 @@ const ko = {
   "backtest.concentration.available":
     "초기 자본 대비 손익률 {account} 가운데 {name} 한 종목이 {contribution}p 를 냈어요. 이 종목을 빼면 {without} 입니다.",
   "backtest.concentration.flagged": "한 종목에 기댄 결과",
-  "backtest.concentration.flaggedHint": "한 종목을 빼면 손익률의 부호가 바뀌거나 절반 넘게 사라져요. 그 종목의 운이었는지 따로 확인하세요.",
+  "backtest.concentration.flaggedHint": "한 종목을 빼면 손익률의 부호가 바뀌거나 절반 넘게 달라져요. 그 종목의 운이었는지 따로 확인하세요.",
   "backtest.concentration.nearZero": "손익률이 0 에 가까워 한 종목의 몫을 말하기 어려워요.",
   "backtest.concentration.approx":
     "초기 자본 대비 손익으로 본 근사예요. 그 종목을 사지 않았다면 그 돈이 무엇을 했을지는 다시 계산하지 않습니다.",
@@ -5961,7 +5961,7 @@ export const messages = {
       "Of the {account} profit over initial capital, {name} alone contributed {contribution}p. Without it the figure is {without}.",
     "backtest.concentration.flagged": "Leans on one stock",
     "backtest.concentration.flaggedHint":
-      "Removing one stock flips the sign of the figure or erases more than half of it. Check whether it was that stock's luck.",
+      "Removing one stock flips the sign of the figure or changes it by more than half. Check whether it was that stock's luck.",
     "backtest.concentration.nearZero":
       "The figure is close to zero, so one stock's share is not meaningful.",
     "backtest.concentration.approx":

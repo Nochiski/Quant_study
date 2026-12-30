@@ -115,6 +115,12 @@ export const SelectionFunnel = ({ context }: { context: StrategyDebuggerContext 
                 </tr>
               </thead>
               <tbody>
+                {data.condition_base == null ? null : (
+                  <tr>
+                    <th scope="row">{t("strategy.funnel.stage.filtered")}</th>
+                    <td>{count(data.condition_base)}</td>
+                  </tr>
+                )}
                 {data.conditions.map((condition, index) => (
                   <tr key={`${index}:${condition.node_id}`}>
                     <th scope="row">

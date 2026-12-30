@@ -14594,6 +14594,17 @@
       },
       "SelectionFunnelResponse": {
         "properties": {
+          "condition_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Base"
+          },
           "condition_factor_id": {
             "anyOf": [
               {
@@ -14660,6 +14671,7 @@
           "holds_positions",
           "condition_factor_id",
           "condition_sampled_frames",
+          "condition_base",
           "conditions"
         ],
         "title": "SelectionFunnelResponse",

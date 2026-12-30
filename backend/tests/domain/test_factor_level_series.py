@@ -36,8 +36,13 @@ def test_only_level_following_nodes_over_a_field_are_returned_in_declaration_ord
             _series("drift", TimeSeriesOperator.MEAN, "momentum", 5),
             _series("turnover", TimeSeriesOperator.MEAN, "volume", 20),
             BinaryNode("ratio", BinaryOperator.DIVIDE, "fast", "smooth", "binary"),
+            # 아래 합은 위 노드들을 모두 출력에 잇는다 — 출력에 닿는 노드만 선이 된다.
+            BinaryNode("with_low", BinaryOperator.ADD, "ratio", "low", "binary"),
+            BinaryNode("with_drift", BinaryOperator.ADD, "with_low", "drift", "binary"),
+            BinaryNode("with_noise", BinaryOperator.ADD, "with_drift", "noise", "binary"),
+            BinaryNode("total", BinaryOperator.ADD, "with_noise", "turnover", "binary"),
         ),
-        output_node_id="ratio",
+        output_node_id="total",
     )
 
     found = level_series_nodes(graph)
@@ -63,8 +68,9 @@ def test_the_same_expression_under_another_node_name_has_the_same_signature() ->
             FieldNode("p", "price.adj_close", "field"),
             _series("average", TimeSeriesOperator.EMA, "p", 20),
             _series("longer", TimeSeriesOperator.EMA, "p", 60),
+            BinaryNode("spread", BinaryOperator.SUBTRACT, "average", "longer", "binary"),
         ),
-        output_node_id="average",
+        output_node_id="spread",
     )
 
     (ma,) = level_series_nodes(first)
@@ -80,11 +86,26 @@ def test_a_lagged_window_is_another_line_than_the_same_window_without_lag() -> N
             FieldNode("price", "price.adj_close", "field"),
             _series("now", TimeSeriesOperator.EMA, "price", 20),
             TimeSeriesNode("before", TimeSeriesOperator.EMA, "price", 20, "time_series", lag=5),
+            BinaryNode("rising", BinaryOperator.SUBTRACT, "now", "before", "binary"),
         ),
-        output_node_id="now",
+        output_node_id="rising",
     )
 
     now, before = level_series_nodes(graph)
 
     assert (now.lag, before.lag) == (0, 5)
     assert now.signature != before.signature
+
+
+def test_a_node_the_output_does_not_reach_is_not_a_line() -> None:
+    """연결을 끊고 남겨 둔 노드는 평가되지 않아 값이 없다 — 선으로 고르면 추적이 거절된다."""
+    graph = FactorGraph(
+        nodes=(
+            FieldNode("price", "price.adj_close", "field"),
+            _series("fast", TimeSeriesOperator.EMA, "price", 20),
+            _series("dead", TimeSeriesOperator.MEAN, "price", 60),
+        ),
+        output_node_id="fast",
+    )
+
+    assert [item.node_id for item in level_series_nodes(graph)] == ["fast"]

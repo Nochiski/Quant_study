@@ -154,3 +154,29 @@ def test_series_rejects_an_unknown_security_with_a_coded_422() -> None:
 
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "trace.request.invalid"
+
+
+def test_series_ignores_a_level_node_the_output_does_not_reach() -> None:
+    """출력에 닿지 않는 이동평균 노드가 남은 전략도 미리보기처럼 받아들인다(500 이 아니다)."""
+    client = TestClient(build_http_app())
+    spec = _spec_with_moving_averages(client)
+    graph = spec["factors"][0]["graph"]
+    graph["nodes"].append(
+        {
+            "node_id": "dead",
+            "kind": "time_series",
+            "operator": "mean",
+            "input_node_id": "price",
+            "window": 120,
+        }
+    )
+    preview = client.post(
+        "/api/v1/portfolio/preview", json={"spec": spec, "environment": _ENVIRONMENT}
+    )
+    assert preview.status_code == 200, preview.text
+    security_id = preview.json()["tape"]["frames"][-1]["candidates"][0]["security_id"]
+
+    response = client.post(_PATH, json=_request(spec, security_id))
+
+    assert response.status_code == 200, response.text
+    assert [line["node_id"] for line in response.json()["lines"]] == ["fast", "slow"]

@@ -1627,7 +1627,16 @@ def _security_series_view(
             for point, value in zip(points, values, strict=True)
         )
 
+    # 티커로 찾은 차트 대상이 이 종목이 맞는지: 값이 있는 마지막 날의 가격이 그날 일봉 종가와
+    # 같아야 한다. 같은 티커를 다른 회사가 다시 쓴 경우 그 회사의 배율을 곱하지 않는다.
+    last = next((point for point in reversed(series.prices) if point.value is not None), None)
     try:
+        if (
+            last is not None
+            and last.value is not None
+            and not stock_chart.matches_daily_close(ref, last.as_of, last.value)
+        ):
+            return view(SeriesPriceScale.ADJUSTED, lambda points: points)
         return view(SeriesPriceScale.DISPLAY, to_display)
     except (InstrumentNotFoundError, ChartRequestError):
         # 차트 대상이 아닌 종목(상장폐지 등)이거나 차트 원장을 읽을 수 없으면 맞출 봉이 없다.

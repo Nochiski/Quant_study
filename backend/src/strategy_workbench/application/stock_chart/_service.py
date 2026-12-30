@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -733,6 +734,18 @@ class StockChartService:
         """
         scale = self._load(ref).scale
         return tuple(None if value is None else scale.to_display(value) for value in stored)
+
+    def matches_daily_close(self, ref: InstrumentRef, session: date, stored_close: float) -> bool:
+        """이 대상의 그날 일봉 종가(저장 좌표)가 `stored_close` 와 같은가.
+
+        다른 원천에서 읽은 가격을 이 대상의 봉 위에 겹쳐도 되는지 가리는 데 쓴다 — 같은 티커를 다른
+        회사가 다시 쓴 경우처럼 봉과 가격이 다른 종목의 것이면 거짓이다. 그날 봉이 없어도 거짓이다.
+
+        Raises:
+            InstrumentNotFoundError: 이 모드에 없는 대상일 때.
+        """
+        bar = next((item for item in self._load(ref).daily if item.session == session), None)
+        return bar is not None and math.isclose(bar.close, stored_close, rel_tol=1e-9)
 
     def _load(self, ref: InstrumentRef) -> _Loaded:
         return self._loaded.get(ref, lambda: self._read(ref))

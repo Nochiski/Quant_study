@@ -140,6 +140,7 @@ def test_stage_averages_are_the_frame_verdict_counts() -> None:
     }
     # 조건들의 곱이 아닌 팩터는 조건별 수가 없다.
     assert payload["conditions"] == [] and payload["condition_factor_id"] is None
+    assert payload["condition_base"] is None
 
 
 def test_condition_passes_shrink_in_declaration_order_and_end_at_the_score() -> None:
@@ -153,7 +154,8 @@ def test_condition_passes_shrink_in_declaration_order_and_end_at_the_score() -> 
     assert [item["node_id"] for item in payload["conditions"]] == ["trend", "above"]
     assert 0 < payload["condition_sampled_frames"] <= 12
     first, second = (item["passed"] for item in payload["conditions"])
-    assert second <= first <= payload["stages"]["filtered"]
+    # 조건 표의 출발 수는 조건을 읽은 같은 표본의 「거르기 통과」다(단계 표와 표본이 다를 수 있다).
+    assert second <= first <= payload["condition_base"]
     # 두 조건을 모두 지난 종목은 점수가 1 인 종목이다 — 같은 표본 프레임의 실행 계획 점수와 맞춘다.
     sampled = _sampled_frames(tape["frames"], payload["condition_sampled_frames"])
     scored_one = sum(

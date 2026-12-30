@@ -97,7 +97,8 @@ export const summarizeChanges = (
       list?.find((item) => item.factor_id === id)?.conditions ?? [];
     const beforeConditions = conditionsOf(context.conditions?.base, before.factor_id);
     const afterConditions = conditionsOf(context.conditions?.target, after.factor_id);
-    if (beforeConditions.length > 0 || afterConditions.length > 0) {
+    // 한쪽만 조건들의 곱이면 조건 단위로 견줄 수 없다 — 아래에서 식 전체의 이전 → 이후를 말한다.
+    if (beforeConditions.length > 0 && afterConditions.length > 0) {
       const had = new Set(beforeConditions.map((item) => item.fingerprint));
       const has = new Set(afterConditions.map((item) => item.fingerprint));
       const lines = [

@@ -2407,6 +2407,12 @@ export type CompiledDocument = {
 };
 
 /**
+ * ConcentrationStatus
+ */
+export type ConcentrationStatus =
+  "available" | "no_positions" | "return_near_zero";
+
+/**
  * ConditionalNode
  */
 export type ConditionalNode = {
@@ -5079,6 +5085,7 @@ export type HoldingRow = {
  * HoldingsOverview
  */
 export type HoldingsOverview = {
+  concentration: ReturnConcentration;
   /**
    * Fill Count
    */
@@ -7465,6 +7472,39 @@ export type ResearchWarningSeverity = "info" | "warning";
  */
 export type RetentionGap =
   "out_of_sample_unavailable" | "no_train_sharpe" | "non_positive_train_sharpe";
+
+/**
+ * ReturnConcentration
+ *
+ * 계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.
+ *
+ * 종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는 그
+ * 손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서 그 기여를
+ * 뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는 다시 계산하지 않는다.
+ *
+ * `flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의
+ * `CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.
+ */
+export type ReturnConcentration = {
+  /**
+   * Account Return
+   */
+  account_return: number | null;
+  /**
+   * Flagged
+   */
+  flagged: boolean;
+  /**
+   * Return Without Top
+   */
+  return_without_top: number | null;
+  status: ConcentrationStatus;
+  /**
+   * Top Contribution
+   */
+  top_contribution: number | null;
+  top_security: SecurityLabel | null;
+};
 
 /**
  * ReviseDocumentRequest

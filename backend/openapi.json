@@ -4058,6 +4058,15 @@
         "title": "CompiledDocument",
         "type": "object"
       },
+      "ConcentrationStatus": {
+        "enum": [
+          "available",
+          "no_positions",
+          "return_near_zero"
+        ],
+        "title": "ConcentrationStatus",
+        "type": "string"
+      },
       "ConditionalNode": {
         "properties": {
           "false_node_id": {
@@ -8504,6 +8513,9 @@
       },
       "HoldingsOverview": {
         "properties": {
+          "concentration": {
+            "$ref": "#/components/schemas/ReturnConcentration"
+          },
           "fill_count": {
             "title": "Fill Count",
             "type": "integer"
@@ -8562,7 +8574,8 @@
           "fill_count",
           "final_holding_count",
           "trade_sessions",
-          "securities"
+          "securities",
+          "concentration"
         ],
         "title": "HoldingsOverview",
         "type": "object"
@@ -12403,6 +12416,71 @@
         ],
         "title": "RetentionGap",
         "type": "string"
+      },
+      "ReturnConcentration": {
+        "description": "계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.\n\n종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는 그\n손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서 그 기여를\n뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는 다시 계산하지 않는다.\n\n`flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의\n`CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.",
+        "properties": {
+          "account_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Return"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "boolean"
+          },
+          "return_without_top": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Without Top"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConcentrationStatus"
+          },
+          "top_contribution": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Contribution"
+          },
+          "top_security": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecurityLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "account_return",
+          "top_security",
+          "top_contribution",
+          "return_without_top",
+          "flagged"
+        ],
+        "title": "ReturnConcentration",
+        "type": "object"
       },
       "ReviseDocumentRequest": {
         "description": "다음 리비전 저장 요청.\n\n`change_note` 는 왜 바꿨는지 적는 한 줄(선택, 200자 이하)이다. 앞뒤 공백을 떼고 빈 글은 없는\n것으로 본다.",

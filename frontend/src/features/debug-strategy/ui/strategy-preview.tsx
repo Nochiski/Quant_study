@@ -7,6 +7,7 @@ import type {
   StrategyDebuggerUnavailableReason,
 } from "../model/strategy-trace";
 import { useStrategyTrace } from "../model/use-strategy-trace";
+import { SelectionFunnel } from "./selection-funnel";
 import "./strategy-preview.css";
 import { TraceParameters } from "./trace-parameters";
 
@@ -255,6 +256,7 @@ export const StrategyPreview = ({
           )}
         </>
       )}
+      <SelectionFunnel context={context} />
     </section>
   );
 };

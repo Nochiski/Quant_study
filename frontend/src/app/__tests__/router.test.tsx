@@ -1287,20 +1287,20 @@ describe("App Shell routes", () => {
       "aria-current",
       "page",
     );
-    expect(await screen.findByText("run-inline")).toBeInTheDocument();
-    expect(screen.getByText("run-saved")).toBeInTheDocument();
+    expect(await screen.findByTitle("run-inline")).toBeInTheDocument();
+    expect(screen.getByTitle("run-saved")).toBeInTheDocument();
     expect(screen.getByText("Inline draft")).toBeInTheDocument();
     expect(screen.getByText("저장 revision")).toBeInTheDocument();
     expect(screen.getByText("bbbbbbbbbbbb")).toBeInTheDocument();
     // 결과 칸: 완료 run 은 총수익률·샤프·최대 낙폭을 부호와 함께, 진행 중 run 은 "—"(RD-06-A).
-    const savedRow = screen.getByText("run-saved").closest("tr")!;
+    const savedRow = screen.getByTitle("run-saved").closest("tr")!;
     expect(savedRow).toHaveTextContent("총수익률상승 +12.34%");
     expect(savedRow).toHaveTextContent("샤프1.50");
     expect(savedRow).toHaveTextContent("최대 낙폭하락 −8.12%");
     expect(screen.getByText("cccccccccccc")).toBeInTheDocument();
     // 실행 칸은 run id 대신 전략의 지금 이름을 먼저 보인다. 초안 실행은 이름이 없어 원본 없음 문구다.
     await waitFor(() => expect(savedRow).toHaveTextContent("Alpha strategy"));
-    expect(screen.getByText("run-inline").closest("td")).toHaveTextContent(
+    expect(screen.getByTitle("run-inline").closest("td")).toHaveTextContent(
       "저장되지 않은 실행 원본",
     );
     // 이름은 첫 칸이 보이므로 전략 원본 칸은 리비전만 링크로 두고 전략 id 는 title 로 남긴다.
@@ -1311,19 +1311,47 @@ describe("App Shell routes", () => {
     );
     expect(revisionLink).toHaveAttribute("title", "s1");
     expect(
-      within(screen.getByText("run-inline").closest("tr")!).getByRole("link", {
+      within(screen.getByTitle("run-inline").closest("tr")!).getByRole("link", {
         name: "실행 열기",
       }),
     ).toHaveAttribute("href", "/research/backtests/run-inline");
 
-    const filter = screen.getByRole("textbox", { name: "Strategy ID" });
-    await user.type(filter, " s1 ");
-    await user.click(screen.getByRole("button", { name: "필터 적용" }));
+    // 전략은 이름으로 고르고 주소에는 전략 id 가 실린다 — 지난 링크가 그대로 동작한다.
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "전략" }),
+      "Alpha strategy",
+    );
     await waitFor(() =>
       expect(history.location.search).toContain("strategy=s1"),
     );
-    expect(await screen.findByText("run-saved")).toBeInTheDocument();
-    expect(screen.queryByText("run-inline")).not.toBeInTheDocument();
+    expect(await screen.findByTitle("run-saved")).toBeInTheDocument();
+    expect(screen.queryByTitle("run-inline")).not.toBeInTheDocument();
+    // 줄은 실행 ID 앞 8자만 글자로 보인다(전체 ID 는 title).
+    expect(screen.getByTitle("run-saved")).toHaveTextContent(/^run-save$/u);
+
+    // 「전체 전략」을 고르면 거르기가 풀리고 주소에서 전략이 빠진다.
+    await user.selectOptions(screen.getByRole("combobox", { name: "전략" }), "전체 전략");
+    await waitFor(() => expect(history.location.search).not.toContain("strategy="));
+    expect(await screen.findByTitle("run-inline")).toBeInTheDocument();
+  });
+
+  it("keeps a bookmarked strategy that is not in the strategy list selectable", async () => {
+    // 목록 상한 밖이거나 지워진 전략이 주소로 들어와도 지금 무엇으로 거르는지 선택지에 보인다.
+    server.use(
+      http.get(`${API}/api/v1/strategies/:strategyId`, () =>
+        HttpResponse.json({ detail: "strategy not found" }, { status: 404 }),
+      ),
+    );
+    mount("/research/backtests?strategy=s-gone");
+    const filter = await screen.findByRole("combobox", { name: "전략" });
+    await waitFor(() => expect(filter).toHaveValue("s-gone"));
+    // 이름을 읽지 못한 전략은 id 로 보인다.
+    expect(
+      await within(filter).findByRole("option", { name: "s-gone" }),
+    ).toBeInTheDocument();
+    expect(
+      await within(filter).findByRole("option", { name: "Alpha strategy" }),
+    ).toBeInTheDocument();
   });
 
   it("closes the merge dialog on Escape, returns focus, and says when candidates are cut", async () => {
@@ -1400,8 +1428,8 @@ describe("App Shell routes", () => {
       }),
     );
     mount("/research/backtests?kind=bogus");
-    expect(await screen.findByText("run-inline")).toBeInTheDocument();
-    expect(screen.getByText("run-saved")).toBeInTheDocument();
+    expect(await screen.findByTitle("run-inline")).toBeInTheDocument();
+    expect(screen.getByTitle("run-saved")).toBeInTheDocument();
     expect(kinds).toEqual([null]);
     expect(
       within(screen.getByRole("group", { name: "종류" })).getByRole("button", {
@@ -1415,7 +1443,7 @@ describe("App Shell routes", () => {
     const user = userEvent.setup();
     const history = mount("/research/backtests");
     const kindOf = async (runId: string) =>
-      (await screen.findByText(runId)).closest("tr")!;
+      (await screen.findByTitle(runId)).closest("tr")!;
     expect(await kindOf("run-inline")).toHaveTextContent("단일 실행");
     // 실험 run 은 쓰는 실험과 일시정지 여부를 함께 보인다(#382). 실험 화면이 없어 링크는 아직 없다.
     const experimentRun = await kindOf("run-saved");
@@ -1430,9 +1458,9 @@ describe("App Shell routes", () => {
       expect(history.location.search).toContain("kind=experiment_trial"),
     );
     await waitFor(() =>
-      expect(screen.queryByText("run-inline")).not.toBeInTheDocument(),
+      expect(screen.queryByTitle("run-inline")).not.toBeInTheDocument(),
     );
-    expect(screen.getByText("run-saved")).toBeInTheDocument();
+    expect(screen.getByTitle("run-saved")).toBeInTheDocument();
     expect(
       within(kinds).getByRole("button", { name: "실험 시도" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -1547,6 +1575,46 @@ describe("App Shell routes", () => {
     expect(
       screen.queryByRole("link", { name: "이 실행으로 실험 만들기" }),
     ).toBeNull();
+  });
+
+  it("저장 리비전으로 돈 완료 실행은 머리의 전략 이름이 세션 링크이고 진행 상자를 그리지 않는다", async () => {
+    server.use(
+      http.get(`${API}/api/v1/backtests/:runId/summary`, ({ params }) =>
+        HttpResponse.json(
+          backtestSummary({ runId: String(params.runId), saved: true }),
+        ),
+      ),
+    );
+    mount("/research/backtests/run-saved");
+    expect(
+      await screen.findByRole("link", { name: "Alpha strategy · v2" }),
+    ).toHaveAttribute("href", "/research/strategies/s1");
+    expect(screen.getByRole("status", { name: "실행 상태" })).toHaveTextContent(
+      "완료",
+    );
+    expect(screen.queryByRole("status", { name: "실행 진행" })).toBeNull();
+  });
+
+  it("인라인 초안으로 돈 실행의 머리에는 전략 세션 링크가 없다", async () => {
+    let summaryRead = false;
+    server.use(
+      http.get(`${API}/api/v1/backtests/:runId/summary`, ({ params }) => {
+        summaryRead = true;
+        return HttpResponse.json(
+          backtestSummary({ runId: String(params.runId) }),
+        );
+      }),
+    );
+    mount("/research/backtests/run-inline");
+    await screen.findByRole("link", { name: "이 실행으로 실험 만들기" });
+    expect(summaryRead).toBe(true);
+    expect(
+      screen
+        .getAllByRole("link")
+        .filter((link) =>
+          link.getAttribute("href")?.startsWith("/research/strategies/"),
+        ),
+    ).toEqual([]);
   });
 
   it("shows the server-owned failure reason of a failed backtest run", async () => {
@@ -1719,7 +1787,7 @@ describe("App Shell routes", () => {
       ),
     );
     mount("/research/backtests");
-    const row = (await screen.findByText("run-wiped-out")).closest("tr")!;
+    const row = (await screen.findByTitle("run-wiped-out")).closest("tr")!;
     expect(row).toHaveTextContent(
       "실행 오류: 세션 종료 자산이 0 이하가 되어 실행이 멈췄습니다(자본 잠식).",
     );

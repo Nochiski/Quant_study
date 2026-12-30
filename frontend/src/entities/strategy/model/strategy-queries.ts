@@ -83,6 +83,31 @@ export const strategyDiffQuery = (
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/**
+ * 저장 리비전의 조건 분해(팩터마다 조건 노드와 구조 지문). 리비전은 바뀌지 않으므로 한 번 읽으면 끝이다.
+ * 문서를 읽어 그 spec 을 설명 경로에 보낸다 — 분해 규칙은 backend 가 소유한다.
+ */
+export const strategyConditionsQuery = (strategyId: string, revision: number) =>
+  queryOptions({
+    queryKey: ["strategy", strategyId, "conditions", revision],
+    queryFn: async ({ signal }) => {
+      const document = await strategyWorkbenchApi.getStrategyDocument(strategyId, revision);
+      const explanation = await strategyWorkbenchApi.explainStrategy(document.spec, signal);
+      return { spec: document.spec, conditions: explanation.factor_conditions ?? [] };
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** 전략의 연구 기록(결론 · 앱 밖 탐색 횟수 · 버전 판정). */
+export const researchNoteKey = (strategyId: string) =>
+  ["strategy", strategyId, "research-note"] as const;
+
+export const researchNoteQuery = (strategyId: string) =>
+  queryOptions({
+    queryKey: researchNoteKey(strategyId),
+    queryFn: ({ signal }) => strategyWorkbenchApi.getResearchNote(strategyId, signal),
+  });
+
 export const strategyRevisionsKey = (strategyId: string) =>
   ["strategy", strategyId, "revisions"] as const;
 

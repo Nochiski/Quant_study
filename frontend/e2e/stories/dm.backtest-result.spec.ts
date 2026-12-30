@@ -25,15 +25,11 @@ import {
 } from "../workbench-helpers";
 
 /**
- * "결과 한눈에"의 지표 카드 이름. 이름은 backend Metric Registry가 소유하고 화면은 그대로 옮긴다(SoT
- * 규칙). 이름이 바뀌면 스토리 수용 기준도 함께 고친다. 이 실행은 벤치마크 없이 돌아 Excess return은
+ * "결과 한눈에"의 지표 카드 제목. 쉬운 이름은 frontend i18n(`backtest.metric.<metric_id>`)이 소유한다.
+ * 이름이 바뀌면 스토리 수용 기준도 함께 고친다. 이 실행은 벤치마크 없이 돌아 초과 수익률은
  * 사용 불가 사유를 보이므로 값 검사에서 뺀다. 최종 평가액 카드는 계좌 보고서 값과 따로 대조한다.
  */
-const SUMMARY_LABELS = [
-  "Total return",
-  "Sharpe ratio",
-  "Maximum drawdown",
-] as const;
+const SUMMARY_LABELS = ["총수익률", "샤프 비율", "최대 낙폭"] as const;
 
 /** 종료일 1년 안쪽의 OOS 시작일. 이 구간의 CAGR·칼마는 연율화하지 않는다(#274). */
 const SHORT_OOS_START = "2026-03-02";
@@ -260,12 +256,20 @@ test(
       await expect(conditions.getByText(label, { exact: true })).toBeVisible();
     for (const value of [RUN_ENVIRONMENT.start, RUN_ENVIRONMENT.end])
       await expect(conditions).toContainText(value);
+    // e2e backend 는 연습용 데이터로 돈다. 1년이 넘는 실행이라 「표본 적음」은 붙지 않는다.
+    // 배지는 글자 앞에 「주의」 낭독 표식을 함께 가진다.
+    await expect(conditions).toContainText("연습용 데이터");
+    await expect(conditions.getByText("표본 적음")).toHaveCount(0);
 
-    // 실행 화면 머리는 run id 보다 전략 이름·리비전을 먼저 보인다.
-    await expect(page.getByText("US-DM-04 결과 읽기 · v1", { exact: true })).toBeVisible();
+    // 실행 화면 머리는 run id 보다 전략 이름·리비전을 먼저 보이고, 그 이름으로 전략 세션에 돌아간다.
+    await expect(
+      page.getByRole("link", { name: "US-DM-04 결과 읽기 · v1", exact: true }),
+    ).toHaveAttribute("href", /\/research\/strategies\/[^/]+$/u);
+    // 끝난 실행에는 단계·퍼센트 상자가 남지 않는다.
+    await expect(page.getByRole("status", { name: "실행 진행" })).toHaveCount(0);
     const highlights = result.getByRole("region", { name: "결과 한눈에" });
     // 최대 낙폭 옆에 칼마 카드가 있다(값이 없으면 사유를 보인다).
-    await expect(highlights.getByText("Calmar ratio", { exact: true })).toBeVisible();
+    await expect(highlights.getByText("칼마 비율", { exact: true })).toBeVisible();
     // 지표마다 이름 바로 뒤에 서버가 계산한 값이 숫자로 붙는다. 수익 방향이 있는 값은 낭독 문구와 부호가
     // 먼저 온다. 값이 없으면 "계산 불가"라 여기서 걸린다.
     for (const label of SUMMARY_LABELS)
@@ -273,7 +277,7 @@ test(
         highlights.getByText(label, { exact: true }).locator("xpath=.."),
       ).toHaveText(new RegExp(`^${label}\\s*(?:상승\\s*\\+|하락\\s*−|-)?\\d`, "u"));
     await expect(
-      highlights.getByText("Excess return", { exact: true }).locator("xpath=.."),
+      highlights.getByText("초과 수익률", { exact: true }).locator("xpath=.."),
     ).toContainText("벤치마크 값이 비어 계산할 수 없습니다");
     await expect(
       highlights.getByText("최종 평가액", { exact: true }).locator("xpath=.."),
@@ -297,17 +301,31 @@ test(
     // 목차의 키보드 선택은 원본 표로 초점을 옮긴다. 긴 결과를 탭으로 끝까지 훑지 않아도 된다.
     const rawMetricsLink = result
       .getByRole("navigation", { name: "결과 둘러보기" })
-      .getByRole("link", { name: "Raw metric table", exact: true });
+      .getByRole("link", { name: "전체 지표 표", exact: true });
     await rawMetricsLink.focus();
     await rawMetricsLink.press("Enter");
     const rawMetrics = result.getByRole("region", {
-      name: "Raw metric table",
+      name: "전체 지표 표",
       exact: true,
     });
     await expect(rawMetrics).toBeFocused();
     await expect(
-      rawMetrics.getByRole("table", { name: "Raw metric table", exact: true }),
+      rawMetrics.getByRole("table", { name: "전체 지표 표", exact: true }),
     ).toBeVisible();
+    // 머리말의 세션 수는 이 표의 전체 구간 표본 수와 같은 값이다.
+    const fullSamples = Number(
+      await rawMetrics
+        .getByRole("row")
+        .filter({ hasText: "전체 구간" })
+        .filter({ has: page.getByText("total_return", { exact: true }) })
+        .getByRole("cell")
+        .last()
+        .innerText(),
+    );
+    expect(fullSamples).toBeGreaterThan(0);
+    await expect(
+      conditions.getByText("세션 수", { exact: true }).locator("xpath=.."),
+    ).toContainText(`${fullSamples.toLocaleString("ko-KR")}세션`);
     const originalViewport = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 800 });
     await rawMetrics.focus();
@@ -344,7 +362,7 @@ test(
       "계좌 요약을 불러오지 못했습니다.",
     );
     await expect(
-      rawMetrics.getByRole("table", { name: "Raw metric table", exact: true }),
+      rawMetrics.getByRole("table", { name: "전체 지표 표", exact: true }),
     ).toBeVisible();
     await expect(
       result.getByRole("img", { name: /^자산 곡선\. /u }),
@@ -386,7 +404,7 @@ test(
       "이 실행의 결과 파일을 읽을 수 없습니다.",
     );
     await expect(
-      rawMetrics.getByRole("table", { name: "Raw metric table", exact: true }),
+      rawMetrics.getByRole("table", { name: "전체 지표 표", exact: true }),
     ).toBeVisible();
     await expect(retryAccount).toHaveCount(0);
     await page.unroute(accountRoute);
@@ -396,7 +414,10 @@ test(
     await expect(
       page.getByRole("heading", { name: "백테스트 이력" }),
     ).toBeVisible();
-    const historyRow = page.getByRole("row").filter({ hasText: runId });
+    // 이력 줄은 실행 ID 앞 8자를 보이고 전체 ID 는 그 글자의 title 로 둔다.
+    const historyRow = page
+      .getByRole("row")
+      .filter({ has: page.getByTitle(runId, { exact: true }) });
     await expect(historyRow).toContainText("완료");
     // 이력 줄은 run id 보다 전략의 지금 이름을 먼저 보인다.
     await expect(historyRow).toContainText("US-DM-04 결과 읽기");

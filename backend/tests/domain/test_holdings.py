@@ -17,6 +17,7 @@ from datetime import UTC, date, datetime
 
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
 from strategy_workbench.domain.backtest.facade.holdings import (
+    ConcentrationStatus,
     HoldingChange,
     HoldingPeriod,
     SecurityName,
@@ -299,3 +300,73 @@ def test_security_ids_for_names_cover_what_each_view_shows() -> None:
     assert result_security_ids(_result()) == {"A", "B", "D"}
     # 5일 보기: 앞 세션(4일) 보유 A, 그날 보유·체결 D. 2일에만 있던 B 는 묻지 않는다.
     assert session_security_ids(_result(), _day(5)) == {"A", "D"}
+
+
+def _concentration(
+    *, equity: float, trades: tuple[RawTrade, ...] = (), open_pnl: dict[str, float] | None = None
+):
+    """초기 자본 1,000 인 계좌 하나. 마지막 세션 자산과 종목 손익만 바꿔 쏠림 판정을 본다."""
+    positions = tuple(
+        _position(3, security_id, 10, 500.0, pnl=pnl)
+        for security_id, pnl in (open_pnl or {}).items()
+    )
+    base = _result()
+    result = replace(
+        base,
+        manifest=replace(base.manifest, run_spec=BacktestRunSpec(initial_cash=1000.0)),
+        artifacts=RawArtifactBundle(
+            (
+                RawSnapshot(_day(2), 0.0, 1000.0, 1.0, 1.0),
+                RawSnapshot(_day(3), 0.0, equity, 1.0, 1.0),
+            ),
+            positions,
+            (),
+            (),
+            (),
+            trades,
+        ),
+    )
+    return project_holdings_overview(result, NAMES).concentration
+
+
+def test_concentration_flags_a_run_whose_gain_disappears_without_one_security() -> None:
+    # 계좌 +2%(20). A 가 실현 +80 과 평가 +40 으로 +120, B 는 −100. A 기여 12% 를 빼면 −10%.
+    summary = _concentration(
+        equity=1020.0,
+        trades=(_trade(2, 3, "A", 80.0), _trade(2, 3, "B", -100.0)),
+        open_pnl={"A": 40.0},
+    )
+    assert summary.status is ConcentrationStatus.AVAILABLE
+    assert summary.top_security is not None and summary.top_security.security_id == "A"
+    assert summary.top_security.name == "에이"
+    assert summary.account_return == 1020.0 / 1000.0 - 1
+    assert summary.top_contribution == 0.12
+    assert summary.return_without_top == (1020.0 / 1000.0 - 1) - 0.12
+    assert summary.flagged is True
+
+
+def test_concentration_flag_boundary_is_half_of_the_account_return() -> None:
+    # 계좌 +20%. 기여 10% 는 딱 절반이라 표시하고, 9.9% 는 표시하지 않는다. 부호는 둘 다 그대로다.
+    at_half = _concentration(equity=1200.0, trades=(_trade(2, 3, "A", 100.0),))
+    below = _concentration(equity=1200.0, trades=(_trade(2, 3, "A", 99.0),))
+    assert (at_half.top_contribution, at_half.flagged) == (0.1, True)
+    assert (below.top_contribution, below.flagged) == (0.099, False)
+
+
+def test_concentration_picks_the_largest_loss_too_and_breaks_ties_by_security_id() -> None:
+    # 크기로 고른다 — 가장 큰 손실 종목이 수익을 깎은 주범일 수도 있다.
+    loss = _concentration(equity=900.0, trades=(_trade(2, 3, "A", 30.0), _trade(2, 3, "B", -130.0)))
+    assert loss.top_security is not None and loss.top_security.security_id == "B"
+    assert (loss.top_contribution, loss.flagged) == (-0.13, True)
+    tie = _concentration(equity=1100.0, trades=(_trade(2, 3, "B", 50.0), _trade(2, 3, "A", 50.0)))
+    assert tie.top_security is not None and tie.top_security.security_id == "A"
+
+
+def test_concentration_makes_no_ratio_claim_near_zero_return_or_without_positions() -> None:
+    # 계좌 +0.05% 는 0 근처라 비율로 말하지 않는다. 기여 값은 그대로 보인다.
+    flat = _concentration(equity=1000.5, trades=(_trade(2, 3, "A", 60.0),))
+    assert flat.status is ConcentrationStatus.RETURN_NEAR_ZERO
+    assert (flat.top_contribution, flat.flagged) == (0.06, False)
+    empty = _concentration(equity=1000.0)
+    assert empty.status is ConcentrationStatus.NO_POSITIONS
+    assert (empty.top_security, empty.top_contribution, empty.flagged) == (None, None, False)

@@ -174,6 +174,9 @@ import type {
   GetMarketSectorData,
   GetMarketSectorErrors,
   GetMarketSectorResponses,
+  GetResearchNoteData,
+  GetResearchNoteErrors,
+  GetResearchNoteResponses,
   GetRunEnvironmentSchemaData,
   GetRunEnvironmentSchemaErrors,
   GetRunEnvironmentSchemaResponses,
@@ -297,6 +300,9 @@ import type {
   SetLibraryFactorVisibilityData,
   SetLibraryFactorVisibilityErrors,
   SetLibraryFactorVisibilityResponses,
+  SetRevisionVerdictData,
+  SetRevisionVerdictErrors,
+  SetRevisionVerdictResponses,
   StartAssistantTurnData,
   StartAssistantTurnErrors,
   StartAssistantTurnResponses,
@@ -319,12 +325,21 @@ import type {
   TestAssistantProviderData,
   TestAssistantProviderErrors,
   TestAssistantProviderResponses,
+  TraceSecuritySeriesData,
+  TraceSecuritySeriesErrors,
+  TraceSecuritySeriesResponses,
+  TraceSelectionFunnelData,
+  TraceSelectionFunnelErrors,
+  TraceSelectionFunnelResponses,
   TraceStrategyData,
   TraceStrategyErrors,
   TraceStrategyResponses,
   UpdateChartLineData,
   UpdateChartLineErrors,
   UpdateChartLineResponses,
+  UpdateResearchNoteData,
+  UpdateResearchNoteErrors,
+  UpdateResearchNoteResponses,
   UpgradeStrategyDocumentData,
   UpgradeStrategyDocumentErrors,
   UpgradeStrategyDocumentResponses,
@@ -1806,6 +1821,51 @@ export const createStrategy = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Security Series
+ *
+ * 한 종목의 가격 · 가격 눈금 지표선과 신호일별 실행 계획 판정(대표 종목으로 확인).
+ *
+ * 값은 백테스트와 같은 계산 한 번에서 읽는다. 차트의 봉과 겹쳐 그릴 수 있으면 화면 가격으로
+ * 바꿔 싣고(`price_scale: display`), 아니면 전략이 읽은 조정 가격 그대로 싣는다.
+ */
+export const traceSecuritySeries = <ThrowOnError extends boolean = false>(
+  options: Options<TraceSecuritySeriesData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    TraceSecuritySeriesResponses,
+    TraceSecuritySeriesErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/debug/security-series",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Selection Funnel
+ *
+ * 단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균(선정 미리보기).
+ */
+export const traceSelectionFunnel = <ThrowOnError extends boolean = false>(
+  options: Options<TraceSelectionFunnelData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    TraceSelectionFunnelResponses,
+    TraceSelectionFunnelErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/debug/selection-funnel",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
  * Trace Strategy
  *
  * Bounded node/raw/target projection from the same calculation that builds TargetTape.
@@ -1924,6 +1984,37 @@ export const diffStrategyDraft = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Get Research Note
+ */
+export const getResearchNote = <ThrowOnError extends boolean = false>(
+  options: Options<GetResearchNoteData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetResearchNoteResponses,
+    GetResearchNoteErrors,
+    ThrowOnError
+  >({ url: "/api/v1/strategies/{strategy_id}/research-note", ...options });
+
+/**
+ * Update Research Note
+ */
+export const updateResearchNote = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateResearchNoteData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateResearchNoteResponses,
+    UpdateResearchNoteErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/research-note",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
  * List Strategy Revisions
  *
  * Revision history, ascending by revision, paginated deterministically.
@@ -1971,6 +2062,25 @@ export const getStrategyDocument = <ThrowOnError extends boolean = false>(
   >({
     url: "/api/v1/strategies/{strategy_id}/revisions/{revision}/document",
     ...options,
+  });
+
+/**
+ * Set Revision Verdict
+ */
+export const setRevisionVerdict = <ThrowOnError extends boolean = false>(
+  options: Options<SetRevisionVerdictData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    SetRevisionVerdictResponses,
+    SetRevisionVerdictErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/revisions/{revision}/verdict",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
 
 /**

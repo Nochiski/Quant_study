@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -715,6 +716,42 @@ class StockChartService:
     def _instruments(self) -> tuple[ChartInstrument, ...]:
         """이 모드의 대상만 — 연습용 접두가 모드와 맞지 않는 대상은 원천이 실어도 보이지 않는다."""
         return tuple(item for item in self._prices.chart_instruments() if self._mine(item.ref))
+
+    @property
+    def practice_data(self) -> bool:
+        """이 서비스가 연습용(합성) 봉을 싣는가. 연습용 봉은 다른 원천의 가격과 맞지 않는다."""
+        return self._practice
+
+    def display_prices(
+        self, ref: InstrumentRef, stored: Sequence[float | None]
+    ) -> tuple[float | None, ...]:
+        """저장 좌표(전방 조정 가격)의 값들을 이 대상의 화면 가격으로 바꾼다. 빈 값은 그대로다.
+
+        봉(`candles`)과 같은 배율을 쓴다 — 같은 대상의 봉 위에 겹쳐 그릴 값을 위한 변환이다.
+
+        Raises:
+            InstrumentNotFoundError: 이 모드에 없는 대상일 때.
+        """
+        scale = self._load(ref).scale
+        return tuple(None if value is None else scale.to_display(value) for value in stored)
+
+    def matches_daily_closes(
+        self, ref: InstrumentRef, stored_closes: Sequence[tuple[date, float | None]]
+    ) -> bool:
+        """다른 원천에서 읽은 날짜별 종가(저장 좌표)가 이 대상의 일봉 종가와 같은 종목의 것인가.
+
+        값이 있고 그날 봉도 있는 마지막 날 하나를 견준다 — 같은 티커를 다른 회사가 다시 쓴 경우처럼
+        봉과 가격이 다른 종목의 것이면 거짓이다. 봉이 없는 날(거래정지의 기준가 행 등)은 건너뛰고,
+        견줄 날이 하나도 없으면 거짓이다.
+
+        Raises:
+            InstrumentNotFoundError: 이 모드에 없는 대상일 때.
+        """
+        closes = {bar.session: bar.close for bar in self._load(ref).daily}
+        for session, value in reversed(stored_closes):
+            if value is not None and session in closes:
+                return math.isclose(closes[session], value, rel_tol=1e-9)
+        return False
 
     def _load(self, ref: InstrumentRef) -> _Loaded:
         return self._loaded.get(ref, lambda: self._read(ref))

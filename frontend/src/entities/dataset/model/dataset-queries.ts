@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -72,3 +73,15 @@ export const useEquityUniverses = () =>
     staleTime: 5 * 60_000,
     retry: false,
   });
+
+/**
+ * 필드 id → 화면 이름. 카탈로그를 아직 못 받았거나 모르는 필드면 null 이고 부르는 쪽이 id 를 보인다.
+ * 식 읽기 · 바꾼 것 문장이 쓴다.
+ */
+export const useFieldNames = (): ((fieldId: string) => string | null) => {
+  const fields = useEveryDatasetField().data?.fields;
+  return useMemo(() => {
+    const labels = new Map((fields ?? []).map((field) => [field.field_id, field.label]));
+    return (fieldId: string) => labels.get(fieldId) ?? null;
+  }, [fields]);
+};

@@ -5,7 +5,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Event
@@ -93,6 +93,11 @@ from strategy_workbench.application.portfolio_design.facade.design import (
 )
 from strategy_workbench.application.portfolio_design.facade.trace import (
     InvalidStrategyTraceRequestError,
+    SecuritySeriesPoint,
+    SecuritySeriesRequest,
+    SecuritySeriesResponse,
+    SelectionFunnelRequest,
+    SelectionFunnelResponse,
     StaleStrategyTraceSourceError,
     StrategyTraceCancelledError,
     StrategyTraceCapabilityError,
@@ -102,7 +107,16 @@ from strategy_workbench.application.portfolio_design.facade.trace import (
     StrategyTraceSourceNotFoundError,
     StrategyTraceSourceRequiresUpgradeError,
 )
-from strategy_workbench.application.stock_chart.facade.chart import StockChartService
+from strategy_workbench.application.stock_chart.facade.chart import (
+    ChartRequestError,
+    InstrumentNotFoundError,
+    StockChartService,
+)
+from strategy_workbench.application.stock_chart.facade.ports import (
+    STORED_PRICE_FIELD_IDS,
+    InstrumentKind,
+    InstrumentRef,
+)
 from strategy_workbench.application.strategy_authoring.facade.authoring import (
     CompiledDocument,
     CompileRequest,
@@ -112,6 +126,7 @@ from strategy_workbench.application.strategy_authoring.facade.authoring import (
     DocumentUpgradeUnsupportedNodeError,
     DraftDiff,
     DraftDiffRequest,
+    InvalidChangeNoteError,
     InvalidStrategyDocumentError,
     InvalidStrategyDraftError,
     ReviseDocumentRequest,
@@ -135,6 +150,7 @@ from strategy_workbench.application.strategy_authoring.facade.ports import (
 )
 from strategy_workbench.application.strategy_design.facade.design import (
     InvalidStrategyError,
+    ResearchNoteService,
     SavedStrategy,
     StrategyDesignService,
 )
@@ -186,14 +202,17 @@ from ._factor_library_routes import register_factor_library_routes
 from ._ledger_refresh_routes import STARTS_WORK, register_ledger_refresh_routes
 from ._market_routes import register_market_routes
 from ._pagination import CANONICAL_PAGE_INTEGER_VALIDATOR
+from ._research_note_routes import register_research_note_routes
 from ._settings_routes import CredentialsFileIssue, register_settings_routes
 from ._sse import SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_SECONDS, SSE_POLL_SECONDS, sse_frame
 from ._strategy_document_contract import (
     StrategyDocumentNotUpgradeableDetail,
+    StrategyDocumentRevise422Response,
     StrategyDocumentSave422Response,
     StrategyDocumentUpgrade422Response,
     StrategyDocumentUpgradeDriftDetail,
     StrategyDocumentUpgradeUnsupportedNodeDetail,
+    StrategyRevisionChangeNoteInvalidDetail,
 )
 from ._strategy_draft_contract import (
     StrategyDraft422Response,
@@ -202,6 +221,10 @@ from ._strategy_draft_contract import (
     StrategyDraftErrorResponse,
 )
 from ._trace_contract import (
+    SecuritySeriesBody,
+    SecuritySeriesView,
+    SelectionFunnelBody,
+    SeriesPriceScale,
     Trace422Response,
     TraceCancelledDetail,
     TraceCancelledResponse,
@@ -217,6 +240,9 @@ from ._trace_contract import (
 )
 
 _T = TypeVar("_T")
+_PointConversion = Callable[
+    [tuple[SecuritySeriesPoint, ...]], tuple[SecuritySeriesPoint, ...]
+]
 
 logger = logging.getLogger(__name__)
 
@@ -393,6 +419,7 @@ def create_app(
     experiments: ExperimentRunService | None = None,
     continuous_accounts: ContinuousAccountService | None = None,
     factor_library: FactorLibraryService | None = None,
+    research_notes: ResearchNoteService | None = None,
     broker_connections: BrokerConnectionService | None = None,
     market_overview: MarketOverviewService | None = None,
     stock_chart: StockChartService | None = None,
@@ -556,6 +583,8 @@ def create_app(
         register_continuous_account_routes(app, continuous_accounts)
     if factor_library is not None:
         register_factor_library_routes(app, factor_library)
+    if research_notes is not None:
+        register_research_note_routes(app, research_notes)
     # 키움 모의 연결 설정(S06 ②-2)도 서비스가 올 때만 생긴다.
     if broker_connections is not None:
         register_broker_connection_routes(app, broker_connections)
@@ -836,71 +865,9 @@ def create_app(
         trace_request: StrategyTraceRequest, request: Request
     ) -> StrategyTraceResponse:
         """Bounded node/raw/target projection from the same calculation that builds TargetTape."""
-        stop = Event()
-        task = asyncio.create_task(
-            asyncio.to_thread(strategy_traces.trace, trace_request, cancelled=stop.is_set)
+        return await _await_trace(
+            request, lambda cancelled: strategy_traces.trace(trace_request, cancelled=cancelled)
         )
-        try:
-            while not task.done():
-                if await request.is_disconnected():
-                    stop.set()
-                await asyncio.sleep(0.01)
-            return await task
-        except InvalidStrategyTraceRequestError as error:
-            detail = TraceRequestInvalidDetail("trace.request.invalid", str(error))
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=asdict(detail),
-            ) from error
-        except StrategyTraceSourceNotFoundError as error:
-            detail = TraceStrategyNotFoundDetail("trace.strategy.not_found", str(error))
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=asdict(detail),
-            ) from error
-        except StaleStrategyTraceSourceError as error:
-            detail = TraceStrategyStaleDetail("trace.strategy.stale", str(error))
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=asdict(detail),
-            ) from error
-        except StrategyTraceSourceRequiresUpgradeError as error:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=asdict(
-                    TraceStrategyRequiresUpgradeDetail(
-                        "trace.strategy.requires_upgrade", str(error)
-                    )
-                ),
-            ) from error
-        except IncompatiblePortfolioRequestError as error:
-            detail = TraceEngineIncompatibleDetail("trace.engine.incompatible", error.compatibility)
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=jsonable_encoder(asdict(detail)),
-            ) from error
-        except StrategyTraceCapabilityError as error:
-            detail = TraceCapabilityUnsupportedDetail(
-                "trace.capability.unsupported", error.capability, str(error)
-            )
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=asdict(detail),
-            ) from error
-        except (RawObservationUnavailableError, RawObservationContractError) as error:
-            raise _portfolio_http_error(error) from error
-        except StrategyTraceCancelledError as error:
-            detail = TraceCancelledDetail("trace.cancelled", str(error))
-            raise HTTPException(
-                status_code=499,
-                detail=asdict(detail),
-            ) from error
-        except Exception as error:
-            # 문서 검증·실행 설정 거절은 실행 요청 판정이라 백테스트 시작과 같은 코드·detail
-            # 이다(#351).
-            _raise_run_request_rejection(error)
-        finally:
-            stop.set()
 
     app.router.add_api_route(
         "/api/v1/strategies/debug/trace",
@@ -924,6 +891,97 @@ def create_app(
             499: {
                 "model": TraceCancelledResponse,
                 "description": "The client cancelled the trace request",
+            },
+        },
+    )
+
+    async def security_series(body: SecuritySeriesBody, request: Request) -> SecuritySeriesView:
+        """한 종목의 가격 · 가격 눈금 지표선과 신호일별 실행 계획 판정(대표 종목으로 확인).
+
+        값은 백테스트와 같은 계산 한 번에서 읽는다. 차트의 봉과 겹쳐 그릴 수 있으면 화면 가격으로
+        바꿔 싣고(`price_scale: display`), 아니면 전략이 읽은 조정 가격 그대로 싣는다.
+        """
+
+        def compute(cancelled: Callable[[], bool]) -> SecuritySeriesView:
+            series = strategy_traces.security_series(
+                SecuritySeriesRequest(
+                    strategy_source=body.strategy_source,
+                    security_id=body.security_id,
+                    line_field_ids=STORED_PRICE_FIELD_IDS,
+                    environment=body.environment,
+                    parameter_values=body.parameter_values,
+                ),
+                cancelled=cancelled,
+            )
+            # 화면 가격 변환은 차트 원장을 읽는다 — 계산과 같은 스레드에서 한다(이벤트 루프 밖).
+            return _security_series_view(series, stock_chart)
+
+        return await _await_trace(request, compute)
+
+    app.router.add_api_route(
+        "/api/v1/strategies/debug/security-series",
+        security_series,
+        methods=["POST"],
+        operation_id="traceSecuritySeries",
+        route_class_override=CodedBodyValidationRoute,
+        responses={
+            404: {
+                "model": TraceStrategyNotFoundResponse,
+                "description": "The immutable strategy revision does not exist",
+            },
+            409: {
+                "model": TraceStrategyStaleResponse,
+                "description": "The saved revision hash differs from the expected hash",
+            },
+            422: {
+                "model": Trace422Response,
+                "description": "A coded trace preflight or request-body diagnostic",
+            },
+            499: {
+                "model": TraceCancelledResponse,
+                "description": "The client cancelled the request",
+            },
+        },
+    )
+
+    async def selection_funnel(
+        body: SelectionFunnelBody, request: Request
+    ) -> SelectionFunnelResponse:
+        """단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균(선정 미리보기)."""
+        return await _await_trace(
+            request,
+            lambda cancelled: strategy_traces.selection_funnel(
+                SelectionFunnelRequest(
+                    strategy_source=body.strategy_source,
+                    environment=body.environment,
+                    parameter_values=body.parameter_values,
+                ),
+                cancelled=cancelled,
+            ),
+        )
+
+    app.router.add_api_route(
+        "/api/v1/strategies/debug/selection-funnel",
+        selection_funnel,
+        methods=["POST"],
+        operation_id="traceSelectionFunnel",
+        route_class_override=CodedBodyValidationRoute,
+        responses={
+            404: {
+                "model": TraceStrategyNotFoundResponse,
+                "description": "The immutable strategy revision does not exist",
+            },
+            409: {
+                "model": TraceStrategyStaleResponse,
+                "description": "The saved revision hash differs from the expected hash",
+            },
+            422: {
+                "model": Trace422Response,
+                "description": "A coded trace preflight or request-body diagnostic",
+            },
+            499: {
+                "model": TraceCancelledResponse,
+                "description": "The client cancelled the request",
             },
         },
     )
@@ -1193,8 +1251,11 @@ def create_app(
                 "description": "The expected revision is stale",
             },
             422: {
-                "model": StrategyDocumentSave422Response,
-                "description": "Source has error-severity diagnostics, or malformed envelope",
+                "model": StrategyDocumentRevise422Response,
+                "description": (
+                    "Source has error-severity diagnostics, the change note is not one line of "
+                    "at most 200 characters, or malformed envelope"
+                ),
             },
         },
     )
@@ -1204,6 +1265,15 @@ def create_app(
         """Store the next revision; 409 when `expected_revision` is stale."""
         try:
             return strategy_documents.revise(strategy_id, request)
+        except InvalidChangeNoteError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=asdict(
+                    StrategyRevisionChangeNoteInvalidDetail(
+                        "strategy.revision.change_note_invalid", str(error)
+                    )
+                ),
+            ) from error
         except InvalidStrategyDocumentError as error:
             raise _invalid_document(error) from error
         except StrategyNotFoundError as error:
@@ -1523,6 +1593,118 @@ async def _clean_up(cleanups: tuple[Callable[[], Awaitable[None]], ...]) -> Exce
             logger.exception("server shutdown cleanup failed — cleanup=%s", cleanup.__qualname__)
             first = first or error
     return first
+
+
+def _security_series_view(
+    series: SecuritySeriesResponse, stock_chart: StockChartService | None
+) -> SecuritySeriesView:
+    """차트의 봉과 같은 눈금으로 바꿀 수 있으면 화면 가격으로 바꾼다. 배율의 owner 는 차트다."""
+
+    def view(scale: SeriesPriceScale, convert: _PointConversion) -> SecuritySeriesView:
+        return SecuritySeriesView(
+            security=series.security,
+            strategy=series.strategy,
+            data_snapshot_id=series.data_snapshot_id,
+            target_tape_hash=series.target_tape_hash,
+            parameter_values=series.parameter_values,
+            price_scale=scale,
+            price_field_id=series.price_field_id,
+            prices=convert(series.prices),
+            lines=tuple(replace(line, points=convert(line.points)) for line in series.lines),
+            decisions=series.decisions,
+        )
+
+    ticker = series.security.ticker
+    # 연습용 봉은 합성이라 전략이 읽은 연습용 가격과 맞지 않는다 — 겹쳐 그릴 봉이 없다.
+    if stock_chart is None or stock_chart.practice_data or not ticker:
+        return view(SeriesPriceScale.ADJUSTED, lambda points: points)
+    ref = InstrumentRef(InstrumentKind.STOCK, ticker)
+
+    def to_display(points: tuple[SecuritySeriesPoint, ...]) -> tuple[SecuritySeriesPoint, ...]:
+        values = stock_chart.display_prices(ref, [point.value for point in points])
+        return tuple(
+            SecuritySeriesPoint(point.as_of, value)
+            for point, value in zip(points, values, strict=True)
+        )
+
+    # 티커로 찾은 차트 대상이 이 종목이 맞는지: 가격이 그 대상의 일봉 종가와 같아야 한다. 같은
+    # 티커를 다른 회사가 다시 쓴 경우 그 회사의 배율을 곱하지 않는다. 가격이 없으면(선이 없는
+    # 전략) 견줄 것이 없어 대조하지 않는다.
+    closes = [(point.as_of, point.value) for point in series.prices]
+    try:
+        if closes and not stock_chart.matches_daily_closes(ref, closes):
+            return view(SeriesPriceScale.ADJUSTED, lambda points: points)
+        return view(SeriesPriceScale.DISPLAY, to_display)
+    except (InstrumentNotFoundError, ChartRequestError):
+        # 차트 대상이 아닌 종목(상장폐지 등)이거나 차트 원장을 읽을 수 없으면 맞출 봉이 없다.
+        return view(SeriesPriceScale.ADJUSTED, lambda points: points)
+
+
+async def _await_trace(request: Request, call: Callable[[Callable[[], bool]], _T]) -> _T:
+    """추적 계산을 스레드에서 돌리고 연결이 끊기면 취소한다. 거절은 추적 경로의 코드로 옮긴다."""
+    stop = Event()
+    task = asyncio.create_task(asyncio.to_thread(call, stop.is_set))
+    try:
+        while not task.done():
+            if await request.is_disconnected():
+                stop.set()
+            await asyncio.sleep(0.01)
+        return await task
+    except InvalidStrategyTraceRequestError as error:
+        detail = TraceRequestInvalidDetail("trace.request.invalid", str(error))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=asdict(detail),
+        ) from error
+    except StrategyTraceSourceNotFoundError as error:
+        detail = TraceStrategyNotFoundDetail("trace.strategy.not_found", str(error))
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=asdict(detail),
+        ) from error
+    except StaleStrategyTraceSourceError as error:
+        detail = TraceStrategyStaleDetail("trace.strategy.stale", str(error))
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=asdict(detail),
+        ) from error
+    except StrategyTraceSourceRequiresUpgradeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=asdict(
+                TraceStrategyRequiresUpgradeDetail(
+                    "trace.strategy.requires_upgrade", str(error)
+                )
+            ),
+        ) from error
+    except IncompatiblePortfolioRequestError as error:
+        detail = TraceEngineIncompatibleDetail("trace.engine.incompatible", error.compatibility)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=jsonable_encoder(asdict(detail)),
+        ) from error
+    except StrategyTraceCapabilityError as error:
+        detail = TraceCapabilityUnsupportedDetail(
+            "trace.capability.unsupported", error.capability, str(error)
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=asdict(detail),
+        ) from error
+    except (RawObservationUnavailableError, RawObservationContractError) as error:
+        raise _portfolio_http_error(error) from error
+    except StrategyTraceCancelledError as error:
+        detail = TraceCancelledDetail("trace.cancelled", str(error))
+        raise HTTPException(
+            status_code=499,
+            detail=asdict(detail),
+        ) from error
+    except Exception as error:
+        # 문서 검증·실행 설정 거절은 실행 요청 판정이라 백테스트 시작과 같은 코드·detail
+        # 이다(#351).
+        _raise_run_request_rejection(error)
+    finally:
+        stop.set()
 
 
 def _raise_run_request_rejection(error: Exception) -> NoReturn:

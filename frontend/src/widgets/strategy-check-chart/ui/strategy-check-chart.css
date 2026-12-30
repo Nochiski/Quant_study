@@ -1,0 +1,108 @@
+/* 대표 종목 확인 차트: 봉 · 지표선 · 버전별 보유 띠 · 진입/청산 표식. */
+.check-chart {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.check-chart__svg {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-medium);
+  background: var(--surface-raised);
+}
+
+.check-chart__price,
+.check-chart__line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.check-chart__price {
+  stroke: var(--text-muted);
+}
+
+.check-chart__line--1 { stroke: var(--chart-series-1); }
+.check-chart__line--2 { stroke: var(--chart-series-2); }
+.check-chart__line--3 { stroke: var(--chart-series-3); }
+.check-chart__line--4 { stroke: var(--chart-series-4); }
+.check-chart__line--5 { stroke: var(--chart-series-5); }
+.check-chart__line--6 { stroke: var(--chart-series-6); }
+
+.check-chart__band--base {
+  fill: var(--text-muted);
+  opacity: 0.55;
+}
+
+.check-chart__band--target {
+  fill: var(--accent);
+}
+
+.check-chart__marker {
+  stroke-width: 1.5;
+}
+
+.check-chart__marker--entry {
+  stroke: var(--return-up);
+  fill: var(--return-up);
+}
+
+.check-chart__marker--exit {
+  stroke: var(--return-down);
+  fill: var(--return-down);
+}
+
+/* 바꾸기 전 버전의 표식은 속을 비워 색 말고 모양으로도 가른다. */
+.check-chart__marker--base {
+  fill: var(--surface-raised);
+}
+
+.check-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-size-small);
+}
+
+.check-chart__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.check-chart__swatch {
+  display: inline-block;
+  width: 1.25rem;
+  height: 0.2rem;
+  border-radius: 1px;
+}
+
+.check-chart__swatch--price { background: var(--text-muted); }
+.check-chart__swatch--1 { background: var(--chart-series-1); }
+.check-chart__swatch--2 { background: var(--chart-series-2); }
+.check-chart__swatch--3 { background: var(--chart-series-3); }
+.check-chart__swatch--4 { background: var(--chart-series-4); }
+.check-chart__swatch--5 { background: var(--chart-series-5); }
+.check-chart__swatch--6 { background: var(--chart-series-6); }
+
+.check-chart__swatch--band-base,
+.check-chart__swatch--band-target {
+  height: 0.5rem;
+}
+
+.check-chart__swatch--band-base {
+  background: var(--text-muted);
+  opacity: 0.55;
+}
+
+.check-chart__swatch--band-target {
+  background: var(--accent);
+}
+
+.check-chart__glyph--entry { color: var(--return-up); }
+.check-chart__glyph--exit { color: var(--return-down); }

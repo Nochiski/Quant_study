@@ -20,10 +20,10 @@ PR은 GitHub 번호(`#123`)로 적는다.
 
 | 페르소나 | `구현됨-e2e` | `구현됨-e2e없음` | `예정` | `미계획` | 합계 |
 |---|---:|---:|---:|---:|---:|
-| 김철수 | 21 | 1 | 0 | 1 | 23 |
+| 김철수 | 21 | 2 | 0 | 1 | 24 |
 | 정동민 | 20 | 0 | 0 | 0 | 20 |
-| 한상목 | 17 | 1 | 0 | 1 | 19 |
-| 합계 | 58 | 2 | 0 | 2 | 62 |
+| 한상목 | 19 | 1 | 0 | 1 | 21 |
+| 합계 | 60 | 3 | 0 | 2 | 65 |
 
 ### 스토리별 추적
 
@@ -52,16 +52,17 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-CS-21 | 김철수 | 필드를 묶음과 검색으로 찾아 고른다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.field-picker.spec.ts` :: US-CS-21 레시피와 노드 설정에서 필드를 검색해 묶음별 목록에서 키보드로 고른다 |
 | US-CS-22 | 김철수 | 최근 값에 무게를 둔 이동평균을 팩터에 쓴다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.ema-operator.spec.ts` :: US-CS-22 지수이동평균을 팔레트에서 읽고 집계 기간의 네 배 이력으로 계산한 값을 계획과 추적에서 본다 |
 | US-CS-23 | 김철수 | 청산 규칙을 진입 조건과 따로 적어 손절·익절·보유 기간으로 판다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/cs.exit-rules.spec.ts` :: US-CS-23 청산 규칙을 적으면 검증·카드·문제 목록에 보이고, 추적에서 청산 사유와 보유 종목을 본다 |
+| US-CS-24 | 김철수 | 조건을 지날 때마다 종목이 얼마나 남는지 보고 팩터 식을 문장으로 읽는다 | `구현됨-e2e없음` | — | — | — |
 | US-DM-01 | 정동민 | AI 공급자를 한 번 연결해 둔다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 설정에서 공급자를 등록하면 활성이 되고 키는 꼬리 4자리만 남는다 |
 | US-DM-02 | 정동민 | 모르는 말을 전략 화면에서 바로 묻는다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 사이드바 질문에 답이 스트리밍되고 새로고침해도 이력과 진행 중 턴이 이어진다 |
 | US-DM-03 | 정동민 | 말로 한 아이디어를 AI가 전략으로 바꿔 주고 바로 백테스트한다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 제안 카드를 미리 보고 적용하고 실행 취소·다시 실행한 뒤 적용 후 백테스트가 실행 화면까지 간다<br>`frontend/e2e/stories/dm.ai-new-strategy.spec.ts` :: US-DM-03 AI 창과 계약 서랍을 어느 입구로 펼쳐도 머리 줄이 펼친 자리에서 눌린다<br>`frontend/e2e/stories/dm.ai-new-strategy.spec.ts` :: US-DM-03 빈 새 전략에서 AI에게 아이디어를 말해 받은 전략을 적용하고 백테스트한다<br>`frontend/e2e/stories/dm.sidebar-scrollbar.spec.ts` :: US-DM-03 스크롤바가 폭을 차지하는 창에서도 AI 창이 흔들리지 않는다 |
-| US-DM-04 | 정동민 | 백테스트 결과에서 핵심 숫자와 자산 곡선을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.backtest-result.spec.ts` :: US-DM-04 저장한 전략을 백테스트하면 결과 한눈에·두 축 카드·자산 곡선이 보인다 |
+| US-DM-04 | 정동민 | 백테스트 결과에서 핵심 숫자와 자산 곡선을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.backtest-result.spec.ts` :: US-DM-04 저장한 전략을 백테스트하면 결과 한눈에·두 축 카드·자산 곡선이 보인다<br>`frontend/e2e/stories/sm.version-check.spec.ts` :: US-DM-04 US-DM-10 US-SM-03 결과 화면이 이 실행의 맥락과 종목 쏠림을 보이고, 규칙 고치기로 간 편집기가 실행 설정을 이어받아 메모와 함께 저장하고 백테스트한다 |
 | US-DM-05 | 정동민 | 기간·유니버스·수수료·슬리피지를 전략 밖 실행 설정에서 정한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.layout-polish.spec.ts` :: US-DM-05 밝은·어두운 데스크톱과 좁은 화면에서 실행 설정을 읽고 키보드로 여닫는다<br>`frontend/e2e/stories/dm.run-environment.spec.ts` :: US-DM-05 날짜 칸에 숫자를 이어 치거나 대시를 넣어 쳐도 그 날짜가 들어가고, 덜 친 날짜는 칸이 알려 준다<br>`frontend/e2e/stories/dm.run-environment.spec.ts` :: US-DM-05 실행 설정에서 기간만 바꿔 다시 돌려도 전략은 그대로이고 실행 기록에 바꾼 기간이 남는다 |
 | US-DM-06 | 정동민 | 화면의 말과 오류 문장을 쉬운 한글로 읽는다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.readable-korean.spec.ts` :: US-DM-06 결과 파일을 읽을 수 없는 완료 실행은 결과 화면이 다시 실행하라고 말하고 결과를 다시 묻지 않는다<br>`frontend/e2e/stories/dm.readable-korean.spec.ts` :: US-DM-06 그래프 편집 화면은 노드 종류·연산자·필드를 한글 이름과 설명으로 보이고 삭제 거부를 노드 이름으로 말한다<br>`frontend/e2e/stories/dm.readable-korean.spec.ts` :: US-DM-06 실패한 옛 실행은 백테스트 이력과 결과 화면에서 같은 한글 문장으로 보이고 재실행 거절은 고칠 곳을 말한다<br>`frontend/e2e/stories/dm.readable-korean.spec.ts` :: US-DM-06 필드 이름을 틀리거나 1.0 문법을 쓰면 문제 목록이 한글로 고칠 방법을 말한다<br>`frontend/e2e/stories/dm.readable-korean.spec.ts` :: US-DM-06 한 번도 사지 않은 실행과 데이터가 모르는 벤치마크는 실패 문장이 고칠 곳을 말한다 |
 | US-DM-07 | 정동민 | 빈 문서에서 그래프 화면만으로 전략을 만들어 백테스트한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/graph-ideas.spec.ts` :: 그래프만으로 12-1 모멘텀을 만들어 정본 hash로 백테스트한다<br>`frontend/e2e/stories/graph-ideas.spec.ts` :: 그래프만으로 거래대금 상위 20%와 모멘텀을 만들어 백테스트한다<br>`frontend/e2e/stories/graph-ideas.spec.ts` :: 그래프만으로 변동성 역가중을 만들고 참조 이름을 한 번에 되돌린다<br>`frontend/e2e/stories/graph-ideas.spec.ts` :: 그래프만으로 이평 돌파와 선언형 보조 모멘텀을 만들어 백테스트한다<br>`frontend/e2e/stories/graph-ideas.spec.ts` :: 그래프만으로 저PBR·고ROE와 자본총계 필터를 만들어 백테스트한다 |
 | US-DM-08 | 정동민 | 백테스트 결과를 AI에게 쉬운 말로 풀어 달라고 한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.result-explain.spec.ts` :: US-DM-08 완료된 백테스트 결과에서 AI에게 좋은 결과인지 물으면 지표 뜻과 벤치마크 비교를 쉬운 말로 답한다 |
 | US-DM-09 | 정동민 | AI 제안을 적용한 뒤 버튼 한 번으로 되돌린다 | `구현됨-e2e` | — | — | `frontend/e2e/assistant.workflow.spec.ts` :: 제안 카드를 미리 보고 적용하고 실행 취소·다시 실행한 뒤 적용 후 백테스트가 실행 화면까지 간다 |
-| US-DM-10 | 정동민 | 결과가 운으로 설명되는지 쉬운 말로 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.run-validation.spec.ts` :: US-DM-10 1440px에서 원래 통계·키보드 근거·조회 오류를 구별한다<br>`frontend/e2e/stories/dm.run-validation.spec.ts` :: US-DM-10 360px에서 원래 통계·키보드 근거·조회 오류를 구별한다 |
+| US-DM-10 | 정동민 | 결과가 운으로 설명되는지 쉬운 말로 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.run-validation.spec.ts` :: US-DM-10 1440px에서 원래 통계·키보드 근거·조회 오류를 구별한다<br>`frontend/e2e/stories/dm.run-validation.spec.ts` :: US-DM-10 360px에서 원래 통계·키보드 근거·조회 오류를 구별한다<br>`frontend/e2e/stories/sm.version-check.spec.ts` :: US-DM-04 US-DM-10 US-SM-03 결과 화면이 이 실행의 맥락과 종목 쏠림을 보이고, 규칙 고치기로 간 편집기가 실행 설정을 이어받아 메모와 함께 저장하고 백테스트한다 |
 | US-DM-11 | 정동민 | 버튼 하나로 지금 설정이 튼튼한지 확인한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.robustness-check.spec.ts` :: US-DM-11 US-CS-09 한 번 돌린 결과에서 튼튼한지 확인하기로 시도 수를 먼저 보고 실험을 걸면, 끝난 뒤 표본 밖 곡선·유지율과 추천 후보(또는 추천하지 않는 이유)가 카드에 채워진다 |
 | US-DM-12 | 정동민 | AI 결과 설명에서 검증 근거와 한계를 함께 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.result-validation-ai.spec.ts` :: US-DM-12 AI에게 결과를 믿어도 되는지 물으면 검증 카드의 PSR·DSR 원래 수치와 조회 시점을 함께 답한다<br>`frontend/e2e/stories/dm.result-validation-ai.spec.ts` :: US-DM-12 후보로 고른 뒤 계열 시도가 늘어난 결과에서 AI는 지금 원장 기준과 고를 당시 기준을 나눠 답한다 |
 | US-DM-13 | 정동민 | 새 전략을 단계별 안내를 따라 만든다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.strategy-guide.spec.ts` :: US-DM-13 새 전략을 단계별로 고르면 같은 전략 문서가 만들어지고 편집기에서 이어 쓴다<br>`frontend/e2e/stories/dm.strategy-guide.spec.ts` :: US-DM-13 안내 첫 단계부터 AI 도우미에게 만들 전략을 말하고 제안을 적용하면 단계 값이 채워진다 |
@@ -74,7 +75,7 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-DM-20 | 정동민 | 종목 차트를 트레이딩뷰처럼 확대·이동해 보고 싶은 구간을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.stock-chart-zoom.spec.ts` :: US-DM-20 오른쪽 축 배지는 현재가와 고른 선(없으면 포인터를 올린 선)의 레벨만 보인다<br>`frontend/e2e/stories/dm.stock-chart-zoom.spec.ts` :: US-DM-20 휠·끌기·키보드로 코스피 일봉을 확대·이동하면 날짜 칸이 따라오고 더블클릭·Home·주기 변경·빈 기간 안내가 고른 기간으로 되돌린다 |
 | US-SM-01 | 한상목 | YAML을 붙여 넣고 오타를 필드 경로로 찾아 고친다 | `구현됨-e2e` | — | — | `frontend/e2e/workbench.workflow.spec.ts` :: creates, recovers, validates, versions, traces and backtests |
 | US-SM-02 | 한상목 | 필드의 단위·범위·기본값을 계약 패널에서 확인한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.field-contract.spec.ts` :: US-SM-02 전략 구조에서 필드를 고르면 계약 패널이 단위·범위·표시 값을 알려 준다 |
-| US-SM-03 | 한상목 | 저장할 때마다 새 버전이 쌓이고 버전끼리의 차이와 충돌을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/workbench.workflow.spec.ts` :: creates, recovers, validates, versions, traces and backtests |
+| US-SM-03 | 한상목 | 저장할 때마다 새 버전이 쌓이고 버전끼리의 차이와 충돌을 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.version-check.spec.ts` :: US-DM-04 US-DM-10 US-SM-03 결과 화면이 이 실행의 맥락과 종목 쏠림을 보이고, 규칙 고치기로 간 편집기가 실행 설정을 이어받아 메모와 함께 저장하고 백테스트한다<br>`frontend/e2e/workbench.workflow.spec.ts` :: creates, recovers, validates, versions, traces and backtests |
 | US-SM-04 | 한상목 | 키보드만으로 경로를 찾고 검증·저장·백테스트한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.keyboard.spec.ts` :: US-SM-04 키보드만으로 문서 경로를 찾고 검증·저장·백테스트까지 간다 |
 | US-SM-05 | 한상목 | 실행 기록으로 같은 백테스트를 그대로 다시 돌린다 | `구현됨-e2e` | — | — | `frontend/e2e/workbench.workflow.spec.ts` :: cancels a nonterminal run and replays the server-owned request byte-for-byte<br>`frontend/e2e/workbench.workflow.spec.ts` :: creates, recovers, validates, versions, traces and backtests |
 | US-SM-06 | 한상목 | 같은 전략을 다른 실행 설정으로 돌려도 전략 해시는 같다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.run-environment.spec.ts` :: US-DM-05 실행 설정에서 기간만 바꿔 다시 돌려도 전략은 그대로이고 실행 기록에 바꾼 기간이 남는다 |
@@ -88,7 +89,9 @@ PR은 GitHub 번호(`#123`)로 적는다.
 | US-SM-14 | 한상목 | 실험 설정을 표로 보고 같은 실험을 다시 만든다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.experiments.spec.ts` :: US-SM-14 US-SM-15 실험을 표로 보고 같은 설정으로 다시 만들며, 대기열의 두 실험을 조작하고 완료 알림으로 후보를 연다 |
 | US-SM-15 | 한상목 | 여러 실험을 대기열에 넣고 창을 닫아도 계속 돈다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.experiments.spec.ts` :: US-SM-14 US-SM-15 실험을 표로 보고 같은 설정으로 다시 만들며, 대기열의 두 실험을 조작하고 완료 알림으로 후보를 연다 |
 | US-SM-16 | 한상목 | 실행 전에 이 실행이 시도 수를 늘리는지 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.run-window.spec.ts` :: US-SM-13 2020년 이전 시작일도 막히지 않고 실행되며, 실행 전에 시도 수 영향을 알려 준다 |
-| US-SM-17 | 한상목 | 전략 하나의 버전·백테스트·실험을 세션 화면에서 한 흐름으로 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.strategy-session.spec.ts` :: US-SM-17 세션 화면은 버전마다 그 버전으로 돌린 백테스트를 묶고 의도·시도 원장·버전 지문을 함께 보인다 |
+| US-SM-17 | 한상목 | 전략 하나의 버전·백테스트·실험을 세션 화면에서 한 흐름으로 본다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/dm.robustness-check.spec.ts` :: US-DM-11 US-CS-09 한 번 돌린 결과에서 튼튼한지 확인하기로 시도 수를 먼저 보고 실험을 걸면, 끝난 뒤 표본 밖 곡선·유지율과 추천 후보(또는 추천하지 않는 이유)가 카드에 채워진다<br>`frontend/e2e/stories/sm.strategy-session.spec.ts` :: US-SM-17 세션 화면은 버전마다 그 버전으로 돌린 백테스트를 묶고 의도·시도 원장·버전 지문을 함께 보인다 |
 | US-SM-18 | 한상목 | 내 PC에서 내 키움 모의 계좌를 연결하고 확인한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.kiwoom-mock-connection.spec.ts` :: US-SM-18 설정에서 키움 모의 키를 저장하면 계좌 끝 4자리만 보이고 연결 확인이 계좌 대조 결과를 말한다 |
 | US-SM-19 | 한상목 | 데이터를 새로 받아도 진행 중인 실행과 실험의 데이터가 섞이지 않는다 | `구현됨-e2e없음` | — | — | — |
+| US-SM-20 | 한상목 | 버전을 골라 조건과 성과를 나란히 비교한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.version-check.spec.ts` :: US-SM-20 US-SM-21 버전 둘을 골라 나란히 비교하고 대표 종목으로 사고파는 날을 확인한다 |
+| US-SM-21 | 한상목 | 조건을 바꾼 두 버전이 한 종목을 언제 사고파는지 차트로 확인한다 | `구현됨-e2e` | — | — | `frontend/e2e/stories/sm.version-check.spec.ts` :: US-SM-20 US-SM-21 버전 둘을 골라 나란히 비교하고 대표 종목으로 사고파는 날을 확인한다 |
 <!-- USER-STORY-TRACE:END -->

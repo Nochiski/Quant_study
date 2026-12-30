@@ -19,7 +19,7 @@ from strategy_workbench.domain.backtest.facade.runs import (
     StrategySource,
 )
 
-from .trial_ledger import RunHeadline
+from .trial_ledger import RunDataSummary, RunHeadline
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,8 @@ class RunCommitted:
     metric_registry_version: str
     headline: RunHeadline
     footprint: RunFootprint | None = None
+    # 결과에 FULL 범위 지표가 없으면 None 이다(세션 수를 지어내지 않는다).
+    data: RunDataSummary | None = None
 
 
 @dataclass(frozen=True)

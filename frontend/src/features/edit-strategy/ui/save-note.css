@@ -1,0 +1,18 @@
+/* 저장 전 확인 줄: 바꾼 것(접힘) · 변경 메모 · 저장하고 백테스트. */
+.save-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+  font-size: var(--text-size-small);
+}
+
+.save-note__changes {
+  min-width: 12rem;
+  max-width: 48rem;
+}
+
+.save-note__input {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}

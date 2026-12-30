@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
+from strategy_workbench.domain.factor.facade.expression import product_condition_node_ids
+
+from ._canonical import factor_node_fingerprint
 from ._models import (
     SignalNormalization,
     StrategySpec,
@@ -29,8 +32,26 @@ class StrategyExplanationStep:
 
 
 @dataclass(frozen=True)
+class FactorCondition:
+    """팩터의 조건 하나. `node_id` 는 판정 노드이고 `fingerprint` 는 그 식의 구조 지문이다."""
+
+    node_id: str
+    fingerprint: str
+
+
+@dataclass(frozen=True)
+class FactorConditions:
+    """팩터 출력이 조건들의 곱일 때 그 조건들. 그 모양이 아니면 `conditions` 가 비어 있다."""
+
+    factor_id: str
+    conditions: tuple[FactorCondition, ...]
+
+
+@dataclass(frozen=True)
 class StrategyExplanation:
     steps: tuple[StrategyExplanationStep, ...]
+    # 팩터 선언 순서. 화면이 조건 목록을 보이고 두 버전의 조건 차이를 지문으로 가린다.
+    factor_conditions: tuple[FactorConditions, ...] = ()
 
 
 def _percent(fraction: float) -> str:
@@ -143,5 +164,15 @@ def explain_strategy(spec: StrategySpec) -> StrategyExplanation:
                 ),
             ),
             *_exit_steps(spec),
-        )
+        ),
+        factor_conditions=tuple(
+            FactorConditions(
+                factor.factor_id,
+                tuple(
+                    FactorCondition(node_id, factor_node_fingerprint(factor.graph, node_id))
+                    for node_id in product_condition_node_ids(factor.graph)
+                ),
+            )
+            for factor in spec.factors
+        ),
     )

@@ -13,6 +13,7 @@ from strategy_workbench.domain.factor.facade.expression import (
     FactorGraph,
     ParameterNode,
 )
+from strategy_workbench.domain.factor.facade.planning import factor_graph_hash
 from strategy_workbench.domain.factor.facade.validation import node_dependencies
 
 from ._models import REFERENCE_FACTOR, StrategySpec
@@ -110,6 +111,16 @@ def strategy_semantic_hash(spec: StrategySpec) -> str:
         del factor["label"]
     payload["hash_version"] = STRATEGY_SEMANTIC_HASH_VERSION
     return canonical_json_spec_hash(canonical_payload_json(payload))
+
+
+def factor_node_fingerprint(graph: FactorGraph, node_id: str) -> str:
+    """한 노드가 계산하는 식의 구조 지문.
+
+    그 노드를 출력으로 본 그래프를 시도 키와 같은 규칙(`_structural_graph`)으로 정규화해 해시한다 —
+    노드 이름 · 선언 순서와 그 노드에 닿지 않는 노드는 값에 남지 않는다. 두 버전에서 같은 식인지
+    가리는 데 쓴다.
+    """
+    return factor_graph_hash(_structural_graph(replace(graph, output_node_id=node_id)))
 
 
 def read_parameter_ids(spec: StrategySpec) -> frozenset[str]:

@@ -1,7 +1,8 @@
 import { ApiRequestError } from "../../../shared/api";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useFieldNames } from "../../../entities/dataset";
 import { strategyDocumentQuery } from "../../../entities/strategy";
 import { RunParameterSelection, useRunParameters } from "../../../entities/backtest";
 import {
@@ -46,6 +47,7 @@ import {
   useExecutionPlans,
   useRunBacktest,
   useServerDraft,
+  SaveNote,
   useSaveDocument,
   useSchemaAssist,
   useOutlineNavigation,
@@ -257,6 +259,36 @@ export const StrategyRevisionPage = () => {
   // IDE 전역 단축키가 같은 명령을 부른다.
   const history = useDocumentHistory(editorOwner);
   const runBacktest = useCallback(() => void startBacktest(), [startBacktest]);
+  // 변경 메모는 고치고 있는 저장본에 묶는다 — 저장돼 저장본이 바뀌면 비운다.
+  const [changeNote, setChangeNote] = useState({ base: document.baseRevision, text: "" });
+  if (changeNote.base !== document.baseRevision)
+    setChangeNote({ base: document.baseRevision, text: "" });
+  const saveWithNote = useCallback(
+    () => save({ changeNote: changeNote.text }),
+    [changeNote.text, save],
+  );
+  // 「저장하고 백테스트」: 저장이 끝나 새 저장본으로 실행할 수 있게 되면 한 번 실행한다.
+  const runAfterSave = useRef(false);
+  const saveAndRun = useCallback(() => {
+    // 저장이 실제로 시작될 때만 예약한다 — 저장할 것이 없는데 예약이 남으면 나중에 누르지 않은 실행이 시작된다.
+    if (!canSave) return;
+    runAfterSave.current = true;
+    saveWithNote();
+  }, [canSave, saveWithNote]);
+  useEffect(() => {
+    if (!runAfterSave.current) return;
+    if (status.kind === "conflict" || status.kind === "invalid" || status.kind === "failed") {
+      runAfterSave.current = false;
+      return;
+    }
+    // 저장본의 검증이 끝날 때까지 기다린다. 끝났는데도 실행할 수 없으면(실행 설정이 비었다 등) 예약을 버린다 —
+    // 나중에 설정을 채웠을 때 누르지 않은 백테스트가 시작되면 안 된다.
+    if (status.kind !== "saved" || document.dirty || backtest.settling) return;
+    runAfterSave.current = false;
+    if (canRun) runBacktest();
+  }, [backtest.settling, canRun, document.dirty, runBacktest, status.kind]);
+  const fieldName = useFieldNames();
+  const expressionNames = useMemo(() => ({ field: fieldName }), [fieldName]);
   // 어시스턴트 사이드바 배선(문서 참조·턴 컨텍스트·"적용 후 백테스트"·제안 카드 동작). 두 전략 화면이
   // 같은 훅을 써서 한쪽만 콜백을 잃지 않는다(Phase B 감사 NB-8).
   const strategyAssistant = useStrategyAssistant(proposalApply, document, {
@@ -350,7 +382,7 @@ export const StrategyRevisionPage = () => {
         runDisabled={!canRun}
         onValidate={validateNow}
         validateDisabled={!canValidate}
-        onSave={save}
+        onSave={saveWithNote}
         saveDisabled={!canSave}
         onUndo={history.undo}
         onRedo={history.redo}
@@ -387,9 +419,19 @@ export const StrategyRevisionPage = () => {
             onValidate={validateNow}
             canValidate={canValidate}
             validating={validating}
-            onSave={save}
+            onSave={saveWithNote}
             canSave={canSave}
             saving={status.kind === "saving"}
+            saveNote={
+              <SaveNote
+                state={document}
+                names={expressionNames}
+                note={changeNote.text}
+                onNote={(text) => setChangeNote({ base: document.baseRevision, text })}
+                onSaveAndRun={saveAndRun}
+                canSave={canSave}
+              />
+            }
             onRun={runBacktest}
             canRun={canRun}
             runBlockedReason={

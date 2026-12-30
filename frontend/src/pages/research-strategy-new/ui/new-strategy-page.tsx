@@ -117,7 +117,9 @@ export const NewStrategyPage = () => {
   // The recovery identity exists before the first paint. A URL-only effect leaves a short
   // draftId=null window in which an immediate edit can be mistaken for an already-synced base.
   const [entryDraftId] = useState(createNewDraftId);
-  const { save, status, canSave } = useSaveDocument(document, dispatch);
+  const { save: saveDocument, status, canSave } = useSaveDocument(document, dispatch);
+  // 첫 저장에는 변경 메모가 없다. 버튼이 넘기는 이벤트가 저장 옵션으로 읽히지 않게 인자를 끊는다.
+  const save = useCallback(() => saveDocument(), [saveDocument]);
   const saveStateId = useId();
   const saveBlocked = saveBlockedReason(document, status);
   const assist = useSchemaAssist(document);

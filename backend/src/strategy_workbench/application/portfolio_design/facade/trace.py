@@ -1,4 +1,5 @@
 from strategy_workbench.application.portfolio_design._trace_models import (
+    ConditionPassAverage,
     RawStrategyTraceRow,
     SecuritySeriesChange,
     SecuritySeriesDecision,
@@ -6,6 +7,9 @@ from strategy_workbench.application.portfolio_design._trace_models import (
     SecuritySeriesPoint,
     SecuritySeriesRequest,
     SecuritySeriesResponse,
+    SelectionFunnelAverage,
+    SelectionFunnelRequest,
+    SelectionFunnelResponse,
     StrategyTargetTrace,
     StrategyTraceInput,
     StrategyTracePage,
@@ -25,6 +29,10 @@ from strategy_workbench.application.portfolio_design._trace_service import (
 )
 
 __all__ = [
+    "ConditionPassAverage",
+    "SelectionFunnelAverage",
+    "SelectionFunnelRequest",
+    "SelectionFunnelResponse",
     "InvalidStrategyTraceRequestError",
     "RawStrategyTraceRow",
     "SecuritySeriesChange",

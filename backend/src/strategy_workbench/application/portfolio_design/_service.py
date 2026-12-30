@@ -96,6 +96,7 @@ from ._models import (
     PortfolioPreview,
     PortfolioPreviewRequest,
     PortfolioStartingHolding,
+    evenly_spaced,
 )
 from .ports.outgoing.engine_portfolio import EnginePortfolioPort
 from .ports.outgoing.raw_observations import (
@@ -423,6 +424,7 @@ class PortfolioDesignService:
         _reject_sessions_outside_run_range(raw, environment, checkpoint=checkpoint)
         schedule = compile_rebalance_schedule(spec, raw.sessions, checkpoint=checkpoint)
         pipeline_options = _resolve_default_trace_date(pipeline_options, schedule)
+        pipeline_options = _resolve_series_signal_sample(pipeline_options, schedule)
         _validate_loaded_trace_scope(
             pipeline_options,
             raw,
@@ -807,6 +809,25 @@ def _resolve_default_trace_date(
         options,
         trace_selection=replace(factor, as_of=(resolved,)),
         construction_trace_selection=replace(construction, as_of=resolved),
+    )
+
+
+def _resolve_series_signal_sample(
+    options: PortfolioPipelineOptions,
+    schedule: PortfolioRebalanceSchedule,
+) -> PortfolioPipelineOptions:
+    """기간 계열의 날짜를 컴파일러가 소유한 신호일 가운데 고르게 뽑은 표본으로 좁힌다."""
+    if options.series_signal_sample is None or not options.series_selections:
+        return options
+    sample = evenly_spaced(
+        [signal for signal, _ in schedule.pairs], options.series_signal_sample
+    )
+    return replace(
+        options,
+        series_selections={
+            factor_id: replace(selection, as_of=sample)
+            for factor_id, selection in options.series_selections.items()
+        },
     )
 
 

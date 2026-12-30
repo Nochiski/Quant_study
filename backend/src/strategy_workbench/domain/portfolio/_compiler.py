@@ -40,6 +40,7 @@ from ._construction_trace import (
     PortfolioConstructionTrace,
     PortfolioFrameSummary,
     PortfolioTraceSelection,
+    SelectionFunnel,
     TargetTapeTraceResult,
 )
 from ._holding_book import (
@@ -85,6 +86,19 @@ _BLOCKING_EXCLUSIONS: frozenset[ExclusionReason] = frozenset(
         ExclusionReason.ELIGIBILITY_RANK_CUT,
         ExclusionReason.MISSING_FACTOR,
         ExclusionReason.SCORE_THRESHOLD,
+        ExclusionReason.REGIME_BLOCKED,
+        ExclusionReason.LIQUIDITY_FAILED,
+    }
+)
+
+# 팩터 값을 보기 전에 후보를 빼는 사유(거르기 규칙 · 순위 컷 · 국면 · 유동성). 선정 깔때기의
+# 「거르기 통과」 단계다.
+_FILTER_EXCLUSIONS: frozenset[ExclusionReason] = frozenset(
+    {
+        ExclusionReason.FUTURE_DATA,
+        ExclusionReason.MISSING_ELIGIBILITY,
+        ExclusionReason.ELIGIBILITY_FAILED,
+        ExclusionReason.ELIGIBILITY_RANK_CUT,
         ExclusionReason.REGIME_BLOCKED,
         ExclusionReason.LIQUIDITY_FAILED,
     }
@@ -965,6 +979,32 @@ def _frame_summary(
         missing=sum(
             not _MISSING_VALUE_EXCLUSIONS.isdisjoint(item.exclusion_reasons) for item in members
         ),
+    )
+
+
+def selection_funnel(candidates: tuple[CandidateDecision, ...]) -> SelectionFunnel:
+    """프레임 후보의 최종 사유로 단계별 통과 수를 센다. 판정을 다시 하지 않고 사유를 읽는다."""
+    members = [
+        set(item.exclusion_reasons)
+        for item in candidates
+        if ExclusionReason.NOT_IN_UNIVERSE not in item.exclusion_reasons
+    ]
+    filtered = [reasons for reasons in members if _FILTER_EXCLUSIONS.isdisjoint(reasons)]
+    scored = [reasons for reasons in filtered if ExclusionReason.MISSING_FACTOR not in reasons]
+    return SelectionFunnel(
+        universe=len(members),
+        filtered=len(filtered),
+        scored=len(scored),
+        above_threshold=sum(ExclusionReason.SCORE_THRESHOLD not in reasons for reasons in scored),
+        selected=sum(item.selected for item in candidates),
+    )
+
+
+def passed_filters(candidate: CandidateDecision) -> bool:
+    """유니버스 안에서 거르기 단계를 지난 후보인가(`SelectionFunnel.filtered` 와 같은 술어)."""
+    reasons = candidate.exclusion_reasons
+    return ExclusionReason.NOT_IN_UNIVERSE not in reasons and _FILTER_EXCLUSIONS.isdisjoint(
+        reasons
     )
 
 

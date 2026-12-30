@@ -80,6 +80,21 @@ class PortfolioFrameSummary:
 
 
 @dataclass(frozen=True)
+class SelectionFunnel:
+    """한 프레임에서 단계를 지날 때마다 남는 종목 수. 뒤 단계는 앞 단계의 부분집합이다.
+
+    `filtered` 는 거르기 규칙 · 순위 컷 · 국면 · 유동성을 지난 수, `scored` 는 그중 팩터 값이
+    있는 수, `above_threshold` 는 점수 하한까지 지나 순위에 든 수, `selected` 는 뽑힌 수다.
+    """
+
+    universe: int
+    filtered: int
+    scored: int
+    above_threshold: int
+    selected: int
+
+
+@dataclass(frozen=True)
 class PortfolioConstructionTrace:
     signal_as_of: date
     execution_on: date

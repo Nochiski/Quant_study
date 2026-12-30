@@ -328,6 +328,9 @@ import type {
   TraceSecuritySeriesData,
   TraceSecuritySeriesErrors,
   TraceSecuritySeriesResponses,
+  TraceSelectionFunnelData,
+  TraceSelectionFunnelErrors,
+  TraceSelectionFunnelResponses,
   TraceStrategyData,
   TraceStrategyErrors,
   TraceStrategyResponses,
@@ -1834,6 +1837,27 @@ export const traceSecuritySeries = <ThrowOnError extends boolean = false>(
     ThrowOnError
   >({
     url: "/api/v1/strategies/debug/security-series",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Selection Funnel
+ *
+ * 단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균(선정 미리보기).
+ */
+export const traceSelectionFunnel = <ThrowOnError extends boolean = false>(
+  options: Options<TraceSelectionFunnelData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    TraceSelectionFunnelResponses,
+    TraceSelectionFunnelErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/debug/selection-funnel",
     ...options,
     headers: {
       "Content-Type": "application/json",

@@ -4,6 +4,8 @@ from strategy_workbench.domain.portfolio._compiler import (
     compile_rebalance_schedule,
     compile_target_tape,
     compile_target_tape_with_trace,
+    passed_filters,
+    selection_funnel,
 )
 from strategy_workbench.domain.portfolio._construction_trace import (
     FactorContributionStatus,
@@ -13,6 +15,7 @@ from strategy_workbench.domain.portfolio._construction_trace import (
     PortfolioConstructionTrace,
     PortfolioFrameSummary,
     PortfolioTraceSelection,
+    SelectionFunnel,
     TargetTapeTraceResult,
 )
 from strategy_workbench.domain.portfolio._holding_book import ExitPriceNotPositiveError
@@ -51,6 +54,7 @@ __all__ = [
     "PortfolioRebalanceSchedule",
     "PortfolioTraceSelection",
     "PortfolioWarning",
+    "SelectionFunnel",
     "PortfolioWarningCode",
     "TargetChange",
     "TargetFrame",
@@ -60,4 +64,6 @@ __all__ = [
     "compile_rebalance_schedule",
     "compile_target_tape",
     "compile_target_tape_with_trace",
+    "passed_filters",
+    "selection_funnel",
 ]

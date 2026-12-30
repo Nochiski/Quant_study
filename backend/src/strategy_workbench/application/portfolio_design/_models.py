@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from math import isfinite
+from typing import TypeVar
 
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
 from strategy_workbench.domain.factor.facade.trace import TraceSelection
@@ -11,6 +12,8 @@ from strategy_workbench.domain.portfolio.facade.construction import (
     TargetTape,
 )
 from strategy_workbench.domain.strategy.facade.specification import ParameterValue, StrategySpec
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,9 @@ class PortfolioPipelineOptions:
     # 팩터 id → 그 팩터를 평가하며 함께 남길 노드 값의 범위. 기준일 추적(`trace_*`)과 달리 날짜를
     # 하나로 좁히지 않아, 한 종목의 노드 값을 기간 전체로 읽는 데 쓴다.
     series_selections: Mapping[str, TraceSelection] = field(default_factory=dict)
+    # 값이 있으면 기간 계열의 날짜를 신호일 가운데 고르게 뽑은 이 수만큼으로 좁힌다(종목 전체를
+    # 읽는 계열의 행 수를 묶는다). 뽑는 규칙은 `evenly_spaced` 다.
+    series_signal_sample: int | None = None
 
     def __post_init__(self) -> None:
         if (self.trace_factor_id is None) != (self.trace_selection is None):
@@ -114,3 +120,15 @@ class PortfolioPreview:
             )
         },
     )
+
+
+def evenly_spaced(items: Sequence[_T], count: int) -> tuple[_T, ...]:
+    """`items` 에서 처음과 끝을 포함해 고르게 `count` 개를 뽑는다. 모자라면 전부다."""
+    if count <= 0:
+        return ()
+    if len(items) <= count:
+        return tuple(items)
+    if count == 1:
+        return (items[-1],)
+    last = len(items) - 1
+    return tuple(items[round(index * last / (count - 1))] for index in range(count))

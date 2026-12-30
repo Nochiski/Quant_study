@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
+from statistics import fmean
 
 from strategy_workbench.application.strategy_design.facade.ports import (
     StrategyNotFoundError,
@@ -11,13 +12,19 @@ from strategy_workbench.application.strategy_design.facade.ports import (
 )
 from strategy_workbench.domain.backtest.facade.environment import require_environment
 from strategy_workbench.domain.equity.facade.research_data import SecurityRef
-from strategy_workbench.domain.factor.facade.expression import LevelSeriesNode, level_series_nodes
-from strategy_workbench.domain.factor.facade.trace import NodeTrace, TraceSelection
+from strategy_workbench.domain.factor.facade.expression import (
+    LevelSeriesNode,
+    level_series_nodes,
+    product_condition_node_ids,
+)
+from strategy_workbench.domain.factor.facade.trace import FactorTrace, NodeTrace, TraceSelection
 from strategy_workbench.domain.portfolio.facade.construction import (
     PortfolioConstructionTrace,
     PortfolioTraceSelection,
     TargetFrame,
     TargetPosition,
+    passed_filters,
+    selection_funnel,
 )
 from strategy_workbench.domain.strategy.facade.provenance import (
     InlineDraft,
@@ -29,10 +36,11 @@ from strategy_workbench.domain.strategy.facade.provenance import (
 from strategy_workbench.domain.strategy.facade.specification import (
     FactorDirection,
     StrategySpec,
+    composite_factors,
 )
 from strategy_workbench.domain.strategy.facade.validation import validate_strategy
 
-from ._models import PortfolioPipelineOptions, PortfolioPreviewRequest
+from ._models import PortfolioPipelineOptions, PortfolioPreviewRequest, evenly_spaced
 from ._service import (
     InvalidPortfolioRequestError,
     InvalidPortfolioTraceSelectionError,
@@ -41,6 +49,7 @@ from ._service import (
     TraceObservationCapabilityError,
 )
 from ._trace_models import (
+    ConditionPassAverage,
     RawStrategyTraceRow,
     SecuritySeriesChange,
     SecuritySeriesDecision,
@@ -48,6 +57,9 @@ from ._trace_models import (
     SecuritySeriesPoint,
     SecuritySeriesRequest,
     SecuritySeriesResponse,
+    SelectionFunnelAverage,
+    SelectionFunnelRequest,
+    SelectionFunnelResponse,
     StrategyFactorPreview,
     StrategyFactorPreviewRow,
     StrategyTargetTrace,
@@ -410,6 +422,101 @@ class StrategyTraceService:
             decisions=_security_decisions(tape.frames, request.security_id, cancelled=cancelled),
         )
 
+    def selection_funnel(
+        self,
+        request: SelectionFunnelRequest,
+        *,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> SelectionFunnelResponse:
+        """단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균을 표본 프레임에서 읽는다.
+
+        단계별 수는 실행 계획 프레임의 후보 사유에서, 조건별 수는 팩터 평가기의 판정 노드 값에서
+        읽는다. 프레임이 많으면 기간에 고르게 뽑은 표본만 평균한다.
+
+        Raises:
+            InvalidPortfolioRequestError: 전략 문서가 검증을 통과하지 못할 때.
+            StrategyTraceCancelledError: 호출자가 취소했을 때.
+        """
+        spec, provenance = self._resolve_source(request.strategy_source)
+        _raise_if_cancelled(cancelled)
+        validation = validate_strategy(spec)
+        if not validation.valid:
+            raise InvalidPortfolioRequestError(validation)
+        environment = require_environment(
+            request.environment, requested_by=f"strategy.selection_funnel({spec.title!r})"
+        )
+        composites = composite_factors(spec)
+        condition_factor = composites[0] if len(composites) == 1 else None
+        condition_ids = (
+            () if condition_factor is None else product_condition_node_ids(condition_factor.graph)
+        )
+        selections = (
+            {
+                condition_factor.factor_id: TraceSelection(
+                    node_ids=condition_ids, max_rows=request.MAX_CONDITION_ROWS
+                )
+            }
+            if condition_factor is not None and condition_ids
+            else {}
+        )
+        try:
+            pipeline = self._portfolio_design.run_pipeline(
+                PortfolioPreviewRequest(
+                    spec, environment=environment, parameter_values=request.parameter_values
+                ),
+                options=PortfolioPipelineOptions(
+                    series_selections=selections,
+                    series_signal_sample=request.CONDITION_FRAME_SAMPLE,
+                    require_engine_compatible=True,
+                ),
+                cancelled=cancelled,
+            )
+        except TraceObservationCapabilityError as error:
+            raise StrategyTraceCapabilityError(error.capability, str(error)) from error
+        except PortfolioPipelineCancelledError as error:
+            raise StrategyTraceCancelledError(str(error)) from error
+        _raise_if_cancelled(cancelled)
+        tape = pipeline.preview.tape
+        provenance = _executed_provenance(
+            request.strategy_source, spec, provenance, tape.strategy_hash
+        )
+        sampled = evenly_spaced(tape.frames, request.FRAME_SAMPLE)
+        funnels = []
+        for frame in sampled:
+            _raise_if_cancelled(cancelled)
+            funnels.append(selection_funnel(frame.candidates))
+        trace = next(
+            (record.trace for record in pipeline.factor_evaluations if record.trace is not None),
+            None,
+        )
+        # 행 상한에 걸린 계열은 일부 종목만 담겨 통과 수가 틀린다 — 조건별 수를 싣지 않는다.
+        conditions, condition_frames = (
+            ((), 0)
+            if trace is None or trace.truncated
+            else _condition_passes(tape.frames, trace, condition_ids, cancelled=cancelled)
+        )
+        return SelectionFunnelResponse(
+            strategy=provenance,
+            data_snapshot_id=pipeline.data_snapshot_id,
+            target_tape_hash=tape.tape_hash,
+            frame_count=len(tape.frames),
+            sampled_frames=len(sampled),
+            stages=None
+            if not funnels
+            else SelectionFunnelAverage(
+                universe=fmean(item.universe for item in funnels),
+                filtered=fmean(item.filtered for item in funnels),
+                scored=fmean(item.scored for item in funnels),
+                above_threshold=fmean(item.above_threshold for item in funnels),
+                selected=fmean(item.selected for item in funnels),
+            ),
+            condition_factor_id=(
+                condition_factor.factor_id if condition_factor is not None and conditions else None
+            ),
+            condition_sampled_frames=condition_frames,
+            conditions=conditions,
+        )
+
     def _resolve_source(
         self, source: StrategySource
     ) -> tuple[StrategySpec, StrategyProvenance | None]:
@@ -471,6 +578,49 @@ def _executed_provenance(
             f"stored={provenance.spec_hash!r} executed={executed_hash!r}"
         )
     return provenance
+
+
+def _condition_passes(
+    frames: tuple[TargetFrame, ...],
+    trace: FactorTrace,
+    condition_ids: tuple[str, ...],
+    *,
+    cancelled: Callable[[], bool],
+) -> tuple[tuple[ConditionPassAverage, ...], int]:
+    """거르기를 지난 종목이 조건을 차례로 지날 때마다 남는 수의 프레임 평균과 읽은 프레임 수.
+
+    조건 값은 평가기가 낸 판정 노드 값이다. 참이 아닌 값(거짓 · 결측)은 통과가 아니다.
+    """
+    passed_by_node: dict[str, dict[date, set[str]]] = {node_id: {} for node_id in condition_ids}
+    for node in trace.nodes:
+        _raise_if_cancelled(cancelled)
+        by_date = passed_by_node.get(node.node_id)
+        if by_date is None:
+            continue
+        for value in node.values:
+            if value.value is True:
+                by_date.setdefault(value.as_of, set()).add(value.security_id)
+    traced_dates = {value.as_of for node in trace.nodes for value in node.values}
+    totals = [0] * len(condition_ids)
+    frame_count = 0
+    for frame in frames:
+        if frame.signal_as_of not in traced_dates:
+            continue
+        _raise_if_cancelled(cancelled)
+        frame_count += 1
+        alive = {item.security_id for item in frame.candidates if passed_filters(item)}
+        for index, node_id in enumerate(condition_ids):
+            alive &= passed_by_node[node_id].get(frame.signal_as_of, set())
+            totals[index] += len(alive)
+    if frame_count == 0:
+        return (), 0
+    return (
+        tuple(
+            ConditionPassAverage(node_id, total / frame_count)
+            for node_id, total in zip(condition_ids, totals, strict=True)
+        ),
+        frame_count,
+    )
 
 
 def _series_points(node: NodeTrace, start: date) -> tuple[SecuritySeriesPoint, ...]:

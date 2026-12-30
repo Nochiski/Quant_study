@@ -2413,6 +2413,22 @@ export type ConcentrationStatus =
   "available" | "no_positions" | "return_near_zero";
 
 /**
+ * ConditionPassAverage
+ *
+ * 거르기를 지난 종목 가운데 이 조건까지 차례로 모두 참인 종목의 하루 평균 수.
+ */
+export type ConditionPassAverage = {
+  /**
+   * Node Id
+   */
+  node_id: string;
+  /**
+   * Passed
+   */
+  passed: number;
+};
+
+/**
  * ConditionalNode
  */
 export type ConditionalNode = {
@@ -4142,6 +4158,38 @@ export type FactorCategory =
  * FactorComparisonOperator
  */
 export type FactorComparisonOperator = "gt" | "gte" | "lt" | "lte" | "eq";
+
+/**
+ * FactorCondition
+ *
+ * 팩터의 조건 하나. `node_id` 는 판정 노드이고 `fingerprint` 는 그 식의 구조 지문이다.
+ */
+export type FactorCondition = {
+  /**
+   * Fingerprint
+   */
+  fingerprint: string;
+  /**
+   * Node Id
+   */
+  node_id: string;
+};
+
+/**
+ * FactorConditions
+ *
+ * 팩터 출력이 조건들의 곱일 때 그 조건들. 그 모양이 아니면 `conditions` 가 비어 있다.
+ */
+export type FactorConditions = {
+  /**
+   * Conditions
+   */
+  conditions: Array<FactorCondition>;
+  /**
+   * Factor Id
+   */
+  factor_id: string;
+};
 
 /**
  * FactorContributionStatus
@@ -8736,6 +8784,87 @@ export type SecurityTradesReport = {
 export type SecurityTradesStatus = "available" | "security_not_traded";
 
 /**
+ * SelectionFunnelAverage
+ *
+ * 표본 프레임에 걸친 하루 평균 종목 수. 칸의 뜻은 `SelectionFunnel` 과 같다.
+ */
+export type SelectionFunnelAverage = {
+  /**
+   * Above Threshold
+   */
+  above_threshold: number;
+  /**
+   * Filtered
+   */
+  filtered: number;
+  /**
+   * Scored
+   */
+  scored: number;
+  /**
+   * Selected
+   */
+  selected: number;
+  /**
+   * Universe
+   */
+  universe: number;
+};
+
+/**
+ * SelectionFunnelBody
+ */
+export type SelectionFunnelBody = {
+  environment?: RunEnvironment | null;
+  /**
+   * Parameter Values
+   */
+  parameter_values?: {
+    [key: string]: number | number | string | boolean;
+  };
+  /**
+   * Strategy Source
+   */
+  strategy_source: SavedRevisionReference | InlineDraft;
+};
+
+/**
+ * SelectionFunnelResponse
+ */
+export type SelectionFunnelResponse = {
+  /**
+   * Condition Factor Id
+   */
+  condition_factor_id: string | null;
+  /**
+   * Condition Sampled Frames
+   */
+  condition_sampled_frames: number;
+  /**
+   * Conditions
+   */
+  conditions: Array<ConditionPassAverage>;
+  /**
+   * Data Snapshot Id
+   */
+  data_snapshot_id: string;
+  /**
+   * Frame Count
+   */
+  frame_count: number;
+  /**
+   * Sampled Frames
+   */
+  sampled_frames: number;
+  stages: SelectionFunnelAverage | null;
+  strategy: StrategyProvenance;
+  /**
+   * Target Tape Hash
+   */
+  target_tape_hash: string;
+};
+
+/**
  * SelectionMethod
  */
 export type SelectionMethod = "top_n" | "percentile";
@@ -9464,6 +9593,10 @@ export type StrategyDraftInvalidResponse = {
  * StrategyExplanation
  */
 export type StrategyExplanation = {
+  /**
+   * Factor Conditions
+   */
+  factor_conditions?: Array<FactorConditions>;
   /**
    * Steps
    */
@@ -14930,6 +15063,45 @@ export type TraceSecuritySeriesResponses = {
 
 export type TraceSecuritySeriesResponse =
   TraceSecuritySeriesResponses[keyof TraceSecuritySeriesResponses];
+
+export type TraceSelectionFunnelData = {
+  body: SelectionFunnelBody;
+  path?: never;
+  query?: never;
+  url: "/api/v1/strategies/debug/selection-funnel";
+};
+
+export type TraceSelectionFunnelErrors = {
+  /**
+   * The immutable strategy revision does not exist
+   */
+  404: TraceStrategyNotFoundResponse;
+  /**
+   * The saved revision hash differs from the expected hash
+   */
+  409: TraceStrategyStaleResponse;
+  /**
+   * A coded trace preflight or request-body diagnostic
+   */
+  422: TraceUnprocessableResponse;
+  /**
+   * The client cancelled the request
+   */
+  499: TraceCancelledResponse;
+};
+
+export type TraceSelectionFunnelError =
+  TraceSelectionFunnelErrors[keyof TraceSelectionFunnelErrors];
+
+export type TraceSelectionFunnelResponses = {
+  /**
+   * Successful Response
+   */
+  200: SelectionFunnelResponse;
+};
+
+export type TraceSelectionFunnelResponse =
+  TraceSelectionFunnelResponses[keyof TraceSelectionFunnelResponses];
 
 export type TraceStrategyData = {
   body: StrategyTraceRequest;

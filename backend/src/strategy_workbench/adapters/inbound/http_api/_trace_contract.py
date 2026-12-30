@@ -131,6 +131,13 @@ class SecuritySeriesBody:
     parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class SelectionFunnelBody:
+    strategy_source: StrategySource
+    environment: RunEnvironment | None = None
+    parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
+
+
 class SeriesPriceScale(StrEnum):
     """`prices` · `lines` 값의 눈금.
 

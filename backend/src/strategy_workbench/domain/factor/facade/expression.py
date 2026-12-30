@@ -1,3 +1,4 @@
+from strategy_workbench.domain.factor._conditions import product_condition_node_ids
 from strategy_workbench.domain.factor._level_series import (
     LEVEL_SERIES_OPERATORS,
     LevelSeriesNode,
@@ -37,6 +38,7 @@ __all__ = [
     "LevelSeriesNode",
     "field_metadata",
     "level_series_nodes",
+    "product_condition_node_ids",
     "EXPRESSION_NODE_KINDS",
     "BinaryNode",
     "BinaryOperator",

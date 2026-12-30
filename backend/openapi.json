@@ -4067,6 +4067,25 @@
         "title": "ConcentrationStatus",
         "type": "string"
       },
+      "ConditionPassAverage": {
+        "description": "거르기를 지난 종목 가운데 이 조건까지 차례로 모두 참인 종목의 하루 평균 수.",
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "number"
+          }
+        },
+        "required": [
+          "node_id",
+          "passed"
+        ],
+        "title": "ConditionPassAverage",
+        "type": "object"
+      },
       "ConditionalNode": {
         "properties": {
           "false_node_id": {
@@ -6919,6 +6938,47 @@
         ],
         "title": "FactorComparisonOperator",
         "type": "string"
+      },
+      "FactorCondition": {
+        "description": "팩터의 조건 하나. `node_id` 는 판정 노드이고 `fingerprint` 는 그 식의 구조 지문이다.",
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "fingerprint"
+        ],
+        "title": "FactorCondition",
+        "type": "object"
+      },
+      "FactorConditions": {
+        "description": "팩터 출력이 조건들의 곱일 때 그 조건들. 그 모양이 아니면 `conditions` 가 비어 있다.",
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/FactorCondition"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "factor_id": {
+            "title": "Factor Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor_id",
+          "conditions"
+        ],
+        "title": "FactorConditions",
+        "type": "object"
       },
       "FactorContributionStatus": {
         "enum": [
@@ -14433,6 +14493,158 @@
         "title": "SecurityTradesStatus",
         "type": "string"
       },
+      "SelectionFunnelAverage": {
+        "description": "표본 프레임에 걸친 하루 평균 종목 수. 칸의 뜻은 `SelectionFunnel` 과 같다.",
+        "properties": {
+          "above_threshold": {
+            "title": "Above Threshold",
+            "type": "number"
+          },
+          "filtered": {
+            "title": "Filtered",
+            "type": "number"
+          },
+          "scored": {
+            "title": "Scored",
+            "type": "number"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "number"
+          },
+          "universe": {
+            "title": "Universe",
+            "type": "number"
+          }
+        },
+        "required": [
+          "universe",
+          "filtered",
+          "scored",
+          "above_threshold",
+          "selected"
+        ],
+        "title": "SelectionFunnelAverage",
+        "type": "object"
+      },
+      "SelectionFunnelBody": {
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunEnvironment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parameter_values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Parameter Values",
+            "type": "object"
+          },
+          "strategy_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedRevisionReference"
+              },
+              {
+                "$ref": "#/components/schemas/InlineDraft"
+              }
+            ],
+            "title": "Strategy Source"
+          }
+        },
+        "required": [
+          "strategy_source"
+        ],
+        "title": "SelectionFunnelBody",
+        "type": "object"
+      },
+      "SelectionFunnelResponse": {
+        "properties": {
+          "condition_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Factor Id"
+          },
+          "condition_sampled_frames": {
+            "title": "Condition Sampled Frames",
+            "type": "integer"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionPassAverage"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "data_snapshot_id": {
+            "title": "Data Snapshot Id",
+            "type": "string"
+          },
+          "frame_count": {
+            "title": "Frame Count",
+            "type": "integer"
+          },
+          "sampled_frames": {
+            "title": "Sampled Frames",
+            "type": "integer"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelectionFunnelAverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/StrategyProvenance"
+          },
+          "target_tape_hash": {
+            "title": "Target Tape Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "data_snapshot_id",
+          "target_tape_hash",
+          "frame_count",
+          "sampled_frames",
+          "stages",
+          "condition_factor_id",
+          "condition_sampled_frames",
+          "conditions"
+        ],
+        "title": "SelectionFunnelResponse",
+        "type": "object"
+      },
       "SelectionMethod": {
         "enum": [
           "top_n",
@@ -15534,6 +15746,14 @@
       },
       "StrategyExplanation": {
         "properties": {
+          "factor_conditions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FactorConditions"
+            },
+            "title": "Factor Conditions",
+            "type": "array"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/StrategyExplanationStep"
@@ -24413,6 +24633,75 @@
           }
         },
         "summary": "Security Series"
+      }
+    },
+    "/api/v1/strategies/debug/selection-funnel": {
+      "post": {
+        "description": "단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균(선정 미리보기).",
+        "operationId": "traceSelectionFunnel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionFunnelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectionFunnelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyNotFoundResponse"
+                }
+              }
+            },
+            "description": "The immutable strategy revision does not exist"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyStaleResponse"
+                }
+              }
+            },
+            "description": "The saved revision hash differs from the expected hash"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceUnprocessableResponse"
+                }
+              }
+            },
+            "description": "A coded trace preflight or request-body diagnostic"
+          },
+          "499": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceCancelledResponse"
+                }
+              }
+            },
+            "description": "The client cancelled the request"
+          }
+        },
+        "summary": "Selection Funnel"
       }
     },
     "/api/v1/strategies/debug/trace": {

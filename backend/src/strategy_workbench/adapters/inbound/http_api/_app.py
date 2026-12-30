@@ -96,6 +96,8 @@ from strategy_workbench.application.portfolio_design.facade.trace import (
     SecuritySeriesPoint,
     SecuritySeriesRequest,
     SecuritySeriesResponse,
+    SelectionFunnelRequest,
+    SelectionFunnelResponse,
     StaleStrategyTraceSourceError,
     StrategyTraceCancelledError,
     StrategyTraceCapabilityError,
@@ -220,6 +222,7 @@ from ._strategy_draft_contract import (
 from ._trace_contract import (
     SecuritySeriesBody,
     SecuritySeriesView,
+    SelectionFunnelBody,
     SeriesPriceScale,
     Trace422Response,
     TraceCancelledDetail,
@@ -917,6 +920,48 @@ def create_app(
         security_series,
         methods=["POST"],
         operation_id="traceSecuritySeries",
+        route_class_override=CodedBodyValidationRoute,
+        responses={
+            404: {
+                "model": TraceStrategyNotFoundResponse,
+                "description": "The immutable strategy revision does not exist",
+            },
+            409: {
+                "model": TraceStrategyStaleResponse,
+                "description": "The saved revision hash differs from the expected hash",
+            },
+            422: {
+                "model": Trace422Response,
+                "description": "A coded trace preflight or request-body diagnostic",
+            },
+            499: {
+                "model": TraceCancelledResponse,
+                "description": "The client cancelled the request",
+            },
+        },
+    )
+
+    async def selection_funnel(
+        body: SelectionFunnelBody, request: Request
+    ) -> SelectionFunnelResponse:
+        """단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균(선정 미리보기)."""
+        return await _await_trace(
+            request,
+            lambda cancelled: strategy_traces.selection_funnel(
+                SelectionFunnelRequest(
+                    strategy_source=body.strategy_source,
+                    environment=body.environment,
+                    parameter_values=body.parameter_values,
+                ),
+                cancelled=cancelled,
+            ),
+        )
+
+    app.router.add_api_route(
+        "/api/v1/strategies/debug/selection-funnel",
+        selection_funnel,
+        methods=["POST"],
+        operation_id="traceSelectionFunnel",
         route_class_override=CodedBodyValidationRoute,
         responses={
             404: {

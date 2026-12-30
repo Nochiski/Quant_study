@@ -275,3 +275,51 @@ class SecuritySeriesResponse:
     prices: tuple[SecuritySeriesPoint, ...]
     lines: tuple[SecuritySeriesLine, ...]
     decisions: tuple[SecuritySeriesDecision, ...]
+
+
+@dataclass(frozen=True)
+class SelectionFunnelRequest:
+    """조건을 지날 때마다 남는 종목 수를 묻는다(선정 미리보기)."""
+
+    strategy_source: StrategySource
+    environment: RunEnvironment | None = None
+    parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
+
+    # 단계별 평균을 낼 프레임 수와, 그중 조건별 통과 수를 읽을 프레임 수. 조건은 유니버스 전체의
+    # 노드 값을 읽어 행이 많으므로 더 적게 뽑는다.
+    FRAME_SAMPLE: ClassVar[int] = 60
+    CONDITION_FRAME_SAMPLE: ClassVar[int] = 12
+    MAX_CONDITION_ROWS: ClassVar[int] = 400_000
+
+
+@dataclass(frozen=True)
+class SelectionFunnelAverage:
+    """표본 프레임에 걸친 하루 평균 종목 수. 칸의 뜻은 `SelectionFunnel` 과 같다."""
+
+    universe: float
+    filtered: float
+    scored: float
+    above_threshold: float
+    selected: float
+
+
+@dataclass(frozen=True)
+class ConditionPassAverage:
+    """거르기를 지난 종목 가운데 이 조건까지 차례로 모두 참인 종목의 하루 평균 수."""
+
+    node_id: str
+    passed: float
+
+
+@dataclass(frozen=True)
+class SelectionFunnelResponse:
+    strategy: StrategyProvenance
+    data_snapshot_id: str
+    target_tape_hash: str
+    frame_count: int
+    sampled_frames: int
+    stages: SelectionFunnelAverage | None
+    # 합성에 드는 팩터가 하나이고 그 출력이 조건들의 곱일 때만 싣는다. 아니면 None 이다.
+    condition_factor_id: str | None
+    condition_sampled_frames: int
+    conditions: tuple[ConditionPassAverage, ...]

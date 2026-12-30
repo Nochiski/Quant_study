@@ -111,10 +111,11 @@ const experimentIds = async (
   return listedIds(saved);
 };
 
+/** 실험 줄은 ID 를 앞 8자만 보이고 전체 ID 를 title 에 둔다. */
 const experimentRow = (page: Page, experimentId: string) =>
   page
     .getByRole("row")
-    .filter({ has: page.getByRole("link", { name: experimentId }) });
+    .filter({ has: page.getByTitle(experimentId, { exact: true }) });
 
 /** 실험 행의 상태 칸(배지). 진행 수 칸에도 "실행 중"이 있어 행 전체로 단언하면 늘 참이다. */
 const experimentStatus = (page: Page, experimentId: string) =>
@@ -125,7 +126,8 @@ test(
   { tag: ["@story", "@US-SM-14", "@US-SM-15"] },
   async ({ context }, testInfo) => {
     test.setTimeout(300_000);
-    const saved = await saveStrategy(`US-SM-15 실험 대기열 ${Date.now()}`);
+    const title = `US-SM-15 실험 대기열 ${Date.now()}`;
+    const saved = await saveStrategy(title);
     const baseRun = await startRun(baseRequest(saved));
     await expect
       .poll(() => runStatus(baseRun), { timeout: 60_000 })
@@ -172,6 +174,19 @@ test(
     await expect(
       page.getByRole("heading", { name: "실험", exact: true }),
     ).toBeVisible();
+    // US-SM-15: 실험 줄은 실험 ID 대신 무슨 실험인지와 어느 전략의 몇 번째 버전인지로 읽는다.
+    await expect(
+      experimentRow(page, first).getByRole("link", {
+        name: "파라미터 탐색",
+        exact: true,
+      }),
+    ).toHaveAttribute("href", `/research/experiments/${first}`);
+    await expect(
+      experimentRow(page, first).getByRole("link", { name: title, exact: true }),
+    ).toHaveAttribute("href", `/research/strategies/${saved.strategy_id}`);
+    await expect(experimentRow(page, first)).toContainText(
+      `${title} · v${saved.revision}`,
+    );
 
     // US-SM-14: 같은 설정으로 새 실험을 열면 탐색 공간과 분할이 그대로 채워진다. 엠바고만 바꿔 다른 실험을 건다
     // (같은 요청이면 두 실험이 같은 run 을 나눠 쓴다).

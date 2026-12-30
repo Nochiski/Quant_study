@@ -10,6 +10,7 @@ import {
   trialLedgerQuery,
 } from "../../../entities/backtest";
 import {
+  experimentKindLabel,
   experimentStatusLabel,
   experimentStatusTone,
   experimentsQuery,
@@ -66,7 +67,7 @@ const EntryRow = ({ entry }: { entry: SessionEntry }) => {
     <li className="strategy-session__entry">
       <span className="strategy-session__entry-head">
         <Link to="/research/experiments/$experimentId" params={{ experimentId: id }}>
-          {t("history.session.experiment")}
+          {experimentKindLabel(experiment.record)}
         </Link>
         <Badge tone={experimentStatusTone(experiment.status)}>
           {experimentStatusLabel(experiment.status)}

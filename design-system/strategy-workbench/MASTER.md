@@ -1,7 +1,7 @@
 # Strategy Workbench UI 디자인 기준
 
 2026-10-17 사용자 요청에 따른 UI/UX 재정비 기준이다. 제품의 행동·수용 기준은
-브라우저 e2e(`frontend/e2e/`)가 소유하고, 이 파일은 화면의 위계·배치·
+테스트가 소유하고(분담은 `frontend/docs/development/testing.md`), 이 파일은 화면의 위계·배치·
 공통 요소 계약을 소유한다. 실제 CSS 변수와 테마 값은
 [tokens.css](../../frontend/src/app/styles/tokens.css), 공통 요소 구현은
 [primitives.css](../../frontend/src/shared/ui/primitives.css)가 소유한다. 별도 페이지별 규칙 문서를

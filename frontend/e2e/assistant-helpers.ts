@@ -70,6 +70,10 @@ export const ask = async (page: Page, text: string) => {
  * 이미 있으면 다시 만들지 않는다 — 이 project의 backend DB는 테스트 사이에 살아 있어서, 매번
  * 등록하면 같은 이름의 카드가 쌓이고 그다음 조회가 둘을 집는다. 그러면서도 테스트 하나만 단독으로
  * 돌릴 때는 스스로 만든다.
+ *
+ * 그래서 공급자 등록 테스트(US-DM-01)는 활성 공급자가 이미 있으면 등록 단계를 밟지 않고 지나간다.
+ * 지금은 먼저 도는 project가 공급자를 만들지 않아 매번 등록한다 — 앞 project에 공급자를 만드는 e2e를
+ * 더하면 그 테스트가 등록을 직접 밟게 고친다.
  */
 export const ensureProvider = async (page: Page, label = PROVIDER_LABEL) => {
   const response = await page.goto("/settings");

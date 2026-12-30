@@ -117,7 +117,7 @@ const uncollectedSpecs = readdirSync(e2eDirectory, {
 if (uncollectedSpecs.length > 0) {
   throw new Error(
     `No Playwright project collects these specs, so they would never run: ${uncollectedSpecs.join(", ")}. ` +
-      "Move them under e2e/stories/ or add a project testMatch in playwright.config.ts.",
+      "Move them directly under e2e/stories/ or add a project testMatch in playwright.config.ts.",
   );
 }
 

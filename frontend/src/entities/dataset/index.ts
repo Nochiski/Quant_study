@@ -3,6 +3,7 @@ export {
   useDatasetCatalog,
   useEquityUniverses,
   useEveryDatasetField,
+  useFieldNames,
 } from "./model/dataset-queries";
 export {
   cellKindCopy,

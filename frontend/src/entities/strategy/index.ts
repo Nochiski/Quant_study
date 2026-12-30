@@ -2,6 +2,9 @@ export {
   retireStrategyListQueries,
   strategiesQuery,
   strategiesKey,
+  researchNoteKey,
+  researchNoteQuery,
+  strategyConditionsQuery,
   strategyContractQuery,
   strategyDiffQuery,
   strategyDocumentQuery,
@@ -34,3 +37,5 @@ export {
   type ChangeContext,
   type ChangeItem,
 } from "./model/change-summary";
+export { useRevisionChanges, type RevisionChanges } from "./model/use-revision-changes";
+export { ChangeList } from "./ui/change-list";

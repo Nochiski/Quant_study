@@ -1,0 +1,67 @@
+import type { BacktestRunSummary, RunConditions } from "../../../shared/api";
+
+export const COMPARE_MIN = 2;
+export const COMPARE_MAX = 4;
+
+/**
+ * 주소의 `versions`(`1,2,3`)를 오름차순 버전 목록으로 읽는다. 양의 정수가 아니거나 겹친 값은 버리고,
+ * 2~4개가 아니면 null 이다 — 화면이 고르라고 안내한다.
+ */
+export const parseVersions = (raw: string | undefined): number[] | null => {
+  const versions = [
+    ...new Set(
+      (raw ?? "")
+        .split(",")
+        .map((item) => Number(item.trim()))
+        .filter((item) => Number.isInteger(item) && item > 0),
+    ),
+  ].sort((left, right) => left - right);
+  return versions.length >= COMPARE_MIN && versions.length <= COMPARE_MAX ? versions : null;
+};
+
+export type ComparisonGroup = {
+  /** 실행 조건 요약. 요약이 없는 옛 실행의 묶음은 null 이다. */
+  conditions: RunConditions | null;
+  /** 버전 → 그 버전으로 끝난 가장 최근 실행. 없는 버전은 키가 없다. */
+  runs: Map<number, BacktestRunSummary>;
+};
+
+/**
+ * 고른 버전으로 끝난 단일 백테스트를 실행 조건(환경 해시)이 같은 것끼리 묶는다. 조건이 다른 실행의 숫자는
+ * 견줄 수 없어 한 표에 놓지 않는다. 한 묶음에서 같은 버전의 실행이 여럿이면 가장 최근 것만 든다. 묶음은
+ * 든 버전이 많은 순, 같으면 최근 실행이 있는 순이다.
+ */
+export const comparisonGroups = (
+  strategyId: string,
+  versions: readonly number[],
+  backtests: readonly BacktestRunSummary[],
+): ComparisonGroup[] => {
+  const wanted = new Set(versions);
+  const groups = new Map<string, ComparisonGroup & { latest: string }>();
+  for (const summary of backtests) {
+    const provenance = summary.strategy_provenance;
+    if (
+      summary.run.status !== "completed" ||
+      provenance.kind !== "saved_revision" ||
+      provenance.strategy_id !== strategyId ||
+      provenance.revision == null ||
+      !wanted.has(provenance.revision)
+    )
+      continue;
+    const key = summary.conditions?.environment_hash ?? "";
+    const group = groups.get(key) ?? {
+      conditions: summary.conditions ?? null,
+      runs: new Map<number, BacktestRunSummary>(),
+      latest: "",
+    };
+    const current = group.runs.get(provenance.revision);
+    if (current === undefined || summary.run.created_at > current.run.created_at)
+      group.runs.set(provenance.revision, summary);
+    if (summary.run.created_at > group.latest) group.latest = summary.run.created_at;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort(
+    (left, right) =>
+      right.runs.size - left.runs.size || right.latest.localeCompare(left.latest),
+  );
+};

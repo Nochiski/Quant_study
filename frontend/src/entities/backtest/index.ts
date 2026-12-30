@@ -32,3 +32,5 @@ export { RunParameterSelection } from "./ui/run-parameter-selection";
 
 export { BacktestFactorRegression } from "./ui/backtest-factor-regression";
 export { RunHeadline } from "./ui/run-headline";
+export { RunDataBrief } from "./ui/run-data-brief";
+export { useBacktestHoldings } from "./model/backtest-queries";

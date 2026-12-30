@@ -40,7 +40,11 @@ from strategy_workbench.domain.factor.facade.evaluation import (
     NonFiniteFactorCalculationError,
     evaluate_factor_graph,
 )
-from strategy_workbench.domain.factor.facade.expression import MissingPolicy, NodeValueType
+from strategy_workbench.domain.factor.facade.expression import (
+    FILLING_MISSING_POLICIES,
+    MissingPolicy,
+    NodeValueType,
+)
 from strategy_workbench.domain.factor.facade.planning import (
     FactorExecutionPlan,
     InvalidFactorGraphError,
@@ -58,6 +62,7 @@ from strategy_workbench.domain.factor.facade.validation import (
     required_field_ids as factor_required_field_ids,
 )
 from strategy_workbench.domain.portfolio.facade.construction import (
+    ExitPriceNotPositiveError,
     NonFinitePortfolioCalculationError,
     PortfolioConstructionTrace,
     PortfolioFactorValue,
@@ -73,11 +78,14 @@ from strategy_workbench.domain.strategy.facade.specification import (
     InvalidParameterValueError,
     ParameterValue,
     StrategySpec,
+    exit_rules_enabled,
     resolve_parameter_values,
 )
 from strategy_workbench.domain.strategy.facade.validation import (
     StrategyValidation,
     ValidationSeverity,
+    exit_missing_policy_issue,
+    exit_price_issue,
     semantic_issue,
     validate_strategy,
 )
@@ -557,6 +565,12 @@ class PortfolioDesignService:
                 construction_trace = compiled.trace
         except NonFinitePortfolioCalculationError as error:
             raise _non_finite_rejection("portfolio", error) from error
+        except ExitPriceNotPositiveError as error:
+            raise InvalidPortfolioRequestError(
+                StrategyValidation(
+                    valid=False, issues=(exit_price_issue(error.field_name, str(error)),)
+                )
+            ) from error
         # 현재 프로세스에서 실제 평가한 계획들의 판본이다. 평가 규칙 판본은 한 프로세스에 하나라
         # 모든 계획이 같아야 한다 — 다르거나 평가한 팩터가 없으면 출처를 지어내지 않고 실패한다.
         versions = {record.plan.evaluation_version for record in evaluation_records}
@@ -606,6 +620,7 @@ class PortfolioDesignService:
             environment, requested_by=f"portfolio.preview({spec.title!r})"
         )
 
+        _reject_filling_missing_policy_with_exit_rules(spec, resolved.missing)
         parameter_values = _resolve_pipeline_parameters(
             spec, requested_parameters or {}, pipeline_options.parameter_values
         )
@@ -623,6 +638,7 @@ class PortfolioDesignService:
 
         metadata, plans = self._numeric_factor_plans(spec, resolved.missing)
         _validate_trace_selection(pipeline_options, plans)
+        _reject_starting_holdings_with_exit_rules(spec, pipeline_options)
         checkpoint()
         return _PreparedPipeline(
             engine=engine,
@@ -732,6 +748,33 @@ def _validate_trace_selection(
         raise InvalidPortfolioTraceSelectionError(
             "trace references unknown or unreachable nodes before observation loading — "
             f"factor_id={factor_id!r} node_ids={sorted(unknown)!r}"
+        )
+
+
+def _reject_filling_missing_policy_with_exit_rules(
+    spec: StrategySpec, missing: MissingPolicy
+) -> None:
+    """청산 규칙 구역이 활성이면 빈 팩터 값을 채우는 결측 처리를 받지 않는다.
+
+    결측 처리는 문서의 모든 팩터 계획에 걸려, 청산 규칙이 값의 유무로 읽는 팩터(거래 판정 · 유지
+    조건)까지 채운다. 미리보기 · 추적 · 백테스트 접수 · 실험이 모두 이 준비 단계를 지난다.
+    """
+    if exit_rules_enabled(spec) and missing in FILLING_MISSING_POLICIES:
+        raise InvalidPortfolioRequestError(
+            StrategyValidation(valid=False, issues=(exit_missing_policy_issue(missing.value),))
+        )
+
+
+def _reject_starting_holdings_with_exit_rules(
+    spec: StrategySpec, options: PortfolioPipelineOptions
+) -> None:
+    """청산 규칙 구역이 활성이면 시작 보유를 받지 않는다 — 장부가 그 종목의 진입 기준가를 모른다."""
+    held = [item.security_id for item in options.starting_holdings or () if item.weight != 0]
+    if held and exit_rules_enabled(spec):
+        raise InvalidPortfolioTraceSelectionError(
+            "청산 규칙이 있는 전략은 시작 보유를 받지 않습니다. 보유 장부가 빈 상태에서 시작해 그 "
+            "종목의 진입 기준가를 알 수 없습니다. 시작 보유를 비우세요: "
+            f"security_ids={sorted(held)[:5]!r} count={len(held)}"
         )
 
 

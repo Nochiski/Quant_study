@@ -3520,7 +3520,16 @@ export type ExclusionReason =
   | "missing_risk"
   | "turnover_buffer"
   | "minimum_trade"
-  | "short_sale_banned";
+  | "short_sale_banned"
+  | "exit_stop_loss"
+  | "exit_take_profit"
+  | "exit_trailing_stop"
+  | "exit_holding_period"
+  | "exit_hold_condition"
+  | "exit_unconfirmed_entry"
+  | "exit_reentry_cooldown"
+  | "entry_not_traded"
+  | "entry_sector_cap";
 
 /**
  * ExecutionCore
@@ -3531,6 +3540,57 @@ export type ExecutionCore = "rust" | "python";
  * ExecutionTiming
  */
 export type ExecutionTiming = "next_open";
+
+/**
+ * ExitStep
+ *
+ * 보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).
+ *
+ * 손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·
+ * `take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.
+ * `execution_price_factor_id` 는 거래가 있던 세션에만 값이 있는 체결 기준가 팩터다(예: 수정 시가).
+ * 체결 세션의 이 값이 진입 기준가이고, 이 값이 있는지로 그 세션에 거래가 있었는지를 본다 — 비우면
+ * 가격 팩터 값이 그 둘을 대신한다. `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇
+ * 세션 동안 다시 사지 않을지다.
+ */
+export type ExitStep = {
+  /**
+   * Execution Price Factor Id
+   */
+  execution_price_factor_id?: string | null;
+  /**
+   * Hold Factor Id
+   */
+  hold_factor_id?: string | null;
+  /**
+   * Hold Minimum
+   */
+  hold_minimum?: number | null;
+  /**
+   * Max Holding Sessions
+   */
+  max_holding_sessions?: number | null;
+  /**
+   * Price Factor Id
+   */
+  price_factor_id?: string | null;
+  /**
+   * Reentry Cooldown Sessions
+   */
+  reentry_cooldown_sessions?: number | null;
+  /**
+   * Stop Loss
+   */
+  stop_loss?: number | null;
+  /**
+   * Take Profit
+   */
+  take_profit?: number | null;
+  /**
+   * Trailing Stop
+   */
+  trailing_stop?: number | null;
+};
 
 /**
  * Experiment
@@ -6452,12 +6512,16 @@ export type PortfolioWarning = {
 /**
  * PortfolioWarningCode
  *
- * tape 를 막지는 않지만 결과 해석을 바꾸는 컴파일러 경고의 코드.
+ * `portfolio.*` 경고 코드 — 결과 해석을 바꾸는 사실을 알린다.
  *
+ * 컴파일러가 tape 를 만들며 내는 경고와, 실행 뒤 tape 를 실행 기록과 대조해 내는 경고가 함께 있다.
  * 값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.
  */
 export type PortfolioWarningCode =
-  "portfolio.sector_unknown_excluded" | "portfolio.short_sale_banned";
+  | "portfolio.sector_unknown_excluded"
+  | "portfolio.short_sale_banned"
+  | "portfolio.entry_partially_filled"
+  | "portfolio.entry_unfilled";
 
 /**
  * ProbeFailure
@@ -9250,6 +9314,7 @@ export type StrategySpec = {
    */
   description?: string;
   eligibility?: EligibilityStep;
+  exit?: ExitStep;
   /**
    * Factors
    */
@@ -9636,13 +9701,41 @@ export type SynthesizedNode = {
 export type SynthesizedNodeRole = "promoted_output" | "promotion_constant";
 
 /**
+ * TargetChange
+ *
+ * 보유 유지 모드에서 이 프레임이 바꾸는 종목 하나.
+ *
+ * 진입은 진입 비중이고, 청산과 잔량 정리(장부에서 지운 종목에 한동안 다시 싣는 0)는 0 이다.
+ */
+export type TargetChange = {
+  /**
+   * Security Id
+   */
+  security_id: string;
+  /**
+   * Weight
+   */
+  weight: number;
+};
+
+/**
  * TargetFrame
+ *
+ * 한 신호일의 목표.
+ *
+ * `changes` 가 `None` 이면 `targets` 가 목표 전체이고 목록에 없는 보유는 판다. 값이 있으면
+ * (청산 규칙 구역이 활성) 그 종목만 바꾸고 나머지 보유는 건드리지 않는다 — 이때 `targets` 는
+ * 이 프레임 결정 뒤의 장부(진입 대기 + 보유)이고 비중은 진입 때 정한 값이다.
  */
 export type TargetFrame = {
   /**
    * Candidates
    */
   candidates: Array<CandidateDecision>;
+  /**
+   * Changes
+   */
+  changes?: Array<TargetChange> | null;
   /**
    * Execution On
    */
@@ -9659,16 +9752,21 @@ export type TargetFrame = {
 
 /**
  * TargetPosition
+ *
+ * 목표 종목 하나. `composite_score` · `rank` 는 그 프레임의 후보 판정 값이다.
+ *
+ * 보유 유지 모드에서 진입 조건이 풀렸거나 관측 행이 없는 보유 종목은 그 프레임의 점수 · 순위가
+ * 없다(`None`). 그 밖의 프레임에서는 늘 값이 있다.
  */
 export type TargetPosition = {
   /**
    * Composite Score
    */
-  composite_score: number;
+  composite_score: number | null;
   /**
    * Rank
    */
-  rank: number;
+  rank: number | null;
   /**
    * Security Id
    */

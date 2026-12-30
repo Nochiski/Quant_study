@@ -207,6 +207,12 @@ FIELD_APPLICABILITY: tuple[FieldApplicability, ...] = (
         "strategy.contract.applicable.regime_minimum",
         owned_by_error="strategy.signal.regime_field",
     ),
+    FieldApplicability(
+        "/exit/hold_minimum",
+        (ApplicabilityCondition("/exit/hold_factor_id", not_null=True),),
+        "strategy.contract.applicable.hold_minimum",
+        owned_by_error="strategy.exit.hold_condition",
+    ),
 )
 
 
@@ -324,6 +330,66 @@ STRATEGY_SCALAR_CONSTRAINTS: tuple[ScalarConstraint, ...] = (
         description_key="strategy.contract.risk.max_sector_weight",
         message="섹터 한도는 0보다 크고 1 이하여야 합니다.",
     ),
+    ScalarConstraint(
+        pointer="/exit/stop_loss",
+        code="strategy.exit.stop_loss",
+        stage=AppliedStage.PORTFOLIO,
+        unit=ContractUnit.RATIO,
+        display_unit="%",
+        minimum=0.0,
+        exclusive_minimum=True,
+        maximum=1.0,
+        exclusive_maximum=True,
+        example=0.08,
+        description_key="strategy.contract.exit.stop_loss",
+        message="손절 폭은 0보다 크고 1보다 작아야 합니다(8%는 0.08).",
+    ),
+    ScalarConstraint(
+        pointer="/exit/take_profit",
+        code="strategy.exit.take_profit",
+        stage=AppliedStage.PORTFOLIO,
+        unit=ContractUnit.RATIO,
+        display_unit="%",
+        minimum=0.0,
+        exclusive_minimum=True,
+        example=0.2,
+        description_key="strategy.contract.exit.take_profit",
+        message="익절 폭은 0보다 커야 합니다(20%는 0.2).",
+    ),
+    ScalarConstraint(
+        pointer="/exit/trailing_stop",
+        code="strategy.exit.trailing_stop",
+        stage=AppliedStage.PORTFOLIO,
+        unit=ContractUnit.RATIO,
+        display_unit="%",
+        minimum=0.0,
+        exclusive_minimum=True,
+        maximum=1.0,
+        exclusive_maximum=True,
+        example=0.1,
+        description_key="strategy.contract.exit.trailing_stop",
+        message="고점 대비 하락 폭은 0보다 크고 1보다 작아야 합니다(10%는 0.1).",
+    ),
+    ScalarConstraint(
+        pointer="/exit/max_holding_sessions",
+        code="strategy.exit.max_holding_sessions",
+        stage=AppliedStage.PORTFOLIO,
+        unit=ContractUnit.SESSIONS,
+        minimum=1,
+        example=20,
+        description_key="strategy.contract.exit.max_holding_sessions",
+        message="보유 세션 상한은 1 이상이어야 합니다.",
+    ),
+    ScalarConstraint(
+        pointer="/exit/reentry_cooldown_sessions",
+        code="strategy.exit.reentry_cooldown_sessions",
+        stage=AppliedStage.PORTFOLIO,
+        unit=ContractUnit.SESSIONS,
+        minimum=1,
+        example=5,
+        description_key="strategy.contract.exit.reentry_cooldown_sessions",
+        message="재진입 대기 세션 수는 1 이상이어야 합니다.",
+    ),
 )
 
 # Validation codes that are cross-field, graph or parameter rules: owned by the validator only.
@@ -360,6 +426,20 @@ SEMANTIC_ONLY_CODES: frozenset[str] = frozenset(
         "strategy.risk.risk_factor_excluded",
         "strategy.risk.sector_neutral_side",
         "strategy.signal.regime_field",
+        "strategy.exit.price_factor_required",
+        "strategy.exit.execution_price_factor_recommended",
+        "strategy.exit.factor_missing",
+        "strategy.exit.factor_excluded",
+        "strategy.exit.hold_condition",
+        "strategy.exit.unsupported_mode",
+        "strategy.exit.inactive_setting",
+        # 실행 설정의 결측 처리가 빈 팩터 값을 채운다. 실행 설정을 봐야 알므로 파이프라인을
+        # 준비하는 쪽(`application/portfolio_design`)이 낸다 — 문장은 `exit_missing_policy_issue`
+        # 가 소유한다.
+        "strategy.exit.missing_policy_fills",
+        # 가격 팩터 값이 0 이하다. 팩터 값을 봐야 알므로 tape 컴파일을 돌린 쪽
+        # (`application/portfolio_design`)이 낸다 — 문장은 `exit_price_issue` 가 소유한다.
+        "strategy.exit.price_not_positive",
         "strategy.signal.no_alpha_factor",
         # 정규화 없이 단위가 다른 알파 팩터를 더한다(P2-07, warning).
         "strategy.signal.unit_mismatch",

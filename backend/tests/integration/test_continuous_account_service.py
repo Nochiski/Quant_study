@@ -35,6 +35,7 @@ from strategy_workbench.domain.backtest.facade.environment import (
 from strategy_workbench.domain.backtest.facade.runs import BacktestRunSpec, ExecutionCore
 from strategy_workbench.domain.experiment.facade.design import WalkForwardWindow
 from strategy_workbench.domain.portfolio.facade.scheduled_construction import ScheduledCandidate
+from strategy_workbench.domain.strategy.facade.specification import ExitStep
 from tests.domain.test_scheduled_portfolio import candidate, spec
 from tests.s04_account_fixture import CORES, account_bar
 
@@ -214,6 +215,29 @@ def _service(
         data_mode="mock",
     )
     return service, source, pipeline
+
+
+def test_exit_rules_are_refused_before_the_pipeline_adapter_is_asked() -> None:
+    """연속 일정 컴파일러는 보유 장부를 접지 못한다. 어댑터가 무엇이든 접수에서 거절한다."""
+    service, source, _accepts_everything = _service()
+    strategy = source.input.strategy
+    with_exit = replace(
+        strategy,
+        exit=ExitStep(price_factor_id=strategy.factors[0].factor_id, max_holding_sessions=5),
+    )
+    source.input = replace(
+        source.input,
+        strategy=with_exit,
+        base_run=replace(source.input.base_run, strategy=with_exit),
+    )
+
+    readiness = service.readiness("experiment")
+
+    assert (readiness.ready, readiness.code, readiness.detail) == (
+        False,
+        "continuous.unsupported",
+        "청산 규칙(exit)이 있는 전략은 연속 계좌 평가를 지원하지 않습니다.",
+    )
 
 
 @pytest.mark.parametrize("core", CORES)

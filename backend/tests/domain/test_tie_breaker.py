@@ -146,6 +146,7 @@ def test_disabled_default_preserves_old_spec_hash_and_enabled_settings_change_it
     old["schema_version"] = old.pop("identity")["schema_version"]
     old["portfolio"].pop("tie_breaker_factor_id")
     old["portfolio"].pop("tie_breaker_direction")
+    old.pop("exit")
     import hashlib
     import json
 

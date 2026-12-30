@@ -16,6 +16,7 @@ from strategy_workbench.domain.portfolio.facade.construction import (
     PortfolioConstructionTrace,
     PortfolioTraceSelection,
     TargetFrame,
+    TargetPosition,
 )
 from strategy_workbench.domain.strategy.facade.provenance import (
     InlineDraft,
@@ -416,9 +417,14 @@ def _target_projection(
         counts=construction_trace.summary,
         targets=tuple(
             StrategyTraceSummaryTarget(position=item, security=names.get(item.security_id))
-            for item in sorted(frame.targets, key=lambda item: (item.rank, item.security_id))
+            for item in sorted(frame.targets, key=_summary_order)
         ),
     )
+
+
+def _summary_order(target: TargetPosition) -> tuple[bool, int, str]:
+    """선정 종목 표의 순서: 순위 순, 이 프레임에 순위가 없는 보유 종목은 뒤."""
+    return target.rank is None, target.rank or 0, target.security_id
 
 
 def _raise_if_cancelled(cancelled: Callable[[], bool]) -> None:

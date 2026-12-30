@@ -5,6 +5,7 @@ from dataclasses import asdict, replace
 from strategy_workbench.domain.canonical.facade.encoding import (
     canonical_json_hash,
 )
+from strategy_workbench.domain.strategy.facade.specification import strategy_spec_fields
 
 from ._models import BacktestRunSpec, ResolvedBacktestRunSpec, RunEnvironment
 
@@ -38,7 +39,7 @@ def backtest_run_fingerprint(
     # 접수가 해소한 파라미터 값(`run_spec.parameter_values`)도 함께 실려 값마다 지문이 갈린다
     # (spec D4).
     payload = {
-        "run_spec": asdict(fingerprint_run_spec(spec)),
+        "run_spec": _run_spec_fields(spec),
         "data_snapshot_id": data_snapshot_id,
         "target_tape_hash": target_tape_hash,
         "engine_version": engine_version,
@@ -75,7 +76,18 @@ def run_input_key(spec: BacktestRunSpec | ResolvedBacktestRunSpec) -> str:
     프로세스 안에서 snapshot 을 바꾸게 되면 이 키와 팩터 회귀 캐시 키에 `data_snapshot_id` 를
     넣는다.
     """
-    return canonical_json_hash(asdict(fingerprint_run_spec(spec)))
+    return canonical_json_hash(_run_spec_fields(spec))
+
+
+def _run_spec_fields(
+    spec: BacktestRunSpec | ResolvedBacktestRunSpec,
+) -> dict[str, object]:
+    """해시에 싣는 run spec. 전략은 `strategy_spec_fields` 로 실어 선택 구역의 빈 칸이 빠진다."""
+    run_spec = fingerprint_run_spec(spec)
+    fields = asdict(run_spec)
+    if run_spec.strategy is not None:
+        fields["strategy"] = strategy_spec_fields(run_spec.strategy)
+    return fields
 
 
 def environment_hash(environment: RunEnvironment) -> str:

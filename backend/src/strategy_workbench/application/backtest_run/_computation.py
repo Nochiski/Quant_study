@@ -34,6 +34,7 @@ from strategy_workbench.domain.backtest.facade.runs import (
 )
 from strategy_workbench.domain.backtest.facade.trials import representative_sharpe
 
+from ._entry_fills import with_entry_fill_warnings
 from .ports.outgoing.artifact_store import BacktestArtifactStorePort
 from .ports.outgoing.backtest_data import (
     BacktestDataNotReadyError,
@@ -270,6 +271,7 @@ class RunComputation:
             cancelled=cancelled,
         )
         _raise_if_cancelled(cancelled)
+        result = with_entry_fill_warnings(result, tape)
         progress("artifact", _ARTIFACT_PROGRESS, "Committing artifacts")
         # 시도 요약은 커밋 앞에서 구한다 — 구하다 실패하면 보이지 않을 결과 파일을 남기지 않는다.
         session_sharpe = representative_sharpe(result)

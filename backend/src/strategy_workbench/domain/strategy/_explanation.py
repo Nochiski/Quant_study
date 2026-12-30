@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from ._models import (
     SignalNormalization,
     StrategySpec,
     composite_factors,
+    exit_rules_enabled,
     inverse_risk_factor_id,
 )
 
@@ -29,6 +31,62 @@ class StrategyExplanationStep:
 @dataclass(frozen=True)
 class StrategyExplanation:
     steps: tuple[StrategyExplanationStep, ...]
+
+
+def _percent(fraction: float) -> str:
+    """문서에 적은 비율을 반올림 없이 퍼센트로 적는다(`0.0825` → `8.25%`)."""
+    return f"{(Decimal(repr(fraction)) * 100).normalize():f}%"
+
+
+def _exit_steps(spec: StrategySpec) -> tuple[StrategyExplanationStep, ...]:
+    """청산 규칙 구역이 활성일 때만 한 단계를 더한다 — 비활성 문서의 설명은 그대로다."""
+    if not exit_rules_enabled(spec):
+        return ()
+    step = spec.exit
+    labels = {factor.factor_id: factor.label for factor in spec.factors}
+
+    def name(factor_id: str | None) -> str:
+        return "미지정" if factor_id is None else labels.get(factor_id, factor_id)
+
+    details = [
+        f"가격 팩터: {name(step.price_factor_id)} (종가 뒤 관측 값으로 판정, 다음 세션 체결)",
+    ]
+    if step.execution_price_factor_id is None:
+        details += [
+            "진입 기준가: 진입 신호 세션의 가격 팩터 값",
+            "거래 판정: 가격 팩터 값이 있는 세션을 거래가 있던 세션으로 봄",
+        ]
+    else:
+        execution = name(step.execution_price_factor_id)
+        details += [
+            f"진입 기준가: 체결 세션의 {execution} 값",
+            f"거래 판정: {execution} 값이 있는 세션을 거래가 있던 세션으로 봄",
+        ]
+    if step.stop_loss is not None:
+        details.append(f"손절: 진입 기준가 대비 -{_percent(step.stop_loss)} 이하")
+    if step.trailing_stop is not None:
+        details.append(f"고점 대비 하락: 진입 뒤 최고값 대비 -{_percent(step.trailing_stop)} 이하")
+    if step.take_profit is not None:
+        details.append(f"익절: 진입 기준가 대비 +{_percent(step.take_profit)} 이상")
+    if step.hold_factor_id is not None:
+        details.append(
+            f"유지 조건: {name(step.hold_factor_id)} 값이 {step.hold_minimum} 미만이거나 "
+            "없으면 청산"
+        )
+    if step.max_holding_sessions is not None:
+        details.append(f"보유 기간: 체결 세션부터 {step.max_holding_sessions}세션")
+    if step.reentry_cooldown_sessions is not None:
+        details.append(
+            f"재진입 대기: 청산 주문을 낸 종목은 {step.reentry_cooldown_sessions}세션 동안 "
+            "다시 사지 않음"
+        )
+    return (
+        StrategyExplanationStep(
+            "exit",
+            "청산 규칙에 걸릴 때까지 보유하고 빈 자리만 새 종목으로 채움",
+            tuple(details),
+        ),
+    )
 
 
 def explain_strategy(spec: StrategySpec) -> StrategyExplanation:
@@ -84,5 +142,6 @@ def explain_strategy(spec: StrategySpec) -> StrategyExplanation:
                     *risk_factor_details,
                 ),
             ),
+            *_exit_steps(spec),
         )
     )

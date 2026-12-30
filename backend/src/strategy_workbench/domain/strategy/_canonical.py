@@ -18,6 +18,20 @@ from strategy_workbench.domain.factor.facade.validation import node_dependencies
 from ._models import REFERENCE_FACTOR, StrategySpec
 
 
+def strategy_spec_fields(spec: StrategySpec) -> dict[str, Any]:
+    """`asdict(spec)` 에서 청산 규칙 구역(`exit`)의 빈 칸을 뺀 것 — spec 을 통째로 해시하는 입력.
+
+    구역은 적은 칸만 싣고, 하나도 적지 않았으면 키 자체가 없다. 그래서 구역을 쓰지 않는 문서의
+    `spec_hash` · 의미 해시 · 실행 지문이 구역을 더하기 전과 같고, 구역에 칸을 더해도 그 칸을 적지
+    않은 문서의 해시가 그대로다. spec 을 해시하는 소비자는 `asdict` 대신 이 함수를 쓴다.
+    """
+    payload = asdict(spec)
+    exit_step = {key: value for key, value in payload.pop("exit").items() if value is not None}
+    if exit_step:
+        payload["exit"] = exit_step
+    return payload
+
+
 def canonical_strategy_payload(spec: StrategySpec) -> dict[str, Any]:
     """Return semantic content; storage identity never changes the strategy hash.
 
@@ -25,7 +39,7 @@ def canonical_strategy_payload(spec: StrategySpec) -> dict[str, Any]:
     `0.0`, and `ParameterValue` union members that are integral floats fold to int so a YAML
     `1.0` and a JSON `1` in a choice parameter canonicalise identically.
     """
-    payload = asdict(spec)
+    payload = strategy_spec_fields(spec)
     # 비활성 기본 설정은 기존 저장 문서의 spec_hash를 바꾸지 않는다.
     if spec.portfolio.tie_breaker_factor_id is None:
         payload["portfolio"].pop("tie_breaker_factor_id")

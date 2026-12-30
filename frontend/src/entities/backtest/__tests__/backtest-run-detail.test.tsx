@@ -272,6 +272,8 @@ describe("run 상세의 데이터 경고", () => {
     "positions.unpriced_at_end",
     "portfolio.sector_unknown_excluded",
     "portfolio.short_sale_banned",
+    "portfolio.entry_partially_filled",
+    "portfolio.entry_unfilled",
     "analytics.base_rate_carried_forward",
     "equity.reference_rows_dropped",
     "equity.provisional_rows_dropped",

@@ -136,6 +136,7 @@ from strategy_workbench.application.strategy_authoring.facade.ports import (
 )
 from strategy_workbench.application.strategy_design.facade.design import (
     InvalidStrategyError,
+    ResearchNoteService,
     SavedStrategy,
     StrategyDesignService,
 )
@@ -187,6 +188,7 @@ from ._factor_library_routes import register_factor_library_routes
 from ._ledger_refresh_routes import STARTS_WORK, register_ledger_refresh_routes
 from ._market_routes import register_market_routes
 from ._pagination import CANONICAL_PAGE_INTEGER_VALIDATOR
+from ._research_note_routes import register_research_note_routes
 from ._settings_routes import CredentialsFileIssue, register_settings_routes
 from ._sse import SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_SECONDS, SSE_POLL_SECONDS, sse_frame
 from ._strategy_document_contract import (
@@ -396,6 +398,7 @@ def create_app(
     experiments: ExperimentRunService | None = None,
     continuous_accounts: ContinuousAccountService | None = None,
     factor_library: FactorLibraryService | None = None,
+    research_notes: ResearchNoteService | None = None,
     broker_connections: BrokerConnectionService | None = None,
     market_overview: MarketOverviewService | None = None,
     stock_chart: StockChartService | None = None,
@@ -559,6 +562,8 @@ def create_app(
         register_continuous_account_routes(app, continuous_accounts)
     if factor_library is not None:
         register_factor_library_routes(app, factor_library)
+    if research_notes is not None:
+        register_research_note_routes(app, research_notes)
     # 키움 모의 연결 설정(S06 ②-2)도 서비스가 올 때만 생긴다.
     if broker_connections is not None:
         register_broker_connection_routes(app, broker_connections)

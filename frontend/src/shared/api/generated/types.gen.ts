@@ -7250,6 +7250,79 @@ export type ResearchDataWarning = {
 };
 
 /**
+ * ResearchNoteBody
+ *
+ * 전략 하나의 연구 기록. 적은 것이 없으면 값이 비어 있다.
+ */
+export type ResearchNoteBody = {
+  /**
+   * Conclusion
+   */
+  conclusion: string | null;
+  /**
+   * Outside Trials
+   */
+  outside_trials: number | null;
+  /**
+   * Strategy Id
+   */
+  strategy_id: string;
+  /**
+   * Updated At
+   */
+  updated_at: string | null;
+  /**
+   * Verdicts
+   */
+  verdicts: Array<RevisionVerdictBody>;
+};
+
+/**
+ * ResearchNoteErrorDetail
+ */
+export type ResearchNoteErrorDetail = {
+  /**
+   * Code
+   */
+  code:
+    | "strategy.not_found"
+    | "strategy.research_note.request_invalid"
+    | "strategy.research_note.conclusion_too_long"
+    | "strategy.research_note.outside_trials_out_of_range";
+  /**
+   * Field
+   */
+  field?: string | null;
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * ResearchNoteErrorResponse
+ */
+export type ResearchNoteErrorResponse = {
+  detail: ResearchNoteErrorDetail;
+};
+
+/**
+ * ResearchNoteUpdateRequest
+ *
+ * 결론과 앱 밖 탐색 횟수를 통째로 바꿔 적는다. 비우려면 null 을 보낸다.
+ */
+export type ResearchNoteUpdateRequest = {
+  /**
+   * Conclusion
+   */
+  conclusion: string | null;
+  /**
+   * Outside Trials
+   */
+  outside_trials: number | null;
+};
+
+/**
  * ResearchPanelCell
  */
 export type ResearchPanelCell = {
@@ -7502,6 +7575,38 @@ export type RevisionSummary = {
    * Strategy Id
    */
   strategy_id: string;
+};
+
+/**
+ * RevisionVerdict
+ *
+ * 버전 하나에 사람이 붙이는 판정. 값의 owner 다.
+ */
+export type RevisionVerdict =
+  "baseline" | "candidate" | "alternative" | "rejected" | "on_hold";
+
+/**
+ * RevisionVerdictBody
+ */
+export type RevisionVerdictBody = {
+  /**
+   * Revision
+   */
+  revision: number;
+  /**
+   * Updated At
+   */
+  updated_at: string;
+  verdict: RevisionVerdict;
+};
+
+/**
+ * RevisionVerdictUpdateRequest
+ *
+ * 버전의 판정. null 이면 지운다.
+ */
+export type RevisionVerdictUpdateRequest = {
+  verdict: RevisionVerdict | null;
 };
 
 /**
@@ -14801,6 +14906,78 @@ export type DiffStrategyDraftResponses = {
 export type DiffStrategyDraftResponse =
   DiffStrategyDraftResponses[keyof DiffStrategyDraftResponses];
 
+export type GetResearchNoteData = {
+  body?: never;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/research-note";
+};
+
+export type GetResearchNoteErrors = {
+  /**
+   * Not Found
+   */
+  404: ResearchNoteErrorResponse;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetResearchNoteError =
+  GetResearchNoteErrors[keyof GetResearchNoteErrors];
+
+export type GetResearchNoteResponses = {
+  /**
+   * Successful Response
+   */
+  200: ResearchNoteBody;
+};
+
+export type GetResearchNoteResponse =
+  GetResearchNoteResponses[keyof GetResearchNoteResponses];
+
+export type UpdateResearchNoteData = {
+  body: ResearchNoteUpdateRequest;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/research-note";
+};
+
+export type UpdateResearchNoteErrors = {
+  /**
+   * Not Found
+   */
+  404: ResearchNoteErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ResearchNoteErrorResponse;
+};
+
+export type UpdateResearchNoteError =
+  UpdateResearchNoteErrors[keyof UpdateResearchNoteErrors];
+
+export type UpdateResearchNoteResponses = {
+  /**
+   * Successful Response
+   */
+  200: ResearchNoteBody;
+};
+
+export type UpdateResearchNoteResponse =
+  UpdateResearchNoteResponses[keyof UpdateResearchNoteResponses];
+
 export type ListStrategyRevisionsData = {
   body?: never;
   path: {
@@ -14913,6 +15090,46 @@ export type GetStrategyDocumentResponses = {
 
 export type GetStrategyDocumentResponse =
   GetStrategyDocumentResponses[keyof GetStrategyDocumentResponses];
+
+export type SetRevisionVerdictData = {
+  body: RevisionVerdictUpdateRequest;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+    /**
+     * Revision
+     */
+    revision: number;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/revisions/{revision}/verdict";
+};
+
+export type SetRevisionVerdictErrors = {
+  /**
+   * Not Found
+   */
+  404: ResearchNoteErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ResearchNoteErrorResponse;
+};
+
+export type SetRevisionVerdictError =
+  SetRevisionVerdictErrors[keyof SetRevisionVerdictErrors];
+
+export type SetRevisionVerdictResponses = {
+  /**
+   * Successful Response
+   */
+  200: ResearchNoteBody;
+};
+
+export type SetRevisionVerdictResponse =
+  SetRevisionVerdictResponses[keyof SetRevisionVerdictResponses];
 
 export type GetTrialLedgerData = {
   body?: never;

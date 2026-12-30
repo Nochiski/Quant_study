@@ -12016,6 +12016,145 @@
         "title": "ResearchDataWarning",
         "type": "object"
       },
+      "ResearchNoteBody": {
+        "description": "전략 하나의 연구 기록. 적은 것이 없으면 값이 비어 있다.",
+        "properties": {
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "outside_trials": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Trials"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionVerdictBody"
+            },
+            "title": "Verdicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strategy_id",
+          "conclusion",
+          "outside_trials",
+          "updated_at",
+          "verdicts"
+        ],
+        "title": "ResearchNoteBody",
+        "type": "object"
+      },
+      "ResearchNoteErrorDetail": {
+        "properties": {
+          "code": {
+            "enum": [
+              "strategy.not_found",
+              "strategy.research_note.request_invalid",
+              "strategy.research_note.conclusion_too_long",
+              "strategy.research_note.outside_trials_out_of_range"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ResearchNoteErrorDetail",
+        "type": "object"
+      },
+      "ResearchNoteErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ResearchNoteErrorDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ResearchNoteErrorResponse",
+        "type": "object"
+      },
+      "ResearchNoteUpdateRequest": {
+        "description": "결론과 앱 밖 탐색 횟수를 통째로 바꿔 적는다. 비우려면 null 을 보낸다.",
+        "properties": {
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "outside_trials": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Trials"
+          }
+        },
+        "required": [
+          "conclusion",
+          "outside_trials"
+        ],
+        "title": "ResearchNoteUpdateRequest",
+        "type": "object"
+      },
       "ResearchPanelCell": {
         "properties": {
           "as_of": {
@@ -12436,6 +12575,61 @@
           "requires_upgrade"
         ],
         "title": "RevisionSummary",
+        "type": "object"
+      },
+      "RevisionVerdict": {
+        "description": "버전 하나에 사람이 붙이는 판정. 값의 owner 다.",
+        "enum": [
+          "baseline",
+          "candidate",
+          "alternative",
+          "rejected",
+          "on_hold"
+        ],
+        "title": "RevisionVerdict",
+        "type": "string"
+      },
+      "RevisionVerdictBody": {
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/RevisionVerdict"
+          }
+        },
+        "required": [
+          "revision",
+          "verdict",
+          "updated_at"
+        ],
+        "title": "RevisionVerdictBody",
+        "type": "object"
+      },
+      "RevisionVerdictUpdateRequest": {
+        "description": "버전의 판정. null 이면 지운다.",
+        "properties": {
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "title": "RevisionVerdictUpdateRequest",
         "type": "object"
       },
       "RiskStep": {
@@ -24101,6 +24295,112 @@
         "summary": "Diff Strategy Draft"
       }
     },
+    "/api/v1/strategies/{strategy_id}/research-note": {
+      "get": {
+        "operationId": "getResearchNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Research Note"
+      },
+      "put": {
+        "operationId": "updateResearchNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchNoteUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Update Research Note"
+      }
+    },
     "/api/v1/strategies/{strategy_id}/revisions": {
       "get": {
         "description": "Revision history, ascending by revision, paginated deterministically.",
@@ -24269,6 +24569,74 @@
           }
         },
         "summary": "Get Strategy Document"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/revisions/{revision}/verdict": {
+      "put": {
+        "operationId": "setRevisionVerdict",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionVerdictUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Revision Verdict"
       }
     },
     "/api/v1/strategies/{strategy_id}/trials": {

@@ -174,6 +174,9 @@ import type {
   GetMarketSectorData,
   GetMarketSectorErrors,
   GetMarketSectorResponses,
+  GetResearchNoteData,
+  GetResearchNoteErrors,
+  GetResearchNoteResponses,
   GetRunEnvironmentSchemaData,
   GetRunEnvironmentSchemaErrors,
   GetRunEnvironmentSchemaResponses,
@@ -297,6 +300,9 @@ import type {
   SetLibraryFactorVisibilityData,
   SetLibraryFactorVisibilityErrors,
   SetLibraryFactorVisibilityResponses,
+  SetRevisionVerdictData,
+  SetRevisionVerdictErrors,
+  SetRevisionVerdictResponses,
   StartAssistantTurnData,
   StartAssistantTurnErrors,
   StartAssistantTurnResponses,
@@ -325,6 +331,9 @@ import type {
   UpdateChartLineData,
   UpdateChartLineErrors,
   UpdateChartLineResponses,
+  UpdateResearchNoteData,
+  UpdateResearchNoteErrors,
+  UpdateResearchNoteResponses,
   UpgradeStrategyDocumentData,
   UpgradeStrategyDocumentErrors,
   UpgradeStrategyDocumentResponses,
@@ -1924,6 +1933,37 @@ export const diffStrategyDraft = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Get Research Note
+ */
+export const getResearchNote = <ThrowOnError extends boolean = false>(
+  options: Options<GetResearchNoteData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetResearchNoteResponses,
+    GetResearchNoteErrors,
+    ThrowOnError
+  >({ url: "/api/v1/strategies/{strategy_id}/research-note", ...options });
+
+/**
+ * Update Research Note
+ */
+export const updateResearchNote = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateResearchNoteData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateResearchNoteResponses,
+    UpdateResearchNoteErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/research-note",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
  * List Strategy Revisions
  *
  * Revision history, ascending by revision, paginated deterministically.
@@ -1971,6 +2011,25 @@ export const getStrategyDocument = <ThrowOnError extends boolean = false>(
   >({
     url: "/api/v1/strategies/{strategy_id}/revisions/{revision}/document",
     ...options,
+  });
+
+/**
+ * Set Revision Verdict
+ */
+export const setRevisionVerdict = <ThrowOnError extends boolean = false>(
+  options: Options<SetRevisionVerdictData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    SetRevisionVerdictResponses,
+    SetRevisionVerdictErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/revisions/{revision}/verdict",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
 
 /**

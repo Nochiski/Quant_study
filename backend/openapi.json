@@ -12912,8 +12912,12 @@
         "type": "object"
       },
       "RunConditions": {
-        "description": "목록 한 행이 보이는 실행 조건. 접수한 요청의 실행 설정에서 읽고 저장하지 않는다.\n\n`environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다 — 실행 조건이 같은 실행끼리\n묶는 키다.",
+        "description": "목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.\n\n`environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를\n견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).",
         "properties": {
+          "comparison_key": {
+            "title": "Comparison Key",
+            "type": "string"
+          },
           "end": {
             "format": "date",
             "title": "End",
@@ -12937,7 +12941,8 @@
           "start",
           "end",
           "universe_id",
-          "environment_hash"
+          "environment_hash",
+          "comparison_key"
         ],
         "title": "RunConditions",
         "type": "object"
@@ -14179,7 +14184,7 @@
         "type": "object"
       },
       "SecuritySeriesLine": {
-        "description": "한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.",
+        "description": "한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.\n\n`signature` 는 노드 이름과 무관한 식의 모양이다(`LevelSeriesNode.signature`). 두 버전의 선이\n같은 식인지는 이 값으로 가린다 — 연산 · 기간이 같아도 시차(`lag`)나 입력 사슬이 다르면 다른\n선이다.",
         "properties": {
           "factor_id": {
             "title": "Factor Id",
@@ -14188,6 +14193,10 @@
           "field_id": {
             "title": "Field Id",
             "type": "string"
+          },
+          "lag": {
+            "title": "Lag",
+            "type": "integer"
           },
           "node_id": {
             "title": "Node Id",
@@ -14204,6 +14213,10 @@
             "title": "Points",
             "type": "array"
           },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
           "window": {
             "title": "Window",
             "type": "integer"
@@ -14214,7 +14227,9 @@
           "node_id",
           "operator",
           "window",
+          "lag",
           "field_id",
+          "signature",
           "points"
         ],
         "title": "SecuritySeriesLine",

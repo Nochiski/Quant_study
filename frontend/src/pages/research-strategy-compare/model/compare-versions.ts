@@ -27,8 +27,8 @@ export type ComparisonGroup = {
 };
 
 /**
- * 고른 버전으로 끝난 단일 백테스트를 실행 조건(환경 해시)이 같은 것끼리 묶는다. 조건이 다른 실행의 숫자는
- * 견줄 수 없어 한 표에 놓지 않는다. 한 묶음에서 같은 버전의 실행이 여럿이면 가장 최근 것만 든다. 묶음은
+ * 고른 버전으로 끝난 단일 백테스트를 견줄 수 있는 것끼리 묶는다 — 실행 설정과 요청 파라미터 값이 모두 같은
+ * 실행이다(backend 가 낸 `comparison_key`). 조건이 다른 실행의 숫자는 한 표에 놓지 않는다. 한 묶음에서 같은 버전의 실행이 여럿이면 가장 최근 것만 든다. 묶음은
  * 든 버전이 많은 순, 같으면 최근 실행이 있는 순이다.
  */
 export const comparisonGroups = (
@@ -48,7 +48,7 @@ export const comparisonGroups = (
       !wanted.has(provenance.revision)
     )
       continue;
-    const key = summary.conditions?.environment_hash ?? "";
+    const key = summary.conditions?.comparison_key ?? "";
     const group = groups.get(key) ?? {
       conditions: summary.conditions ?? null,
       runs: new Map<number, BacktestRunSummary>(),

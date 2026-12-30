@@ -92,17 +92,13 @@ _BLOCKING_EXCLUSIONS: frozenset[ExclusionReason] = frozenset(
 )
 
 # 팩터 값을 보기 전에 후보를 빼는 사유(거르기 규칙 · 순위 컷 · 국면 · 유동성). 선정 깔때기의
-# 「거르기 통과」 단계다.
-_FILTER_EXCLUSIONS: frozenset[ExclusionReason] = frozenset(
-    {
-        ExclusionReason.FUTURE_DATA,
-        ExclusionReason.MISSING_ELIGIBILITY,
-        ExclusionReason.ELIGIBILITY_FAILED,
-        ExclusionReason.ELIGIBILITY_RANK_CUT,
-        ExclusionReason.REGIME_BLOCKED,
-        ExclusionReason.LIQUIDITY_FAILED,
-    }
-)
+# 「거르기 통과」 단계다. 목록을 다시 적지 않고 차단 사유에서 유니버스 · 팩터 값 · 점수 하한 단계를
+# 뺀다 — 차단 사유가 늘면 거르기 단계가 받아, 뒤 단계가 앞 단계의 부분집합으로 남는다.
+_FILTER_EXCLUSIONS: frozenset[ExclusionReason] = _BLOCKING_EXCLUSIONS - {
+    ExclusionReason.NOT_IN_UNIVERSE,
+    ExclusionReason.MISSING_FACTOR,
+    ExclusionReason.SCORE_THRESHOLD,
+}
 
 # 값이 없어 순위에 들지 못한 사유 — 프레임 요약의 "결측 제외"(lang2 P4-03). 규칙 위반·순위 컷과
 # 달리 데이터가 고르지 못하게 한 종목이다. `MISSING_RISK` 는 선정 뒤 비중 단계의 일이라 넣지 않는다.

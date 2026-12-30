@@ -1,7 +1,8 @@
-/* 결과 머리 띠(바꾼 것 · 직전 버전 대비)와 검증 영역의 주의(종목 쏠림 · 앱 밖 탐색). */
+/* 결과 머리 띠(바꾼 것 · 직전 버전 대비)와 검증 영역의 주의(종목 쏠림 · 앱 밖 탐색).
+   칸의 최소 폭은 좁은 화면(360px)에서 띠 폭을 넘지 않게 100% 로 묶는다. */
 .result-context {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
   gap: var(--space-3);
   margin-bottom: var(--space-3);
   padding: var(--space-3);

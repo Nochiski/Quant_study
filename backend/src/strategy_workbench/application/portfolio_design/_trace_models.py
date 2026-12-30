@@ -235,13 +235,20 @@ class SecuritySeriesPoint:
 
 @dataclass(frozen=True)
 class SecuritySeriesLine:
-    """한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다."""
+    """한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.
+
+    `signature` 는 노드 이름과 무관한 식의 모양이다(`LevelSeriesNode.signature`). 두 버전의 선이
+    같은 식인지는 이 값으로 가린다 — 연산 · 기간이 같아도 시차(`lag`)나 입력 사슬이 다르면 다른
+    선이다.
+    """
 
     factor_id: str
     node_id: str
     operator: str
     window: int
+    lag: int
     field_id: str
+    signature: str
     points: tuple[SecuritySeriesPoint, ...]
 
 

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, replace
 
 from strategy_workbench.domain.canonical.facade.encoding import (
     canonical_json_hash,
 )
-from strategy_workbench.domain.strategy.facade.specification import strategy_spec_fields
+from strategy_workbench.domain.strategy.facade.specification import (
+    ParameterValue,
+    strategy_spec_fields,
+)
 
 from ._models import BacktestRunSpec, ResolvedBacktestRunSpec, RunEnvironment
 
@@ -93,3 +97,17 @@ def _run_spec_fields(
 def environment_hash(environment: RunEnvironment) -> str:
     """실행 설정의 sha256. run manifest 가 `spec_hash` 와 나란히 기록하는 두 번째 축이다."""
     return canonical_json_hash(asdict(environment))
+
+
+def run_comparison_key(
+    environment: RunEnvironment, parameter_values: Mapping[str, ParameterValue]
+) -> str:
+    """숫자를 견줄 수 있는 실행끼리 묶는 키: 실행 설정과 요청이 준 파라미터 값이 모두 같아야 같다.
+
+    전략 문서 없이 요청만으로 낸다 — 파라미터를 문서 기본값으로 해소하지 않는다. 그래서 값을 적지
+    않은 요청과 기본값을 그대로 적은 요청은 다른 키다. 같은 값인 실행을 못 묶을 수는 있어도 다른
+    값을 한데 묶지 않는다(보수 쪽). 전략 버전은 키에 넣지 않는다 — 버전끼리 견주는 것이 쓰임이다.
+    """
+    return canonical_json_hash(
+        {"environment": asdict(environment), "parameter_values": dict(parameter_values)}
+    )

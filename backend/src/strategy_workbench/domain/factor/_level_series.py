@@ -39,6 +39,7 @@ class LevelSeriesNode:
     node_id: str
     operator: TimeSeriesOperator
     window: int
+    lag: int
     field_id: str
     # 이 선이 거슬러 올라가는 필드 노드. 그 필드 자체의 값(가격)을 같은 평가에서 읽는 데 쓴다.
     field_node_id: str
@@ -86,7 +87,7 @@ def level_series_nodes(graph: FactorGraph) -> tuple[LevelSeriesNode, ...]:
         if found is not None:
             series.append(
                 LevelSeriesNode(
-                    node.node_id, node.operator, node.window, found[0], found[2], found[1]
+                    node.node_id, node.operator, node.window, node.lag, found[0], found[2], found[1]
                 )
             )
     return tuple(series)

@@ -7790,12 +7790,16 @@ export type RollingMetricPoint = {
 /**
  * RunConditions
  *
- * 목록 한 행이 보이는 실행 조건. 접수한 요청의 실행 설정에서 읽고 저장하지 않는다.
+ * 목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.
  *
- * `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다 — 실행 조건이 같은 실행끼리
- * 묶는 키다.
+ * `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를
+ * 견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).
  */
 export type RunConditions = {
+  /**
+   * Comparison Key
+   */
+  comparison_key: string;
   /**
    * End
    */
@@ -8627,6 +8631,10 @@ export type SecuritySeriesDecision = {
  * SecuritySeriesLine
  *
  * 한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.
+ *
+ * `signature` 는 노드 이름과 무관한 식의 모양이다(`LevelSeriesNode.signature`). 두 버전의 선이
+ * 같은 식인지는 이 값으로 가린다 — 연산 · 기간이 같아도 시차(`lag`)나 입력 사슬이 다르면 다른
+ * 선이다.
  */
 export type SecuritySeriesLine = {
   /**
@@ -8637,6 +8645,10 @@ export type SecuritySeriesLine = {
    * Field Id
    */
   field_id: string;
+  /**
+   * Lag
+   */
+  lag: number;
   /**
    * Node Id
    */
@@ -8649,6 +8661,10 @@ export type SecuritySeriesLine = {
    * Points
    */
   points: Array<SecuritySeriesPoint>;
+  /**
+   * Signature
+   */
+  signature: string;
   /**
    * Window
    */

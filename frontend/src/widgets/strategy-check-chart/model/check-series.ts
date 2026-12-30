@@ -41,23 +41,22 @@ export const sessionsHeld = (interval: HeldInterval, sessions: readonly string[]
     (session) => session >= interval.entry && (interval.exit === null || session < interval.exit),
   ).length;
 
-const lineKey = (line: SecuritySeriesLine): string =>
-  `${line.operator}:${line.window}:${line.field_id}`;
-
 export type CheckLine = { line: SecuritySeriesLine; revision: number; shared: boolean };
 
 /**
- * 두 버전의 지표선을 한 목록으로: 바꾼 뒤 버전의 선을 먼저, 바꾸기 전에만 있는 선을 뒤에 둔다. 연산 · 기간 ·
- * 필드가 같은 선은 한 번만 그린다(`shared`).
+ * 두 버전의 지표선을 한 목록으로: 바꾼 뒤 버전의 선을 먼저, 바꾸기 전에만 있는 선을 뒤에 둔다. 같은 식인
+ * 선은 한 번만 그린다(`shared`). 같은 식인지는 backend 가 실어 준 식의 모양(`signature`)으로 가린다 —
+ * 연산 · 기간이 같아도 시차가 다르면 다른 선이다.
  */
 export const mergedLines = (sides: readonly CheckSide[]): CheckLine[] => {
   const ordered = [...sides].sort((left, right) => right.revision - left.revision);
   const seen = new Map<string, CheckLine>();
   for (const side of ordered)
     for (const line of side.series.lines) {
-      const existing = seen.get(lineKey(line));
+      const existing = seen.get(line.signature);
       if (existing === undefined)
-        seen.set(lineKey(line), { line, revision: side.revision, shared: false });
+        // 버전이 하나뿐이면 어느 버전의 선인지 가릴 것이 없다.
+        seen.set(line.signature, { line, revision: side.revision, shared: sides.length < 2 });
       else existing.shared = true;
     }
   return [...seen.values()];
@@ -99,9 +98,10 @@ export const checkSessions = (series: SecuritySeriesView): string[] =>
 
 /** 지표선의 범례 이름(「25일 지수이동평균」). 한 버전에만 있는 선은 버전을 덧붙인다. */
 export const checkLineLabel = ({ line, revision, shared }: CheckLine): string => {
-  const label = tFill("check.line", {
+  const named = tFill("check.line", {
     window: line.window,
     operator: tOptional(`strategy.operator.time_series.${line.operator}`) ?? line.operator,
   });
+  const label = line.lag > 0 ? tFill("check.lineLagged", { line: named, lag: line.lag }) : named;
   return shared ? label : tFill("check.lineOf", { line: label, revision });
 };

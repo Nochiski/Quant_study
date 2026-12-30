@@ -91,12 +91,14 @@ def test_list_rows_carry_the_conditions_and_data_the_result_screen_shows(tmp_pat
     result = client.get(f"/api/v1/backtests/{run_id}/result").json()
     [item] = client.get("/api/v1/backtests").json()["items"]
 
+    comparison_key = item["conditions"].pop("comparison_key")
+    assert len(comparison_key) == 64
     assert item["conditions"] == {
         **_ENVIRONMENT,
         "environment_hash": result["manifest"]["environment_hash"],
     }
     # 조건은 요청에서 읽어 결과가 나오기 전에도 같다.
-    assert accepted["conditions"] == item["conditions"]
+    assert accepted["conditions"] == {**item["conditions"], "comparison_key": comparison_key}
     full_samples = {
         metric["sample_count"] for metric in result["metrics"] if metric["scope"] == "full"
     }

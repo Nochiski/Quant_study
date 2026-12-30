@@ -7,7 +7,7 @@ run 의 목록·상태·요청은 이 저장소가 정본이다. 서비스는 �
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -17,12 +17,14 @@ from strategy_workbench.application.strategy_design.facade.ports import Page, Pa
 from strategy_workbench.domain.backtest.facade.environment import (
     RunEnvironment,
     environment_hash,
+    run_comparison_key,
 )
 from strategy_workbench.domain.backtest.facade.runs import (
     BacktestRunSpec,
     BacktestRunState,
     StrategyProvenance,
 )
+from strategy_workbench.domain.strategy.facade.specification import ParameterValue
 
 from .trial_ledger import RunDataSummary, RunHeadline, TrialLedgerPort
 
@@ -59,25 +61,29 @@ class RunKind(StrEnum):
 
 @dataclass(frozen=True)
 class RunConditions:
-    """목록 한 행이 보이는 실행 조건. 접수한 요청의 실행 설정에서 읽고 저장하지 않는다.
+    """목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.
 
-    `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다 — 실행 조건이 같은 실행끼리
-    묶는 키다.
+    `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를
+    견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).
     """
 
     start: date
     end: date
     universe_id: str
     environment_hash: str
+    comparison_key: str
 
 
-def run_conditions(environment: RunEnvironment) -> RunConditions:
-    """실행 설정에서 목록용 조건 요약을 만든다. 어느 칸을 싣는지의 owner 다."""
+def run_conditions(
+    environment: RunEnvironment, parameter_values: Mapping[str, ParameterValue]
+) -> RunConditions:
+    """실행 설정과 요청 파라미터 값에서 목록용 조건 요약을 만든다. 어느 칸을 싣는지의 owner 다."""
     return RunConditions(
         start=environment.start,
         end=environment.end,
         universe_id=environment.universe_id,
         environment_hash=environment_hash(environment),
+        comparison_key=run_comparison_key(environment, parameter_values),
     )
 
 

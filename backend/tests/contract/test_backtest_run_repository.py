@@ -23,8 +23,8 @@ from strategy_workbench.adapters.outbound.strategy_memory.facade.repository impo
     InMemoryStrategyRepository,
 )
 from strategy_workbench.application.backtest_run.facade.ports import (
-    RunConditions,
     RunDataSummary,
+    run_conditions,
 )
 from strategy_workbench.application.backtest_run.facade.runs import (
     BacktestRunNotFoundError,
@@ -432,11 +432,21 @@ def test_a_run_carries_its_request_conditions_before_it_has_a_result(tmp_path: P
     cheaper = replace(_ENVIRONMENT, fee_bps=7.5)
     assert [item.conditions for item in newest_first] == [
         None,
-        RunConditions(date(2021, 1, 4), date(2021, 6, 30), "u", environment_hash(cheaper)),
-        RunConditions(date(2021, 1, 4), date(2021, 6, 30), "u", environment_hash(_ENVIRONMENT)),
+        run_conditions(cheaper, _REQUESTS["inline_draft"].parameter_values),
+        run_conditions(_ENVIRONMENT, _REQUESTS["saved_revision"].parameter_values),
     ]
     assert environment_hash(cheaper) != environment_hash(_ENVIRONMENT)
     assert [item.data for item in newest_first] == [None, None, None]
+
+
+def test_the_comparison_key_separates_runs_that_differ_only_in_parameter_values() -> None:
+    """실행 설정이 같아도 요청이 준 파라미터 값이 다르면 숫자를 견줄 수 없는 실행이다."""
+    default = run_conditions(_ENVIRONMENT, {})
+    tuned = run_conditions(_ENVIRONMENT, {"window": 60})
+
+    assert default.environment_hash == tuned.environment_hash
+    assert default.comparison_key != tuned.comparison_key
+    assert tuned.comparison_key == run_conditions(_ENVIRONMENT, {"window": 60}).comparison_key
 
 
 def test_the_data_summary_is_written_once_with_the_completion(tmp_path: Path) -> None:

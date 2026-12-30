@@ -72,3 +72,19 @@ def test_the_same_expression_under_another_node_name_has_the_same_signature() ->
 
     assert ma.signature == average.signature
     assert ma.signature != longer.signature
+
+
+def test_a_lagged_window_is_another_line_than_the_same_window_without_lag() -> None:
+    graph = FactorGraph(
+        nodes=(
+            FieldNode("price", "price.adj_close", "field"),
+            _series("now", TimeSeriesOperator.EMA, "price", 20),
+            TimeSeriesNode("before", TimeSeriesOperator.EMA, "price", 20, "time_series", lag=5),
+        ),
+        output_node_id="now",
+    )
+
+    now, before = level_series_nodes(graph)
+
+    assert (now.lag, before.lag) == (0, 5)
+    assert now.signature != before.signature

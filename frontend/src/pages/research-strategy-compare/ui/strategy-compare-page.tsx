@@ -151,7 +151,7 @@ export const StrategyComparePage = () => {
             return (
               <div
                 className="strategy-compare__scroll"
-                key={group.conditions?.environment_hash ?? ""}
+                key={group.conditions?.comparison_key ?? ""}
               >
                 <table className="data-list-page__table">
                   <caption>{caption}</caption>

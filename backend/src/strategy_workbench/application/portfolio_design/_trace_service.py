@@ -407,7 +407,9 @@ class StrategyTraceService:
                         node_id=node.node_id,
                         operator=node.operator.value,
                         window=node.window,
+                        lag=node.lag,
                         field_id=node.field_id,
+                        signature=node.signature,
                         points=_series_points(traced[node.node_id], environment.start),
                     )
                 )

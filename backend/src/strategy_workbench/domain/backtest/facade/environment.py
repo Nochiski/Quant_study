@@ -1,5 +1,6 @@
 from strategy_workbench.domain.backtest._canonical import (
     environment_hash,
+    run_comparison_key,
 )
 from strategy_workbench.domain.backtest._cost_history import cost_history_sessions
 from strategy_workbench.domain.backtest._cost_inputs import (
@@ -64,6 +65,7 @@ __all__ = [
     "cost_history_sessions",
     "environment_from_retired_settings",
     "environment_hash",
+    "run_comparison_key",
     "settlement_multipliers",
     "require_environment",
     "run_environment_schema",

@@ -275,6 +275,7 @@ export const BacktestRunPage = () => {
             }
             environmentFields={environmentFields}
             universeName={(id) => universeDisplayName(universes, id)}
+            practiceData={summary.data?.data?.practice_data ?? false}
           />
         ) : null}
       </div>

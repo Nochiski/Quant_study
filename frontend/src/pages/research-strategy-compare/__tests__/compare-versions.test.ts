@@ -17,7 +17,13 @@ const run = (
     conditions:
       environmentHash === null
         ? null
-        : { start: "2024-01-02", end: "2024-12-30", universe_id: "krx.all", environment_hash: environmentHash },
+        : {
+            start: "2024-01-02",
+            end: "2024-12-30",
+            universe_id: "krx.all",
+            environment_hash: "env",
+            comparison_key: environmentHash,
+          },
   }) as unknown as BacktestRunSummary;
 
 describe("parseVersions", () => {
@@ -49,7 +55,7 @@ describe("comparisonGroups", () => {
 
     expect(
       groups.map((group) => [
-        group.conditions?.environment_hash,
+        group.conditions?.comparison_key,
         [...group.runs].map(([revision, summary]) => [revision, summary.run.run_id]),
       ]),
     ).toEqual([

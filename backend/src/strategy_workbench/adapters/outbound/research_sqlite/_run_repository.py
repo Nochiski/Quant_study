@@ -38,8 +38,10 @@ from ._errors import ResearchStorageError
 from ._request_codec import (
     RUN_END_PATH,
     RUN_ENVIRONMENT_PATH,
+    RUN_PARAMETER_VALUES_PATH,
     RUN_START_PATH,
     decode_environment,
+    decode_parameter_values,
     decode_request,
     encode_request,
 )
@@ -79,7 +81,10 @@ _RUNS = f"""(
         END AS kind,
         experiments.experiment_id AS experiment_id,
         COALESCE(experiment_controls.paused, 0) AS experiment_paused,
-        json_extract(backtest_runs.request_json, '{RUN_ENVIRONMENT_PATH}') AS environment_json
+        json_extract(backtest_runs.request_json, '{RUN_ENVIRONMENT_PATH}') AS environment_json,
+        json_extract(
+            backtest_runs.request_json, '{RUN_PARAMETER_VALUES_PATH}'
+        ) AS parameter_values_json
     FROM {_RUN_ROWS} AS backtest_runs
     LEFT JOIN (
         SELECT run_id, MIN(experiment_order) AS owner FROM experiment_attempts
@@ -101,7 +106,7 @@ _NEWEST_FIRST = "accepted_order DESC"
 _READ_COLUMNS = (
     f"{_STATE_COLUMNS}, kind, experiment_id, experiment_paused, has_headline, "
     "headline_total_return, headline_sharpe, headline_max_drawdown, "
-    "data_sessions, data_practice, environment_json"
+    "data_sessions, data_practice, environment_json, parameter_values_json"
 )
 
 
@@ -446,7 +451,14 @@ def _summary(row: sqlite3.Row) -> BacktestRunSummary:
                 if row["has_headline"]
                 else None
             ),
-            conditions=None if environment is None else run_conditions(environment),
+            conditions=(
+                None
+                if environment is None
+                else run_conditions(
+                    environment,
+                    decode_parameter_values(row["parameter_values_json"], run_id=run.run_id),
+                )
+            ),
             data=(
                 None
                 if row["data_sessions"] is None

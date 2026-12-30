@@ -23,6 +23,7 @@ from strategy_workbench.domain.strategy.facade.document import (
     hydrate_strategy_document,
 )
 from strategy_workbench.domain.strategy.facade.specification import (
+    ParameterValue,
     StrategyIdentity,
     StrategySpec,
     canonical_strategy_json,
@@ -34,9 +35,11 @@ _RUN_SPEC = TypeAdapter(BacktestRunSpec)
 # 저장 JSON 안 실행 구간의 경로. 원장 읽기가 요청을 다 풀지 않고 SQL `json_extract` 로 꺼낸다 —
 # 형식의 정본이 이 codec 이라 경로도 여기 둔다(`encode_request` 의 `run_spec` 칸, #519 재리뷰).
 RUN_ENVIRONMENT_PATH = "$.run_spec.environment"
+RUN_PARAMETER_VALUES_PATH = "$.run_spec.parameter_values"
 RUN_START_PATH = f"{RUN_ENVIRONMENT_PATH}.start"
 RUN_END_PATH = f"{RUN_ENVIRONMENT_PATH}.end"
 _RUN_ENVIRONMENT = TypeAdapter(RunEnvironment)
+_PARAMETER_VALUES = TypeAdapter(dict[str, ParameterValue])
 
 
 def encode_request(request: BacktestRunSpec) -> str:
@@ -96,6 +99,23 @@ def decode_environment(text: str | None, *, run_id: str) -> RunEnvironment | Non
     except ValueError as error:
         raise ResearchStorageError(
             "stored backtest request environment failed integrity validation — "
+            f"run_id={run_id}: {error}"
+        ) from error
+
+
+def decode_parameter_values(text: str | None, *, run_id: str) -> dict[str, ParameterValue]:
+    """저장 요청에서 `RUN_PARAMETER_VALUES_PATH` 로 꺼낸 파라미터 값 JSON 을 읽는다.
+
+    요청이 파라미터 값을 주지 않았으면(칸이 없거나 빈 객체) 빈 dict 다. 값의 뜻은 판정하지 않는다 —
+    목록이 실행 조건을 견줄 때 쓰는 요청 원문이다.
+    """
+    if text is None:
+        return {}
+    try:
+        return _PARAMETER_VALUES.validate_json(text)
+    except ValueError as error:
+        raise ResearchStorageError(
+            "stored backtest request parameter values failed integrity validation — "
             f"run_id={run_id}: {error}"
         ) from error
 

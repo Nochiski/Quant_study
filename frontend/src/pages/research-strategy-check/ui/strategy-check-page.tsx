@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { useId, useMemo } from "react";
 
 import {
@@ -14,6 +14,7 @@ import {
   strategyWorkbenchApi,
   type HoldingsOverview,
   type RevisionSummary,
+  type SecuritySeriesBody,
   type SecuritySeriesView,
 } from "../../../shared/api";
 import { t, tFill } from "../../../shared/config";
@@ -147,39 +148,45 @@ export const StrategyCheckPage = () => {
   );
   const security = search.security ?? candidates[0]?.securityId ?? null;
 
+  /**
+   * 한 버전의 계열 조회. 캐시 키는 요청 본문 전체다 — 실행 설정이나 파라미터 값이 다른 요청이 같은 캐시를
+   * 읽지 않는다. 그 버전의 실행이 있으면 그 실행 요청(파라미터 값)을 다 읽은 뒤에만 조회한다.
+   */
   const seriesQuery = (
     revision: RevisionSummary | undefined,
-    parameters: Record<string, number | string | boolean> | undefined,
-  ) => ({
-    queryKey: [
-      "strategy",
-      strategyId,
-      "security-series",
-      revision?.revision ?? null,
-      security,
-      settingsRun?.conditions?.environment_hash ?? settingsRun?.run.run_id ?? null,
-    ],
-    queryFn: ({ signal }: { signal: AbortSignal }): Promise<SecuritySeriesView> =>
-      strategyWorkbenchApi.traceSecuritySeries(
-        {
-          strategy_source: {
-            kind: "saved_revision",
-            strategy_id: strategyId,
-            revision: revision!.revision,
-            expected_spec_hash: revision!.spec_hash,
-          },
-          environment,
-          parameter_values: parameters ?? {},
-          security_id: security!,
-        },
-        signal,
-      ),
-    enabled: revision !== undefined && security !== null && environment !== null,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
-  const targetSeries = useQuery(seriesQuery(target, targetRequest.data?.parameter_values));
-  const baseSeries = useQuery(seriesQuery(base, baseRequest.data?.parameter_values));
+    run: BacktestRunSummary | null,
+    request: { data: { parameter_values?: SecuritySeriesBody["parameter_values"] } | undefined },
+  ) => {
+    const body: SecuritySeriesBody | null =
+      revision === undefined ||
+      security === null ||
+      environment === null ||
+      (run !== null && request.data === undefined)
+        ? null
+        : {
+            strategy_source: {
+              kind: "saved_revision",
+              strategy_id: strategyId,
+              revision: revision.revision,
+              expected_spec_hash: revision.spec_hash,
+            },
+            environment,
+            parameter_values: request.data?.parameter_values ?? {},
+            security_id: security,
+          };
+    return queryOptions({
+      queryKey: ["strategy", strategyId, "security-series", revision?.revision ?? null, body],
+      queryFn:
+        body === null
+          ? skipToken
+          : ({ signal }): Promise<SecuritySeriesView> =>
+              strategyWorkbenchApi.traceSecuritySeries(body, signal),
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: false,
+    });
+  };
+  const targetSeries = useQuery(seriesQuery(target, targetRun, targetRequest));
+  const baseSeries = useQuery(seriesQuery(base, baseRun, baseRequest));
   const shown = targetSeries.data ?? baseSeries.data;
   const ticker = shown?.price_scale === "display" ? shown.security.ticker : null;
   const candles = useQuery(

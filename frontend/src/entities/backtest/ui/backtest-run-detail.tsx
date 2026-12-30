@@ -14,7 +14,6 @@ import {
   fullScopeSessionCount,
   isSmallSample,
   MIN_SESSIONS_FOR_ANNUALIZED_METRICS,
-  ranOnPracticeData,
 } from "../model/result-caveats";
 import { RUN_ENVIRONMENT_BRIEF_FIELDS } from "../model/run-environment-brief";
 import {
@@ -91,8 +90,11 @@ export const BacktestRunDetail = ({
   regression,
   holdings,
   marketReference,
+  practiceData = false,
 }: {
   result: BacktestResult;
+  /** 연습용 데이터로 돈 실행인가. backend 가 판정해 실행 요약에 실은 값을 page 가 넘긴다. */
+  practiceData?: boolean;
   /** 유니버스 id 를 편집기 요약 띠와 같은 이름으로 바꾼다. 없으면 id 를 그대로 보인다. */
   universeName?: (id: string) => string;
   /** 같은 기간 코스피·코스닥 참고선. 곡선이 있는 지수만 차트와 요약에 쓴다. */
@@ -129,7 +131,6 @@ export const BacktestRunDetail = ({
       environmentFields?.some((field) => field.name === row.key),
   );
   const sessions = fullScopeSessionCount(result.metrics);
-  const practiceData = ranOnPracticeData(warnings);
   // 사용 불가 사유를 적은 경고로 가는 연결(이슈 #241). 이유 경고가 없으면 사유 문구만 보인다.
   const explanationFor = (metric: MetricValue): MetricExplanation | null => {
     if (metric.value !== null || !metric.unavailable_reason) return null;

@@ -4121,7 +4121,14 @@ export type FactorCatalogFacets = {
  * FactorCategory
  */
 export type FactorCategory =
-  "price" | "financial" | "consensus" | "flow" | "short" | "credit" | "event";
+  | "price"
+  | "financial"
+  | "consensus"
+  | "flow"
+  | "short"
+  | "credit"
+  | "event"
+  | "macro";
 
 /**
  * FactorComparisonOperator

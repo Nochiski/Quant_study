@@ -108,3 +108,18 @@ def test_a_frame_with_changes_maps_to_a_patch_of_those_names_only() -> None:
         ("005930", WeightTarget(action.targets[0].instrument, 0.5)),
         ("035420", WeightTarget(action.targets[1].instrument, 0.0)),
     ]
+
+
+def test_an_empty_frame_replaces_every_holding_with_cash() -> None:
+    """국면 · 유니버스 조건에 모두 걸린 회차(N-111)는 목표가 빈 프레임이다. REPLACE 는 목록에 없는
+    보유를 0으로 보므로 그 회차에 모두 판다."""
+    frame = TargetFrame(
+        signal_as_of=date(2026, 1, 5),
+        execution_on=date(2026, 1, 6),
+        targets=(),
+        candidates=(),
+    )
+
+    action = BacktestEnginePortfolioAdapter().to_target_action(frame)
+
+    assert (action.scope, action.targets) == (TargetScope.REPLACE, ())

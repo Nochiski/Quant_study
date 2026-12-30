@@ -6874,7 +6874,8 @@
           "flow",
           "short",
           "credit",
-          "event"
+          "event",
+          "macro"
         ],
         "title": "FactorCategory",
         "type": "string"

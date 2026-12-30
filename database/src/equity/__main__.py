@@ -61,6 +61,7 @@ from . import (
     rules_s25,  # noqa: F401  # reason: 등록 부작용 — S25 WICS 섹터 스냅샷 sector_snapshot
     rules_s26,  # noqa: F401  # reason: 등록 부작용 — S26 WISE 컨센서스·재무비율 3표
     rules_s27,  # noqa: F401  # reason: 등록 부작용 — S27 잠정실적 판본 fin_prelim
+    rules_s28,  # noqa: F401  # reason: 등록 부작용 — S28 매크로 계열 macro_series
     rules_sample,  # noqa: F401  # reason: T0 샘플 테이블
 )
 from .model import BUILD_BASES, BUILD_BASIS_DEFAULT, RULES, record_basis
@@ -150,6 +151,9 @@ def _cmd_catalog(a: argparse.Namespace) -> int:
     print(f"{'ok' if r.ok else 'gate_failed'} catalog={r.path} macros={len(r.macros)} "
           f"skipped={sorted(r.skipped)} tables={len(r.builds)} snapshot_id={r.snapshot_id}")
     _print_gates(r.gates)
+    for view, why in sorted(r.skipped.items()):
+        if why.startswith(catalog.BROKEN):
+            print(f"  {view} 만 뺐다 — {why}")
     for view, info in sorted(r.asof.items()):
         print(f"  _asof/{view}: rows={info['n_rows']} path={info['path']}")
     if r.failed_report:

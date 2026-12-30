@@ -303,6 +303,18 @@ describe("strategySummary", () => {
     ).toBe(
       "높은 모멘텀 순으로, 같은 비중으로, 1거래일마다, 상위 20종목을, 진입 기준가보다 8% 내리면 팔고, 20거래일 보유하면 팔고, 종목당 최대 10%, 섹터당 최대 30% 한도 안에서 골라 보유한다.",
     );
+    // 유지 조건은 카드 · 설명 · backend 와 같이 "낮거나 없으면" 판다고 말한다.
+    expect(
+      summary(
+        parseSource(
+          source.replace(
+            "stop_loss: 0.08, max_holding_sessions: 20, reentry_cooldown_sessions: 5",
+            "hold_factor_id: mom, hold_minimum: 1",
+          ),
+          "yaml",
+        ),
+      ),
+    ).toContain("모멘텀 값이 1보다 낮거나 없으면 팔고");
     // 규칙 칸 없이 참조 칸 · 대기 칸만 적은 문서는 구역이 꺼져 있다(backend 가 오류로 알린다). 요약은 활성
     // 판정을 따로 하지 않고, 규칙 칸의 조각이 없으니 청산을 말하지 않는다.
     expect(

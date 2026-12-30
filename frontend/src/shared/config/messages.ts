@@ -1980,7 +1980,7 @@ const ko = {
   "strategy.contract.exit.max_holding_sessions.summary":
     "{max_holding_sessions}거래일 보유하면 팔고",
   "strategy.field.exit_step.hold_factor_id.summary":
-    "{hold_factor_id} 값이 {hold_minimum}보다 낮으면 팔고",
+    "{hold_factor_id} 값이 {hold_minimum}보다 낮거나 없으면 팔고",
   "strategy.contract.risk.max_name_weight.summary": "종목당 최대 {max_name_weight}",
   "strategy.contract.risk.max_sector_weight.summary":
     "섹터당 최대 {max_sector_weight}",
@@ -5662,7 +5662,7 @@ export const messages = {
     "strategy.contract.exit.max_holding_sessions.summary":
       "selling after {max_holding_sessions} sessions held",
     "strategy.field.exit_step.hold_factor_id.summary":
-      "selling when {hold_factor_id} is below {hold_minimum}",
+      "selling when {hold_factor_id} is below {hold_minimum} or missing",
     "strategy.contract.risk.max_name_weight.summary":
       "at most {max_name_weight} per stock",
     "strategy.contract.risk.max_sector_weight.summary":

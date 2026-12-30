@@ -109,6 +109,7 @@ def test_stage_averages_are_the_frame_verdict_counts() -> None:
     frames = tape["frames"]
     assert payload["target_tape_hash"] == tape["tape_hash"]
     assert payload["frame_count"] == payload["sampled_frames"] == len(frames) <= 60
+    assert payload["holds_positions"] is False
 
     def average(count: Any) -> float:
         return sum(count(frame) for frame in frames) / len(frames)

@@ -8853,6 +8853,10 @@ export type SelectionFunnelResponse = {
    */
   frame_count: number;
   /**
+   * Holds Positions
+   */
+  holds_positions: boolean;
+  /**
    * Sampled Frames
    */
   sampled_frames: number;

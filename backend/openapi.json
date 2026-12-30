@@ -14609,6 +14609,10 @@
             "title": "Frame Count",
             "type": "integer"
           },
+          "holds_positions": {
+            "title": "Holds Positions",
+            "type": "boolean"
+          },
           "sampled_frames": {
             "title": "Sampled Frames",
             "type": "integer"
@@ -14638,6 +14642,7 @@
           "frame_count",
           "sampled_frames",
           "stages",
+          "holds_positions",
           "condition_factor_id",
           "condition_sampled_frames",
           "conditions"

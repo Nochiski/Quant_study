@@ -319,6 +319,9 @@ class SelectionFunnelResponse:
     frame_count: int
     sampled_frames: int
     stages: SelectionFunnelAverage | None
+    # 청산 규칙 구역이 켜진 전략이면 `stages.selected` 는 그날 뽑은 수가 아니라 장부(진입 대기 +
+    # 보유)의 종목 수다 — 앞 단계보다 클 수 있다.
+    holds_positions: bool
     # 합성에 드는 팩터가 하나이고 그 출력이 조건들의 곱일 때만 싣는다. 아니면 None 이다.
     condition_factor_id: str | None
     condition_sampled_frames: int

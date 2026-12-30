@@ -37,6 +37,7 @@ from strategy_workbench.domain.strategy.facade.specification import (
     FactorDirection,
     StrategySpec,
     composite_factors,
+    exit_rules_enabled,
 )
 from strategy_workbench.domain.strategy.facade.validation import validate_strategy
 
@@ -501,6 +502,7 @@ class StrategyTraceService:
             target_tape_hash=tape.tape_hash,
             frame_count=len(tape.frames),
             sampled_frames=len(sampled),
+            holds_positions=exit_rules_enabled(spec),
             stages=None
             if not funnels
             else SelectionFunnelAverage(

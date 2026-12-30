@@ -396,7 +396,7 @@ test(
     await allMetrics.focus();
     await allMetrics.press("Enter");
     const metricTable = continuous.getByRole("table", {
-      name: "Raw metric table",
+      name: "전체 지표 표",
       exact: true,
     });
     for (const metricId of ["cagr", "sharpe", "max_drawdown"])
@@ -404,7 +404,7 @@ test(
         metricTable.getByRole("cell", { name: metricId, exact: true }),
       ).toBeVisible();
     const metricRegion = continuous.getByRole("region", {
-      name: "Raw metric table",
+      name: "전체 지표 표",
       exact: true,
     });
     await metricRegion.focus();

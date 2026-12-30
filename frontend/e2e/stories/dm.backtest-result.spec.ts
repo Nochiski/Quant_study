@@ -25,15 +25,11 @@ import {
 } from "../workbench-helpers";
 
 /**
- * "결과 한눈에"의 지표 카드 이름. 이름은 backend Metric Registry가 소유하고 화면은 그대로 옮긴다(SoT
- * 규칙). 이름이 바뀌면 스토리 수용 기준도 함께 고친다. 이 실행은 벤치마크 없이 돌아 Excess return은
+ * "결과 한눈에"의 지표 카드 제목. 쉬운 이름은 frontend i18n(`backtest.metric.<metric_id>`)이 소유한다.
+ * 이름이 바뀌면 스토리 수용 기준도 함께 고친다. 이 실행은 벤치마크 없이 돌아 초과 수익률은
  * 사용 불가 사유를 보이므로 값 검사에서 뺀다. 최종 평가액 카드는 계좌 보고서 값과 따로 대조한다.
  */
-const SUMMARY_LABELS = [
-  "Total return",
-  "Sharpe ratio",
-  "Maximum drawdown",
-] as const;
+const SUMMARY_LABELS = ["총수익률", "샤프 비율", "최대 낙폭"] as const;
 
 /** 종료일 1년 안쪽의 OOS 시작일. 이 구간의 CAGR·칼마는 연율화하지 않는다(#274). */
 const SHORT_OOS_START = "2026-03-02";
@@ -274,7 +270,7 @@ test(
     await expect(page.getByRole("status", { name: "실행 진행" })).toHaveCount(0);
     const highlights = result.getByRole("region", { name: "결과 한눈에" });
     // 최대 낙폭 옆에 칼마 카드가 있다(값이 없으면 사유를 보인다).
-    await expect(highlights.getByText("Calmar ratio", { exact: true })).toBeVisible();
+    await expect(highlights.getByText("칼마 비율", { exact: true })).toBeVisible();
     // 지표마다 이름 바로 뒤에 서버가 계산한 값이 숫자로 붙는다. 수익 방향이 있는 값은 낭독 문구와 부호가
     // 먼저 온다. 값이 없으면 "계산 불가"라 여기서 걸린다.
     for (const label of SUMMARY_LABELS)
@@ -282,7 +278,7 @@ test(
         highlights.getByText(label, { exact: true }).locator("xpath=.."),
       ).toHaveText(new RegExp(`^${label}\\s*(?:상승\\s*\\+|하락\\s*−|-)?\\d`, "u"));
     await expect(
-      highlights.getByText("Excess return", { exact: true }).locator("xpath=.."),
+      highlights.getByText("초과 수익률", { exact: true }).locator("xpath=.."),
     ).toContainText("벤치마크 값이 비어 계산할 수 없습니다");
     await expect(
       highlights.getByText("최종 평가액", { exact: true }).locator("xpath=.."),
@@ -306,16 +302,16 @@ test(
     // 목차의 키보드 선택은 원본 표로 초점을 옮긴다. 긴 결과를 탭으로 끝까지 훑지 않아도 된다.
     const rawMetricsLink = result
       .getByRole("navigation", { name: "결과 둘러보기" })
-      .getByRole("link", { name: "Raw metric table", exact: true });
+      .getByRole("link", { name: "전체 지표 표", exact: true });
     await rawMetricsLink.focus();
     await rawMetricsLink.press("Enter");
     const rawMetrics = result.getByRole("region", {
-      name: "Raw metric table",
+      name: "전체 지표 표",
       exact: true,
     });
     await expect(rawMetrics).toBeFocused();
     await expect(
-      rawMetrics.getByRole("table", { name: "Raw metric table", exact: true }),
+      rawMetrics.getByRole("table", { name: "전체 지표 표", exact: true }),
     ).toBeVisible();
     // 머리말의 세션 수는 이 표의 전체 구간 표본 수와 같은 값이다.
     const fullSamples = Number(
@@ -367,7 +363,7 @@ test(
       "계좌 요약을 불러오지 못했습니다.",
     );
     await expect(
-      rawMetrics.getByRole("table", { name: "Raw metric table", exact: true }),
+      rawMetrics.getByRole("table", { name: "전체 지표 표", exact: true }),
     ).toBeVisible();
     await expect(
       result.getByRole("img", { name: /^자산 곡선\. /u }),
@@ -409,7 +405,7 @@ test(
       "이 실행의 결과 파일을 읽을 수 없습니다.",
     );
     await expect(
-      rawMetrics.getByRole("table", { name: "Raw metric table", exact: true }),
+      rawMetrics.getByRole("table", { name: "전체 지표 표", exact: true }),
     ).toBeVisible();
     await expect(retryAccount).toHaveCount(0);
     await page.unroute(accountRoute);

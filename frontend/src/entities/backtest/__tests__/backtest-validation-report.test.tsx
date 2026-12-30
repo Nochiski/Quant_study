@@ -95,7 +95,7 @@ describe("실행 검증 카드의 wire 조회와 읽기", () => {
     mount();
     expect(await screen.findByText(">99.99%", { exact: true })).toBeVisible();
     render(<BacktestMetricTable definitions={[{ metric_id: "probabilistic_sharpe", label: "Probabilistic Sharpe ratio", category: "risk_adjusted", unit: "percent", higher_is_better: true, nullable: true }]} metrics={[body.psr!]} />);
-    expect(within(screen.getByRole("region", { name: "Raw metric table" })).getByText("100.00%", { exact: true })).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "전체 지표 표" })).getByText("100.00%", { exact: true })).toBeVisible();
     await userEvent.setup().click(screen.getByText("계산 근거"));
     expect(evidenceField("PSR 원래 수치").querySelector("dd")).toHaveTextContent(/^1$/u);
   });

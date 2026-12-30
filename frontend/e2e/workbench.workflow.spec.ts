@@ -840,10 +840,10 @@ test.describe("professional YAML workflow", () => {
     ).toBeEnabled();
     await expectBacktestResultPresentation(workflow);
     const manifest = workflow.getByLabel(
-      "Manifest · 데이터 경고 · 재현성 정보",
+      "실행 기록 · 데이터 경고 · 재현성 정보",
     );
     await manifest
-      .getByText("Manifest · 데이터 경고 · 재현성 정보", { exact: true })
+      .getByText("실행 기록 · 데이터 경고 · 재현성 정보", { exact: true })
       .click();
     await expect(manifest).toContainText("RUST");
     await expect(manifest).toContainText("123,456,789");

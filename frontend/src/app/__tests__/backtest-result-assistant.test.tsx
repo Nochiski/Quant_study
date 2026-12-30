@@ -285,14 +285,12 @@ describe("백테스트 결과 화면의 AI 패널", () => {
       name: "결과 한눈에",
     });
     expect(await screen.findByText("계좌 요약을 불러오지 못했습니다. 기존 성과 결과는 아래에서 볼 수 있습니다.")).toBeVisible();
-    const sharpe = within(highlights)
-      .getByText("Sharpe ratio", { exact: true })
-      .closest("div");
-    expect(sharpe).not.toBeNull();
-    expect(sharpe).toHaveTextContent(/^Sharpe ratio0\.8700샤프 비율 흔들림/u);
-    expect(
-      within(highlights).getByText("최대 낙폭", { selector: "dfn" }),
-    ).toBeInTheDocument();
+    const card = (name: string) =>
+      within(highlights).getByText(name, { exact: true }).closest("div");
+    expect(card("샤프 비율")).toHaveTextContent(/^샤프 비율0\.8700흔들림 한 단위당/u);
+    expect(card("최대 낙폭")).toHaveTextContent(
+      "가장 높았던 때에서 가장 많이 떨어진 폭입니다.",
+    );
   });
 
   it("완료된 결과에서 AI에게 물으면 실행에 붙은 대화가 문서 없이 시작된다", async () => {

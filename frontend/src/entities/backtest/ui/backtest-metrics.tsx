@@ -1,5 +1,5 @@
 import type { MetricDefinition, MetricValue } from "../../../shared/api";
-import { t } from "../../../shared/config";
+import { t, tFill } from "../../../shared/config";
 import { SignedValue } from "../../../shared/ui";
 import { metricUnavailableCopy } from "../model/metric-copy";
 import { formatMetric } from "../model/metric-format";
@@ -83,7 +83,7 @@ export const BacktestMetricTable = ({
           <p>{t("backtest.result.metrics.description")}</p>
         </div>
         <span>
-          {metrics.length} {t("backtest.result.values")}
+          {tFill("backtest.result.values", { count: metrics.length })}
         </span>
       </header>
       <div

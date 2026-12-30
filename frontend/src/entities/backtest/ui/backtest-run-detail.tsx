@@ -161,7 +161,6 @@ export const BacktestRunDetail = ({
     <article className="run-detail" aria-labelledby={titleId}>
       <header className="run-detail__header">
         <div>
-          <span className="section-kicker">{t("backtest.result.kicker")}</span>
           <h3 id={titleId}>{t("backtest.result.title")}</h3>
           <p>
             {result.manifest.run_spec.core?.toUpperCase() ?? "—"} ·{" "}

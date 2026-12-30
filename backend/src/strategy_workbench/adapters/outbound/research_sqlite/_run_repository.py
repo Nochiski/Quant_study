@@ -11,10 +11,12 @@ from strategy_workbench.adapters.outbound.sqlite_store.facade.timestamp import d
 from strategy_workbench.application.backtest_run.facade.ports import (
     BacktestRunNotFoundError,
     BacktestRunSummary,
+    RunDataSummary,
     RunHeadline,
     RunKind,
     TrialLedgerRecords,
     TrialLineageAlreadyMergedError,
+    run_conditions,
 )
 from strategy_workbench.application.strategy_design.facade.ports import Page, PageRequest
 from strategy_workbench.domain.backtest.facade.runs import (
@@ -33,7 +35,14 @@ from strategy_workbench.domain.backtest.facade.trials import (
 )
 
 from ._errors import ResearchStorageError
-from ._request_codec import RUN_END_PATH, RUN_START_PATH, decode_request, encode_request
+from ._request_codec import (
+    RUN_END_PATH,
+    RUN_ENVIRONMENT_PATH,
+    RUN_START_PATH,
+    decode_environment,
+    decode_request,
+    encode_request,
+)
 from ._schema import SCHEMA_VERSION, migrate_schema
 
 _TERMINAL = tuple(status.value for status in RunStatus if status.is_terminal)
@@ -48,10 +57,13 @@ _RUN_ROWS = """(
         backtest_run_headlines.accepted_order IS NOT NULL AS has_headline,
         backtest_run_headlines.total_return AS headline_total_return,
         backtest_run_headlines.sharpe AS headline_sharpe,
-        backtest_run_headlines.max_drawdown AS headline_max_drawdown
+        backtest_run_headlines.max_drawdown AS headline_max_drawdown,
+        backtest_run_data_summaries.sessions AS data_sessions,
+        backtest_run_data_summaries.practice_data AS data_practice
     FROM backtest_runs
     LEFT JOIN backtest_run_starts USING (accepted_order)
     LEFT JOIN backtest_run_headlines USING (accepted_order)
+    LEFT JOIN backtest_run_data_summaries USING (accepted_order)
 )"""
 _STATE_COLUMNS = f"{_SUMMARY_COLUMNS}, started_at"
 # 실행 종류와 쓰는 실험(검증 랩 V5-03, #382)은 저장하지 않고 같은 파일에서 읽는다. 실험 attempt 가
@@ -66,7 +78,8 @@ _RUNS = f"""(
             ELSE '{RunKind.SINGLE.value}'
         END AS kind,
         experiments.experiment_id AS experiment_id,
-        COALESCE(experiment_controls.paused, 0) AS experiment_paused
+        COALESCE(experiment_controls.paused, 0) AS experiment_paused,
+        json_extract(backtest_runs.request_json, '{RUN_ENVIRONMENT_PATH}') AS environment_json
     FROM {_RUN_ROWS} AS backtest_runs
     LEFT JOIN (
         SELECT run_id, MIN(experiment_order) AS owner FROM experiment_attempts
@@ -87,7 +100,8 @@ _KIND_FILTER = "(? IS NULL OR kind = ?)"
 _NEWEST_FIRST = "accepted_order DESC"
 _READ_COLUMNS = (
     f"{_STATE_COLUMNS}, kind, experiment_id, experiment_paused, has_headline, "
-    "headline_total_return, headline_sharpe, headline_max_drawdown"
+    "headline_total_return, headline_sharpe, headline_max_drawdown, "
+    "data_sessions, data_practice, environment_json"
 )
 
 
@@ -215,6 +229,7 @@ class SQLiteBacktestRunRepository:
         session_sharpe: float | None,
         metric_registry_version: str,
         headline: RunHeadline | None = None,
+        data: RunDataSummary | None = None,
     ) -> None:
         if completed.status is not RunStatus.COMPLETED:
             raise ValueError(
@@ -244,6 +259,15 @@ class SQLiteBacktestRunRepository:
                     SELECT accepted_order, ?, ?, ? FROM backtest_runs WHERE run_id = ?
                     """,
                     (headline.total_return, headline.sharpe, headline.max_drawdown, run_id),
+                )
+            if data is not None:
+                connection.execute(
+                    """
+                    INSERT OR IGNORE INTO backtest_run_data_summaries
+                        (accepted_order, sessions, practice_data)
+                    SELECT accepted_order, ?, ? FROM backtest_runs WHERE run_id = ?
+                    """,
+                    (data.sessions, int(data.practice_data), run_id),
                 )
 
     def trial_ledger(self, lineage_id: str) -> TrialLedgerRecords:
@@ -398,6 +422,7 @@ def _state(row: sqlite3.Row) -> BacktestRunState:
 
 def _summary(row: sqlite3.Row) -> BacktestRunSummary:
     run = _state(row)
+    environment = decode_environment(row["environment_json"], run_id=run.run_id)
     try:
         return BacktestRunSummary(
             run=run,
@@ -420,6 +445,14 @@ def _summary(row: sqlite3.Row) -> BacktestRunSummary:
                 )
                 if row["has_headline"]
                 else None
+            ),
+            conditions=None if environment is None else run_conditions(environment),
+            data=(
+                None
+                if row["data_sessions"] is None
+                else RunDataSummary(
+                    sessions=row["data_sessions"], practice_data=bool(row["data_practice"])
+                )
             ),
         )
     except (TypeError, ValueError) as error:

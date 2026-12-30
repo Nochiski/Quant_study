@@ -7,6 +7,12 @@ from typing import Protocol
 
 from strategy_workbench.domain.backtest.facade.runs import DataWarning
 
+MOCK_DATA_WARNING_CODE = "equity.mock_data"
+"""연습용(mock) 데이터 원천이 `BacktestDataset.warnings` 에 싣는 경고 코드.
+
+실행이 연습용 데이터로 돌았는지는 결과 매니페스트 경고에 이 코드가 있는지로 판정한다.
+"""
+
 
 @dataclass(frozen=True)
 class BacktestDataQuery:

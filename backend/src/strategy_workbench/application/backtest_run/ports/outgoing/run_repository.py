@@ -9,17 +9,22 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 from typing import Protocol
 
 from strategy_workbench.application.strategy_design.facade.ports import Page, PageRequest
+from strategy_workbench.domain.backtest.facade.environment import (
+    RunEnvironment,
+    environment_hash,
+)
 from strategy_workbench.domain.backtest.facade.runs import (
     BacktestRunSpec,
     BacktestRunState,
     StrategyProvenance,
 )
 
-from .trial_ledger import RunHeadline, TrialLedgerPort
+from .trial_ledger import RunDataSummary, RunHeadline, TrialLedgerPort
 
 
 class RetiredRunRequestError(RuntimeError):
@@ -53,6 +58,30 @@ class RunKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class RunConditions:
+    """목록 한 행이 보이는 실행 조건. 접수한 요청의 실행 설정에서 읽고 저장하지 않는다.
+
+    `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다 — 실행 조건이 같은 실행끼리
+    묶는 키다.
+    """
+
+    start: date
+    end: date
+    universe_id: str
+    environment_hash: str
+
+
+def run_conditions(environment: RunEnvironment) -> RunConditions:
+    """실행 설정에서 목록용 조건 요약을 만든다. 어느 칸을 싣는지의 owner 다."""
+    return RunConditions(
+        start=environment.start,
+        end=environment.end,
+        universe_id=environment.universe_id,
+        environment_hash=environment_hash(environment),
+    )
+
+
+@dataclass(frozen=True)
 class BacktestRunSummary:
     """One accepted run and the strategy meaning resolved before it started.
 
@@ -68,6 +97,10 @@ class BacktestRunSummary:
     experiment_paused: bool
     headline: RunHeadline | None = None
     """완료 run 의 머리 지표. 끝나지 않았거나 판본 10 이전에 끝난 run 은 None 이다."""
+    conditions: RunConditions | None = None
+    """접수한 요청의 실행 조건. 결과가 없어도 있다. 실행 설정 없이 저장된 옛 요청만 None 이다."""
+    data: RunDataSummary | None = None
+    """완료 run 의 데이터 요약. 끝나지 않았거나 판본 13 이전에 끝난 run 은 None 이다."""
 
 
 class BacktestRunRepositoryPort(TrialLedgerPort, Protocol):

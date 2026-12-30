@@ -40,6 +40,20 @@ class RunHeadline:
     max_drawdown: float | None
 
 
+@dataclass(frozen=True)
+class RunDataSummary:
+    """완료 run 이 어떤 데이터로 얼마나 길게 돌았나. 목록이 결과 파일을 열지 않고 읽는 투영이다.
+
+    머리 지표와 같은 자리(완료 기록)에서 한 번 적는다. 값을 정하는 규칙은 `run_data_summary` 가
+    소유한다.
+    """
+
+    # FULL 범위 지표의 표본 수(세션 수익률 개수). 결과 화면의 지표 표·검증 보고가 보이는 값과 같다.
+    sessions: int
+    # 연습용(mock) 데이터로 돈 실행인가 — 결과 매니페스트 경고에 `MOCK_DATA_WARNING_CODE` 가 있다.
+    practice_data: bool
+
+
 class TrialLedgerPort(Protocol):
     def record_trial_result(
         self,
@@ -48,12 +62,13 @@ class TrialLedgerPort(Protocol):
         session_sharpe: float | None,
         metric_registry_version: str,
         headline: RunHeadline | None = None,
+        data: RunDataSummary | None = None,
     ) -> None:
         """run 의 완료 전이와 대표 샤프 후보(세션 단위)·지표 레지스트리 판본을 한 트랜잭션에 적는다.
 
-        `completed` 는 `COMPLETED` 상태여야 한다. `headline` 은 목록이 읽는 머리 지표다. 셋을
-        함께 적어 완료가 아닌 run 에 대표 샤프·머리 지표가 남지 않게 한다 — 서비스는 취소와
-        선형화해 완료가 이긴 뒤에만 부른다(#581 리뷰).
+        `completed` 는 `COMPLETED` 상태여야 한다. `headline` 은 목록이 읽는 머리 지표, `data` 는
+        목록이 읽는 데이터 요약이다. 함께 적어 완료가 아닌 run 에 대표 샤프·머리 지표·데이터
+        요약이 남지 않게 한다 — 서비스는 취소와 선형화해 완료가 이긴 뒤에만 부른다(#581 리뷰).
         """
         ...
 

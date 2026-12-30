@@ -967,6 +967,8 @@ export type BacktestRunState = {
  * 뜻이다.
  */
 export type BacktestRunSummary = {
+  conditions?: RunConditions | null;
+  data?: RunDataSummary | null;
   /**
    * Experiment Id
    */
@@ -7589,6 +7591,52 @@ export type RollingMetricPoint = {
    * Value
    */
   value: number | null;
+};
+
+/**
+ * RunConditions
+ *
+ * 목록 한 행이 보이는 실행 조건. 접수한 요청의 실행 설정에서 읽고 저장하지 않는다.
+ *
+ * `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다 — 실행 조건이 같은 실행끼리
+ * 묶는 키다.
+ */
+export type RunConditions = {
+  /**
+   * End
+   */
+  end: string;
+  /**
+   * Environment Hash
+   */
+  environment_hash: string;
+  /**
+   * Start
+   */
+  start: string;
+  /**
+   * Universe Id
+   */
+  universe_id: string;
+};
+
+/**
+ * RunDataSummary
+ *
+ * 완료 run 이 어떤 데이터로 얼마나 길게 돌았나. 목록이 결과 파일을 열지 않고 읽는 투영이다.
+ *
+ * 머리 지표와 같은 자리(완료 기록)에서 한 번 적는다. 값을 정하는 규칙은 `run_data_summary` 가
+ * 소유한다.
+ */
+export type RunDataSummary = {
+  /**
+   * Practice Data
+   */
+  practice_data: boolean;
+  /**
+   * Sessions
+   */
+  sessions: number;
 };
 
 /**

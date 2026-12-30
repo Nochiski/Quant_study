@@ -1426,6 +1426,26 @@
       "BacktestRunSummary": {
         "description": "One accepted run and the strategy meaning resolved before it started.\n\n종류와 쓰는 실험은 저장소가 읽을 때 정한다. 사용자가 시작한 run 을 실험이 이어 쓰면(같은 입력\n잇기) 실험 run 이다. `experiment_paused` 는 그 실험이 일시정지돼 대기 run 이 배정되지 않는다는\n뜻이다.",
         "properties": {
+          "conditions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunConditions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunDataSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "experiment_id": {
             "anyOf": [
               {
@@ -12557,6 +12577,56 @@
           "value"
         ],
         "title": "RollingMetricPoint",
+        "type": "object"
+      },
+      "RunConditions": {
+        "description": "목록 한 행이 보이는 실행 조건. 접수한 요청의 실행 설정에서 읽고 저장하지 않는다.\n\n`environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다 — 실행 조건이 같은 실행끼리\n묶는 키다.",
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "environment_hash": {
+            "title": "Environment Hash",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "universe_id": {
+            "title": "Universe Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "universe_id",
+          "environment_hash"
+        ],
+        "title": "RunConditions",
+        "type": "object"
+      },
+      "RunDataSummary": {
+        "description": "완료 run 이 어떤 데이터로 얼마나 길게 돌았나. 목록이 결과 파일을 열지 않고 읽는 투영이다.\n\n머리 지표와 같은 자리(완료 기록)에서 한 번 적는다. 값을 정하는 규칙은 `run_data_summary` 가\n소유한다.",
+        "properties": {
+          "practice_data": {
+            "title": "Practice Data",
+            "type": "boolean"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions",
+          "practice_data"
+        ],
+        "title": "RunDataSummary",
         "type": "object"
       },
       "RunEnvironment": {

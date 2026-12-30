@@ -929,6 +929,8 @@ export type {
   RiskStep,
   RobustnessPreview,
   RollingMetricPoint,
+  RunConditions,
+  RunDataSummary,
   RunEnvironment,
   RunEnvironmentSchema,
   RunExperimentContinuousAccountData,

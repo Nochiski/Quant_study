@@ -64,7 +64,7 @@ review-code R1(의존 방향) · R2 의 4(경계별 책임) · R6(사용자 동�
    - 원장 표 · 판본 규약 → 그 표를 읽는 뒤 단계(`factor_inputs` · `model` · `deliver`)와 backend 의 원장 읽기 어댑터(`equity_duckdb` · `ledger_prices` · `scope_signal`), 규칙 판본(`RULES_CHANGED`) · 게이트(`database/docs/EQUITY_GATES.md`).
    - 엔진 · Rust 확장 → 두 엔진 어댑터, run worker 프로토콜 · 코드 지문(`adapters/outbound/run_worker_process`)과 Windows run worker 테스트.
    - 노드 · facade · `DEPENDS_ON` 목록 → 아키텍처 게이트(`backend/tests/architecture/`)와 package-boundary 의 선언 목록.
-   - 사용자가 보는 동작 → 그 동작을 지키는 e2e(`frontend/e2e/**`)와 사용자 매뉴얼(`docs/manual/`).
+   - 사용자가 보는 동작 → 그 동작을 지키는 테스트(화면 결과는 `frontend/e2e/**`, 분담은 `frontend/docs/development/testing.md`)와 사용자 매뉴얼(`docs/manual/` 에 그 화면의 설명이 있을 때).
    - 워크플로 · action → 그 job 이 도는 범위가 바뀌는지, 같은 명령을 들고 있는 앱 `AGENTS.md` 「검증 명령과 기준」 · 「검증 명령과 e2e」 절 · 문서.
 4. **영향받은 곳을 검증한다** — 사용처의 테스트를 직접 돌리고, 돌리지 못한 것(실데이터 `real-equity` · 서버 그림자 · 원격 CI · Windows 전용 단계)은 「미검증」으로 적는다. 리뷰어로 돌 때는 결함 재현에 필요한 테스트만 돌리고, 나머지 사용처 테스트는 「돌려 볼 테스트」로 메인에게 넘긴다(메인이 돌린다 — 리뷰 라운드 「검사는 메인이 돌린다」).
 
@@ -90,7 +90,7 @@ review-code R3(잠재 버그) · R4(레이스 컨디션)를 적용한다. 바뀐
 
 - 변경 파일만 읽고 끝냄 → P2 영향 범위의 핵심(지운 · 바꾼 이름의 남은 사용처)을 놓친다. 이전 이름으로 저장소 전체를 찾는다.
 - 백엔드 계약만 고치고 `npm run api:generate` 를 돌리지 않음 → 프론트가 옛 타입으로 typecheck 를 통과하고 CI 의 생성물 diff 단계에서 깨진다. `openapi.json` · SDK 를 둘 다 바꾼 PR 은 main 을 merge 한 뒤 다시 생성한다(`frontend/AGENTS.md`).
-- 사용자가 보는 동작을 바꾸고 그 동작을 지키는 e2e 를 그대로 둠 → 수용 기준이 옛 동작에 머문다(🔴).
+- 사용자가 보는 동작을 바꾸고 그 동작을 지키는 테스트(e2e, 분담상 vitest · backend)를 그대로 둠 → 수용 기준이 옛 동작에 머문다(🔴).
 - 커밋하지 않은 작업 트리를 리뷰하고 PR 을 엶 → 리뷰한 것과 PR 에 실린 것이 다르다.
 - 고칠 때마다 새 리뷰어 한 명에게 전체 diff 를 처음부터 맡김 → 라운드마다 기다림이 쌓이고, 덜 고친 항목 · 수정이 만든 회귀를 전체 리뷰에서 다시 찾느라 끝나지 않는다. 지적은 리뷰 라운드 1단계에서 병렬로 모으고 수정은 3단계에서 수정 diff 로 확인한다.
 - CI 가 돈다고 e2e · 실데이터 · 서버 확인을 대신했다고 적음 → 실행하지 않은 검증은 미검증으로 적는다(루트 `AGENTS.md` 「계약과 검증」).

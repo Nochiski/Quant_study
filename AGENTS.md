@@ -85,7 +85,7 @@
 ## 계약과 검증
 
 - 기능 · 공용 API · 스키마 변경은 구현 전에 사용자와 범위 · 수용 기준 · 범위 제외를 정한다(`docs/` 의 AGENTS.md 「구현 전에 정하는 것」). 요청이 이미 다 말하고 있으면 다시 묻지 않는다. 범위 제외로 정한 것은 구현하지 않는다.
-- 사용자가 보는 동작을 바꾸는 PR 은 같은 PR 에서 그 동작을 지키는 브라우저 e2e 를 더하거나 고친다. 수용 기준은 문서가 아니라 e2e 가 소유한다([frontend testing](frontend/docs/development/testing.md)).
+- 사용자가 보는 동작을 바꾸는 PR 은 같은 PR 에서 그 동작을 지키는 테스트를 더하거나 고친다. 수용 기준은 문서가 아니라 테스트가 소유한다 — 화면에서 확인하는 결과는 브라우저 e2e, 그 안의 분기와 mock 게이트에서 돌 수 없는 흐름의 분담은 [frontend testing](frontend/docs/development/testing.md)이 정본이다.
 - 기존 실패 · 환경 실패와 새 회귀를 구분한다. 계약(API 응답 · 오류 코드 · fixture)을 바꾸면 영향받는 테스트 · e2e · 문서를 같은 PR 에서 고치고 머지 전에 다시 실행한다 — 증상에 맞춰 기대값을 깎아 통과시키지 않는다. 검증하지 못한 항목은 명시한다.
 - `backend/openapi.json` 과 프론트 생성 SDK(`frontend/src/shared/api/generated/`)는 커밋되는 생성물이다. API 계약을 바꾸면 `frontend/` 에서 `npm run api:generate` 로 둘 다 다시 만들어 같은 PR 에 넣는다(CI 가 `git diff --exit-code` 로 본다). 생성물을 손으로 고치지 않는다.
 - 백엔드 ruff · pyright · pytest · cargo(fmt · clippy · test), 프론트 typecheck · lint · test · build, e2e 기준을 유지한다. 게이트는 PR diff 가 아니라 전체 범위다. 커버리지는 머지 기준이 아니다 — 테스트는 testing 문서의 작성 · 삭제 기준으로 판단한다. 기준 하향 · 실패 테스트의 삭제 · 불필요한 skip · 사유 없는 lint / type 억제로 우회하지 않는다.

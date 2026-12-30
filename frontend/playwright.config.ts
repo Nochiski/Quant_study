@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -99,17 +99,20 @@ const realEquityProjects = [
 ];
 
 // 어느 project 의 `testMatch` 에도 걸리지 않는 spec 은 한 번도 돌지 않는데 게이트는 초록이다.
-// 수용 기준을 e2e 가 소유하므로, 그런 파일이 있으면 설정을 읽을 때 멈춘다.
+// 사용자가 화면에서 확인하는 결과는 e2e 가 지키므로, 그런 파일이 있으면 설정을 읽을 때 멈춘다.
+// 스크린샷 기준선 폴더(`__screenshots__/<spec 이름>/`)는 파일이 아니라서 뺀다.
+const e2eDirectory = resolve(frontendDirectory, "e2e");
 const collectedBy = [...mockProjects, ...realEquityProjects].map(
   (project) => project.testMatch,
 );
-const uncollectedSpecs = readdirSync(resolve(frontendDirectory, "e2e"), {
+const uncollectedSpecs = readdirSync(e2eDirectory, {
   recursive: true,
   encoding: "utf8",
 }).filter(
   (file) =>
-    file.endsWith(".spec.ts") &&
-    !collectedBy.some((pattern) => pattern.test(file)),
+    /\.spec\.[cm]?[jt]sx?$/u.test(file) &&
+    !collectedBy.some((pattern) => pattern.test(file)) &&
+    statSync(resolve(e2eDirectory, file)).isFile(),
 );
 if (uncollectedSpecs.length > 0) {
   throw new Error(

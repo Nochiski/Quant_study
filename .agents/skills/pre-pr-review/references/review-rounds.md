@@ -47,7 +47,7 @@ PR 직전 리뷰(pre-pr-review)가 이 구조로 돈다. 무엇을 볼지(관점
 ## 3단계 — 수정과 수정 확인
 
 - 확정 🔴 를 고친다. 반영하기로 한 🟡 도 여기서 함께 고친다. 수정을 커밋한 뒤 메인이 검사를 다시 돌린다.
-- 처음부터 다시 리뷰하지 않는다. 확인 리뷰어 1명에게 확정 🔴 목록과 **수정분만 담은 diff** 를 넘긴다. base 를 다시 받지 않았으면 `git diff <첫 수정 전 커밋>..<수정 head>` 다. base 를 merge · rebase 했으면 받아 온 변경이 섞이지 않게 수정 커밋과 충돌 해결분만 추린다(`git log -p --first-parent --no-merges`, `git show --remerge-diff <merge 커밋>`, `git range-diff`). 받아 온 쪽에 PR base 가 아닌 브랜치가 섞였으면(스택 PR 이 직전 PR 브랜치 대신 main 을 받음 · 옥토퍼스 merge) 그 내용이 이 방법으로는 보이지 않으니 추릴 수 없는 경우다 — 그때는 `git diff <첫 수정 전 커밋>..<수정 head>` 전체를 넘긴다. 확인 리뷰어가 보는 것:
+- 처음부터 다시 리뷰하지 않는다. 확인 리뷰어 1명에게 확정 🔴 목록과 **수정분만 담은 diff** 를 넘긴다. base 를 다시 받지 않았으면 `git diff <첫 수정 전 커밋>..<수정 head>` 다. base 를 merge · rebase 했으면 받아 온 변경이 섞이지 않게 수정 커밋과 충돌 해결분만 추린다(`git log -p --first-parent --no-merges`, `git show --remerge-diff <merge 커밋>`, `git range-diff`). 받아 온 쪽에 PR base 가 아닌 브랜치가 섞였으면(스택 PR 이 직전 PR 브랜치 대신 main 을 받음 · 옥토퍼스 merge) 그 내용이 이 방법으로는 보이지 않으니 추릴 수 없는 경우다 — 그때는 `git diff <첫 수정 전 커밋>..<수정 head>` 전체를 넘긴다. rebase 뒤 옛 리뷰 커밋의 짝을 찾지 못해 수정분을 추릴 수 없으면 base 대비 전체 diff 를 넘긴다. 확인 리뷰어가 보는 것:
   1. 각 🔴 가 해소 · 부분 · 미해소 중 무엇인가.
   2. 이 수정 diff 가 새로 깬 것이 있는가.
   3. base 를 다시 받았으면(충돌이 없어도) 양쪽을 본다 — 새로 들어온 변경이 이 PR 의 바뀐 표면을 쓰는지, 이 PR 이 호출 · 참조하는 기존 심볼 · 계약 · 정본을 새 base 가 바꿨는지. 둘 다 `openapi.json` · 생성 SDK 를 바꿨으면 글자 병합 결과를 믿지 않고 다시 생성한다.

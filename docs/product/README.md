@@ -15,6 +15,6 @@ Strategy Workbench 를 쓰는 사람은 [페르소나](personas.md) 세 명(정�
 
 ## 사용자 동작은 어디에 적혀 있나
 
-- 수용 기준은 브라우저 e2e 가 소유한다(`frontend/e2e/`, 규칙은 `frontend/docs/development/testing.md`). 유저 스토리 문서는 2026-12 에 없앴다 — 코드를 따라 고쳐 쓰는 사본이 됐기 때문이다.
+- 수용 기준은 테스트가 소유한다. 화면에서 확인하는 결과는 브라우저 e2e(`frontend/e2e/`)에 있고, 분담은 `frontend/docs/development/testing.md` 가 정한다. 유저 스토리 문서는 2026-12 에 없앴다 — 코드를 따라 고쳐 쓰는 사본이 됐기 때문이다.
 - 사용법은 [사용자 매뉴얼](../manual/strategy-workbench/README.md)이 맡는다.
-- 코드 주석 · 커밋 · 지난 PR 에 남은 `US-<페르소나>-<번호>` 는 그 흐름을 지키는 e2e 테스트의 이름표다. `git grep "US-DM-04" frontend/e2e` 로 찾는다. 새 테스트에는 번호를 새로 매기지 않는다. e2e 가 없던 번호(`US-SM-10` · `US-CS-13` · `US-CS-15` · `US-SM-19`)와 지운 스토리 문장은 git 이력(`git show ee3db4db4:docs/product/user-stories/stories/<약자>.md`)에 있다.
+- 코드 주석 · 커밋 · 지난 PR 에 남은 `US-<페르소나>-<번호>` 는 그 흐름을 지키는 e2e 테스트의 이름표다. `git grep "US-DM-04" frontend/e2e` 로 찾는다. 새 테스트에는 번호를 새로 매기지 않는다. e2e 가 없던 번호(`US-SM-10` · `US-CS-13` · `US-CS-15` · `US-SM-19`)와 지운 스토리 문장은 git 이력(`git show ee3db4db4:docs/product/user-stories/stories/<cs|dm|sm>.md`)에 있다.

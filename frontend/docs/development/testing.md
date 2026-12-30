@@ -65,8 +65,9 @@
 - 기존 e2e 제목의 `US-*` 번호와 `@story`·`@US-*` 태그는 코드 주석·커밋이 가리키는 이름표라 그대로 둔다.
   새 테스트에는 번호도 태그도 새로 붙이지 않는다.
 - 릴리스 게이트의 e2e에 `test.skip`·`test.fixme`·`test.fail`·`test.only`를 남기지 않는다. 앞 셋은
-  `npm run lint`(`eslint.config.js`의 e2e 블록), `test.only`는 CI의 `forbidOnly`, 어느 project에도 수집되지
-  않는 spec 파일은 `playwright.config.ts`가 읽힐 때 막는다. opt-in spec(`*.real-equity.spec.ts`)은 릴리스
+  `npm run lint`(`eslint.config.js`의 e2e 블록, `testInfo.skip()` 계열 포함), `test.only`는 CI의 `forbidOnly`,
+  어느 project에도 수집되지 않는 spec 파일은 `playwright.config.ts`가 읽힐 때 막는다. 조건부 `return`처럼
+  테스트가 조용히 일찍 끝나는 꼴은 게이트가 못 잡으니 리뷰로 본다. opt-in spec(`*.real-equity.spec.ts`)은 릴리스
   게이트에서 돌지 않으므로 그것만으로 사용자 동작을 지킨다고 보지 않는다.
 - mock 성공 경로뿐 아니라 PIT 경고, invalid spec, failed/pruned trial, cancellation, 부분 결과
   표시를 테스트한다.

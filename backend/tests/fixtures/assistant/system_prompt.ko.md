@@ -70,7 +70,7 @@
 - EligibilityRule.operator 값: gt | gte | lt | lte | eq | top_percent | top_count
 - UnaryNode.operator 값: negate | lag
 - BinaryNode.operator 값: add | subtract | multiply | divide
-- TimeSeriesNode.operator 값: mean | std | momentum | delta | min | max
+- TimeSeriesNode.operator 값: mean | ema | std | momentum | delta | min | max
 - CrossSectionalNode.operator 값: rank | zscore | winsorize | demean
 - GroupNode.operator 값: neutralize | rank
 - ComparisonNode.operator 값: gt | gte | lt | lte | eq

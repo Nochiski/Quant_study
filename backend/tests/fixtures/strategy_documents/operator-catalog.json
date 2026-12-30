@@ -1,5 +1,5 @@
 {
-  "catalog_hash": "d3724c3c0d11d202d4f816408534be4fa68f2cd6b707e037a03a6e734339506d",
+  "catalog_hash": "45992f966ddbf1ffede1d76fbde3feb58ec8567f7b7a1cd090cc73e2707646f6",
   "operators": [
     {
       "kind": "unary",
@@ -104,6 +104,28 @@
       "description_key": "strategy.operator.time_series.mean",
       "formula_key": "strategy.operator.time_series.mean.formula",
       "example": "{ kind: time_series, node_id: ma_20, operator: mean, input_node_id: close, window: 20 }",
+      "reads_past_sessions": true
+    },
+    {
+      "kind": "time_series",
+      "operator": "ema",
+      "arity": 1,
+      "params": [
+        {
+          "property_name": "window",
+          "required": true
+        },
+        {
+          "property_name": "lag",
+          "required": false
+        }
+      ],
+      "output_type_rule": "numeric_series",
+      "unit_rule": "same_as_input",
+      "availability": "available",
+      "description_key": "strategy.operator.time_series.ema",
+      "formula_key": "strategy.operator.time_series.ema.formula",
+      "example": "{ kind: time_series, node_id: ema_20, operator: ema, input_node_id: close, window: 20 }",
       "reads_past_sessions": true
     },
     {

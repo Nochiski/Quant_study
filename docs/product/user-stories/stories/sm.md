@@ -342,7 +342,8 @@
 - Given 백테스트 이력, When 전략 고르기에서 전략 이름을 고르면, Then 그 전략으로 돌린 실행만 남고 주소에 그 전략이
   실린다(전략 ID 를 붙여 넣지 않는다). "전체 전략"을 고르면 거르기가 풀린다. 이력 줄은 실행 ID 앞 8자를 보이고,
   결과 칸에 총수익률 · 샤프 · 최대 낙폭이 한 줄로, 그 아래에 기간과 세션 수가 보인다. 세션이 252개에 못 미치면
-  "표본 적음"이, 연습용 데이터로 돌렸으면 "연습용 데이터"가 함께 보인다(`src/app/__tests__/router.test.tsx`).
+  "표본 적음"이, 연습용 데이터로 돌렸으면 "연습용 데이터"가 함께 보인다(고르기 · 주소 · 8자 표시는
+  `src/app/__tests__/router.test.tsx`, 기간 · 세션 수 · 두 표시는 `src/entities/backtest/__tests__/run-data-brief.test.tsx`).
 - 비고: 서버를 다시 시작해도 백테스트 이력과 결과(결과 화면·AI 결과 설명)가 남는지는 V1-03·V1-04의 backend
   통합 테스트(`backend/tests/integration/test_backtest_run_restart.py`)가, 원장이 남는지는 V1-05의
   `backend/tests/application/test_trial_ledger.py`가 확인한다(브라우저 e2e로 재현하지 않는다). 노드 이름·선언

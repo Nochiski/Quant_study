@@ -1326,6 +1326,13 @@ describe("App Shell routes", () => {
     );
     expect(await screen.findByTitle("run-saved")).toBeInTheDocument();
     expect(screen.queryByTitle("run-inline")).not.toBeInTheDocument();
+    // 줄은 실행 ID 앞 8자만 글자로 보인다(전체 ID 는 title).
+    expect(screen.getByTitle("run-saved")).toHaveTextContent(/^run-save$/u);
+
+    // 「전체 전략」을 고르면 거르기가 풀리고 주소에서 전략이 빠진다.
+    await user.selectOptions(screen.getByRole("combobox", { name: "전략" }), "전체 전략");
+    await waitFor(() => expect(history.location.search).not.toContain("strategy="));
+    expect(await screen.findByTitle("run-inline")).toBeInTheDocument();
   });
 
   it("keeps a bookmarked strategy that is not in the strategy list selectable", async () => {

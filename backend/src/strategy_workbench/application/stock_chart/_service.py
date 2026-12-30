@@ -735,17 +735,23 @@ class StockChartService:
         scale = self._load(ref).scale
         return tuple(None if value is None else scale.to_display(value) for value in stored)
 
-    def matches_daily_close(self, ref: InstrumentRef, session: date, stored_close: float) -> bool:
-        """이 대상의 그날 일봉 종가(저장 좌표)가 `stored_close` 와 같은가.
+    def matches_daily_closes(
+        self, ref: InstrumentRef, stored_closes: Sequence[tuple[date, float | None]]
+    ) -> bool:
+        """다른 원천에서 읽은 날짜별 종가(저장 좌표)가 이 대상의 일봉 종가와 같은 종목의 것인가.
 
-        다른 원천에서 읽은 가격을 이 대상의 봉 위에 겹쳐도 되는지 가리는 데 쓴다 — 같은 티커를 다른
-        회사가 다시 쓴 경우처럼 봉과 가격이 다른 종목의 것이면 거짓이다. 그날 봉이 없어도 거짓이다.
+        값이 있고 그날 봉도 있는 마지막 날 하나를 견준다 — 같은 티커를 다른 회사가 다시 쓴 경우처럼
+        봉과 가격이 다른 종목의 것이면 거짓이다. 봉이 없는 날(거래정지의 기준가 행 등)은 건너뛰고,
+        견줄 날이 하나도 없으면 거짓이다.
 
         Raises:
             InstrumentNotFoundError: 이 모드에 없는 대상일 때.
         """
-        bar = next((item for item in self._load(ref).daily if item.session == session), None)
-        return bar is not None and math.isclose(bar.close, stored_close, rel_tol=1e-9)
+        closes = {bar.session: bar.close for bar in self._load(ref).daily}
+        for session, value in reversed(stored_closes):
+            if value is not None and session in closes:
+                return math.isclose(closes[session], value, rel_tol=1e-9)
+        return False
 
     def _load(self, ref: InstrumentRef) -> _Loaded:
         return self._loaded.get(ref, lambda: self._read(ref))

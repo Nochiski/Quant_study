@@ -1627,15 +1627,12 @@ def _security_series_view(
             for point, value in zip(points, values, strict=True)
         )
 
-    # 티커로 찾은 차트 대상이 이 종목이 맞는지: 값이 있는 마지막 날의 가격이 그날 일봉 종가와
-    # 같아야 한다. 같은 티커를 다른 회사가 다시 쓴 경우 그 회사의 배율을 곱하지 않는다.
-    last = next((point for point in reversed(series.prices) if point.value is not None), None)
+    # 티커로 찾은 차트 대상이 이 종목이 맞는지: 가격이 그 대상의 일봉 종가와 같아야 한다. 같은
+    # 티커를 다른 회사가 다시 쓴 경우 그 회사의 배율을 곱하지 않는다. 가격이 없으면(선이 없는
+    # 전략) 견줄 것이 없어 대조하지 않는다.
+    closes = [(point.as_of, point.value) for point in series.prices]
     try:
-        if (
-            last is not None
-            and last.value is not None
-            and not stock_chart.matches_daily_close(ref, last.as_of, last.value)
-        ):
+        if closes and not stock_chart.matches_daily_closes(ref, closes):
             return view(SeriesPriceScale.ADJUSTED, lambda points: points)
         return view(SeriesPriceScale.DISPLAY, to_display)
     except (InstrumentNotFoundError, ChartRequestError):

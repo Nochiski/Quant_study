@@ -56,6 +56,7 @@ class World:
         self.kiwoom = self.raw / "kiwoom.db"
         self.slept = 0.0
         self.runs = 0
+        self.auto_evening = True                     # 실행 전에 그날 저녁 키움 받기가 끝난 줄을 둔다
 
     def master(self, day: str, codes: Mapping[str, str]) -> None:
         con = sqlite3.connect(self.kiwoom)
@@ -88,6 +89,8 @@ class World:
         con.close()
 
     def run(self, hhmm: str = "21:30", day: dt.date = DAY, on_sleep=None) -> int:
+        if self.auto_evening:
+            self.evening("ok", day=f"{day:%Y%m%d}")
         self.runs += 1                               # 같은 시각의 실행끼리 받은 시각이 겹치지 않게 1초씩 민다
         self.now = (dt.datetime.combine(day, dt.time.fromisoformat(hhmm), tzinfo=KST).astimezone(dt.UTC)
                     + dt.timedelta(seconds=self.runs))
@@ -164,11 +167,39 @@ def test_same_content_adds_no_version_and_a_changed_cell_adds_only_that_row(worl
 
 
 def test_non_date_rows_are_neither_stored_nor_counted(world: World) -> None:
-    world.server.rows[A] = [flow_row(D), flow_row("A000010"), flow_row("20261229")]
-    world.run()
+    world.server.rows[A] = [flow_row(D), {"dt": "A000010", "sum_col": "1"}, flow_row("20261229")]
+    assert world.run() == 0                                            # 합계 줄의 칸은 칸 검사에도 들지 않는다
     assert world.sql("SELECT status, n_rows, first_dt, last_dt, note FROM unified_call WHERE ticker=?", A) == [
         ("ok", 2, "20261229", D, "날짜 꼴 아닌 줄 1")]
     assert world.sql("SELECT count(*) FROM ka10060_al_investor_flows WHERE series=?", A) == [(2,)]
+
+
+def test_a_new_field_on_one_ticker_does_not_re_version_the_others(world: World) -> None:
+    world.run()
+    world.server.rows[A] = [flow_row(D, new_col="9")]
+    world.run()
+    assert world.sql("SELECT ticker, n_new FROM unified_call WHERE run_id=2 ORDER BY ticker") == [(A, 1), (B, 0)]
+    world.server.rows.pop(A)
+    world.run()
+    assert world.sql("SELECT ticker, n_new FROM unified_call WHERE run_id=3 ORDER BY ticker") == [(A, 1), (B, 0)]
+
+
+def test_a_field_differing_only_in_case_fails_that_ticker_only(world: World) -> None:
+    world.run()
+    world.server.rows[A] = [flow_row(D, ORGN="9")]
+    assert world.run() == collect.RC_WARN
+    assert world.sql("SELECT ticker, status FROM unified_call WHERE run_id=2 ORDER BY ticker") == [
+        (A, "error"), (B, "ok")]
+
+
+def test_an_error_after_calling_closes_the_run_line(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_a: object) -> None:
+        raise sqlite3.OperationalError("가짜 잠김")
+
+    monkeypatch.setattr(collect, "krx_day", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        world.run()
+    assert world.last_run()[:3] == ("error", None, 2)
 
 
 def test_a_new_field_is_warned_and_stored(world: World) -> None:
@@ -250,6 +281,7 @@ def test_init_refuses_an_existing_file(world: World) -> None:
 
 
 def test_it_waits_for_the_evening_fetch_and_then_calls(world: World) -> None:
+    world.auto_evening = False
     world.evening("running")
 
     def finish_after_three(w: World) -> None:
@@ -265,6 +297,7 @@ def test_it_waits_for_the_evening_fetch_and_then_calls(world: World) -> None:
 
 
 def test_it_gives_up_after_twenty_minutes_of_evening_fetch(world: World) -> None:
+    world.auto_evening = False
     world.evening("ok", day="20261229")
     world.evening("running")
     assert world.run() == collect.RC_WARN
@@ -274,10 +307,25 @@ def test_it_gives_up_after_twenty_minutes_of_evening_fetch(world: World) -> None
 
 
 def test_a_finished_or_other_day_evening_fetch_does_not_block(world: World) -> None:
+    world.auto_evening = False
     world.evening("running", day="20261229")
     world.evening("ok")
     assert world.run() == 0
     assert world.slept < 60
+
+
+@pytest.mark.parametrize("make_db", [False, True])
+def test_it_also_waits_while_the_evening_fetch_has_not_started(world: World, make_db: bool) -> None:
+    world.auto_evening = False
+    if make_db:
+        world.evening("ok", day="20261229")                # 다른 날 줄만 있다
+
+    def start_and_finish_after_two(w: World) -> None:
+        if w.slept >= 120:
+            w.evening("ok")
+
+    assert world.run(on_sleep=start_and_finish_after_two) == 0
+    assert "기다림=0:02:00" in str(world.last_run()[3])
 
 
 def test_the_run_limit_stops_the_rest(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

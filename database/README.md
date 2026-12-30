@@ -161,7 +161,7 @@ uv run --project backend pytest database/tests -q
 | 16:30 | `30 7 * * 1-5` | `watchdog.sh postclose_board` — 오늘 장 마감 수집·stage 런 로그(`daily.runlog.POSTCLOSE_CLOSE_STEPS` — D13 전에는 단계 5개)가 없거나 실패·미완이면 crit. 세션 예외일·휴장은 정상. 저녁 판은 `watchdog.sh evening_board`(서버 전용 크론 줄 — 받는 시각은 저장소에 적지 않는다): 늦으면 warn · 실패 crit · 판 없는 날 정상 | **가동 (10-14 10:57 등록)** · evening_board 는 D13 배포 때 서버에만 등록 |
 | 18:05 | `5 9 * * 1-5` | `QL_KW_EVENING_HHMM=2105 daily_evening.sh` — DART 즉시(WISE 는 06:00 체인으로 옮김 — N-53) · DART 갈래가 끝나면 그 갈래 안에서 저녁 판 훅(`postclose_chain.sh evening --dart-rc <rc>` — D13 · N-62, 그날 공시를 반영한 장 마감 판을 지어 보낸다), 키움 ka10060·ka10014 는 **21:05 까지 기다렸다** 원장 직행(결정 11: KRX 애프터마켓 20:00 마감, 키움 집계 20:15 정착, kael-v3 20:05 앱키 공유 회피). 체인 끝(키움 rc 0)에 원장 락을 놓고 장 마감 재반영 훅(`postclose_chain.sh refill` — 점수 없는 7표, 컷오버 PR-8 ⑦ · T-38) | 가동 · 재반영 훅은 PR-8 배포 때 |
 | 21:20 | `20 12 * * 1-5` | `build_evening.sh` — 키움 인계(≈21:20)를 기다렸다 잠정 빌드(stage → equity, `basis=evening`, 실측 종료 22:38~22:41), 한도 21:45 | **중단 (10-14 10:57, 줄 앞 `#`)** — 09-17 가동, 시험 운영 시작 때 컨트롤러가 끔(N-42 Q4, 장 마감 판이 대신한다) |
-| 21:30 | `30 12 * * 1-5`(권하는 줄) | `kiwoom_unified.sh` - KRX + 넥스트레이드 합친 투자자별 수급(N-130, 아래 "합친 수급"). 그날 저녁 키움 받기가 아직 돌면 20분까지 기다린다. 21:50 워치독은 산출물만 읽고 API · 락을 쓰지 않아 겹쳐도 된다. 실패는 모두 warn | **등록 전** |
+| 21:30 | `30 12 * * 1-5`(권하는 줄) | `kiwoom_unified.sh` - KRX + 넥스트레이드 합친 투자자별 수급(N-130, 아래 "합친 수급"). 그날 저녁 키움 받기가 아직 돌거나 끝나지 않았으면 20분까지 기다린다. 21:50 워치독은 산출물만 읽고 API · 락을 쓰지 않아 겹쳐도 된다. 실패는 모두 warn | **등록 전** |
 | 21:50 | `50 12 * * 1-5` | `watchdog.sh evening_ledger` — 저녁 원장 보고 없음/실패면 crit | 가동 |
 | 23:30 | `30 14 * * *` | `daily.cutover_watch` — 컷오버 감시(QL-L): 그날 v3 무거운 수집 0 · 점수 쓰기 한 곳 · v3 크론(V3-A·B·D). 위반·판정 불가면 crit. 명령 `cd ~/quant-ledger && crontab -l \| PYTHONPATH=src .venv/bin/python -m daily.cutover_watch --v3-db ~/kael-system-v3/data/quant.db --v3-log ~/logs/kael-v3/pipeline.log --crontab - >> logs/cutover_watch.log 2>&1`(아래 "컷오버 감시") | **가동 (10-16 11:2x)**(컷오버 날 V3-A~E 적용 뒤 등록 — 되돌리면 주석, `docs/CUTOVER_ROLLBACK.md` 4-3) |
 | 23:55 | `55 14 * * 1-5` | `watchdog.sh evening_build` — `latest_evening.json` 이 오늘 것이 아니거나 health 실패면 crit. 23:00 → 23:30(DEFECT-D02: 한도 21:45 에 시작한 정상 판은 stage 43~66분 + equity 9~11분이라 23:06 에 끝난다) → 23:55(F-11, 10-06 에 00:00 으로 옮겼다가 10-07 수정 — 자정을 넘기면 날짜 판정이 다음 날이 되어 거짓 crit·금요일 무감시. 10-02 종료 23:02) | **중단 (10-14 10:57, 줄 앞 `#`)** — 21:20 잠정 빌드와 함께(잠정판이 없어 매일 crit 이 난다) |
@@ -395,8 +395,8 @@ KRX + 넥스트레이드 합친 값을 별도 원장 `data/raw/kiwoom_unified.db
 
 - 실행: `scripts/kiwoom_unified.sh [--init]`. 원장 파일은 배포 뒤 `--init` 으로 한 번만 만든다 - 매일 실행은 파일이 없거나 0바이트면 새로
   만들지 않고 실패한다. 하루 약 600콜(넥스트레이드 종목 + 최근 10거래일 안에 빠진 종목, 상한 800), 키움 초당 상한 아래로 2~3분.
-- 순서: 거래일 21:05 뒤에만 부른다. 그날 저녁 키움 받기(`daily_run.db` `kiwoom_fetch`)가 `running` 이면 1분 간격으로 20분까지 기다리고, 그래도 돌면
-  부르지 않는다. 부르기는 6분까지, 래퍼는 28분에 끊는다(rc 124). 놓친 날은 다음 날 실행이 100거래일을 함께 받아 메운다 - 같은 날 다시 돌릴
+- 순서: 거래일 21:05 뒤에만 부른다. 그날 저녁 키움 받기(`daily_run.db` `kiwoom_fetch`)가 `running` 이거나 아직 끝난 줄이 없으면 1분 간격으로
+  20분까지 기다리고, 그래도 안 끝나면 부르지 않는다. 부르기는 6분까지, 래퍼는 30분에 끊는다(rc 124). 놓친 날은 다음 날 실행이 100거래일을 함께 받아 메운다 - 같은 날 다시 돌릴
   필요가 없다.
 - 락: 자기 락 `/tmp/quant_ledger_kiwoom_unified.lock` 만 비대기로 잡는다(쥐고 있으면 rc 3). 원장 락은 쓰지 않고 `kiwoom.db` · `daily_run.db` 는
   읽기만 한다.
@@ -680,7 +680,7 @@ daily_insight 크론 줄의 리다이렉트 대상과 같게 둔다. 연구 리�
 quant-ledger 는 API 키·텔레그램 토큰을 **자기 파일 하나**에서만 읽는다. 옛 시스템(kael-system-v3) 폴더의 비밀 파일로 넘어가는 경로는 없다.
 
 - 경로 = 환경변수 `QL_ENV`. 크론 진입점(`daily_ledger`·`daily_build`·`daily_evening`·`build_evening`·`watchdog`·`backup_raw`·`gc`·`wics_weekly`·`postclose_chain`)과
-  손으로 단독 실행하는 `model_daily.sh`·`daily_wise.sh`·`dart_company_gap.sh`·`macro_collect.sh`·`kis_extra.sh` 가 `cd` 직후 `export QL_ENV="$HOME/quant-ledger/.env"` 로 **고정**한다(바깥 값을 물려받지 않는다). 크론 줄은 그대로다.
+  손으로 단독 실행하는 `model_daily.sh`·`daily_wise.sh`·`dart_company_gap.sh`·`macro_collect.sh`·`kis_extra.sh`·`kiwoom_unified.sh` 가 `cd` 직후 `export QL_ENV="$HOME/quant-ledger/.env"` 로 **고정**한다(바깥 값을 물려받지 않는다). 크론 줄은 그대로다.
   그 밖의 손 명령(`python -m daily.dart_daily`·`python -m deliver`·`daily_dart.sh` 등)은 앞에 `QL_ENV="$HOME/quant-ledger/.env"` 를 붙인다.
 - 읽는 곳: `src/api.py`(import 시점) · `src/deliver/telegram.py`(`--env-file` > `QL_ENV`) · `scripts/notify.sh`(텔레그램으로 보낼 때만 — 기록만 하는 호출은 파일 없이 돈다).
   경로가 비었거나 가리킨 파일이 없으면 셋 다 실패한다 — `import api`·`telegram.env_path` 는 FileNotFoundError, `python -m deliver` 는 설정 오류 rc 2, notify 텔레그램 분기는 rc 2.

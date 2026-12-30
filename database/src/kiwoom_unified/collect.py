@@ -7,22 +7,25 @@
              `KEEP_DAYS` 거래일 안에 받은 적이 있는(`ok`) 종목. 빠진 종목의 마지막 날 값이 뒤에 고쳐질 수 있어서다. 스냅샷이
              없거나 `Y` 가 0종목이면 부르지 않는다(`no_snapshot`). 한 실행에 `MAX_CALLS` 종목까지만 부른다.
   순서       거래일에만, `NOT_BEFORE` 뒤에만 부른다. 그날 저녁 키움 받기(`daily_run.db` 의 `kiwoom_fetch`)가 아직 돌면 1분
-             간격으로 `WAIT_MAX` 까지 기다리고, 그래도 돌면 부르지 않는다(`evening_busy`) - 초당 상한이 키 하나에 묶여 있다.
+             간격으로 `WAIT_MAX` 까지 기다리고(그날 끝난 줄이 아직 없어도 기다린다), 그래도 안 끝나면 부르지 않는다(`evening_busy`) - 초당 상한이 키 하나에 묶여 있다.
              부르기 시작한 뒤 `RUN_LIMIT` 를 넘기면 남은 종목은 부르지 않는다(`deadline`). 토큰 실패(`api.kiwoom` 이 다시
              받은 뒤에도 8005 · 8001)는 그 자리에서 멈춘다(`stopped`). 받은 것은 종목마다 바로 저장돼 남는다.
   저장       표 `ka10060_al_investor_flows` - 칸은 응답 칸 이름 그대로, 값은 받은 문자열 그대로. 판본 규칙은
              `macro.store.store_versions`(키 = 종목 · 날짜 · 받은 시각, 직전 판본과 같으면 넣지 않고 다르면 새 판본을 더하며
              옛 판본은 둔다). 종목을 처음 받은 실행이 넣은 줄은 `is_backfill=1` 이다(받은 시각이 그 날 값의 공개 시각이 아니다).
-             `FIELDS` 밖의 칸이 오면 칸을 더해 함께 저장한다 - 칸 목록이 바뀐 날은 그 종목의 100거래일이 모두 새 판본이 된다.
+             `FIELDS` 밖의 칸이 오면 칸을 더해 함께 저장한다. 판본은 18칸 + 그 응답에 온 칸으로 견주므로 새 칸이 처음 온
+             날(사라진 날)은 그 칸이 오는(사라진) 종목의 100거래일만 새 판본이 된다. 대소문자만 다른 칸은 그 종목 error 다.
              날짜(8자리 숫자) 꼴이 아닌 `dt` 줄은 저장하지도 세지도 않는다(N-109 의 합계 줄과 같은 실수를 막는다).
   기록       `unified_run`(실행 한 줄: 시작 · 끝 · 대상 수 · 부른 수 · 상태) · `unified_call`(종목 한 줄: ok · empty ·
-             nodata · error, 고른 까닭 nxt · keep, 줄 수, 새 판본 줄 수, 첫 날짜, 끝 날짜). `macro.store` 의 `run_log` · `ingest_log` 는 부른 수 ·
-             상태 칸이 없고 요청 구간만 적어 받은 첫 날 · 끝 날을 둘 곳이 없어 쓰지 않는다 - 종목 한 줄은 `kw_daily_call`(N-109) 꼴이다.
+             nodata · error, 고른 까닭 nxt · keep, 줄 수, 새 판본 줄 수, 첫 날짜, 끝 날짜). `macro.store` 의 `run_log` 는
+             부른 수 · 상태 칸이 없고 `ingest_log` 는 요청 구간만 적어 받은 첫 날 · 끝 날을 둘 곳이 없어 기록에는 쓰지 않는다
+             (`--init` 이 만든 때만 `run_log` 에 남는다). 종목 한 줄은 `kw_daily_call`(N-109) 꼴이다.
   검사       기록하고 warn 까지만(종료코드 5). 아침 · 저녁 체인의 판정에 들어가지 않고 `daily_run.db` 에 쓰지 않는다.
              ① 그날 줄이 온 종목 ≥ 대상의 `MIN_RATIO` ② 그날 거래량이 KRX 원장(`kiwoom.db` `ka10060`, 칸은
              `kw_daily.FIELD_MOVES`)보다 작은 종목 0 ③ 투자자 13칸(`kw_daily.FLOW_KEYS`)이 모두 KRX 원장과 같은 종목이 견준
              종목의 절반 이하 - 넘으면 원천이 합치지 않은 값을 준 것일 수 있다 ④ 받은 칸 이름 = `FIELDS`.
-  파일       `--init` 으로 처음 한 번만 만든다. 매일 실행은 파일이 없거나 0바이트면 새로 만들지 않고 실패한다(N-90 과 같은 규칙).
+  파일       `--init` 으로 처음 한 번만 만든다. 매일 실행은 파일이 없거나 0바이트면 새로 만들지 않고 실패한다(`kis_extra.store`
+             의 `create` · `open_ledger` 그대로, N-90 - 만든 때가 `run_log` 에 남는다).
              `kiwoom.db` · `daily_run.db` 는 읽기 전용으로만 연다.
 
 마지막 줄이 실행 요약이다(래퍼가 알림 본문으로 쓴다).
@@ -35,6 +38,7 @@ import argparse
 import datetime as dt
 import os
 import re
+import signal
 import sqlite3
 import sys
 import time
@@ -46,14 +50,15 @@ from types import ModuleType
 from daily import calendar as trading_calendar
 from daily import kw_daily
 from daily.runlog import TS_FORMAT
+from kis_extra import store as kis_store
 from macro import store as ledger
 
 KST = ledger.KST
 SUFFIX = "_AL"                                   # KRX + 넥스트레이드. `_NX` 는 합친 값에서 KRX 를 빼면 나와 받지 않는다
 SPEC = kw_daily.TRS["ka10060"]
-FIELDS = ("dt", "cur_prc", "pred_pre", "acc_trde_prica", "acc_trde_qty", *kw_daily.FLOW_KEYS)
+FIELDS = kw_daily.KA10060_COLS
 TABLE = "ka10060_al_investor_flows"
-NOT_BEFORE = dt.time(21, 5)                      # 저녁 키움 받기(kw_daily --fetch --commit)가 시작하는 시각
+NOT_BEFORE = dt.time(21, 5)                      # 저녁 키움 받기 시각 - daily_evening.sh 의 QL_KW_EVENING_HHMM 기본값과 짝
 WAIT_STEP = dt.timedelta(minutes=1)
 WAIT_MAX = dt.timedelta(minutes=20)
 RUN_LIMIT = dt.timedelta(minutes=6)              # 기다림을 뺀 부르기 상한
@@ -78,10 +83,6 @@ _DDL = (
 )
 
 
-class Missing(RuntimeError):
-    """원장 파일이 없거나 0바이트다."""
-
-
 @dataclass
 class Tally:
     """한 실행의 집계와 검사 재료."""
@@ -95,22 +96,9 @@ class Tally:
     stopped: str = ""
 
 
-def create(path: Path) -> None:
-    if path.exists():
-        raise FileExistsError(f"원장이 이미 있다: data/raw/{path.name} size={path.stat().st_size}")
-    _connect(path).close()
-
-
 def open_ledger(path: Path) -> sqlite3.Connection:
-    if not path.exists() or path.stat().st_size == 0:
-        raise Missing(f"원장 data/raw/{path.name} 가 없거나 0바이트다 - 새로 만들지 않는다. 백업에서 되살린다"
-                      "(한 번도 없었으면 --init)")
-    return _connect(path)
-
-
-def _connect(path: Path) -> sqlite3.Connection:
-    con = sqlite3.connect(path, timeout=120)
-    con.execute("PRAGMA journal_mode=WAL")
+    """파일 규칙(없거나 0바이트면 `LedgerMissing`)은 `kis_extra.store` 그대로이고, 기록 표만 더한다."""
+    con = kis_store.open_ledger(path)
     for ddl in _DDL:
         con.execute(ddl)
     con.commit()
@@ -123,18 +111,23 @@ def _read_only(path: Path) -> sqlite3.Connection | None:
     return sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
 
 
-def evening_running(run_db: Path, day: str) -> bool:
-    """그날 저녁 키움 받기(`kw_daily` 의 런 source)가 아직 `running` 인가."""
+def evening_busy(run_db: Path, day: str) -> bool:
+    """그날 저녁 키움 받기(`kw_daily` 의 런 source)가 아직 `running` 이거나 아직 끝난 줄이 없는가.
+
+    끝난 줄이 없는 것도 기다린다 - 저녁 받기는 21:05 뒤 요청 종목을 고른 다음에야 `running` 줄을 남기므로, 늦게 시작한
+    날에 그 줄이 생기기 전이면 같은 키의 초당 상한을 함께 쓰게 된다.
+    """
     con = _read_only(run_db)
     if con is None:
-        return False
+        return True
     try:
         if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='run'").fetchone() is None:
-            return False
-        return con.execute("SELECT 1 FROM run WHERE source=? AND date=? AND status='running' LIMIT 1",
-                           (kw_daily.FETCH_SOURCE, day)).fetchone() is not None
+            return True
+        states = {str(r[0]) for r in con.execute("SELECT status FROM run WHERE source=? AND date=?",
+                                                  (kw_daily.FETCH_SOURCE, day))}
     finally:
         con.close()
+    return "running" in states or not states
 
 
 def targets(kiwoom_db: Path, con: sqlite3.Connection, day: str, keep_from: str) -> tuple[dict[str, str], str]:
@@ -162,13 +155,6 @@ def targets(kiwoom_db: Path, con: sqlite3.Connection, day: str, keep_from: str) 
     return dict.fromkeys(nxt, "nxt") | dict.fromkeys(sorted(recent - set(nxt)), "keep"), ""
 
 
-def _int(v: object) -> int | None:
-    try:
-        return int(str(v).replace(",", "").strip())
-    except ValueError:
-        return None
-
-
 def _stored_columns(con: sqlite3.Connection) -> list[str]:
     return [str(r[1]) for r in con.execute(f"PRAGMA table_info({TABLE})") if str(r[1]) not in _META]
 
@@ -181,12 +167,14 @@ def store(con: sqlite3.Connection, ctx: ledger.RunContext, ticker: str, day: str
     if bad:
         raise ledger.ShapeError(f"칸 이름을 표에 쓸 수 없다: ticker={ticker} {bad[:3]}")
     have = _stored_columns(con)
-    columns = have or list(FIELDS)
+    known = {c.lower(): c for c in (*have, *FIELDS)}     # SQLite 는 칸 이름의 대소문자를 가리지 않는다
+    if len({c.lower() for c in names}) != len(names) or any(known.get(c.lower(), c) != c for c in names):
+        raise ledger.ShapeError(f"칸 이름이 대소문자만 다르다: ticker={ticker} {names}")
     for c in names:
-        if c not in columns:
-            if have:
-                con.execute(f'ALTER TABLE {TABLE} ADD COLUMN "{c}" TEXT')
-            columns.append(c)
+        if have and c not in have:
+            con.execute(f'ALTER TABLE {TABLE} ADD COLUMN "{c}" TEXT')
+    # 판본 해시는 18칸 + 이 응답에 온 칸으로만 잰다 - 표에 칸이 늘어도 그 칸이 없는 종목의 판본은 그대로다
+    columns = [*FIELDS, *(c for c in names if c not in FIELDS)]
     backfill = not have or con.execute(f"SELECT 1 FROM {TABLE} WHERE series=? LIMIT 1", (ticker,)).fetchone() is None
     got = ledger.store_versions(con, ledger.SeriesTable(TABLE, tuple(columns), "dt"), ticker,
                                 [{c: r.get(c) for c in columns} for r in rows], ctx=ctx, req_from=day, req_to=day,
@@ -206,7 +194,7 @@ def fetch_one(con: sqlite3.Connection, ctx: ledger.RunContext, client: ModuleTyp
     n_new = 0
     if out.status is kw_daily.CallStatus.OK:
         status = "ok" if rows else "empty"
-        for r in out.rows:
+        for r in rows:
             tally.unknown.update(set(r) - set(FIELDS))
             tally.missing.update(set(FIELDS) - set(r))
         try:
@@ -217,7 +205,7 @@ def fetch_one(con: sqlite3.Connection, ctx: ledger.RunContext, client: ModuleTyp
     else:
         status, note = ("nodata" if out.status is kw_daily.CallStatus.NODATA else "error"), out.detail[:200]
     if status == "ok":
-        tally.got_day.update((ticker, r) for r in rows if r.get("dt") == day)
+        tally.got_day.update((ticker, r) for r in rows if str(r["dt"]) == day)
     dts = sorted(str(r["dt"]) for r in rows) if status == "ok" else []
     with con:
         con.execute("INSERT INTO unified_call VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -262,11 +250,11 @@ def checks(tally: Tally, n_targets: int, krx: Mapping[str, Mapping[str, object]]
         k = krx.get(ticker)
         if k is None:
             continue
-        mine, theirs = _int(row.get(_VOLUME)), _int(k["volume"])
+        mine, theirs = kw_daily._to_int(row.get(_VOLUME)), kw_daily._to_int(k["volume"])
         if mine is not None and theirs is not None and mine < theirs:
             smaller.append(ticker)
-        a = [_int(row.get(c)) for c in kw_daily.FLOW_KEYS]
-        b = [_int(k[c]) for c in kw_daily.FLOW_KEYS]
+        a = [kw_daily._to_int(row.get(c)) for c in kw_daily.FLOW_KEYS]
+        b = [kw_daily._to_int(k[c]) for c in kw_daily.FLOW_KEYS]
         if None in a or None in b:
             continue
         compared += 1
@@ -297,12 +285,25 @@ def run(con: sqlite3.Connection, *, base: Path, calendar: trading_calendar.Calen
         clock: Callable[[], dt.datetime], sleep: Callable[[float], None]) -> tuple[int, str]:
     """(종료코드, 요약). 거래일에만 부른다(호출부가 거른다)."""
     now = clock().astimezone(KST)
-    trade_date = now.date()
-    day = f"{trade_date:%Y%m%d}"
+    day = f"{now:%Y%m%d}"
     with con:
         run_id = int(con.execute("INSERT INTO unified_run (trade_date, started_utc, status) VALUES (?, ?, 'running')",
                                  (day, clock().strftime(TS_FORMAT))).lastrowid or 0)
     head = f"[kiwoom_unified] run={run_id} {day}"
+    tally = Tally()
+    try:
+        return _run(con, run_id, head, tally, base=base, calendar=calendar, now=now, clock=clock, sleep=sleep)
+    except BaseException as e:                       # 끊겨도 실행 줄이 running 으로 남지 않게 닫고 다시 올린다
+        _finish(con, run_id, clock, status="error", n_requested=None, n_calls=tally.n_calls,
+                detail=f"{type(e).__name__}: {str(e)[:200]}")
+        raise
+
+
+def _run(con: sqlite3.Connection, run_id: int, head: str, tally: Tally, *, base: Path,
+         calendar: trading_calendar.Calendar, now: dt.datetime, clock: Callable[[], dt.datetime],
+         sleep: Callable[[float], None]) -> tuple[int, str]:
+    trade_date = now.date()
+    day = f"{trade_date:%Y%m%d}"
 
     def skip(status: str, why: str, rc: int = RC_WARN) -> tuple[int, str]:
         _finish(con, run_id, clock, status=status, n_requested=None, n_calls=0, detail=why)
@@ -311,9 +312,9 @@ def run(con: sqlite3.Connection, *, base: Path, calendar: trading_calendar.Calen
     if now.time() < NOT_BEFORE:
         return skip("too_early", f"{now:%H:%M} < {NOT_BEFORE:%H:%M}", RC_EARLY)
     waited = dt.timedelta()
-    while evening_running(base / "data" / "raw" / "daily_run.db", day):
+    while evening_busy(base / "data" / "raw" / "daily_run.db", day):
         if waited >= WAIT_MAX:
-            return skip("evening_busy", f"저녁 키움 받기({kw_daily.FETCH_SOURCE})가 {waited} 기다려도 돌고 있다")
+            return skip("evening_busy", f"저녁 키움 받기({kw_daily.FETCH_SOURCE})가 {waited} 기다려도 끝나지 않았다")
         sleep(WAIT_STEP.total_seconds())
         waited += WAIT_STEP
     kiwoom_db = base / "data" / "raw" / "kiwoom.db"
@@ -331,24 +332,18 @@ def run(con: sqlite3.Connection, *, base: Path, calendar: trading_calendar.Calen
         notes.append(f"대상 {len(tickers)} > 상한 {MAX_CALLS}")
         tickers = tickers[:MAX_CALLS]
     ctx = ledger.RunContext(run_id, False, clock)
-    tally = Tally()
-    try:
-        client = _client()
-        deadline = clock() + RUN_LIMIT
-        gap = 1.0 / kw_daily.RATE_PER_SEC
-        for i, ticker in enumerate(tickers):
-            if clock() >= deadline:
-                tally.stopped = f"deadline {RUN_LIMIT} 남은 {len(tickers) - i}종목"
-                break
-            started = time.monotonic()
-            if not fetch_one(con, ctx, client, ticker, chosen[ticker], day, tally):
-                tally.stopped += f" 남은 {len(tickers) - i - 1}종목"
-                break
-            sleep(max(0.0, gap - (time.monotonic() - started)))
-    except BaseException as e:                       # 끊겨도 실행 줄이 running 으로 남지 않게 닫고 다시 올린다
-        _finish(con, run_id, clock, status="error", n_requested=len(tickers), n_calls=tally.n_calls,
-                detail=f"{type(e).__name__}: {str(e)[:200]}")
-        raise
+    client = _client()
+    deadline = clock() + RUN_LIMIT
+    gap = 1.0 / kw_daily.RATE_PER_SEC
+    for i, ticker in enumerate(tickers):
+        if clock() >= deadline:
+            tally.stopped = f"deadline {RUN_LIMIT} 남은 {len(tickers) - i}종목"
+            break
+        started = time.monotonic()
+        if not fetch_one(con, ctx, client, ticker, chosen[ticker], day, tally):
+            tally.stopped += f" 남은 {len(tickers) - i - 1}종목"
+            break
+        sleep(max(0.0, gap - (time.monotonic() - started)))
     warn = checks(tally, len(tickers), krx_day(kiwoom_db, day, list(tally.got_day)))
     failed = sum(n for s, n in tally.status.items() if s in ("error", "nodata"))
     status = "stopped" if tally.stopped else "warn" if (warn or notes or failed) else "ok"
@@ -372,7 +367,7 @@ def main(argv: Sequence[str] | None = None, clock: Callable[[], dt.datetime] | N
     db = base / "data" / "raw" / "kiwoom_unified.db"
     if a.init:
         try:
-            create(db)
+            kis_store.create(db, clock)
         except FileExistsError as e:
             print(f"[kiwoom_unified] {e}")
             return 1
@@ -380,9 +375,11 @@ def main(argv: Sequence[str] | None = None, clock: Callable[[], dt.datetime] | N
         return 0
     try:
         con = open_ledger(db)
-    except Missing as e:
+    except kis_store.LedgerMissing as e:
         print(f"[kiwoom_unified] {e}")
         return 1
+    # 래퍼의 시간 제한(SIGTERM)도 예외로 받아 실행 줄을 닫는다
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
     try:
         trade_date = clock().astimezone(KST).date()
         try:

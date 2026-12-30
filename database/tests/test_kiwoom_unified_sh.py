@@ -19,7 +19,7 @@ def _run(home: Path, rc: int, *, lock_free: bool = True) -> tuple[int, str, list
     root = home / "quant-ledger"
     stubs = {".venv/bin/python": f'echo "인자 $*"\necho "마지막 줄"\nexit {rc}\n',
              "scripts/notify.sh": 'echo "$1|$2|$3" >> notify.txt\n',
-             "bin/timeout": 'echo "제한 $*"\nwhile [ "$1" != 28m ]; do shift; done\nshift\nexec "$@"\n',
+             "bin/timeout": 'echo "제한 $*"\nwhile [ "$1" != 30m ]; do shift; done\nshift\nexec "$@"\n',
              "bin/flock": f"exit {0 if lock_free else 1}\n"}
     for rel, body in stubs.items():
         p = root / rel
@@ -42,7 +42,7 @@ def _run(home: Path, rc: int, *, lock_free: bool = True) -> tuple[int, str, list
 def test_failures_are_only_warned_with_the_last_line(tmp_path: Path, rc: int, title: str | None) -> None:
     got, out, notes = _run(tmp_path, rc)
     assert got == rc
-    assert "제한 -k 10 28m" in out                          # 기다림 20분 + 부르기 6분 + 여유
+    assert "제한 -k 10 30m" in out                          # 기다림 20분 + 부르기 6분 + 마지막 콜 재시도 여유
     assert "인자 -m kiwoom_unified.collect --init" in out
     assert [n.split("|")[:2] for n in notes] == ([["warn", title]] if title else [])
     assert all("마지막 줄" in n for n in notes)

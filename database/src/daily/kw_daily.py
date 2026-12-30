@@ -132,6 +132,8 @@ TRS: dict[str, TrSpec] = {
 # 프로브(`probe_postclose`)가 같이 쓴다
 FLOW_KEYS = ("ind_invsr", "frgnr_invsr", "orgn", "fnnc_invt", "insrnc", "invtrt", "etc_fnnc",
              "bank", "penfnd_etc", "samo_fund", "natn", "etc_corp", "natfor")
+# ka10060 응답 칸 18개 - 장 마감 수집(`daily.postclose`)과 합친 수급 받기(`kiwoom_unified`, N-130)가 같이 쓴다
+KA10060_COLS = ("dt", "cur_prc", "pred_pre", "acc_trde_prica", "acc_trde_qty", *FLOW_KEYS)
 
 
 def ka10060_base_price_sql(close: str, pred_pre: str) -> str:

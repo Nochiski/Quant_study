@@ -344,11 +344,12 @@ def _run(con: sqlite3.Connection, run_id: int, head: str, tally: Tally, *, base:
             tally.stopped += f" 남은 {len(tickers) - i - 1}종목"
             break
         sleep(max(0.0, gap - (time.monotonic() - started)))
-    warn = checks(tally, len(tickers), krx_day(kiwoom_db, day, list(tally.got_day)))
+    krx = krx_day(kiwoom_db, day, list(tally.got_day))
+    warn = checks(tally, len(tickers), krx)
     failed = sum(n for s, n in tally.status.items() if s in ("error", "nodata"))
     status = "stopped" if tally.stopped else "warn" if (warn or notes or failed) else "ok"
     counts = " ".join(f"{s}={n}" for s, n in sorted(tally.status.items()))
-    detail = (f"대상={len(tickers)} calls={tally.n_calls} new={tally.n_new} {counts} 기다림={waited}"
+    detail = (f"대상={len(tickers)} calls={tally.n_calls} new={tally.n_new} {counts} KRX대조={len(krx)} 기다림={waited}"
               + (f" 멈춤={tally.stopped.strip()}" if tally.stopped else "")
               + (" | 검사: " + ", ".join(warn) if warn else "") + (" | " + ", ".join(notes) if notes else ""))
     _finish(con, run_id, clock, status=status, n_requested=len(tickers), n_calls=tally.n_calls, detail=detail)

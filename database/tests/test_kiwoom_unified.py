@@ -135,6 +135,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(module, "kiwoom", server.kiwoom, raising=False)
     monkeypatch.setitem(sys.modules, "api", module)
     monkeypatch.setattr(kw_daily, "BACKOFF_SEC", 0)
+    monkeypatch.setattr(collect.signal, "signal", lambda *_a: None)   # pytest 프로세스의 SIGTERM 처리를 바꾸지 않는다
     w = World(tmp_path, server)
     w.raw.mkdir(parents=True)
     assert collect.main(["--init"]) == 0
@@ -353,7 +354,7 @@ def _krx(volume: str = "900", value: str = "4") -> dict[str, str]:
 def test_checks_pass_when_unified_is_at_least_krx(world: World) -> None:
     world.krx(D, {A: _krx(), B: _krx(volume="1000")})
     assert world.run() == 0
-    assert "검사" not in str(world.last_run()[3])
+    assert "검사" not in str(world.last_run()[3]) and "KRX대조=2" in str(world.last_run()[3])
 
 
 def test_too_few_tickers_with_the_day_row_warns(world: World) -> None:

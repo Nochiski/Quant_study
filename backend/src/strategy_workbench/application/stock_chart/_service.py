@@ -716,6 +716,24 @@ class StockChartService:
         """이 모드의 대상만 — 연습용 접두가 모드와 맞지 않는 대상은 원천이 실어도 보이지 않는다."""
         return tuple(item for item in self._prices.chart_instruments() if self._mine(item.ref))
 
+    @property
+    def practice_data(self) -> bool:
+        """이 서비스가 연습용(합성) 봉을 싣는가. 연습용 봉은 다른 원천의 가격과 맞지 않는다."""
+        return self._practice
+
+    def display_prices(
+        self, ref: InstrumentRef, stored: Sequence[float | None]
+    ) -> tuple[float | None, ...]:
+        """저장 좌표(전방 조정 가격)의 값들을 이 대상의 화면 가격으로 바꾼다. 빈 값은 그대로다.
+
+        봉(`candles`)과 같은 배율을 쓴다 — 같은 대상의 봉 위에 겹쳐 그릴 값을 위한 변환이다.
+
+        Raises:
+            InstrumentNotFoundError: 이 모드에 없는 대상일 때.
+        """
+        scale = self._load(ref).scale
+        return tuple(None if value is None else scale.to_display(value) for value in stored)
+
     def _load(self, ref: InstrumentRef) -> _Loaded:
         return self._loaded.get(ref, lambda: self._read(ref))
 

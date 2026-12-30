@@ -74,10 +74,18 @@ class PortfolioPipelineOptions:
     require_engine_compatible: bool = False
     # 문서 기본값 대신 쓸 파라미터 값(spec D4). 해소·허용 판정은 `resolve_parameter_values` 가 한다.
     parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
+    # 팩터 id → 그 팩터를 평가하며 함께 남길 노드 값의 범위. 기준일 추적(`trace_*`)과 달리 날짜를
+    # 하나로 좁히지 않아, 한 종목의 노드 값을 기간 전체로 읽는 데 쓴다.
+    series_selections: Mapping[str, TraceSelection] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if (self.trace_factor_id is None) != (self.trace_selection is None):
             raise ValueError("trace factor id and selection must be supplied together")
+        if self.trace_factor_id is not None and self.trace_factor_id in self.series_selections:
+            raise ValueError(
+                "a factor cannot be traced for one date and for the whole range at once — "
+                f"factor_id={self.trace_factor_id!r}"
+            )
         if self.starting_holdings is not None:
             ids = [item.security_id for item in self.starting_holdings]
             if len(ids) != len(set(ids)):

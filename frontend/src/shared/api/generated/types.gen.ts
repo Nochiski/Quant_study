@@ -7478,9 +7478,10 @@ export type RetentionGap =
  *
  * 계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.
  *
- * 종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는 그
- * 손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서 그 기여를
- * 뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는 다시 계산하지 않는다.
+ * 종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는
+ * 그 손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서
+ * 그 기여를 뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는
+ * 다시 계산하지 않는다.
  *
  * `flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의
  * `CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.
@@ -8505,6 +8506,161 @@ export type SecurityRef = {
 };
 
 /**
+ * SecuritySeriesBody
+ *
+ * 대표 종목으로 확인 요청. 어느 필드의 선을 낼지는 서버가 정한다(차트 눈금에 맞는 필드).
+ */
+export type SecuritySeriesBody = {
+  environment?: RunEnvironment | null;
+  /**
+   * Parameter Values
+   */
+  parameter_values?: {
+    [key: string]: number | number | string | boolean;
+  };
+  /**
+   * Security Id
+   */
+  security_id: string;
+  /**
+   * Strategy Source
+   */
+  strategy_source: SavedRevisionReference | InlineDraft;
+};
+
+/**
+ * SecuritySeriesChange
+ *
+ * 신호일에 이 종목의 보유가 어떻게 바뀌나. 체결은 그 프레임의 `execution_on` 이다.
+ */
+export type SecuritySeriesChange = "entry" | "exit";
+
+/**
+ * SecuritySeriesDecision
+ *
+ * 한 신호일의 실행 계획이 이 종목에 내린 판정.
+ *
+ * `held` 는 이 프레임의 목표에 이 종목이 있는가다(보유 유지 모드에서는 진입 대기 · 보유).
+ * `eligible` · `selected` · `rank` 는 그날 이 종목의 관측 행이 없으면 None 이다.
+ */
+export type SecuritySeriesDecision = {
+  change: SecuritySeriesChange | null;
+  /**
+   * Eligible
+   */
+  eligible: boolean | null;
+  /**
+   * Exclusion Reasons
+   */
+  exclusion_reasons: Array<ExclusionReason>;
+  /**
+   * Execution On
+   */
+  execution_on: string;
+  /**
+   * Held
+   */
+  held: boolean;
+  /**
+   * Rank
+   */
+  rank: number | null;
+  /**
+   * Selected
+   */
+  selected: boolean | null;
+  /**
+   * Signal As Of
+   */
+  signal_as_of: string;
+};
+
+/**
+ * SecuritySeriesLine
+ *
+ * 한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.
+ */
+export type SecuritySeriesLine = {
+  /**
+   * Factor Id
+   */
+  factor_id: string;
+  /**
+   * Field Id
+   */
+  field_id: string;
+  /**
+   * Node Id
+   */
+  node_id: string;
+  /**
+   * Operator
+   */
+  operator: string;
+  /**
+   * Points
+   */
+  points: Array<SecuritySeriesPoint>;
+  /**
+   * Window
+   */
+  window: number;
+};
+
+/**
+ * SecuritySeriesPoint
+ */
+export type SecuritySeriesPoint = {
+  /**
+   * As Of
+   */
+  as_of: string;
+  /**
+   * Value
+   */
+  value: number | null;
+};
+
+/**
+ * SecuritySeriesView
+ */
+export type SecuritySeriesView = {
+  /**
+   * Data Snapshot Id
+   */
+  data_snapshot_id: string;
+  /**
+   * Decisions
+   */
+  decisions: Array<SecuritySeriesDecision>;
+  /**
+   * Lines
+   */
+  lines: Array<SecuritySeriesLine>;
+  /**
+   * Parameter Values
+   */
+  parameter_values: {
+    [key: string]: number | number | string | boolean;
+  };
+  /**
+   * Price Field Id
+   */
+  price_field_id: string | null;
+  price_scale: SeriesPriceScale;
+  /**
+   * Prices
+   */
+  prices: Array<SecuritySeriesPoint>;
+  security: SecurityRef;
+  strategy: StrategyProvenance;
+  /**
+   * Target Tape Hash
+   */
+  target_tape_hash: string;
+};
+
+/**
  * SecurityTradeSession
  */
 export type SecurityTradeSession = {
@@ -8619,6 +8775,16 @@ export type SelectionTransition = {
  * `none` 은 세금 없음을 뜻한다.
  */
 export type SellTax = "krx_statutory" | "custom" | "none";
+
+/**
+ * SeriesPriceScale
+ *
+ * `prices` · `lines` 값의 눈금.
+ *
+ * `display` 는 개별종목차트의 봉과 같은 화면 가격이라 그 봉 위에 겹쳐 그릴 수 있다. `adjusted` 는
+ * 전략이 읽은 조정 가격 그대로다 — 연습용 데이터이거나 차트 대상이 아닌 종목이라 맞출 봉이 없다.
+ */
+export type SeriesPriceScale = "display" | "adjusted";
 
 /**
  * SessionHistoryView
@@ -14725,6 +14891,45 @@ export type CreateStrategyResponses = {
 
 export type CreateStrategyResponse =
   CreateStrategyResponses[keyof CreateStrategyResponses];
+
+export type TraceSecuritySeriesData = {
+  body: SecuritySeriesBody;
+  path?: never;
+  query?: never;
+  url: "/api/v1/strategies/debug/security-series";
+};
+
+export type TraceSecuritySeriesErrors = {
+  /**
+   * The immutable strategy revision does not exist
+   */
+  404: TraceStrategyNotFoundResponse;
+  /**
+   * The saved revision hash differs from the expected hash
+   */
+  409: TraceStrategyStaleResponse;
+  /**
+   * A coded trace preflight or request-body diagnostic
+   */
+  422: TraceUnprocessableResponse;
+  /**
+   * The client cancelled the request
+   */
+  499: TraceCancelledResponse;
+};
+
+export type TraceSecuritySeriesError =
+  TraceSecuritySeriesErrors[keyof TraceSecuritySeriesErrors];
+
+export type TraceSecuritySeriesResponses = {
+  /**
+   * Successful Response
+   */
+  200: SecuritySeriesView;
+};
+
+export type TraceSecuritySeriesResponse =
+  TraceSecuritySeriesResponses[keyof TraceSecuritySeriesResponses];
 
 export type TraceStrategyData = {
   body: StrategyTraceRequest;

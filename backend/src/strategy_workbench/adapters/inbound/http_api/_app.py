@@ -5,7 +5,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Event
@@ -93,6 +93,9 @@ from strategy_workbench.application.portfolio_design.facade.design import (
 )
 from strategy_workbench.application.portfolio_design.facade.trace import (
     InvalidStrategyTraceRequestError,
+    SecuritySeriesPoint,
+    SecuritySeriesRequest,
+    SecuritySeriesResponse,
     StaleStrategyTraceSourceError,
     StrategyTraceCancelledError,
     StrategyTraceCapabilityError,
@@ -102,7 +105,15 @@ from strategy_workbench.application.portfolio_design.facade.trace import (
     StrategyTraceSourceNotFoundError,
     StrategyTraceSourceRequiresUpgradeError,
 )
-from strategy_workbench.application.stock_chart.facade.chart import StockChartService
+from strategy_workbench.application.stock_chart.facade.chart import (
+    InstrumentNotFoundError,
+    StockChartService,
+)
+from strategy_workbench.application.stock_chart.facade.ports import (
+    STORED_PRICE_FIELD_IDS,
+    InstrumentKind,
+    InstrumentRef,
+)
 from strategy_workbench.application.strategy_authoring.facade.authoring import (
     CompiledDocument,
     CompileRequest,
@@ -207,6 +218,9 @@ from ._strategy_draft_contract import (
     StrategyDraftErrorResponse,
 )
 from ._trace_contract import (
+    SecuritySeriesBody,
+    SecuritySeriesView,
+    SeriesPriceScale,
     Trace422Response,
     TraceCancelledDetail,
     TraceCancelledResponse,
@@ -222,6 +236,9 @@ from ._trace_contract import (
 )
 
 _T = TypeVar("_T")
+_PointConversion = Callable[
+    [tuple[SecuritySeriesPoint, ...]], tuple[SecuritySeriesPoint, ...]
+]
 
 logger = logging.getLogger(__name__)
 
@@ -844,71 +861,9 @@ def create_app(
         trace_request: StrategyTraceRequest, request: Request
     ) -> StrategyTraceResponse:
         """Bounded node/raw/target projection from the same calculation that builds TargetTape."""
-        stop = Event()
-        task = asyncio.create_task(
-            asyncio.to_thread(strategy_traces.trace, trace_request, cancelled=stop.is_set)
+        return await _await_trace(
+            request, lambda cancelled: strategy_traces.trace(trace_request, cancelled=cancelled)
         )
-        try:
-            while not task.done():
-                if await request.is_disconnected():
-                    stop.set()
-                await asyncio.sleep(0.01)
-            return await task
-        except InvalidStrategyTraceRequestError as error:
-            detail = TraceRequestInvalidDetail("trace.request.invalid", str(error))
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=asdict(detail),
-            ) from error
-        except StrategyTraceSourceNotFoundError as error:
-            detail = TraceStrategyNotFoundDetail("trace.strategy.not_found", str(error))
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=asdict(detail),
-            ) from error
-        except StaleStrategyTraceSourceError as error:
-            detail = TraceStrategyStaleDetail("trace.strategy.stale", str(error))
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=asdict(detail),
-            ) from error
-        except StrategyTraceSourceRequiresUpgradeError as error:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=asdict(
-                    TraceStrategyRequiresUpgradeDetail(
-                        "trace.strategy.requires_upgrade", str(error)
-                    )
-                ),
-            ) from error
-        except IncompatiblePortfolioRequestError as error:
-            detail = TraceEngineIncompatibleDetail("trace.engine.incompatible", error.compatibility)
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=jsonable_encoder(asdict(detail)),
-            ) from error
-        except StrategyTraceCapabilityError as error:
-            detail = TraceCapabilityUnsupportedDetail(
-                "trace.capability.unsupported", error.capability, str(error)
-            )
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=asdict(detail),
-            ) from error
-        except (RawObservationUnavailableError, RawObservationContractError) as error:
-            raise _portfolio_http_error(error) from error
-        except StrategyTraceCancelledError as error:
-            detail = TraceCancelledDetail("trace.cancelled", str(error))
-            raise HTTPException(
-                status_code=499,
-                detail=asdict(detail),
-            ) from error
-        except Exception as error:
-            # 문서 검증·실행 설정 거절은 실행 요청 판정이라 백테스트 시작과 같은 코드·detail
-            # 이다(#351).
-            _raise_run_request_rejection(error)
-        finally:
-            stop.set()
 
     app.router.add_api_route(
         "/api/v1/strategies/debug/trace",
@@ -932,6 +887,53 @@ def create_app(
             499: {
                 "model": TraceCancelledResponse,
                 "description": "The client cancelled the trace request",
+            },
+        },
+    )
+
+    async def security_series(body: SecuritySeriesBody, request: Request) -> SecuritySeriesView:
+        """한 종목의 가격 · 가격 눈금 지표선과 신호일별 실행 계획 판정(대표 종목으로 확인).
+
+        값은 백테스트와 같은 계산 한 번에서 읽는다. 차트의 봉과 겹쳐 그릴 수 있으면 화면 가격으로
+        바꿔 싣고(`price_scale: display`), 아니면 전략이 읽은 조정 가격 그대로 싣는다.
+        """
+        series = await _await_trace(
+            request,
+            lambda cancelled: strategy_traces.security_series(
+                SecuritySeriesRequest(
+                    strategy_source=body.strategy_source,
+                    security_id=body.security_id,
+                    line_field_ids=STORED_PRICE_FIELD_IDS,
+                    environment=body.environment,
+                    parameter_values=body.parameter_values,
+                ),
+                cancelled=cancelled,
+            ),
+        )
+        return _security_series_view(series, stock_chart)
+
+    app.router.add_api_route(
+        "/api/v1/strategies/debug/security-series",
+        security_series,
+        methods=["POST"],
+        operation_id="traceSecuritySeries",
+        route_class_override=CodedBodyValidationRoute,
+        responses={
+            404: {
+                "model": TraceStrategyNotFoundResponse,
+                "description": "The immutable strategy revision does not exist",
+            },
+            409: {
+                "model": TraceStrategyStaleResponse,
+                "description": "The saved revision hash differs from the expected hash",
+            },
+            422: {
+                "model": Trace422Response,
+                "description": "A coded trace preflight or request-body diagnostic",
+            },
+            499: {
+                "model": TraceCancelledResponse,
+                "description": "The client cancelled the request",
             },
         },
     )
@@ -1543,6 +1545,112 @@ async def _clean_up(cleanups: tuple[Callable[[], Awaitable[None]], ...]) -> Exce
             logger.exception("server shutdown cleanup failed — cleanup=%s", cleanup.__qualname__)
             first = first or error
     return first
+
+
+def _security_series_view(
+    series: SecuritySeriesResponse, stock_chart: StockChartService | None
+) -> SecuritySeriesView:
+    """차트의 봉과 같은 눈금으로 바꿀 수 있으면 화면 가격으로 바꾼다. 배율의 owner 는 차트다."""
+
+    def view(scale: SeriesPriceScale, convert: _PointConversion) -> SecuritySeriesView:
+        return SecuritySeriesView(
+            security=series.security,
+            strategy=series.strategy,
+            data_snapshot_id=series.data_snapshot_id,
+            target_tape_hash=series.target_tape_hash,
+            parameter_values=series.parameter_values,
+            price_scale=scale,
+            price_field_id=series.price_field_id,
+            prices=convert(series.prices),
+            lines=tuple(replace(line, points=convert(line.points)) for line in series.lines),
+            decisions=series.decisions,
+        )
+
+    ticker = series.security.ticker
+    # 연습용 봉은 합성이라 전략이 읽은 연습용 가격과 맞지 않는다 — 겹쳐 그릴 봉이 없다.
+    if stock_chart is None or stock_chart.practice_data or not ticker:
+        return view(SeriesPriceScale.ADJUSTED, lambda points: points)
+    ref = InstrumentRef(InstrumentKind.STOCK, ticker)
+
+    def to_display(points: tuple[SecuritySeriesPoint, ...]) -> tuple[SecuritySeriesPoint, ...]:
+        values = stock_chart.display_prices(ref, [point.value for point in points])
+        return tuple(
+            SecuritySeriesPoint(point.as_of, value)
+            for point, value in zip(points, values, strict=True)
+        )
+
+    try:
+        return view(SeriesPriceScale.DISPLAY, to_display)
+    except InstrumentNotFoundError:
+        # 차트 대상이 아닌 종목(상장폐지 등)은 맞출 봉이 없다.
+        return view(SeriesPriceScale.ADJUSTED, lambda points: points)
+
+
+async def _await_trace(request: Request, call: Callable[[Callable[[], bool]], _T]) -> _T:
+    """추적 계산을 스레드에서 돌리고 연결이 끊기면 취소한다. 거절은 추적 경로의 코드로 옮긴다."""
+    stop = Event()
+    task = asyncio.create_task(asyncio.to_thread(call, stop.is_set))
+    try:
+        while not task.done():
+            if await request.is_disconnected():
+                stop.set()
+            await asyncio.sleep(0.01)
+        return await task
+    except InvalidStrategyTraceRequestError as error:
+        detail = TraceRequestInvalidDetail("trace.request.invalid", str(error))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=asdict(detail),
+        ) from error
+    except StrategyTraceSourceNotFoundError as error:
+        detail = TraceStrategyNotFoundDetail("trace.strategy.not_found", str(error))
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=asdict(detail),
+        ) from error
+    except StaleStrategyTraceSourceError as error:
+        detail = TraceStrategyStaleDetail("trace.strategy.stale", str(error))
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=asdict(detail),
+        ) from error
+    except StrategyTraceSourceRequiresUpgradeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=asdict(
+                TraceStrategyRequiresUpgradeDetail(
+                    "trace.strategy.requires_upgrade", str(error)
+                )
+            ),
+        ) from error
+    except IncompatiblePortfolioRequestError as error:
+        detail = TraceEngineIncompatibleDetail("trace.engine.incompatible", error.compatibility)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=jsonable_encoder(asdict(detail)),
+        ) from error
+    except StrategyTraceCapabilityError as error:
+        detail = TraceCapabilityUnsupportedDetail(
+            "trace.capability.unsupported", error.capability, str(error)
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=asdict(detail),
+        ) from error
+    except (RawObservationUnavailableError, RawObservationContractError) as error:
+        raise _portfolio_http_error(error) from error
+    except StrategyTraceCancelledError as error:
+        detail = TraceCancelledDetail("trace.cancelled", str(error))
+        raise HTTPException(
+            status_code=499,
+            detail=asdict(detail),
+        ) from error
+    except Exception as error:
+        # 문서 검증·실행 설정 거절은 실행 요청 판정이라 백테스트 시작과 같은 코드·detail
+        # 이다(#351).
+        _raise_run_request_rejection(error)
+    finally:
+        stop.set()
 
 
 def _raise_run_request_rejection(error: Exception) -> NoReturn:

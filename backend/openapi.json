@@ -12418,7 +12418,7 @@
         "type": "string"
       },
       "ReturnConcentration": {
-        "description": "계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.\n\n종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는 그\n손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서 그 기여를\n뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는 다시 계산하지 않는다.\n\n`flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의\n`CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.",
+        "description": "계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.\n\n종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는\n그 손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서\n그 기여를 뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는\n다시 계산하지 않는다.\n\n`flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의\n`CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.",
         "properties": {
           "account_return": {
             "anyOf": [
@@ -13972,6 +13972,307 @@
         "title": "SecurityRef",
         "type": "object"
       },
+      "SecuritySeriesBody": {
+        "description": "대표 종목으로 확인 요청. 어느 필드의 선을 낼지는 서버가 정한다(차트 눈금에 맞는 필드).",
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunEnvironment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parameter_values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Parameter Values",
+            "type": "object"
+          },
+          "security_id": {
+            "title": "Security Id",
+            "type": "string"
+          },
+          "strategy_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedRevisionReference"
+              },
+              {
+                "$ref": "#/components/schemas/InlineDraft"
+              }
+            ],
+            "title": "Strategy Source"
+          }
+        },
+        "required": [
+          "strategy_source",
+          "security_id"
+        ],
+        "title": "SecuritySeriesBody",
+        "type": "object"
+      },
+      "SecuritySeriesChange": {
+        "description": "신호일에 이 종목의 보유가 어떻게 바뀌나. 체결은 그 프레임의 `execution_on` 이다.",
+        "enum": [
+          "entry",
+          "exit"
+        ],
+        "title": "SecuritySeriesChange",
+        "type": "string"
+      },
+      "SecuritySeriesDecision": {
+        "description": "한 신호일의 실행 계획이 이 종목에 내린 판정.\n\n`held` 는 이 프레임의 목표에 이 종목이 있는가다(보유 유지 모드에서는 진입 대기 · 보유).\n`eligible` · `selected` · `rank` 는 그날 이 종목의 관측 행이 없으면 None 이다.",
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecuritySeriesChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible"
+          },
+          "exclusion_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionReason"
+            },
+            "title": "Exclusion Reasons",
+            "type": "array"
+          },
+          "execution_on": {
+            "format": "date",
+            "title": "Execution On",
+            "type": "string"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          },
+          "signal_as_of": {
+            "format": "date",
+            "title": "Signal As Of",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal_as_of",
+          "execution_on",
+          "held",
+          "change",
+          "eligible",
+          "selected",
+          "rank",
+          "exclusion_reasons"
+        ],
+        "title": "SecuritySeriesDecision",
+        "type": "object"
+      },
+      "SecuritySeriesLine": {
+        "description": "한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.",
+        "properties": {
+          "factor_id": {
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "field_id": {
+            "title": "Field Id",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "window": {
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "factor_id",
+          "node_id",
+          "operator",
+          "window",
+          "field_id",
+          "points"
+        ],
+        "title": "SecuritySeriesLine",
+        "type": "object"
+      },
+      "SecuritySeriesPoint": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "as_of",
+          "value"
+        ],
+        "title": "SecuritySeriesPoint",
+        "type": "object"
+      },
+      "SecuritySeriesView": {
+        "properties": {
+          "data_snapshot_id": {
+            "title": "Data Snapshot Id",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "parameter_values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Parameter Values",
+            "type": "object"
+          },
+          "price_field_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Field Id"
+          },
+          "price_scale": {
+            "$ref": "#/components/schemas/SeriesPriceScale"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesPoint"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
+          "security": {
+            "$ref": "#/components/schemas/SecurityRef"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/StrategyProvenance"
+          },
+          "target_tape_hash": {
+            "title": "Target Tape Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "security",
+          "strategy",
+          "data_snapshot_id",
+          "target_tape_hash",
+          "parameter_values",
+          "price_scale",
+          "price_field_id",
+          "prices",
+          "lines",
+          "decisions"
+        ],
+        "title": "SecuritySeriesView",
+        "type": "object"
+      },
       "SecurityTradeSession": {
         "properties": {
           "change": {
@@ -14183,6 +14484,15 @@
           "none"
         ],
         "title": "SellTax",
+        "type": "string"
+      },
+      "SeriesPriceScale": {
+        "description": "`prices` · `lines` 값의 눈금.\n\n`display` 는 개별종목차트의 봉과 같은 화면 가격이라 그 봉 위에 겹쳐 그릴 수 있다. `adjusted` 는\n전략이 읽은 조정 가격 그대로다 — 연습용 데이터이거나 차트 대상이 아닌 종목이라 맞출 봉이 없다.",
+        "enum": [
+          "display",
+          "adjusted"
+        ],
+        "title": "SeriesPriceScale",
         "type": "string"
       },
       "SessionHistoryView": {
@@ -24034,6 +24344,75 @@
           }
         },
         "summary": "Create Strategy"
+      }
+    },
+    "/api/v1/strategies/debug/security-series": {
+      "post": {
+        "description": "한 종목의 가격 · 가격 눈금 지표선과 신호일별 실행 계획 판정(대표 종목으로 확인).\n\n값은 백테스트와 같은 계산 한 번에서 읽는다. 차트의 봉과 겹쳐 그릴 수 있으면 화면 가격으로\n바꿔 싣고(`price_scale: display`), 아니면 전략이 읽은 조정 가격 그대로 싣는다.",
+        "operationId": "traceSecuritySeries",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecuritySeriesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecuritySeriesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyNotFoundResponse"
+                }
+              }
+            },
+            "description": "The immutable strategy revision does not exist"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyStaleResponse"
+                }
+              }
+            },
+            "description": "The saved revision hash differs from the expected hash"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceUnprocessableResponse"
+                }
+              }
+            },
+            "description": "A coded trace preflight or request-body diagnostic"
+          },
+          "499": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceCancelledResponse"
+                }
+              }
+            },
+            "description": "The client cancelled the request"
+          }
+        },
+        "summary": "Security Series"
       }
     },
     "/api/v1/strategies/debug/trace": {

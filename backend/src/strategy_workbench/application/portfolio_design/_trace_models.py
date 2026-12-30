@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from enum import StrEnum
 from typing import ClassVar, TypeAlias
 
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
@@ -13,6 +14,7 @@ from strategy_workbench.domain.factor.facade.expression import MissingPolicy
 from strategy_workbench.domain.factor.facade.trace import TraceValueStatus
 from strategy_workbench.domain.portfolio.facade.construction import (
     CandidateDecision,
+    ExclusionReason,
     PortfolioCandidateTrace,
     PortfolioFrameSummary,
     TargetPosition,
@@ -195,3 +197,81 @@ class StrategyTraceResponse:
             )
         },
     )
+
+
+class SecuritySeriesChange(StrEnum):
+    """신호일에 이 종목의 보유가 어떻게 바뀌나. 체결은 그 프레임의 `execution_on` 이다."""
+
+    ENTRY = "entry"
+    EXIT = "exit"
+
+
+@dataclass(frozen=True)
+class SecuritySeriesRequest:
+    """한 종목을 실행 기간 전체로 따라가는 조회(대표 종목으로 확인).
+
+    `line_field_ids` 는 선으로 낼 필드다 — 그 필드의 수준을 따라가는 시계열 노드(지수이동평균 등)만
+    선이 된다. 어느 필드가 차트 눈금에 맞는지는 호출자가 정한다.
+    """
+
+    strategy_source: StrategySource
+    security_id: str
+    line_field_ids: tuple[str, ...] = ()
+    environment: RunEnvironment | None = None
+    parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
+
+    MAX_LINES: ClassVar[int] = 6
+
+    def __post_init__(self) -> None:
+        if not self.security_id.strip():
+            raise ValueError("series security_id must not be blank")
+
+
+@dataclass(frozen=True)
+class SecuritySeriesPoint:
+    as_of: date
+    value: float | None
+
+
+@dataclass(frozen=True)
+class SecuritySeriesLine:
+    """한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다."""
+
+    factor_id: str
+    node_id: str
+    operator: str
+    window: int
+    field_id: str
+    points: tuple[SecuritySeriesPoint, ...]
+
+
+@dataclass(frozen=True)
+class SecuritySeriesDecision:
+    """한 신호일의 실행 계획이 이 종목에 내린 판정.
+
+    `held` 는 이 프레임의 목표에 이 종목이 있는가다(보유 유지 모드에서는 진입 대기 · 보유).
+    `eligible` · `selected` · `rank` 는 그날 이 종목의 관측 행이 없으면 None 이다.
+    """
+
+    signal_as_of: date
+    execution_on: date
+    held: bool
+    change: SecuritySeriesChange | None
+    eligible: bool | None
+    selected: bool | None
+    rank: int | None
+    exclusion_reasons: tuple[ExclusionReason, ...]
+
+
+@dataclass(frozen=True)
+class SecuritySeriesResponse:
+    security: SecurityRef
+    strategy: StrategyProvenance
+    data_snapshot_id: str
+    target_tape_hash: str
+    parameter_values: Mapping[str, ParameterValue]
+    # 선이 따라가는 필드와 그 필드의 날짜별 값(가격). 선이 없으면 None · 빈 튜플이다.
+    price_field_id: str | None
+    prices: tuple[SecuritySeriesPoint, ...]
+    lines: tuple[SecuritySeriesLine, ...]
+    decisions: tuple[SecuritySeriesDecision, ...]

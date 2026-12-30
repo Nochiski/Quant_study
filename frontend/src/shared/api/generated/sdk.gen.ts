@@ -325,6 +325,9 @@ import type {
   TestAssistantProviderData,
   TestAssistantProviderErrors,
   TestAssistantProviderResponses,
+  TraceSecuritySeriesData,
+  TraceSecuritySeriesErrors,
+  TraceSecuritySeriesResponses,
   TraceStrategyData,
   TraceStrategyErrors,
   TraceStrategyResponses,
@@ -1807,6 +1810,30 @@ export const createStrategy = <ThrowOnError extends boolean = false>(
     ThrowOnError
   >({
     url: "/api/v1/strategies",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Security Series
+ *
+ * 한 종목의 가격 · 가격 눈금 지표선과 신호일별 실행 계획 판정(대표 종목으로 확인).
+ *
+ * 값은 백테스트와 같은 계산 한 번에서 읽는다. 차트의 봉과 겹쳐 그릴 수 있으면 화면 가격으로
+ * 바꿔 싣고(`price_scale: display`), 아니면 전략이 읽은 조정 가격 그대로 싣는다.
+ */
+export const traceSecuritySeries = <ThrowOnError extends boolean = false>(
+  options: Options<TraceSecuritySeriesData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    TraceSecuritySeriesResponses,
+    TraceSecuritySeriesErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/debug/security-series",
     ...options,
     headers: {
       "Content-Type": "application/json",

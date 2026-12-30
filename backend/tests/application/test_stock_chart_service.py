@@ -145,6 +145,15 @@ def _hline(price: float, day: date = date(2025, 9, 3), *, visible: bool = True) 
     )
 
 
+def test_display_prices_use_the_same_scale_as_the_candles() -> None:
+    # k = 0.5 — 봉 위에 겹쳐 그릴 저장 좌표의 값(이동평균 등)이 봉과 같은 배율로 바뀐다.
+    service = _service()
+
+    assert service.display_prices(STOCK, [140.0, None, 100.0]) == (70.0, None, 50.0)
+    with pytest.raises(InstrumentNotFoundError):
+        service.display_prices(InstrumentRef(InstrumentKind.STOCK, "999999"), [1.0])
+
+
 def test_candles_and_lines_show_stored_prices_times_k() -> None:
     drawings = FakeDrawings()
     service = _service(drawings)

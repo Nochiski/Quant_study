@@ -7,13 +7,27 @@ not duplicate server constants.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Annotated, Any, Literal, TypeAlias
 
 from pydantic import Field
 
 from strategy_workbench.application.portfolio_design.facade.design import EngineCompatibility
-from strategy_workbench.application.portfolio_design.facade.trace import StrategyTraceRequest
+from strategy_workbench.application.portfolio_design.facade.trace import (
+    SecuritySeriesDecision,
+    SecuritySeriesLine,
+    SecuritySeriesPoint,
+    StrategyTraceRequest,
+)
+from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
+from strategy_workbench.domain.equity.facade.research_data import SecurityRef
+from strategy_workbench.domain.strategy.facade.provenance import (
+    StrategyProvenance,
+    StrategySource,
+)
+from strategy_workbench.domain.strategy.facade.specification import ParameterValue
 
 from ._execution_error_contract import (
     BacktestEnvironmentRequiredDetail,
@@ -105,6 +119,41 @@ class TraceCancelledDetail:
 @dataclass(frozen=True)
 class TraceCancelledResponse:
     detail: TraceCancelledDetail
+
+
+@dataclass(frozen=True)
+class SecuritySeriesBody:
+    """대표 종목으로 확인 요청. 어느 필드의 선을 낼지는 서버가 정한다(차트 눈금에 맞는 필드)."""
+
+    strategy_source: StrategySource
+    security_id: str
+    environment: RunEnvironment | None = None
+    parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
+
+
+class SeriesPriceScale(StrEnum):
+    """`prices` · `lines` 값의 눈금.
+
+    `display` 는 개별종목차트의 봉과 같은 화면 가격이라 그 봉 위에 겹쳐 그릴 수 있다. `adjusted` 는
+    전략이 읽은 조정 가격 그대로다 — 연습용 데이터이거나 차트 대상이 아닌 종목이라 맞출 봉이 없다.
+    """
+
+    DISPLAY = "display"
+    ADJUSTED = "adjusted"
+
+
+@dataclass(frozen=True)
+class SecuritySeriesView:
+    security: SecurityRef
+    strategy: StrategyProvenance
+    data_snapshot_id: str
+    target_tape_hash: str
+    parameter_values: Mapping[str, ParameterValue]
+    price_scale: SeriesPriceScale
+    price_field_id: str | None
+    prices: tuple[SecuritySeriesPoint, ...]
+    lines: tuple[SecuritySeriesLine, ...]
+    decisions: tuple[SecuritySeriesDecision, ...]
 
 
 def apply_trace_openapi_contract(schema: dict[str, Any]) -> None:

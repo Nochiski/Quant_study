@@ -11,7 +11,8 @@ from strategy_workbench.application.strategy_design.facade.ports import (
 )
 from strategy_workbench.domain.backtest.facade.environment import require_environment
 from strategy_workbench.domain.equity.facade.research_data import SecurityRef
-from strategy_workbench.domain.factor.facade.trace import TraceSelection
+from strategy_workbench.domain.factor.facade.expression import LevelSeriesNode, level_series_nodes
+from strategy_workbench.domain.factor.facade.trace import NodeTrace, TraceSelection
 from strategy_workbench.domain.portfolio.facade.construction import (
     PortfolioConstructionTrace,
     PortfolioTraceSelection,
@@ -22,6 +23,7 @@ from strategy_workbench.domain.strategy.facade.provenance import (
     InlineDraft,
     SavedRevisionReference,
     StrategyProvenance,
+    StrategySource,
     StrategySourceKind,
 )
 from strategy_workbench.domain.strategy.facade.specification import (
@@ -40,6 +42,12 @@ from ._service import (
 )
 from ._trace_models import (
     RawStrategyTraceRow,
+    SecuritySeriesChange,
+    SecuritySeriesDecision,
+    SecuritySeriesLine,
+    SecuritySeriesPoint,
+    SecuritySeriesRequest,
+    SecuritySeriesResponse,
     StrategyFactorPreview,
     StrategyFactorPreviewRow,
     StrategyTargetTrace,
@@ -55,6 +63,8 @@ from .ports.outgoing.raw_observations import RawObservation
 from .ports.outgoing.security_directory import SecurityDirectoryPort
 
 MAX_RAW_ROWS = 2_000
+# 한 선이 낼 수 있는 세션 수(측정 구간 + 워밍업). 약 16년치다.
+MAX_SERIES_SESSIONS = 4_000
 
 
 class InvalidStrategyTraceRequestError(ValueError):
@@ -104,7 +114,7 @@ class StrategyTraceService:
         *,
         cancelled: Callable[[], bool] = lambda: False,
     ) -> StrategyTraceResponse:
-        spec, provenance = self._resolve(request)
+        spec, provenance = self._resolve_source(request.strategy_source)
         _raise_if_cancelled(cancelled)
         # `as_of` 범위 판정이 실행 설정을 필요로 한다. 파이프라인이 하는 것과 같은 문서 검증을
         # 여기서 먼저 한 번 돌려, 잘못된 문서가 실행 설정 진단보다 먼저 코드화된 진단으로
@@ -161,21 +171,9 @@ class StrategyTraceService:
         except PortfolioPipelineCancelledError as error:
             raise StrategyTraceCancelledError(str(error)) from error
         _raise_if_cancelled(cancelled)
-        if provenance is None:
-            source = request.strategy_source
-            if not isinstance(source, InlineDraft):  # pragma: no cover - resolver invariant
-                raise RuntimeError("inline trace lost its resolved source")
-            provenance = StrategyProvenance(
-                kind=StrategySourceKind.INLINE_DRAFT,
-                spec_hash=pipeline.preview.tape.strategy_hash,
-                schema_version=spec.identity.schema_version,
-                source_hash=source.source_hash,
-            )
-        elif provenance.spec_hash != pipeline.preview.tape.strategy_hash:
-            raise RuntimeError(
-                "saved strategy repository hash differs from the executed StrategySpec — "
-                f"stored={provenance.spec_hash!r} executed={pipeline.preview.tape.strategy_hash!r}"
-            )
+        provenance = _executed_provenance(
+            request.strategy_source, spec, provenance, pipeline.preview.tape.strategy_hash
+        )
         record = next(
             item for item in pipeline.factor_evaluations if item.factor_id == request.factor_id
         )
@@ -294,10 +292,127 @@ class StrategyTraceService:
             ),
         )
 
-    def _resolve(
-        self, request: StrategyTraceRequest
+    def security_series(
+        self,
+        request: SecuritySeriesRequest,
+        *,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> SecuritySeriesResponse:
+        """한 종목의 수준 시계열 노드 값과 신호일별 실행 계획 판정을 기간 전체로 돌려준다.
+
+        값은 백테스트가 쓰는 파이프라인 한 번의 결과에서 읽는다 — 선은 팩터 평가기의 노드 값,
+        판정은 실행 계획(TargetTape) 프레임의 후보 판정과 목표다. 여기서 다시 계산하지 않는다.
+
+        Raises:
+            InvalidPortfolioRequestError: 전략 문서가 검증을 통과하지 못할 때.
+            InvalidStrategyTraceRequestError: 모르는 종목이거나 기간이 너무 길 때.
+            StrategyTraceCancelledError: 호출자가 취소했을 때.
+        """
+        spec, provenance = self._resolve_source(request.strategy_source)
+        _raise_if_cancelled(cancelled)
+        validation = validate_strategy(spec)
+        if not validation.valid:
+            raise InvalidPortfolioRequestError(validation)
+        environment = require_environment(
+            request.environment, requested_by=f"strategy.security_series({spec.title!r})"
+        )
+        security = next(iter(self._securities.describe_securities((request.security_id,))), None)
+        if security is None:
+            raise InvalidStrategyTraceRequestError(
+                f"series security_id is not a known security — security_id={request.security_id!r}"
+            )
+        wanted = set(request.line_field_ids)
+        lines_by_factor: dict[str, list[LevelSeriesNode]] = {}
+        seen: set[str] = set()
+        for factor in spec.factors:
+            for node in level_series_nodes(factor.graph):
+                if node.field_id not in wanted or node.signature in seen:
+                    continue
+                if len(seen) == request.MAX_LINES:
+                    break
+                seen.add(node.signature)
+                lines_by_factor.setdefault(factor.factor_id, []).append(node)
+        # 선이 따라가는 필드 자체의 값(가격)도 같은 평가에서 읽는다. 첫 선의 필드 하나다.
+        price_source = next(
+            (
+                (factor_id, nodes[0].field_node_id, nodes[0].field_id)
+                for factor_id, nodes in lines_by_factor.items()
+            ),
+            None,
+        )
+        selections: dict[str, TraceSelection] = {}
+        for factor_id, nodes in lines_by_factor.items():
+            node_ids = [node.node_id for node in nodes]
+            if price_source is not None and price_source[0] == factor_id:
+                node_ids.append(price_source[1])
+            selections[factor_id] = TraceSelection(
+                node_ids=tuple(node_ids),
+                security_ids=(request.security_id,),
+                max_rows=len(node_ids) * MAX_SERIES_SESSIONS,
+            )
+        try:
+            pipeline = self._portfolio_design.run_pipeline(
+                PortfolioPreviewRequest(
+                    spec, environment=environment, parameter_values=request.parameter_values
+                ),
+                options=PortfolioPipelineOptions(
+                    series_selections=selections, require_engine_compatible=True
+                ),
+                cancelled=cancelled,
+            )
+        except TraceObservationCapabilityError as error:
+            raise StrategyTraceCapabilityError(error.capability, str(error)) from error
+        except PortfolioPipelineCancelledError as error:
+            raise StrategyTraceCancelledError(str(error)) from error
+        _raise_if_cancelled(cancelled)
+        tape = pipeline.preview.tape
+        provenance = _executed_provenance(
+            request.strategy_source, spec, provenance, tape.strategy_hash
+        )
+        lines: list[SecuritySeriesLine] = []
+        prices: tuple[SecuritySeriesPoint, ...] = ()
+        for record in pipeline.factor_evaluations:
+            nodes = lines_by_factor.get(record.factor_id)
+            if not nodes:
+                continue
+            if record.trace is None:  # pragma: no cover - options above require this invariant
+                raise RuntimeError("truthful pipeline omitted its requested series trace")
+            if record.trace.truncated:
+                raise InvalidStrategyTraceRequestError(
+                    "series range is too long — "
+                    f"range={environment.start}..{environment.end} "
+                    f"max_sessions={MAX_SERIES_SESSIONS} (warm-up included)"
+                )
+            traced = {item.node_id: item for item in record.trace.nodes}
+            if price_source is not None and price_source[0] == record.factor_id:
+                prices = _series_points(traced[price_source[1]], environment.start)
+            for node in nodes:
+                _raise_if_cancelled(cancelled)
+                lines.append(
+                    SecuritySeriesLine(
+                        factor_id=record.factor_id,
+                        node_id=node.node_id,
+                        operator=node.operator.value,
+                        window=node.window,
+                        field_id=node.field_id,
+                        points=_series_points(traced[node.node_id], environment.start),
+                    )
+                )
+        return SecuritySeriesResponse(
+            security=security,
+            strategy=provenance,
+            data_snapshot_id=pipeline.data_snapshot_id,
+            target_tape_hash=tape.tape_hash,
+            parameter_values=pipeline.preview.parameter_values,
+            price_field_id=None if price_source is None else price_source[2],
+            prices=prices,
+            lines=tuple(lines),
+            decisions=_security_decisions(tape.frames, request.security_id, cancelled=cancelled),
+        )
+
+    def _resolve_source(
+        self, source: StrategySource
     ) -> tuple[StrategySpec, StrategyProvenance | None]:
-        source = request.strategy_source
         if isinstance(source, SavedRevisionReference):
             try:
                 record = self._strategy_repository.get(source.strategy_id, source.revision)
@@ -332,6 +447,76 @@ class StrategyTraceService:
         # Hash only after the truthful pipeline's validation succeeds. Its TargetTape owns the
         # canonical strategy hash, preventing non-finite user values from escaping as a 500 here.
         return source.spec, None
+
+
+def _executed_provenance(
+    source: StrategySource,
+    spec: StrategySpec,
+    provenance: StrategyProvenance | None,
+    executed_hash: str,
+) -> StrategyProvenance:
+    """실행한 문서의 출처를 확정한다. 초안의 해시는 파이프라인이 만든 실행 계획의 값이다."""
+    if provenance is None:
+        if not isinstance(source, InlineDraft):  # pragma: no cover - resolver invariant
+            raise RuntimeError("inline trace lost its resolved source")
+        return StrategyProvenance(
+            kind=StrategySourceKind.INLINE_DRAFT,
+            spec_hash=executed_hash,
+            schema_version=spec.identity.schema_version,
+            source_hash=source.source_hash,
+        )
+    if provenance.spec_hash != executed_hash:
+        raise RuntimeError(
+            "saved strategy repository hash differs from the executed StrategySpec — "
+            f"stored={provenance.spec_hash!r} executed={executed_hash!r}"
+        )
+    return provenance
+
+
+def _series_points(node: NodeTrace, start: date) -> tuple[SecuritySeriesPoint, ...]:
+    """한 노드의 날짜별 값. 측정 구간 앞의 워밍업 세션은 계산 입력일 뿐 보여 줄 날이 아니다."""
+    return tuple(
+        # 필드 · 수준 시계열 노드의 값은 숫자다. 불리언은 나올 수 없다.
+        SecuritySeriesPoint(value.as_of, None if value.value is None else float(value.value))
+        for value in node.values
+        if value.as_of >= start
+    )
+
+
+def _security_decisions(
+    frames: tuple[TargetFrame, ...],
+    security_id: str,
+    *,
+    cancelled: Callable[[], bool],
+) -> tuple[SecuritySeriesDecision, ...]:
+    """프레임마다 이 종목의 판정을 읽는다. 진입 · 청산은 목표에 있고 없음이 바뀐 프레임이다."""
+    decisions: list[SecuritySeriesDecision] = []
+    was_held = False
+    for frame in frames:
+        _raise_if_cancelled(cancelled)
+        held = any(target.security_id == security_id for target in frame.targets)
+        candidate = next(
+            (item for item in frame.candidates if item.security_id == security_id), None
+        )
+        change = None
+        if held and not was_held:
+            change = SecuritySeriesChange.ENTRY
+        elif was_held and not held:
+            change = SecuritySeriesChange.EXIT
+        decisions.append(
+            SecuritySeriesDecision(
+                signal_as_of=frame.signal_as_of,
+                execution_on=frame.execution_on,
+                held=held,
+                change=change,
+                eligible=None if candidate is None else candidate.eligible,
+                selected=None if candidate is None else candidate.selected,
+                rank=None if candidate is None else candidate.rank,
+                exclusion_reasons=() if candidate is None else candidate.exclusion_reasons,
+            )
+        )
+        was_held = held
+    return tuple(decisions)
 
 
 def _raw_projection(

@@ -477,14 +477,20 @@ class PortfolioDesignService:
                 )
 
             trace = None
+            # 기준일 추적이면 그 범위, 기간 계열이면 그 팩터의 범위. 둘 다 아니면 값만 낸다.
+            selection = (
+                pipeline_options.trace_selection
+                if factor.factor_id == pipeline_options.trace_factor_id
+                else pipeline_options.series_selections.get(factor.factor_id)
+            )
             try:
-                if factor.factor_id == pipeline_options.trace_factor_id:
+                if selection is not None:
                     evaluation, trace = evaluate_factor_graph_with_trace(
                         factor.graph,
                         observations=factor_observations,
                         missing=environment.missing,
                         parameters=parameters,
-                        selection=pipeline_options.trace_selection,
+                        selection=selection,
                         checkpoint=checkpoint,
                         progress=report_factor,
                     )
@@ -630,6 +636,7 @@ class PortfolioDesignService:
         trace_requested = (
             pipeline_options.trace_selection is not None
             or pipeline_options.construction_trace_selection is not None
+            or bool(pipeline_options.series_selections)
         )
         if trace_requested and not isinstance(
             self._observation_source, CancellableRawObservationPort
@@ -732,23 +739,23 @@ def _required_field_ids(
 def _validate_trace_selection(
     options: PortfolioPipelineOptions, plans: dict[str, FactorExecutionPlan]
 ) -> None:
-    factor_id = options.trace_factor_id
-    selection = options.trace_selection
-    if factor_id is None or selection is None:
-        return
-    plan = plans.get(factor_id)
-    if plan is None:
-        raise InvalidPortfolioTraceSelectionError(
-            "trace references an unknown factor before observation loading — "
-            f"factor_id={factor_id!r} available={sorted(plans)!r}"
-        )
-    reachable = {step.node_id for step in plan.steps}
-    unknown = set(selection.node_ids or ()) - reachable
-    if unknown:
-        raise InvalidPortfolioTraceSelectionError(
-            "trace references unknown or unreachable nodes before observation loading — "
-            f"factor_id={factor_id!r} node_ids={sorted(unknown)!r}"
-        )
+    selections = dict(options.series_selections)
+    if options.trace_factor_id is not None and options.trace_selection is not None:
+        selections[options.trace_factor_id] = options.trace_selection
+    for factor_id, selection in selections.items():
+        plan = plans.get(factor_id)
+        if plan is None:
+            raise InvalidPortfolioTraceSelectionError(
+                "trace references an unknown factor before observation loading — "
+                f"factor_id={factor_id!r} available={sorted(plans)!r}"
+            )
+        reachable = {step.node_id for step in plan.steps}
+        unknown = set(selection.node_ids or ()) - reachable
+        if unknown:
+            raise InvalidPortfolioTraceSelectionError(
+                "trace references unknown or unreachable nodes before observation loading — "
+                f"factor_id={factor_id!r} node_ids={sorted(unknown)!r}"
+            )
 
 
 def _reject_filling_missing_policy_with_exit_rules(

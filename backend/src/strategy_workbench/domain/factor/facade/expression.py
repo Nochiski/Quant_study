@@ -1,3 +1,8 @@
+from strategy_workbench.domain.factor._level_series import (
+    LEVEL_SERIES_OPERATORS,
+    LevelSeriesNode,
+    level_series_nodes,
+)
 from strategy_workbench.domain.factor._metadata import field_metadata
 from strategy_workbench.domain.factor._nodes import (
     EXPRESSION_NODE_KINDS,
@@ -28,7 +33,10 @@ from strategy_workbench.domain.factor._nodes import (
 )
 
 __all__ = [
+    "LEVEL_SERIES_OPERATORS",
+    "LevelSeriesNode",
     "field_metadata",
+    "level_series_nodes",
     "EXPRESSION_NODE_KINDS",
     "BinaryNode",
     "BinaryOperator",

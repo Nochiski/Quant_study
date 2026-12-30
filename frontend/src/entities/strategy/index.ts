@@ -24,3 +24,13 @@ export type {
   StrategySummary,
 } from "../../shared/api";
 export type { StrategySpec } from "./model/strategy";
+export {
+  joinConditions,
+  readNodeExpression,
+  type ExpressionNames,
+} from "./model/node-expression";
+export {
+  summarizeChanges,
+  type ChangeContext,
+  type ChangeItem,
+} from "./model/change-summary";

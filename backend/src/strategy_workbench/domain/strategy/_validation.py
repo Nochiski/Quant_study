@@ -436,6 +436,23 @@ def exit_price_issue(field_name: str, detail: str) -> ValidationIssue:
     )
 
 
+def exit_missing_policy_issue(missing: str) -> ValidationIssue:
+    """실행 설정의 결측 처리가 빈 팩터 값을 채워 청산 규칙과 함께 쓸 수 없다는 진단.
+
+    채우는 정책은 청산 규칙이 읽는 팩터의 빈 칸까지 채운다. 그러면 거래정지 종목의 체결 기준가가
+    남의 값으로 서서 거래된 것으로 판정되고, 「유지 조건 값이 없으면 판다」도 걸리지 않는다. 실행
+    설정을 봐야 알 수 있어 파이프라인을 준비하는 쪽이 부른다. `missing` 은 고른 정책 값이다.
+    """
+    return semantic_issue(
+        "strategy.exit.missing_policy_fills",
+        "exit",
+        "청산 규칙은 빈 팩터 값을 채우지 않는 결측 처리에서만 쓸 수 있습니다. 지금 실행 설정은 "
+        "청산 규칙이 읽는 팩터의 빈 칸까지 채워, 거래정지 종목을 거래된 것으로 보게 됩니다. 실행 "
+        "설정의 결측 처리를 '그 종목을 빼기'나 '빈 값 그대로 두기'로 바꾸고, 채우려면 그래프의 "
+        f"fill 노드로 팩터마다 채우세요: missing={missing!r}",
+    )
+
+
 def _output_type_issue(
     factor_index: int, factor_id: str, graph: FactorGraph, validation: FactorGraphValidation
 ) -> ValidationIssue | None:

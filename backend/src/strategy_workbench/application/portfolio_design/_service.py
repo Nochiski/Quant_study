@@ -40,7 +40,11 @@ from strategy_workbench.domain.factor.facade.evaluation import (
     NonFiniteFactorCalculationError,
     evaluate_factor_graph,
 )
-from strategy_workbench.domain.factor.facade.expression import MissingPolicy, NodeValueType
+from strategy_workbench.domain.factor.facade.expression import (
+    FILLING_MISSING_POLICIES,
+    MissingPolicy,
+    NodeValueType,
+)
 from strategy_workbench.domain.factor.facade.planning import (
     FactorExecutionPlan,
     InvalidFactorGraphError,
@@ -80,6 +84,7 @@ from strategy_workbench.domain.strategy.facade.specification import (
 from strategy_workbench.domain.strategy.facade.validation import (
     StrategyValidation,
     ValidationSeverity,
+    exit_missing_policy_issue,
     exit_price_issue,
     semantic_issue,
     validate_strategy,
@@ -615,6 +620,7 @@ class PortfolioDesignService:
             environment, requested_by=f"portfolio.preview({spec.title!r})"
         )
 
+        _reject_filling_missing_policy_with_exit_rules(spec, resolved.missing)
         parameter_values = _resolve_pipeline_parameters(
             spec, requested_parameters or {}, pipeline_options.parameter_values
         )
@@ -742,6 +748,20 @@ def _validate_trace_selection(
         raise InvalidPortfolioTraceSelectionError(
             "trace references unknown or unreachable nodes before observation loading — "
             f"factor_id={factor_id!r} node_ids={sorted(unknown)!r}"
+        )
+
+
+def _reject_filling_missing_policy_with_exit_rules(
+    spec: StrategySpec, missing: MissingPolicy
+) -> None:
+    """청산 규칙 구역이 활성이면 빈 팩터 값을 채우는 결측 처리를 받지 않는다.
+
+    결측 처리는 문서의 모든 팩터 계획에 걸려, 청산 규칙이 값의 유무로 읽는 팩터(거래 판정 · 유지
+    조건)까지 채운다. 미리보기 · 추적 · 백테스트 접수 · 실험이 모두 이 준비 단계를 지난다.
+    """
+    if exit_rules_enabled(spec) and missing in FILLING_MISSING_POLICIES:
+        raise InvalidPortfolioRequestError(
+            StrategyValidation(valid=False, issues=(exit_missing_policy_issue(missing.value),))
         )
 
 

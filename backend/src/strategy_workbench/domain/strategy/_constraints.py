@@ -433,6 +433,10 @@ SEMANTIC_ONLY_CODES: frozenset[str] = frozenset(
         "strategy.exit.hold_condition",
         "strategy.exit.unsupported_mode",
         "strategy.exit.inactive_setting",
+        # 실행 설정의 결측 처리가 빈 팩터 값을 채운다. 실행 설정을 봐야 알므로 파이프라인을
+        # 준비하는 쪽(`application/portfolio_design`)이 낸다 — 문장은 `exit_missing_policy_issue`
+        # 가 소유한다.
+        "strategy.exit.missing_policy_fills",
         # 가격 팩터 값이 0 이하다. 팩터 값을 봐야 알므로 tape 컴파일을 돌린 쪽
         # (`application/portfolio_design`)이 낸다 — 문장은 `exit_price_issue` 가 소유한다.
         "strategy.exit.price_not_positive",

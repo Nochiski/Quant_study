@@ -216,6 +216,64 @@ def test_a_fully_invested_run_reports_the_entries_filled_short_of_their_order(co
     )
 
 
+@pytest.mark.parametrize(
+    ("missing", "refused"),
+    [
+        pytest.param("cross_sectional_median", True, id="같은 날 중앙값으로 채우기"),
+        pytest.param("zero", True, id="0으로 채우기"),
+        pytest.param("drop", False, id="그 종목을 빼기"),
+        pytest.param("keep", False, id="빈 값 그대로 두기"),
+    ],
+)
+def test_a_missing_policy_that_fills_is_refused_for_an_exit_strategy(
+    missing: str, refused: bool
+) -> None:
+    """채우는 결측 처리는 청산 규칙이 값의 유무로 읽는 팩터까지 채운다.
+
+    거래정지일의 체결 기준가(시가 결측)가 같은 날 다른 종목의 중앙값이나 0 으로 서면 정지 종목이
+    거래된 것으로 판정되고 진입 기준가가 남의 값이 된다. 그래서 데이터를 읽기 전에 조합을 거절한다.
+    """
+    client = TestClient(build_http_app())
+    spec = _spec(client, _close_factor())
+    spec["exit"]["execution_price_factor_id"] = "mark"
+    environment = {**ENVIRONMENT, "missing": missing}
+
+    preview = client.post(
+        "/api/v1/portfolio/preview", json={"spec": spec, "environment": environment}
+    )
+    started = client.post("/api/v1/backtests", json={"strategy": spec, "environment": environment})
+
+    if not refused:
+        assert (preview.status_code, started.status_code) == (200, 202), preview.text
+        return
+    for response in (preview, started):
+        assert response.status_code == 422, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "portfolio.strategy.invalid"
+        (issue,) = detail["validation"]["issues"]
+        assert (issue["code"], issue["path"], issue["severity"]) == (
+            "strategy.exit.missing_policy_fills",
+            "exit",
+            "error",
+        )
+        assert issue["message"].startswith(
+            "청산 규칙은 빈 팩터 값을 채우지 않는 결측 처리에서만 쓸 수 있습니다."
+        )
+        assert issue["message"].endswith(f"missing={missing!r}")
+
+
+def test_a_filling_missing_policy_is_still_accepted_without_exit_rules() -> None:
+    client = TestClient(build_http_app())
+    spec = client.get("/api/v1/strategies/template").json()
+
+    preview = client.post(
+        "/api/v1/portfolio/preview",
+        json={"spec": spec, "environment": {**ENVIRONMENT, "missing": "cross_sectional_median"}},
+    )
+
+    assert preview.status_code == 200, preview.text
+
+
 def test_a_price_factor_that_is_not_a_price_level_is_a_coded_diagnostic() -> None:
     client = TestClient(build_http_app())
     negated = _field_factor(

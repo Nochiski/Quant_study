@@ -394,6 +394,25 @@ export const invalidDocumentSummary = (error: unknown): string | undefined => {
 };
 
 /**
+ * 미리보기·추적·백테스트 접수의 `portfolio.strategy.invalid` detail에도 `message`가 없다 — 첫 error 진단(경로 +
+ * 문구)을 detail 문구로 쓴다. 문서 검증은 통과했는데 실행 설정과의 조합이 거절된 경우(청산 규칙 + 채우는
+ * 결측 처리 등)에는 이 문장이 사용자가 고칠 곳을 아는 유일한 길이다.
+ */
+export const invalidPortfolioSummary = (error: unknown): string | undefined => {
+  if (errorCode(error) !== "portfolio.strategy.invalid") return undefined;
+  const validation = (
+    error as { detail: { validation?: { issues?: unknown } } }
+  ).detail.validation;
+  const issues = (
+    Array.isArray(validation?.issues) ? validation.issues : []
+  ) as { severity?: string; path?: string; message?: string }[];
+  const first = issues.find((item) => item.severity === "error") ?? issues[0];
+  if (first === undefined) return undefined;
+  const rest = issues.length - 1;
+  return `${first.path ?? "-"}: ${first.message ?? ""}${rest > 0 ? ` (+${rest})` : ""}`;
+};
+
+/**
  * FastAPI 기본 422(`detail` 배열)의 진단 문장. 첫 오류의 본문 경로와 문장에 나머지 개수를 붙인다. 코드화된
  * 계약이 없는 라우트에서도 서버 사유를 버리지 않으려는 방어다(이슈 #260: 배열 detail 에서 `code`·`message`
  * 를 꺼내지 못해 사유가 사라졌다). `ApiRequestError.diagnostic` 에만 싣는다 — 화면 본문이 아니라 접힌 진단 상세에
@@ -520,7 +539,8 @@ const requestError = (
     responseStatus,
     errorCode(response.error),
     errorField(response.error, "message") ??
-      invalidDocumentSummary(response.error),
+      invalidDocumentSummary(response.error) ??
+      invalidPortfolioSummary(response.error),
     conflict?.latest_revision ?? null,
     draftConflict?.current ?? null,
     detailFieldPath(response.error),

@@ -1,6 +1,7 @@
 from strategy_workbench.domain.factor._metadata import field_metadata
 from strategy_workbench.domain.factor._nodes import (
     EXPRESSION_NODE_KINDS,
+    FILLING_MISSING_POLICIES,
     BinaryNode,
     BinaryOperator,
     ComparisonNode,
@@ -37,6 +38,7 @@ __all__ = [
     "CrossSectionalNode",
     "CrossSectionalOperator",
     "ExpressionNode",
+    "FILLING_MISSING_POLICIES",
     "FactorComparisonOperator",
     "FactorGraph",
     "FieldMetadata",

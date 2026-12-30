@@ -257,9 +257,8 @@ test(
     for (const value of [RUN_ENVIRONMENT.start, RUN_ENVIRONMENT.end])
       await expect(conditions).toContainText(value);
     // e2e backend 는 연습용 데이터로 돈다. 1년이 넘는 실행이라 「표본 적음」은 붙지 않는다.
-    await expect(
-      conditions.getByText("연습용 데이터", { exact: true }),
-    ).toBeVisible();
+    // 배지는 글자 앞에 「주의」 낭독 표식을 함께 가진다.
+    await expect(conditions).toContainText("연습용 데이터");
     await expect(conditions.getByText("표본 적음")).toHaveCount(0);
 
     // 실행 화면 머리는 run id 보다 전략 이름·리비전을 먼저 보이고, 그 이름으로 전략 세션에 돌아간다.
@@ -415,7 +414,10 @@ test(
     await expect(
       page.getByRole("heading", { name: "백테스트 이력" }),
     ).toBeVisible();
-    const historyRow = page.getByRole("row").filter({ hasText: runId });
+    // 이력 줄은 실행 ID 앞 8자를 보이고 전체 ID 는 그 글자의 title 로 둔다.
+    const historyRow = page
+      .getByRole("row")
+      .filter({ has: page.getByTitle(runId, { exact: true }) });
     await expect(historyRow).toContainText("완료");
     // 이력 줄은 run id 보다 전략의 지금 이름을 먼저 보인다.
     await expect(historyRow).toContainText("US-DM-04 결과 읽기");

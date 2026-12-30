@@ -55,10 +55,10 @@ export const BacktestRunPage = () => {
   const navigate = useNavigate();
   const status = useBacktestStatus(runId);
   const request = useBacktestRequest(runId);
-  const summary = useBacktestSummary(runId);
+  const completed = status.data?.status === "completed";
+  const summary = useBacktestSummary(runId, completed);
   const source = summary.data?.strategy_provenance;
   const titles = useStrategyTitles([source?.strategy_id]);
-  const completed = status.data?.status === "completed";
   const result = useBacktestResult(runId, completed);
   const validationReport = useBacktestValidationReport(runId, completed && result.data !== undefined);
   const accountReport = useBacktestAccountReport(runId, completed);

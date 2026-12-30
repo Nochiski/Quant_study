@@ -868,7 +868,10 @@ test.describe("professional YAML workflow", () => {
     await expect(
       workflow.getByRole("heading", { name: "백테스트 이력" }),
     ).toBeVisible();
-    const runRow = workflow.getByRole("row").filter({ hasText: runId });
+    // 이력 줄은 실행 ID 앞 8자를 보이고 전체 ID 는 그 글자의 title 로 둔다.
+    const runRow = workflow
+      .getByRole("row")
+      .filter({ has: workflow.getByTitle(runId, { exact: true }) });
     await expect(runRow).toContainText("완료");
     // 실행은 전략의 지금 이름으로 보이고, 리비전 링크는 전략 id 를 title 로 남긴다.
     await expect(runRow).toContainText(finalTitle);

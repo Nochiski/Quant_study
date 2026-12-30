@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from strategy_workbench.adapters.outbound.equity_duckdb._specs import FIELD_BY_ID
+from strategy_workbench.adapters.outbound.equity_duckdb._specs import FIELD_BY_ID, SOURCE_BY_NAME
 from strategy_workbench.domain.equity.facade.research_data import ResearchPanelQuery
 from tests.equity_fixture import (
     WB_PROFILE_ROWS,
@@ -42,10 +42,18 @@ def _ledger_lags() -> dict[str, int]:
     }
 
 
+# 랙의 정본이 `dataset_profile` 인 필드 — 매크로 계열(N-111)은 원장 계열 선언이 정본이라 폴백이 없다
+# (`tests/contract/test_macro_series_parity.py`).
+_PROFILED = {
+    field_id for field_id, spec in FIELD_BY_ID.items() if SOURCE_BY_NAME[spec.source].profiled
+}
+
+
 def test_폴백_랙이_원장_선언과_같다(tmp_path: Path) -> None:
     root = build_workbench_root(tmp_path / "equity", profile=False)
-    served = {item.field_id: item for item in EquityDuckdbAdapter(root).list_fields()}
-    assert set(served) == set(FIELD_BY_ID), "손 픽스처가 선언표의 필드를 다 내지 않는다"
+    listed = {item.field_id: item for item in EquityDuckdbAdapter(root).list_fields()}
+    assert set(listed) == set(FIELD_BY_ID), "손 픽스처가 선언표의 필드를 다 내지 않는다"
+    served = {field_id: item for field_id, item in listed.items() if field_id in _PROFILED}
     assert all("fallback" in item.available_date_basis for item in served.values())
     ledger = _ledger_lags()
 
@@ -123,7 +131,7 @@ def test_root_without_dataset_profile_warns_once_at_boot(
     assert len(warned) == 1, warned
     message = warned[0]
     assert "dataset_profile" in message and "폴백" in message
-    assert f"fields={len(FIELD_BY_ID)} " in message
+    assert f"fields={len(_PROFILED)} " in message
     assert "table_present=False" in message
     assert str(root) in message
 

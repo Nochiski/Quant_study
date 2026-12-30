@@ -36,7 +36,7 @@ test(
     expect(soon).toBeDefined();
     const categoryName = (factor: FactorDefinition) =>
       new RegExp(
-        `^${{ price: "가격", financial: "재무", consensus: "컨센서스", flow: "수급", short: "공매도", credit: "신용", event: "이벤트" }[factor.category]} \\d+$`,
+        `^${{ price: "가격", financial: "재무", consensus: "컨센서스", flow: "수급", short: "공매도", credit: "신용", event: "이벤트", macro: "매크로" }[factor.category]} \\d+$`,
         "u",
       );
 

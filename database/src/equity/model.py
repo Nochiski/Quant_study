@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.40.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.41.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -392,6 +392,8 @@ RULES_VERSION = "e1.40.0"                # BuildRecord.rules_version 에 실린�
 #          산출: `fill_kind_short_kiwoom` 만 바뀐다(값 열 · 행 수 불변). 뒤 날짜 줄이 들어오면 지난 날짜 셀이 바뀔 수 있다.
 # e1.40.0: 폐지 종목의 공매도 · 대차 빈칸을 KIS 로 채우는 뷰 `v_short_merged`(N-105). 표 `short_daily` 는 그대로고
 #          세 필드의 이름 · 근거 문구가 바뀌어 `dataset_profile` 만 다시 지어진다.
+# e1.41.0: S28 `macro_series` 새 표(N-101) — 매크로 stage 6표의 값에 공개일을 정해 준다. 연구 stage 와 다른 루트로 짓고
+#          `equity_order.txt` 밖이다. 다른 표 산출 불변. e1.38.0 ~ e1.40.0 은 먼저 열린 PR(#761 · #768 · #769) 몫이다.
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -423,6 +425,8 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.39.0": frozenset({"short_daily"}),
     # 공매도 · 대차 세 필드의 이름 · 근거 문구 — 값은 뷰 `v_short_merged` 가 바꾼다(N-105)
     "e1.40.0": frozenset({"dataset_profile"}),
+    # S28 새 표 — 다른 표는 그대로다(N-101)
+    "e1.41.0": frozenset({"macro_series"}),
 }
 
 
@@ -582,6 +586,8 @@ class EquityTable:
     """격자 표의 셀 축 — grain 에서 NULL 이 설계인 원천 열을 뺀 것(셀마다 행 하나). 판 대조(`daily.silent_loss`)가
     이 축으로 조인해 수집 전 셀(원천 NULL)의 채움을 행 삭제 + 추가가 아니라 값 칸의 NULL→값으로 본다. 비면 grain."""
     reject_reasons: tuple[str, ...] = ()        # `_reject/` 로 나갈 사유 어휘 (EG3 폐쇄)
+    waiting_reasons: tuple[str, ...] = ()
+    """`reject_reasons` 가운데 다음 수집에서 저절로 풀리는 사유 — 결함이 아니라 EG7 비율에서 빼고 `n_waiting` 으로 센다."""
     consts: tuple[str, ...] = ()                # baseline 에서 `_const` 로 주입할 metric 키
     extra_gates: tuple[ExtraGate, ...] = ()     # 테이블 특화 술어 (EG6·EG8·EG9·EG10~)
     declaration_table: bool = False
@@ -625,6 +631,10 @@ class EquityTable:
         if self.content_date_column is not None and self.content_date_column not in self.columns:
             raise ValueError(f"content_date_column not declared: table={self.name} "
                              f"got={self.content_date_column!r} columns={sorted(self.columns)}")
+        unknown_waiting = [r for r in self.waiting_reasons if r not in self.reject_reasons]
+        if unknown_waiting:
+            raise ValueError(f"waiting_reasons outside reject_reasons: table={self.name} "
+                             f"got={unknown_waiting} allowed={list(self.reject_reasons)}")
         if self.name in self.inputs:
             raise ValueError(f"table cannot read itself as an input: table={self.name} "
                              f"inputs={list(self.inputs)}")

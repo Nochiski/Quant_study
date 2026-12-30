@@ -1,4 +1,9 @@
-export { datasetKeys, useDatasetCatalog, useEquityUniverses } from "./model/dataset-queries";
+export {
+  datasetKeys,
+  useDatasetCatalog,
+  useEquityUniverses,
+  useEveryDatasetField,
+} from "./model/dataset-queries";
 export {
   cellKindCopy,
   fieldFrequencyCopy,

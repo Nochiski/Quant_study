@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, fields, is_dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import Enum, StrEnum
 
 from strategy_workbench.domain.canonical.facade.encoding import (
@@ -253,6 +253,82 @@ _GROUP_BY_PREFIX: dict[str, str] = {
 def field_group(field_id: str) -> str:
     """field_id 앞머리로 정한 묶음 이름. 모르는 앞머리는 "기타"다."""
     return _GROUP_BY_PREFIX.get(field_id.partition(".")[0], "기타")
+
+
+@dataclass(frozen=True)
+class MacroSeries:
+    """화면에 여는 매크로 계열 하나(N-111). 정본은 원장 `rules_s28.OPEN_SERIES` 이고 이 값은 그
+    생성물(`_macro_series.py`)로만 만든다.
+
+    `available_date` 는 기간 끝에서 `offset_days` 달력일 뒤의 공개된 한국 날짜이고, 그날 장에서 못
+    쓰는 만큼 `lag_sessions` 세션을 더 물린다.
+    """
+
+    series_id: str
+    name: str
+    unit: str | None  # None = 원천 응답 단위 그대로
+    freq: str  # D · M · Q
+    offset_days: int
+    lag_sessions: int
+    source: str
+    jump: str | None
+    open_from: str | None = None  # 이 기간부터 연다 — 그 앞은 원천이 비거나 틀렸다
+
+    @property
+    def field_id(self) -> str:
+        return f"macro.{self.series_id}"
+
+    @property
+    def pairing_sessions(self) -> int:
+        """이 일별 계열의 값이 신호일 몇 세션 전 시장의 값인가 — 종목 수익률을 이만큼 물려야 같은
+        날끼리 짝이 된다(짝 맞추기). 주말만 쉬는 달력에서 요일마다 센 값 가운데 가장 흔한 것이다.
+
+        공개가 하루 이하인 계열은 어느 요일이든 `offset_days + lag_sessions` 로 같다. 공개를 며칠
+        늦춰 잡은 계열은 주말에 따라 흔들려(`pairing_is_exact` 거짓) 거래일 수로 짝을 맞출 수 없다.
+        """
+        counts = _weekday_pairings(self.offset_days, self.lag_sessions)
+        return max(set(counts), key=lambda n: (counts.count(n), n))
+
+    @property
+    def pairing_is_exact(self) -> bool:
+        return len(set(_weekday_pairings(self.offset_days, self.lag_sessions))) == 1
+
+    def first_visible(self) -> tuple[date, date] | None:
+        """늦게 여는 계열의 (공개일, 첫 신호일). 주말만 쉬는 달력으로 센다."""
+        if self.open_from is None:
+            return None
+        published = date.fromisoformat(self.open_from) + timedelta(days=self.offset_days)
+        return published, _signal_day(published, self.lag_sessions)
+
+
+# 요일마다 한 번씩(월 ~ 금) — 짝 세션은 휴일이 아니라 공개 규칙의 모양을 본다.
+_WEEK = tuple(date(2024, 1, 1) + timedelta(days=i) for i in range(5))
+
+
+def _signal_day(published: date, lag_sessions: int) -> date:
+    """공개된 날 이후(그날 포함) 첫 평일에 `lag_sessions` 평일을 더한 날(원장 `Rule` 의 신호일)."""
+    day = published
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    for _ in range(lag_sessions):
+        day += timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+    return day
+
+
+def _weekday_pairings(offset_days: int, lag_sessions: int) -> list[int]:
+    """요일마다 그날 값이 몇 평일 뒤 신호일에 보이는가."""
+    counts: list[int] = []
+    for start in _WEEK:
+        signal = _signal_day(start + timedelta(days=offset_days), lag_sessions)
+        counts.append(
+            sum(
+                (start + timedelta(days=i)).weekday() < 5
+                for i in range(1, (signal - start).days + 1)
+            )
+        )
+    return counts
 
 
 @dataclass(frozen=True)

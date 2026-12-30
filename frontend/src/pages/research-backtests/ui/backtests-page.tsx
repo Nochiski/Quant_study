@@ -5,7 +5,7 @@ import {
 } from "../../../entities/backtest";
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, type FormEvent } from "react";
+import { useEffect, useId } from "react";
 
 import {
   BacktestRunFailure,
@@ -17,6 +17,7 @@ import {
   type RunKind,
 } from "../../../entities/backtest";
 import {
+  strategiesQuery,
   strategyTitle,
   useStrategyTitles,
   type StrategyTitles,
@@ -39,40 +40,48 @@ const ShortHash = ({ value }: { value: string }) => (
   </code>
 );
 
+/** 전략 목록 한 번에 읽는 상한(backend `limit` 최대값). 넘는 전략은 주소로 들어온 것만 따로 보인다. */
+const STRATEGY_FILTER_LIMIT = 500;
+
+/**
+ * 전략을 이름으로 골라 거른다. 주소의 `strategy` 는 전략 id 그대로라 지난 링크가 그대로 동작한다. 목록에
+ * 없는 전략(상한 밖 · 지워진 전략)이 주소로 들어오면 그 하나를 선택지에 더해 지금 무엇으로 거르는지 보인다.
+ */
 const StrategyFilter = ({
-  initial,
-  onApply,
+  value,
+  onChange,
 }: {
-  initial: string;
-  onApply: (strategyId: string | undefined) => void;
+  value: string | undefined;
+  onChange: (strategyId: string | undefined) => void;
 }) => {
-  const inputId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (inputRef.current !== null && inputRef.current.value !== initial) {
-      inputRef.current.value = initial;
-    }
-  }, [initial]);
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    onApply(inputRef.current?.value.trim() || undefined);
-  };
-
+  const selectId = useId();
+  const strategies = useQuery(strategiesQuery({ limit: STRATEGY_FILTER_LIMIT }));
+  const listed = strategies.data?.items ?? [];
+  const unlisted =
+    value !== undefined && !listed.some((item) => item.strategy_id === value)
+      ? value
+      : undefined;
+  const titles = useStrategyTitles([unlisted]);
   return (
-    <form className="data-list-page__filter" onSubmit={submit}>
-      <label htmlFor={inputId}>{t("history.backtests.filter")}</label>
-      <input className="ui-input"
-        id={inputId}
-        ref={inputRef}
-        defaultValue={initial}
-        autoComplete="off"
-        placeholder={t("history.backtests.filterPlaceholder")}
-      />
-      <Button size="small" tone="secondary" type="submit">
-        {t("history.backtests.applyFilter")}
-      </Button>
-    </form>
+    <div className="data-list-page__filter">
+      <label htmlFor={selectId}>{t("history.backtests.filter")}</label>
+      <select
+        className="ui-select"
+        id={selectId}
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value || undefined)}
+      >
+        <option value="">{t("history.backtests.filterAll")}</option>
+        {unlisted === undefined ? null : (
+          <option value={unlisted}>{strategyTitle(titles, unlisted)}</option>
+        )}
+        {listed.map((item) => (
+          <option key={item.strategy_id} value={item.strategy_id}>
+            {item.title || t("page.revision.untitled")}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 };
 
@@ -230,8 +239,8 @@ export const BacktestsPage = () => {
       </header>
       <div className="data-list-page__panel">
         <StrategyFilter
-          initial={search.strategy ?? ""}
-          onApply={(strategy) =>
+          value={search.strategy}
+          onChange={(strategy) =>
             void navigate({
               to: ROUTE,
               search: { strategy, kind: search.kind, offset: undefined },
@@ -293,8 +302,11 @@ export const BacktestsPage = () => {
                       <td>
                         <RunTitle summary={item} titles={titles} />
                         <br />
-                        <code className="data-list-page__hash">
-                          {item.run.run_id}
+                        <code
+                          className="data-list-page__hash"
+                          title={item.run.run_id}
+                        >
+                          {item.run.run_id.slice(0, 8)}
                         </code>
                         <br />
                         <span className="data-list-page__hash">
@@ -348,7 +360,7 @@ export const BacktestsPage = () => {
                         </details>
                       </td>
                       <td>
-                        <RunHeadline headline={item.headline} />
+                        <RunHeadline headline={item.headline} layout="inline" />
                       </td>
                       <td>
                         {displayTime(item.run.created_at)}

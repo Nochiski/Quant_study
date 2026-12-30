@@ -473,7 +473,7 @@ def _call_log_check(con: sqlite3.Connection, run_db: str, d: str, trading_day: b
 def check_kiwoom_unified_run(path: str, d: str, trading_day: bool) -> list[Check]:
     """합친 수급 매일 받기(N-130) - 거래일 D 의 저녁에 부른 실행이 있고 `ok` 또는 `warn` 으로 끝났다(warn).
 
-    수집기는 `daily_run.db` 에 쓰지 않아 일일 리포트의 런 절이 보지 못한다. 크론 줄이 빠진 날 · 파일 · 달력이 없어
+    수집기는 `daily_run.db` 에 쓰지 않아 일일 리포트의 런 절이 보지 못한다. 크론 줄이 빠진 날 · 달력이 없어
     실행이 줄을 남기지 못한 날도 이 검사가 FAIL 로 잡는다. 파일이 없거나(`--init` 전) D 앞에 실행이 하나도 없으면
     (첫 실행 전) · 휴장일이면 SKIP 이다. 읽다 난 `sqlite3.Error` 는 이 검사의 warn FAIL 로 돌린다."""
     from kiwoom_unified.collect import FINISHED, RUN_TABLE  # 표 이름 · 끝난 상태의 정본은 수집기다
@@ -497,7 +497,7 @@ def check_kiwoom_unified_run(path: str, d: str, trading_day: bool) -> list[Check
     if first is None or str(first) > d:
         return [Check(name, Level.WARN, Status.SKIP, None, expected, "첫 실행 전")]
     ok = any(s in FINISHED for s in states)
-    why = ("" if ok else "D 에 실행 기록이 없다 - 크론 줄 · 원장 파일 · 달력을 본다(notify.log 의 kiwoom_unified 경고)"
+    why = ("" if ok else "D 에 실행 기록이 없다 - 크론 줄 · 달력을 본다(notify.log 의 kiwoom_unified 경고)"
            if not states else "끝난 실행이 없다 - unified_run.detail 을 본다")
     return [Check(name, Level.WARN, Status.PASS if ok else Status.FAIL, states, expected, why)]
 

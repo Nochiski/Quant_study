@@ -2,7 +2,7 @@
 
 화면 위계·배치·공통 요소의 디자인 정본은
 [Strategy Workbench 디자인 기준](../../../design-system/strategy-workbench/MASTER.md)이다.
-제품 행동과 수용 기준은 기존 유저 스토리를 유지한다.
+제품 행동과 수용 기준은 브라우저 e2e가 소유한다(`testing.md`).
 
 이 규칙은 `michelo.frontend`의 `ui-components.md`, `styling.md`, `i18n-keys.md`,
 `error-reporting.md`를 차용한다.

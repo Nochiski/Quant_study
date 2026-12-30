@@ -11,7 +11,7 @@
   backend 계약 키(문구 키·오류 코드)의 누락 가드
 - **쓰지 않는다**: 분기 없는 표시 컴포넌트, props 전달·레이아웃·스타일만 바꾼 변경, `shared/api/generated/**` 생성물,
   re-export·상수·i18n 문구 수정, 라우트 등록 배선. 생성 SDK 타입과 `tsc`가 이미 잡는 것(필드 이름·필수 여부)은 테스트로 다시 보지 않는다
-- 같은 사용자 동작을 단위 테스트와 Playwright e2e에서 겹쳐 검증하지 않는다. e2e는 스토리 경로와 렌더 회귀를, vitest는 분기와 wire 경계를 맡는다
+- 같은 사용자 동작을 단위 테스트와 Playwright e2e에서 겹쳐 검증하지 않는다. e2e는 사용자 흐름과 렌더 회귀를, vitest는 분기와 wire 경계를 맡는다
 
 ## 언제 지우나
 
@@ -50,7 +50,14 @@
   테스트로 누락을 막는다. `tOptional`은 없는 키를 조용히 삼킨다.
 - UI/API/i18n 변경 시 관련 Playwright spec의 test id, 문구, API path 영향을 검색하고 함께
   수정한다.
-- 유저 스토리를 지키는 e2e에는 `@story`와 `@US-*` 태그를 붙인다. 스토리 하나를 위한 새 e2e는
-  `frontend/e2e/stories/`에 둔다. 의무와 절차는 `docs/contributing/user-story-harness.md`가 소유한다.
+- 사용자가 보는 동작을 더하거나 바꾸는 PR은 같은 PR에서 그 동작을 지키는 브라우저 e2e를 더하거나 고친다.
+  수용 기준은 문서가 아니라 이 테스트가 소유한다 — 제목은 사용자가 화면에서 확인하는 결과로 쓰고, 그
+  결과를 실제로 단언한다. 동작을 없앴으면 그 테스트도 고치거나 지운다.
+- 사용자 흐름 하나를 처음부터 끝까지 도는 새 e2e는 `frontend/e2e/stories/<페르소나 약자>.<주제>.spec.ts`에
+  둔다(페르소나는 `docs/product/personas.md`). 같은 흐름을 도는 e2e가 이미 있으면 복제하지 않고 거기에 더한다.
+- 기존 e2e 제목의 `US-*` 번호와 `@story`·`@US-*` 태그는 코드 주석·커밋이 가리키는 이름표라 그대로 둔다.
+  새 테스트에는 번호를 새로 매기지 않는다.
+- 릴리스 게이트의 e2e에 `test.skip`·`test.fixme`·`test.fail`을 남기지 않는다. `test.only`는 CI에서
+  `forbidOnly`가 막는다.
 - mock 성공 경로뿐 아니라 PIT 경고, invalid spec, failed/pruned trial, cancellation, 부분 결과
   표시를 테스트한다.

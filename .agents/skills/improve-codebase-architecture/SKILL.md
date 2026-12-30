@@ -2,7 +2,7 @@
 name: improve-codebase-architecture
 description: 코드베이스에서 얕은 모듈을 깊게 만들 후보를 찾아 before/after 도식이 든 HTML 보고서로 보여 주고, 사용자가 고른 후보를 grill-me 로 끝까지 따진다. 「구조 개선 후보 찾아 줘」 · 「아키텍처 개선」 · 「어디를 리팩터링하면 좋을까」 · 「improve-codebase-architecture」 요청에 쓴다. 이미 정한 리팩터링을 구현하는 데는 쓰지 않는다.
 metadata:
-  source: mattpocock/skills@4ae2317ddb22 skills/engineering/improve-codebase-architecture (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어로 옮기고 ADR 대신 spec 「핵심 설계 결정」 · PR 본문 「설계 결정」 · `database/docs/DECISIONS.md`, 작은 단위 PR 규칙, turbot 의 레이어 게이트(`DEPENDS_ON` · `backend/tests/architecture/` · FSD lint)와 예시를 붙였다
+  source: mattpocock/skills@4ae2317ddb22 skills/engineering/improve-codebase-architecture (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어로 옮기고 ADR 대신 PR 본문 「설계 결정」 · `database/docs/DECISIONS.md`, 작은 단위 PR 규칙, turbot 의 레이어 게이트(`DEPENDS_ON` · `backend/tests/architecture/` · FSD lint)와 예시를 붙였다
 ---
 
 # improve-codebase-architecture — 구조 개선 후보 찾기
@@ -12,7 +12,7 @@ metadata:
 이 작업은 프로젝트의 도메인 모델과 공용 설계 어휘에 기댄다.
 
 - 먼저 codebase-design 을 읽는다 — 어휘(**모듈** · **인터페이스** · **깊이** · **seam** · **adapter** · **leverage** · **지역성**)와 원칙(삭제 시험, 「인터페이스가 테스트 표면」, 「adapter 하나면 가정한 seam, 둘이면 진짜 seam」). 모든 제안에서 이 말을 그대로 쓰고 「컴포넌트 · 서비스 · API · 경계」로 바꿔 부르지 않는다.
-- 루트 `GLOSSARY.md` 의 도메인 용어가 좋은 seam 에 이름을 준다. 진행 중 spec 의 「핵심 설계 결정」, 머지된 작업의 PR 본문 「설계 결정」(why 스킬로 찾는다), `database/docs/DECISIONS.md` 의 확정 항목, 레이어 규칙 문서가 허용한 간선은 이미 정한 것이라 다시 따지지 않는다. 지난 spec · 기획(`docs/superpowers/**` · `docs/planning/**`)은 그때의 기록이라 지금 정본으로 인용하지 않는다.
+- 루트 `GLOSSARY.md` 의 도메인 용어가 좋은 seam 에 이름을 준다. 머지된 작업의 PR 본문 「설계 결정」(why 스킬로 찾는다), 이번 대화에서 사용자가 정한 것, `database/docs/DECISIONS.md` 의 확정 항목, 레이어 규칙 문서가 허용한 간선은 이미 정한 것이라 다시 따지지 않는다. 지난 spec · 기획(`docs/superpowers/**` · `docs/planning/**`)은 그때의 기록이라 지금 정본으로 인용하지 않는다.
 
 ## 1. 살펴보기
 
@@ -74,5 +74,5 @@ HTML 뼈대 · 도식 패턴 · 스타일은 [html-report.md](references/html-re
 
 - 리팩터링은 기능 변경과 섞지 않고 따로 PR 로 낸다(루트 `AGENTS.md`). 큰 파일 나누기 · 이동도 그 자체로 PR 하나다.
 - 노드 사이 의존을 바꾸는 후보는 `facade/__init__.py` 의 `DEPENDS_ON` 과 `backend/docs/development/package-boundary.md` 의 허용 간선 설명을 같은 PR 에서 고친다. `backend/tests/architecture/` 게이트나 FSD lint(`frontend/eslint.config.js` 의 `layerRules`)에 예외를 더해 넘기지 않는다 — owner 나 방향을 다시 설계한다.
-- 공용 API · 스키마가 바뀌면 구현 전에 spec 을 쓴다(grill-me 의 spec 절차). 내부 구조만 바뀌면 spec 없이 PR 「설계 결정」에 고른 모양과 이유를 적는다.
+- 공용 API · 스키마가 바뀌면 구현 전에 grill-me 「새 기능이면 묻는 것」으로 범위 · 수용 기준 · 범위 제외를 정한다. 어느 쪽이든 고른 모양과 이유는 PR 「설계 결정」에 적는다.
 - 테스트를 옮기고 지우는 기준은 codebase-design 의 deepening 「테스트는 겹치지 말고 바꾼다」다.

@@ -2,7 +2,7 @@
  * 한상목의 스토리 e2e — 실험을 표로 만들고 다시 만들며(US-SM-14), 여러 실험을 대기열에 걸어 두고(US-SM-15),
  * 같은 계산이 겹쳐 돌지 않는다(US-SM-11).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/sm.md`다. 조합·창·실행 수, 실험·trial
+ * 조합·창·실행 수, 실험·trial
  * 상태, 슬롯 사용량, 공유 실행의 소유자는 backend 가 정한다(검증 랩 spec D5·D6). mock 실행은 1초 안에
  * 끝나므로 backend 의 trial 붙잡기 훅(`TRIAL_HOLD_SECONDS`)으로 실험 run 을 붙잡아 대기·일시정지·취소를
  * 화면에서 본다. 사용자 단일 실행은 붙잡히지 않는다.

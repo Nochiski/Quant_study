@@ -39,7 +39,7 @@ Last, keep a table in the agent instruction file that pairs each rule with what 
 - **이미 있는 강제 장치** — 새 검사를 만들기 전에 이쪽에 더할 수 있는지 먼저 본다:
   - 백엔드 아키텍처 게이트 `backend/tests/architecture/`(`test_dependency_direction.py` 의존 방향 · facade · `DEPENDS_ON`, `test_forbidden_imports.py` 금지 import, `test_run_environment_ownership.py`, `test_turn_budget_constants.py`)
   - 프론트 `frontend/eslint.config.js` 의 `boundaries/dependencies`(FSD 레이어 · slice)
-  - 루트 검사기 `tools/quant_study_dev`(`user_story_trace` 스토리 하네스, `conflict_markers` 병합 충돌 표식) — 단위 테스트는 `tools/tests/`
+  - 루트 검사기 `tools/quant_study_dev`(`conflict_markers` 병합 충돌 표식 등) — 단위 테스트는 `tools/tests/`
   - 원장 `database/scripts/check_field_map.py`(필드 대응이 팩터 레지스트리를 덮는지), `database/tests`
   - 생성물 diff(CI `frontend` job 의 `git diff --exit-code -- ../backend/openapi.json src/shared/api/generated`)
   - 계약 대조 테스트 `backend/tests/contract/`(두 equity 어댑터의 필드 계약 등)

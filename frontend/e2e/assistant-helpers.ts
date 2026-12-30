@@ -1,6 +1,6 @@
 /**
  * AI 어시스턴트 e2e가 함께 쓰는 헬퍼 — 설정 화면의 공급자 보장, 사이드바 열기·질문·대화 로케이터.
- * `assistant.workflow.spec.ts`와 유저 스토리 e2e(`stories/`)가 같은 접근성 이름을 보도록 한 곳에 둔다.
+ * `assistant.workflow.spec.ts`와 사용자 흐름 e2e(`stories/`)가 같은 접근성 이름을 보도록 한 곳에 둔다.
  * 공급자는 backend 대본 adapter다(`STRATEGY_WORKBENCH_ASSISTANT_FAKE_PROVIDER=1`, e2e README).
  */
 import { expect, type Page } from "@playwright/test";

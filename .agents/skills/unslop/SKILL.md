@@ -3,7 +3,7 @@ name: unslop
 description: 글에서 AI 티가 나는 패턴을 걷어낸다 — 한국어 문서 · spec · PR · 커밋 · 응답의 번역투, 빈 수식어, 겹친 헤지, 서식 남용. 글을 다듬어 달라는 요청과 technical-writing 이 다루는 모든 글에 쓴다.
 disable-model-invocation: true
 metadata:
-  source: cursor/plugins@35a90942a7f0 pstack/skills/unslop (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어 글에 맞게 다시 썼다 — 영어 문법 규칙(관사 · -ing 구 · sentence case · 직선 따옴표 · 대시 금지 · 영어 AI 어휘)은 한국어 AI 문체 패턴으로 바꾸고, 언어와 무관한 규칙은 옮겼다. 표기 · 용어 · 번역투 목록은 이 저장소 정본(`docs/contributing/module-docs.md` · 루트 `GLOSSARY.md` · grill-me spec 절차)을 경로로 가리킨다
+  source: cursor/plugins@35a90942a7f0 pstack/skills/unslop (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어 글에 맞게 다시 썼다 — 영어 문법 규칙(관사 · -ing 구 · sentence case · 직선 따옴표 · 대시 금지 · 영어 AI 어휘)은 한국어 AI 문체 패턴으로 바꾸고, 언어와 무관한 규칙은 옮겼다. 표기 · 용어 · 번역투 목록은 이 저장소 정본(`docs/contributing/module-docs.md` · 루트 `GLOSSARY.md`)을 경로로 가리킨다
 ---
 
 # Unslop

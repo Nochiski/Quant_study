@@ -4,7 +4,7 @@
 
 원본: `portal301/michelo_backend_prototype`의 pr 커맨드와 pr-review 규칙. 이 저장소의 옛 `.claude/rules/pr-review.md` 「PR 작성 규칙」 양식(절 이름 · 설계 결정 생략 기준 · 테스트 계획 체크 항목)과 합쳤다.
 
-**제목**은 커밋 관례와 같은 `<type>(<scope>): <한글 요약> (<이슈 · 결정 · 리뷰 항목>)`이다(루트 `AGENTS.md` 「협업 언어」). 예: `fix(equity): fin_std 판본 선택 묶음에 보고서 기간 축 (N-74 · e1.36.0)`. scope 는 바뀐 노드 · slice · 파이프라인 단계 이름(`backtest_run`, `stock_chart`, `equity`)이다.
+**제목**은 커밋 관례와 같은 `<type>(<scope>): <한글 요약> (<이슈 · 결정 · 리뷰 항목>)`이다(루트 `AGENTS.md` 「협업 언어」). 예: `fix(equity): fin_std 판본 선택 묶음에 보고서 기간 축 (N-74 · e1.36.0)`. 가리킬 이슈 · 결정이 없으면 괄호를 뺀다. scope 는 바뀐 노드 · slice · 파이프라인 단계 이름(`backtest_run`, `stock_chart`, `equity`)이다.
 
 변경 목적과 최종 동작을 먼저 쓴다. 제약·대안·선택 이유·위험은 사용자와 정한 것(`database/` 작업이면 결정 장부 `database/docs/DECISIONS.md` 의 N- 항목과 플랜 `database/docs/plans/`)에서 가져온다. 다음은 기본 형식이며, 확인되지 않은 항목을 채우려고 사실을 만들지 않는다. 간단한 변경은 설명을 줄여도 구조 다이어그램·ERD 판정·테스트 계획 체크 항목·검증 결과는 남긴다.
 
@@ -24,6 +24,7 @@
 ## 제약사항
 
 [변경 불가능한 조건. 예: 기존 API 호환성 필수, 저장 판본 호환, 특정 라이브러리 버전 제약, 운영 체인 시각]
+[성과 수치 · 데이터 · 주문에 닿는 변경이면 해당하는 퀀트 위험(look-ahead · 생존 편향 · 결측 대체 · 홀드아웃 · 비용)과 그 판단 한 줄 — 해당 없음이면 그 사유]
 
 ## 설계 결정
 
@@ -50,7 +51,7 @@
 - [ ] 기존 테스트 통과 (회귀 확인)
 - [ ] 추가 테스트 통과 (새 동작 검증)
 - [ ] 문서 갱신 필요 여부 확인 — 아키텍처·스택·규칙 변경 시 `AGENTS.md`·`docs/development/`·`<앱>/docs/development/`·`docs/contributing/`·`.agents/skills/`·README 동반 갱신 (불필요하면 체크만)
-- [ ] 사용자 동작 e2e — 더하거나 고친 테스트: `경로 :: 제목` (사용자가 보는 동작이 그대로면 "해당 없음", [규칙](https://github.com/Nochiski/Quant_study/blob/main/frontend/docs/development/testing.md))
+- [ ] 사용자 동작 e2e — 더하거나 고친 테스트: `경로 :: 제목` (분기만 바뀌어 vitest 가 지키거나 mock 게이트에서 돌 수 없는 흐름이면 그 테스트를 적는다. 사용자가 보는 동작이 그대로면 "해당 없음", [규칙](https://github.com/Nochiski/Quant_study/blob/main/frontend/docs/development/testing.md))
 
 [PR 직전 로컬 리뷰(pre-pr-review) 요약 — P1 SoT · P2 책임 분리 · 경계 · P3 잠재 버그 — 와 리뷰 라운드 기록 한 줄]
 [최종 head 기준으로 실행한 검사 명령과 결과, 기존 실패(main 에서도 실패)와 새 회귀의 구분]

@@ -103,11 +103,12 @@ generated client.
 ## 사용자 흐름 e2e
 
 사용자 흐름 하나를 처음부터 끝까지 지키는 spec은 `e2e/stories/`에 있고 `chromium-stories` project(1440 light,
-스크린샷 없음)가 모은다. 사용자 동작의 수용 기준은 이 테스트들이 소유한다(`docs/development/testing.md`).
-제목의 `US-*` 번호와 `@story`·`@US-*` 태그는 코드 주석·커밋이 가리키는 이름표다. 골라 돌릴 때도 러너를 쓴다.
+스크린샷 없음)가 모은다. 사용자 동작의 수용 기준은 이 테스트들이 소유한다(`frontend/docs/development/testing.md`).
+제목의 `US-*` 번호와 `@story`·`@US-*` 태그는 코드 주석·커밋이 가리키는 옛 이름표이고 새 테스트에는 붙이지
+않는다. 골라 돌릴 때도 러너를 쓴다.
 
 ```text
-npm run test:e2e -- --grep @story
+npm run test:e2e -- --project chromium-stories
 npm run test:e2e -- --grep @US-CS-02
 ```
 

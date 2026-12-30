@@ -41,6 +41,7 @@ npm run build
 npm run test:e2e          # Playwright 전체 게이트(백엔드 준비 필요, e2e/README.md)
 ```
 
+- Node 는 CI 와 같은 22.18.0 을 쓴다(`.github/workflows/ci.yml`). Node 25 에서는 전역 `localStorage` 가 jsdom 것을 가려 vitest 일부가 `localStorage.getItem is not a function` 으로 실패한다 — 환경 실패이지 회귀가 아니다.
 - UI · API · i18n 변경 시 관련 Playwright spec 의 test id · 문구 · API path 영향을 검색하고 함께 고친다. 스크린샷 기준을 갱신할 때는 `npm run test:e2e:update`(`--update-snapshots=changed`)로 바뀐 것만 갱신한다.
 - 일부 e2e 만 돌릴 때 Windows 에서 `npm run test:e2e -- --grep "A|B"`는 `|`가 바뀌어 조용히 한쪽만 돈다. `node e2e/run-playwright.mjs --grep "A|B"`를 직접 부른다.
 - 여러 checkout 에서 동시에 e2e 를 돌리면 다른 checkout 의 backend 를 물고 통과할 수 있다. `e2e/run-playwright.mjs`의 잠금 · 포트 규칙을 우회하지 않는다.

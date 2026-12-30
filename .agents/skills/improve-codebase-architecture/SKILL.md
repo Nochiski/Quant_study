@@ -12,7 +12,7 @@ metadata:
 이 작업은 프로젝트의 도메인 모델과 공용 설계 어휘에 기댄다.
 
 - 먼저 codebase-design 을 읽는다 — 어휘(**모듈** · **인터페이스** · **깊이** · **seam** · **adapter** · **leverage** · **지역성**)와 원칙(삭제 시험, 「인터페이스가 테스트 표면」, 「adapter 하나면 가정한 seam, 둘이면 진짜 seam」). 모든 제안에서 이 말을 그대로 쓰고 「컴포넌트 · 서비스 · API · 경계」로 바꿔 부르지 않는다.
-- 루트 `GLOSSARY.md` 의 도메인 용어가 좋은 seam 에 이름을 준다. 머지된 작업의 PR 본문 「설계 결정」(why 스킬로 찾는다), 이번 대화에서 사용자가 정한 것, `database/docs/DECISIONS.md` 의 확정 항목, 레이어 규칙 문서가 허용한 간선은 이미 정한 것이라 다시 따지지 않는다. 지난 spec · 기획(`docs/superpowers/**` · `docs/planning/**`)은 그때의 기록이라 지금 정본으로 인용하지 않는다.
+- 루트 `GLOSSARY.md` 의 도메인 용어가 좋은 seam 에 이름을 준다. 머지된 작업의 PR 본문 「설계 결정」(why 스킬로 찾는다), 이번 대화에서 사용자가 정한 것과 앞 세션이 남긴 `.local/` 메모, `database/docs/DECISIONS.md` 의 확정 항목, 레이어 규칙 문서가 허용한 간선은 이미 정한 것이라 다시 따지지 않는다. 지난 spec · 기획(`docs/superpowers/**` · `docs/planning/**`)은 그때의 기록이라 지금 정본으로 인용하지 않는다.
 
 ## 1. 살펴보기
 
@@ -21,7 +21,7 @@ metadata:
 - 사용자가 방향(모듈 · 하위 시스템 · 아픈 곳)을 줬으면 그것을 받고 아래 추론은 건너뛴다.
 - 아니면 커밋 이력(`git log --oneline`)을 넉넉히 거슬러 올라가 자주 바뀌는 파일 · 영역을 찾고, 그 경로부터 본다. 변경이 흩어져 뚜렷한 곳이 없으면 범위를 넓힌다.
 
-먼저 용어집, 그 영역의 `AGENTS.md` · `README.md`(`backend/README.md` · `frontend/src/<layer>/README.md` · `database/README.md` 등), 레이어 규칙(`backend/docs/development/package-boundary.md` · `frontend/docs/development/fsd.md`), 진행 중 spec 의 「핵심 설계 결정」 · 관련 PR 본문 「설계 결정」을 읽는다.
+먼저 용어집, 그 영역의 `AGENTS.md` · `README.md`(`backend/README.md` · `frontend/src/<layer>/README.md` · `database/README.md` 등), 레이어 규칙(`backend/docs/development/package-boundary.md` · `frontend/docs/development/fsd.md`), 관련 PR 본문 「설계 결정」을 읽는다.
 
 그다음 새 컨텍스트의 서브에이전트에게 코드베이스를 걸어 보게 한다. 정해진 규칙대로 훑지 말고 자연스럽게 살피면서 마찰을 느끼는 곳을 적는다.
 

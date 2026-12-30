@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -96,6 +97,26 @@ const realEquityProjects = [
     use: chromiumUse(1440, 900, "light"),
   },
 ];
+
+// 어느 project 의 `testMatch` 에도 걸리지 않는 spec 은 한 번도 돌지 않는데 게이트는 초록이다.
+// 수용 기준을 e2e 가 소유하므로, 그런 파일이 있으면 설정을 읽을 때 멈춘다.
+const collectedBy = [...mockProjects, ...realEquityProjects].map(
+  (project) => project.testMatch,
+);
+const uncollectedSpecs = readdirSync(resolve(frontendDirectory, "e2e"), {
+  recursive: true,
+  encoding: "utf8",
+}).filter(
+  (file) =>
+    file.endsWith(".spec.ts") &&
+    !collectedBy.some((pattern) => pattern.test(file)),
+);
+if (uncollectedSpecs.length > 0) {
+  throw new Error(
+    `No Playwright project collects these specs, so they would never run: ${uncollectedSpecs.join(", ")}. ` +
+      "Move them under e2e/stories/ or add a project testMatch in playwright.config.ts.",
+  );
+}
 
 export default defineConfig({
   testDir: "./e2e",

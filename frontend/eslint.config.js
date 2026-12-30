@@ -100,6 +100,29 @@ export default tseslint.config(
     },
   },
   {
+    // 사용자 동작의 수용 기준은 e2e 가 소유한다(docs/development/testing.md). 건너뛴 테스트는 게이트를
+    // 초록으로 둔 채 그 기준을 없앤다. opt-in 실데이터 spec 은 환경이 없을 때 스스로 건너뛰므로 뺀다.
+    files: ["e2e/**/*.spec.ts"],
+    ignores: ["e2e/**/*.real-equity.spec.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.name='test'][callee.property.name=/^(skip|fixme|fail)$/]",
+          message:
+            "릴리스 게이트 e2e 에 test.skip · test.fixme · test.fail 을 남기지 않는다. 테스트를 고치거나 지운다.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.object.name='test'][callee.object.property.name='describe'][callee.property.name=/^(skip|fixme)$/]",
+          message:
+            "릴리스 게이트 e2e 에 test.describe.skip · test.describe.fixme 를 남기지 않는다. 테스트를 고치거나 지운다.",
+        },
+      ],
+    },
+  },
+  {
     files: ["src/shared/api/generated/**/*.{ts,tsx}"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",

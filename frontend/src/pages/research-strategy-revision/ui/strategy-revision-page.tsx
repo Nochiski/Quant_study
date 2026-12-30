@@ -279,10 +279,12 @@ export const StrategyRevisionPage = () => {
       runAfterSave.current = false;
       return;
     }
-    if (status.kind !== "saved" || document.dirty || !canRun) return;
+    // 저장본의 검증이 끝날 때까지 기다린다. 끝났는데도 실행할 수 없으면(실행 설정이 비었다 등) 예약을 버린다 —
+    // 나중에 설정을 채웠을 때 누르지 않은 백테스트가 시작되면 안 된다.
+    if (status.kind !== "saved" || document.dirty || backtest.settling) return;
     runAfterSave.current = false;
-    runBacktest();
-  }, [canRun, document.dirty, runBacktest, status.kind]);
+    if (canRun) runBacktest();
+  }, [backtest.settling, canRun, document.dirty, runBacktest, status.kind]);
   const fieldName = useFieldNames();
   const expressionNames = useMemo(() => ({ field: fieldName }), [fieldName]);
   // 어시스턴트 사이드바 배선(문서 참조·턴 컨텍스트·"적용 후 백테스트"·제안 카드 동작). 두 전략 화면이

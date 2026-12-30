@@ -65,6 +65,7 @@ import {
 } from "./strategy-form-panel";
 import { LibraryFactorSave } from "./library-factor-save";
 import { TransactionFeedbackNote } from "./transaction-feedback";
+import { factorExpressions } from "../model/factor-expressions";
 import "./pipeline-panel.css";
 
 /** 캔버스의 feedback owner. Form(`form`)·Graph(`graph`)와 슬롯을 나눈다. */
@@ -131,6 +132,14 @@ export const PipelinePanel = ({
     catalogProfiles(catalogs, catalog)?.find(
       (profile) => profile.field_id === value,
     )?.label ?? null;
+  const expressions = useMemo(
+    () =>
+      factorExpressions(form.tree, {
+        field: (id) =>
+          catalogs.equityFields?.find((profile) => profile.field_id === id)?.label ?? null,
+      }),
+    [catalogs.equityFields, form.tree],
+  );
   const disabled = transactions.disabled;
   const context: CardContext | null =
     pipeline === null || schema === null
@@ -168,6 +177,19 @@ export const PipelinePanel = ({
               )
             : strategySummary(pipeline, catalogName)}
         </p>
+        {expressions.length === 0 ? null : (
+          <details className="ui-disclosure pipeline__expressions">
+            <summary>{t("graph.pipeline.expressions")}</summary>
+            <dl>
+              {expressions.map((item) => (
+                <div key={item.factorId}>
+                  <dt>{item.label}</dt>
+                  <dd>{item.expression}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
         {form.stale ? (
           <Badge tone="warn">{t("form.panel.staleBadge")}</Badge>
         ) : null}

@@ -8,6 +8,10 @@ export type ExpressionNames = {
   field: (fieldId: string) => string | null;
 };
 
+/** 조건 여럿을 한 문장으로 잇는다(「A 이고 B」). */
+export const joinConditions = (conditions: readonly string[]): string =>
+  conditions.join(t("strategy.expression.and"));
+
 const INFIX: ReadonlySet<GraphNode["kind"]> = new Set(["binary", "comparison"]);
 
 /** 참이면 1 · 거짓이면 0 을 내는 조건 노드인가. 그 판정 노드가 곧 조건이다. */
@@ -48,6 +52,19 @@ export const readNodeExpression = (
     return text;
   };
 
+  /** 1 · 0 조건 노드이거나, 그런 노드끼리의 곱인가(깊이는 그래프 크기로 묶인다). */
+  const isCondition = (id: string, depth = 0): boolean => {
+    const node = nodes.get(id);
+    if (node === undefined || depth > nodes.size) return false;
+    if (node.kind === "conditional") return indicatorPredicate(node, nodes) !== null;
+    return (
+      node.kind === "binary" &&
+      node.operator === "multiply" &&
+      isCondition(node.left_node_id, depth + 1) &&
+      isCondition(node.right_node_id, depth + 1)
+    );
+  };
+
   /** 사칙연산 · 비교의 항으로 들어가는 식. 같은 종류의 식이면 괄호로 묶는다. */
   const operand = (id: string): string => {
     const node = nodes.get(id);
@@ -74,6 +91,9 @@ export const readNodeExpression = (
           periods: node.periods ?? 1,
         });
       case "binary":
+        // 1 · 0 조건끼리의 곱은 「모두 참」이다 — 곱셈 기호 대신 「이고」로 읽는다.
+        if (node.operator === "multiply" && isCondition(node.node_id))
+          return joinConditions([read(node.left_node_id), read(node.right_node_id)]);
         return tFill(`strategy.expression.binary.${node.operator}`, {
           left: operand(node.left_node_id),
           right: operand(node.right_node_id),
@@ -122,6 +142,3 @@ export const readNodeExpression = (
   return read(nodeId);
 };
 
-/** 조건 여럿을 한 문장으로 잇는다(「A 이고 B」). */
-export const joinConditions = (conditions: readonly string[]): string =>
-  conditions.join(t("strategy.expression.and"));

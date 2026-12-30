@@ -50,6 +50,13 @@ describe("readNodeExpression", () => {
     );
   });
 
+  it("조건끼리의 곱은 「이고」로 읽는다", () => {
+    expect(readNodeExpression(graph, "both", names)).toBe(
+      "조정 종가의 5일 지수이동평균 > 조정 종가의 25일 지수이동평균 이고 " +
+        "조정 종가의 5일 지수이동평균 > 조정 종가의 25일 지수이동평균",
+    );
+  });
+
   it("사칙연산의 항이 사칙연산이면 괄호로 묶는다", () => {
     expect(readNodeExpression(graph, "ratio", names)).toBe(
       "(조정 종가의 5일 지수이동평균 − 조정 종가의 25일 지수이동평균) ÷ 조정 종가의 25일 지수이동평균",

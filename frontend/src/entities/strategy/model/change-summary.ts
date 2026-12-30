@@ -139,11 +139,30 @@ export const summarizeChanges = (
     const after = new Map(targetFactors.map((factor) => [factor.factor_id, factor]));
     const nameOf = (factor: Factor) => factor.label || factor.factor_id;
     const lines: string[] = [];
-    for (const factor of targetFactors)
-      if (!before.has(factor.factor_id))
+    // id 만 바꾼 팩터: 내용이 같은 「삭제 + 추가」 한 쌍은 id 변경 한 줄로 말한다.
+    const body = (factor: Factor) => JSON.stringify({ ...factor, factor_id: null });
+    const removed = baseFactors.filter((factor) => !after.has(factor.factor_id));
+    const renamed = new Set<string>();
+    for (const factor of targetFactors) {
+      if (before.has(factor.factor_id)) continue;
+      const previous = removed.find(
+        (candidate) => !renamed.has(candidate.factor_id) && body(candidate) === body(factor),
+      );
+      if (previous === undefined) {
         lines.push(tFill("strategy.change.factorAdded", { factor: nameOf(factor) }));
-    for (const factor of baseFactors)
-      if (!after.has(factor.factor_id))
+        continue;
+      }
+      renamed.add(previous.factor_id);
+      lines.push(
+        tFill("strategy.change.changed", {
+          name: `${nameOf(factor)} · ${fieldName("factors", "factor_id")}`,
+          before: previous.factor_id,
+          after: factor.factor_id,
+        }),
+      );
+    }
+    for (const factor of removed)
+      if (!renamed.has(factor.factor_id))
         lines.push(tFill("strategy.change.factorRemoved", { factor: nameOf(factor) }));
     for (const factor of targetFactors) {
       const previous = before.get(factor.factor_id);
@@ -153,35 +172,45 @@ export const summarizeChanges = (
         if (name === "graph" || name === "factor_id") continue;
         const was = (previous as Record<string, unknown>)[name];
         const now = (factor as Record<string, unknown>)[name];
-        if (JSON.stringify(was) !== JSON.stringify(now))
-          lines.push(
-            tFill("strategy.change.changed", {
-              name: `${nameOf(factor)} · ${fieldName("factors", name)}`,
-              before: valueText("factors", name, was),
-              after: valueText("factors", name, now),
-            }),
-          );
+        if (JSON.stringify(was) === JSON.stringify(now)) continue;
+        const label = `${nameOf(factor)} · ${fieldName("factors", name)}`;
+        // 한쪽 문서에만 적힌 칸은 「설정」 · 「해제」로 말한다(위치로 읽는 경로와 같은 문장).
+        lines.push(
+          was === undefined || was === null
+            ? tFill("strategy.change.added", { name: label, after: valueText("factors", name, now) })
+            : now === undefined || now === null
+              ? tFill("strategy.change.removed", {
+                  name: label,
+                  before: valueText("factors", name, was),
+                })
+              : tFill("strategy.change.changed", {
+                  name: label,
+                  before: valueText("factors", name, was),
+                  after: valueText("factors", name, now),
+                }),
+        );
       }
       if (JSON.stringify(previous.graph) !== JSON.stringify(factor.graph))
         lines.push(...graphText(previous, factor));
     }
+    // 내용은 그대로이고 선언 순서만 바뀐 경우. 합성 점수는 선언 순서대로 더하므로 계산에 닿는 변경이다.
+    if (lines.length === 0) lines.push(t("strategy.change.factorOrder"));
     return lines;
   };
-  // 거르기 규칙에는 id 가 없다. 개수가 같으면 위치로 읽고, 달라졌으면 규칙 문장으로 견줘 빠진 것 · 새로
-  // 생긴 것을 말한다(같은 문장이 여럿이면 개수만큼 센다).
-  const baseRules = base.eligibility?.rules ?? [];
-  const targetRules = target.eligibility?.rules ?? [];
-  const rulesAligned = baseRules.length === targetRules.length;
-  const ruleChangesByContent = (): string[] => {
-    const before = baseRules.map(ruleText);
-    const after = targetRules.map(ruleText);
-    const remaining = [...before];
-    const added = after.filter((text) => {
+  // 거르기 규칙에는 id 가 없고 의미 차이의 포인터는 배열 위치라, 위치로 읽으면 앞 규칙을 지웠을 때 다른
+  // 규칙이 바뀐 것으로 보인다. 규칙 문장끼리 견줘 빠진 것 · 새로 생긴 것을 말한다(같은 문장이 여럿이면 개수만큼
+  // 센다). 하나가 빠지고 하나가 생겼으면 고친 것으로 읽고, 순서만 바뀌었으면 말하지 않는다 — 규칙은 모두
+  // 만족해야 하는 조건이라 순서가 결과에 닿지 않는다.
+  const ruleChanges = (): string[] => {
+    const remaining = (base.eligibility?.rules ?? []).map(ruleText);
+    const added = (target.eligibility?.rules ?? []).map(ruleText).filter((text) => {
       const index = remaining.indexOf(text);
       if (index === -1) return true;
       remaining.splice(index, 1);
       return false;
     });
+    if (added.length === 1 && remaining.length === 1)
+      return [tFill("strategy.change.ruleChanged", { before: remaining[0], after: added[0] })];
     return [
       ...added.map((rule) => tFill("strategy.change.ruleAdded", { rule })),
       ...remaining.map((rule) => tFill("strategy.change.ruleRemoved", { rule })),
@@ -224,27 +253,8 @@ export const summarizeChanges = (
       }
       continue;
     }
-    if (section === "eligibility" && second === "rules" && third !== undefined && !rulesAligned) {
-      if (once("rules")) items.push(...ruleChangesByContent().map((text) => ({ area, text })));
-      continue;
-    }
     if (section === "eligibility" && second === "rules" && third !== undefined) {
-      if (!once(`rule:${third}`)) continue;
-      const index = Number(third);
-      const before = base.eligibility?.rules?.[index];
-      const after = target.eligibility?.rules?.[index];
-      items.push({
-        area,
-        text:
-          before === undefined
-            ? tFill("strategy.change.ruleAdded", { rule: ruleText(after) })
-            : after === undefined
-              ? tFill("strategy.change.ruleRemoved", { rule: ruleText(before) })
-              : tFill("strategy.change.ruleChanged", {
-                  before: ruleText(before),
-                  after: ruleText(after),
-                }),
-      });
+      if (once("rules")) items.push(...ruleChanges().map((text) => ({ area, text })));
       continue;
     }
     const name = second ?? section;

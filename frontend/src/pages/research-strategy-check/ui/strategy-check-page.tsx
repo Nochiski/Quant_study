@@ -198,9 +198,11 @@ export const StrategyCheckPage = () => {
     ...(base && baseSeries.data ? [{ revision: base.revision, series: baseSeries.data }] : []),
     ...(target && targetSeries.data ? [{ revision: target.revision, series: targetSeries.data }] : []),
   ];
+  // 그 버전의 실행 요청(파라미터 값)을 읽지 못하면 계열을 조회할 수 없다 — 끝나지 않는 대기 대신 오류로
+  // 보이고, 다시 시도는 요청부터 다시 읽는다.
   const pending = [
-    [base, baseSeries],
-    [target, targetSeries],
+    [base, baseSeries, baseRun === null ? null : baseRequest],
+    [target, targetSeries, targetRun === null ? null : targetRequest],
   ] as const;
   const choose = (next: string) =>
     void navigate({
@@ -276,11 +278,15 @@ export const StrategyCheckPage = () => {
             </p>
           ) : (
             <>
-              {pending.map(([revision, query]) =>
-                revision === undefined ? null : query.isError ? (
+              {pending.map(([revision, query, request]) =>
+                revision === undefined ? null : query.isError || request?.isError ? (
                   <div className="page-state page-state--error" role="alert" key={revision.revision}>
                     <p>{tFill("check.error", { revision: revision.revision })}</p>
-                    <Button tone="ghost" size="small" onClick={() => void query.refetch()}>
+                    <Button
+                      tone="ghost"
+                      size="small"
+                      onClick={() => void (request?.isError ? request.refetch() : query.refetch())}
+                    >
                       {t("check.retry")}
                     </Button>
                   </div>

@@ -177,7 +177,9 @@ export const useBacktestSummary = (runId: string, completed = false) =>
     queryKey: ["backtest", runId, "summary", completed],
     queryFn: () => strategyWorkbenchApi.getBacktestSummary(runId),
     staleTime: Number.POSITIVE_INFINITY,
-    placeholderData: (previous) => previous,
+    // 완료로 키가 바뀌는 동안만 이전 값을 쥔다. 다른 실행의 요약은 넘겨받지 않는다.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === runId ? previous : undefined,
   });
 
 export const useBacktestRequest = (runId: string | null) =>

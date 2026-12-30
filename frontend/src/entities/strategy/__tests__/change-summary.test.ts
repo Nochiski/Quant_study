@@ -174,4 +174,59 @@ describe("summarizeChanges", () => {
 
     expect(items.map((item) => item.text)).toEqual(["거르기 규칙 삭제 — 시가총액 ≥ 1000"]);
   });
+
+  it("개수가 같아도 규칙은 문장으로 견준다: 교체는 빠진 것 · 생긴 것, 순서만 바뀌면 말하지 않는다", () => {
+    const rule = (field_id: string, value: number) => ({ field_id, operator: "gte", value });
+    const withRules = (...rules: unknown[]) =>
+      spec(25, { eligibility: { rules } } as Partial<StrategySpec>);
+    const entries = [
+      changed("/eligibility/rules/0/field_id", "x", "y"),
+      changed("/eligibility/rules/1/field_id", "y", "z"),
+    ];
+
+    const replaced = summarizeChanges(entries, {
+      base: withRules(rule("price.market_cap", 1000), rule("price.adj_close", 5)),
+      target: withRules(rule("price.adj_close", 5), rule("price.volume", 10)),
+      conditions: null,
+      names,
+    });
+    expect(replaced.map((item) => item.text)).toEqual([
+      "거르기 규칙: 시가총액 ≥ 1000 → price.volume ≥ 10",
+    ]);
+
+    const reordered = summarizeChanges(entries, {
+      base: withRules(rule("price.market_cap", 1000), rule("price.adj_close", 5)),
+      target: withRules(rule("price.adj_close", 5), rule("price.market_cap", 1000)),
+      conditions: null,
+      names,
+    });
+    expect(reordered).toEqual([]);
+  });
+
+  it("팩터 id 만 바꾸면 id 변경 한 줄로, 순서만 바꾸면 순서가 바뀌었다고 말한다", () => {
+    const factor = (factor_id: string, label: string, field_id: string) => ({
+      factor_id,
+      label,
+      direction: "high",
+      graph: { output_node_id: "value", nodes: [{ kind: "field", node_id: "value", field_id }] },
+    });
+    const withFactors = (...factors: unknown[]) => spec(25, { factors } as Partial<StrategySpec>);
+    const entries = [changed("/factors/0/factor_id", "a", "b")];
+
+    const renamed = summarizeChanges(entries, {
+      base: withFactors(factor("m", "모멘텀", "price.adj_close")),
+      target: withFactors(factor("mom", "모멘텀", "price.adj_close")),
+      conditions: null,
+      names,
+    });
+    expect(renamed.map((item) => item.text)).toEqual([expect.stringMatching(/^모멘텀 · .*: m → mom$/u)]);
+
+    const reordered = summarizeChanges(entries, {
+      base: withFactors(factor("m", "모멘텀", "price.adj_close"), factor("v", "가치", "price.market_cap")),
+      target: withFactors(factor("v", "가치", "price.market_cap"), factor("m", "모멘텀", "price.adj_close")),
+      conditions: null,
+      names,
+    });
+    expect(reordered.map((item) => item.text)).toEqual(["팩터 순서가 바뀜"]);
+  });
 });

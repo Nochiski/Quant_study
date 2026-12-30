@@ -40,9 +40,9 @@ export const ResultContext = ({ strategyId, revision, summary }: ResultContextPr
     enabled: base !== null,
   });
   // 견줄 수 있는 실행: 실행 설정과 요청 파라미터 값이 모두 같은 실행(backend 가 낸 키).
-  const environment = summary.conditions?.comparison_key;
+  const comparisonKey = summary.conditions?.comparison_key;
   const previous =
-    base === null || environment == null
+    base === null || comparisonKey == null
       ? undefined
       : (history.data?.items ?? [])
           .filter(
@@ -50,7 +50,7 @@ export const ResultContext = ({ strategyId, revision, summary }: ResultContextPr
               item.run.status === "completed" &&
               item.strategy_provenance.kind === "saved_revision" &&
               item.strategy_provenance.revision === base &&
-              item.conditions?.comparison_key === environment,
+              item.conditions?.comparison_key === comparisonKey,
           )
           .sort((left, right) => right.run.created_at.localeCompare(left.run.created_at))[0];
   const metric = (name: string, pick: (headline: RunHeadline) => number | null) =>

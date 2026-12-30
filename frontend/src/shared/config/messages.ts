@@ -1795,7 +1795,7 @@ const ko = {
     "시장 국면을 판정할 데이터 필드입니다.",
   "strategy.field.signal_step.regime_minimum": "레짐 하한",
   "strategy.field.signal_step.regime_minimum.description":
-    "레짐 필드 값이 이보다 낮은 종목은 후보에서 빠지고, 갖고 있던 종목도 팝니다.",
+    "레짐 필드 값이 이보다 낮은 종목은 후보에서 빠지고, 갖고 있던 종목도 팝니다. 청산 규칙이 있으면 진입만 막습니다.",
   "strategy.type.portfolio_step": "포트폴리오 구성",
   "strategy.type.portfolio_step.description":
     "후보에서 담을 종목과 비중·리밸런싱을 정합니다.",
@@ -1971,18 +1971,16 @@ const ko = {
     "상위 {selection_count}종목을",
   "strategy.contract.portfolio.selection_percentile.summary":
     "상위 {selection_percentile}를",
-  "strategy.field.exit_step.price_factor_id.summary":
-    "{price_factor_id} 기준으로 청산할 때까지 들고 빈 자리만 채우며",
-  "strategy.contract.exit.stop_loss.summary": "손절 {stop_loss.percent}",
-  "strategy.contract.exit.take_profit.summary": "익절 {take_profit.percent}",
+  "strategy.contract.exit.stop_loss.summary":
+    "진입 기준가보다 {stop_loss.percent} 내리면 팔고",
+  "strategy.contract.exit.take_profit.summary":
+    "진입 기준가보다 {take_profit.percent} 오르면 팔고",
   "strategy.contract.exit.trailing_stop.summary":
-    "고점 대비 {trailing_stop.percent} 하락 시 청산",
+    "고점보다 {trailing_stop.percent} 내리면 팔고",
   "strategy.contract.exit.max_holding_sessions.summary":
-    "최대 {max_holding_sessions}거래일 보유",
+    "{max_holding_sessions}거래일 보유하면 팔고",
   "strategy.field.exit_step.hold_factor_id.summary":
-    "{hold_factor_id} {hold_minimum} 미만이면 청산",
-  "strategy.contract.exit.reentry_cooldown_sessions.summary":
-    "재진입 대기 {reentry_cooldown_sessions}거래일",
+    "{hold_factor_id} 값이 {hold_minimum}보다 낮으면 팔고",
   "strategy.contract.risk.max_name_weight.summary": "종목당 최대 {max_name_weight}",
   "strategy.contract.risk.max_sector_weight.summary":
     "섹터당 최대 {max_sector_weight}",
@@ -5471,7 +5469,7 @@ export const messages = {
       "The data field that decides the market regime.",
     "strategy.field.signal_step.regime_minimum": "Regime floor",
     "strategy.field.signal_step.regime_minimum.description":
-      "Stocks whose regime field value is below this drop out of the candidates, and held ones are sold.",
+      "Stocks whose regime field value is below this drop out of the candidates, and held ones are sold. With exit rules it only blocks entries.",
     "strategy.type.portfolio_step": "Portfolio step",
     "strategy.type.portfolio_step.description":
       "Which candidates are held, at what weight, and how often.",
@@ -5655,19 +5653,16 @@ export const messages = {
       "the top {selection_count} stocks",
     "strategy.contract.portfolio.selection_percentile.summary":
       "the top {selection_percentile}",
-    "strategy.field.exit_step.price_factor_id.summary":
-      "held until an exit judged on {price_factor_id}, filling only empty slots",
-    "strategy.contract.exit.stop_loss.summary": "stop-loss {stop_loss.percent}",
+    "strategy.contract.exit.stop_loss.summary":
+      "selling at {stop_loss.percent} below the entry price",
     "strategy.contract.exit.take_profit.summary":
-      "take-profit {take_profit.percent}",
+      "selling at {take_profit.percent} above the entry price",
     "strategy.contract.exit.trailing_stop.summary":
-      "trailing stop {trailing_stop.percent}",
+      "selling at {trailing_stop.percent} below the peak",
     "strategy.contract.exit.max_holding_sessions.summary":
-      "at most {max_holding_sessions} sessions held",
+      "selling after {max_holding_sessions} sessions held",
     "strategy.field.exit_step.hold_factor_id.summary":
-      "exit when {hold_factor_id} is below {hold_minimum}",
-    "strategy.contract.exit.reentry_cooldown_sessions.summary":
-      "{reentry_cooldown_sessions}-session re-entry cooldown",
+      "selling when {hold_factor_id} is below {hold_minimum}",
     "strategy.contract.risk.max_name_weight.summary":
       "at most {max_name_weight} per stock",
     "strategy.contract.risk.max_sector_weight.summary":

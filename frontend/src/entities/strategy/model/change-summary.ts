@@ -30,8 +30,11 @@ const SECTIONS: Readonly<Record<string, { stem: string; area: () => string }>> =
 const areaOf = (section: string): string =>
   SECTIONS[section]?.area() ?? t("strategy.change.area.document");
 
+/** 단계 안의 칸은 필드 이름, 문서 머리의 칸(제목 · 설명)은 섹션 이름으로 읽는다. 모르면 원문 그대로다. */
 const fieldName = (section: string, name: string): string =>
-  tOptional(`strategy.field.${SECTIONS[section]?.stem ?? section}.${name}`) ?? name;
+  tOptional(`strategy.field.${SECTIONS[section]?.stem ?? section}.${name}`) ??
+  (SECTIONS[section] === undefined ? tOptional(`strategy.section.${name}`) : null) ??
+  name;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

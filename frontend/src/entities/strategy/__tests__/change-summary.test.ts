@@ -107,6 +107,7 @@ describe("summarizeChanges", () => {
         changed("/eligibility/rules/0/value", 1000, 5000),
         changed("/portfolio/selection_count", 30, 20),
         { pointer: "/exit/hold_factor_id", kind: "added", before: null, after: "entry" },
+        changed("/description", "", "의도를 적음"),
       ],
       { base, target, conditions: null, names },
     );
@@ -115,7 +116,13 @@ describe("summarizeChanges", () => {
       "거르기 규칙: 시가총액 ≥ 1000 → 시가총액 ≥ 5000",
       expect.stringMatching(/: 30 → 20$/),
       expect.stringMatching(/: 진입 조건 설정$/),
+      "전략 설명:  → 의도를 적음",
     ]);
-    expect(items.map((item) => item.area)).toEqual(["유니버스", "포트폴리오 구성", "청산 규칙"]);
+    expect(items.map((item) => item.area)).toEqual([
+      "유니버스",
+      "포트폴리오 구성",
+      "청산 규칙",
+      "문서",
+    ]);
   });
 });

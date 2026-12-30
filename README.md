@@ -184,7 +184,7 @@ Strategy Workbench의 처음 계획과 체크리스트는
 
 - [사용자 매뉴얼](docs/manual/strategy-workbench/README.md): 화면을 따라가는 사용법
 - [제품 방향과 페르소나](docs/product/README.md): 누구를 위해 무엇을 만드는지. 사용자 동작의 수용 기준은
-  브라우저 e2e(`frontend/e2e/`)가 소유한다.
+  테스트가 소유한다(분담은 `frontend/docs/development/testing.md`).
 
 ## 설계 아티팩트 요약
 

@@ -72,8 +72,7 @@ export const ask = async (page: Page, text: string) => {
  * 돌릴 때는 스스로 만든다.
  *
  * 그래서 공급자 등록 테스트(US-DM-01)는 활성 공급자가 이미 있으면 등록 단계를 밟지 않고 지나간다.
- * 지금은 먼저 도는 project가 공급자를 만들지 않아 매번 등록한다 — 앞 project에 공급자를 만드는 e2e를
- * 더하면 그 테스트가 등록을 직접 밟게 고친다.
+ * 그 테스트가 등록을 실제로 밟는 것은 먼저 도는 project가 공급자를 만들지 않는 동안뿐이다.
  */
 export const ensureProvider = async (page: Page, label = PROVIDER_LABEL) => {
   const response = await page.goto("/settings");

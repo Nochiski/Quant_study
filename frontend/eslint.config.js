@@ -102,7 +102,7 @@ export default tseslint.config(
   {
     // 사용자 동작의 수용 기준은 테스트가 소유한다(frontend/docs/development/testing.md). 건너뛴 e2e 는
     // 게이트를 초록으로 둔 채 그 기준을 없앤다. 호출이 아니라 멤버 접근을, 객체 이름을 가리지 않고 막아
-    // `info.skip()` · 변수에 담는 꼴까지 잡는다.
+    // `info.skip()` · 변수에 담는 꼴까지 잡는다(`.fail` 은 `expect.fail` 같은 정당한 꼴이 있어 이름을 가린다).
     // opt-in 실데이터 spec 은 환경이 없을 때 스스로 건너뛰므로 뺀다.
     files: ["e2e/**/*.ts"],
     ignores: ["e2e/**/workbench.real-equity.spec.ts"],

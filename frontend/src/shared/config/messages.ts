@@ -887,6 +887,12 @@ const ko = {
   "backtest.result.warnings": "Data warnings",
   "backtest.result.warnings.empty": "경고 없음",
   "backtest.result.warnings.count": "데이터 경고 {count}건 보기",
+  "backtest.result.data": "데이터",
+  "backtest.result.sessions": "세션 수",
+  "backtest.result.sessionCount": "{count}세션",
+  "backtest.result.smallSample": "표본 적음",
+  "backtest.result.smallSample.description":
+    "1년({sessions}세션)이 안 돼 연 환산 지표가 불안정합니다",
   "backtest.warning.equity.reference_rows_dropped":
     "거래정지 기준가 행은 가격 경로에서 제외했습니다",
   "backtest.warning.equity.provisional_rows_dropped":
@@ -4550,6 +4556,12 @@ export const messages = {
     "backtest.result.warnings": "Data warnings",
     "backtest.result.warnings.empty": "No warnings",
     "backtest.result.warnings.count": "View data warnings ({count})",
+    "backtest.result.data": "Data",
+    "backtest.result.sessions": "Sessions",
+    "backtest.result.sessionCount": "{count} sessions",
+    "backtest.result.smallSample": "Small sample",
+    "backtest.result.smallSample.description":
+      "Shorter than one year ({sessions} sessions), so annualized metrics are unstable",
     "backtest.warning.equity.reference_rows_dropped":
       "Suspended reference-price rows were excluded from the price path",
     "backtest.warning.equity.provisional_rows_dropped":

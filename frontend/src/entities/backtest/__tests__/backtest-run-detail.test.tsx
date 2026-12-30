@@ -123,10 +123,12 @@ describe("run 상세의 실행 설정", () => {
     const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));
     expect(
       brief.getAllByRole("term").map((term) => term.textContent),
-    ).toEqual(["시작일", "종료일", "유니버스", "수수료 (bp)", "슬리피지 (bp)"]);
+    ).toEqual(["시작일", "종료일", "유니버스", "수수료 (bp)", "슬리피지 (bp)", "데이터"]);
+    const values = brief.getAllByRole("definition");
     expect(
-      brief.getAllByRole("definition").map((value) => value.textContent),
+      values.slice(0, 5).map((value) => value.textContent),
     ).toEqual(["2023-01-02", "2026-04-30", "KRX 보통주 (krx.common-stock)", "7bp", "미적용"]);
+    expect(values[5]).toHaveTextContent("연습용 데이터");
 
     const drawer = screen.getByRole("group", {
       name: "Manifest · 데이터 경고 · 재현성 정보",
@@ -143,6 +145,40 @@ describe("run 상세의 실행 설정", () => {
     expect(screen.queryByRole("group", { name: "실행 설정 요약" })).toBeNull();
     expect(screen.queryByRole("link", { name: /데이터 경고 \d+건/u })).toBeNull();
   });
+
+  const withFullSamples = (sampleCount: number): BacktestResult => {
+    const base = result();
+    return {
+      ...base,
+      metrics: [
+        { metric_id: "total_return", value: 0.01, scope: "out_of_sample", sample_count: 40 },
+        { metric_id: "total_return", value: 0.1, scope: "full", sample_count: sampleCount },
+      ],
+    };
+  };
+
+  it.each([
+    [251, "251세션", true],
+    [252, "252세션", false],
+    [1476, "1,476세션", false],
+  ])(
+    "전체 구간 표본 %i세션을 머리말에 보이고 1년(252세션) 미만에만 표본 적음을 붙인다",
+    (sampleCount, text, small) => {
+      render(<BacktestRunDetail result={withFullSamples(sampleCount)} />);
+      const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));
+      expect(brief.getByRole("term")).toHaveTextContent("세션 수");
+      expect(brief.getByRole("definition")).toHaveTextContent(text);
+      const badge = brief.queryByText("표본 적음");
+      if (small) {
+        expect(badge).toHaveAccessibleDescription(
+          "1년(252세션)이 안 돼 연 환산 지표가 불안정합니다",
+        );
+      } else {
+        expect(badge).toBeNull();
+      }
+      expect(brief.queryByText("연습용 데이터")).toBeNull();
+    },
+  );
 
   it("manifest 의 실행 설정을 스키마 칸 순서·이름·단위·값 이름으로 보이고 environment hash 를 보인다", async () => {
     const recorded = result();

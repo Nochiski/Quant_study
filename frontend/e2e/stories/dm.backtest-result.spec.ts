@@ -260,9 +260,18 @@ test(
       await expect(conditions.getByText(label, { exact: true })).toBeVisible();
     for (const value of [RUN_ENVIRONMENT.start, RUN_ENVIRONMENT.end])
       await expect(conditions).toContainText(value);
+    // e2e backend 는 연습용 데이터로 돈다. 1년이 넘는 실행이라 「표본 적음」은 붙지 않는다.
+    await expect(
+      conditions.getByText("연습용 데이터", { exact: true }),
+    ).toBeVisible();
+    await expect(conditions.getByText("표본 적음")).toHaveCount(0);
 
-    // 실행 화면 머리는 run id 보다 전략 이름·리비전을 먼저 보인다.
-    await expect(page.getByText("US-DM-04 결과 읽기 · v1", { exact: true })).toBeVisible();
+    // 실행 화면 머리는 run id 보다 전략 이름·리비전을 먼저 보이고, 그 이름으로 전략 세션에 돌아간다.
+    await expect(
+      page.getByRole("link", { name: "US-DM-04 결과 읽기 · v1", exact: true }),
+    ).toHaveAttribute("href", /\/research\/strategies\/[^/]+$/u);
+    // 끝난 실행에는 단계·퍼센트 상자가 남지 않는다.
+    await expect(page.getByRole("status", { name: "실행 진행" })).toHaveCount(0);
     const highlights = result.getByRole("region", { name: "결과 한눈에" });
     // 최대 낙폭 옆에 칼마 카드가 있다(값이 없으면 사유를 보인다).
     await expect(highlights.getByText("Calmar ratio", { exact: true })).toBeVisible();
@@ -308,6 +317,20 @@ test(
     await expect(
       rawMetrics.getByRole("table", { name: "Raw metric table", exact: true }),
     ).toBeVisible();
+    // 머리말의 세션 수는 이 표의 전체 구간 표본 수와 같은 값이다.
+    const fullSamples = Number(
+      await rawMetrics
+        .getByRole("row")
+        .filter({ hasText: "전체 구간" })
+        .filter({ has: page.getByText("total_return", { exact: true }) })
+        .getByRole("cell")
+        .last()
+        .innerText(),
+    );
+    expect(fullSamples).toBeGreaterThan(0);
+    await expect(
+      conditions.getByText("세션 수", { exact: true }).locator("xpath=.."),
+    ).toContainText(`${fullSamples.toLocaleString("ko-KR")}세션`);
     const originalViewport = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 800 });
     await rawMetrics.focus();

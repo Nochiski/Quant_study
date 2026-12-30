@@ -118,7 +118,16 @@ export const BacktestRunPage = () => {
           {/* 무엇을 돌린 실행인지 이름으로 먼저 보이고 run id 는 재현용으로 곁에 둔다. */}
           {source?.strategy_id && source.revision ? (
             <strong>
-              {strategyRevisionLabel(titles, source.strategy_id, source.revision)}
+              {source.kind === "saved_revision" ? (
+                <Link
+                  to="/research/strategies/$strategyId"
+                  params={{ strategyId: source.strategy_id }}
+                >
+                  {strategyRevisionLabel(titles, source.strategy_id, source.revision)}
+                </Link>
+              ) : (
+                strategyRevisionLabel(titles, source.strategy_id, source.revision)
+              )}
             </strong>
           ) : null}
           <code className="backtest-run-layout__run-id">{state.run_id}</code>
@@ -176,13 +185,15 @@ export const BacktestRunPage = () => {
             </Button>
           ) : null}
         </header>
-        <p
-          className="page-state"
-          role="status"
-          aria-label={t("page.backtest.progress")}
-        >
-          {runStageLabel(state.stage)} · {Math.round(state.progress * 100)}%
-        </p>
+        {completed ? null : (
+          <p
+            className="page-state"
+            role="status"
+            aria-label={t("page.backtest.progress")}
+          >
+            {runStageLabel(state.stage)} · {Math.round(state.progress * 100)}%
+          </p>
+        )}
         {RUN_STATUS[state.status].active ? (
           <progress
             className="backtest-run-layout__bar"

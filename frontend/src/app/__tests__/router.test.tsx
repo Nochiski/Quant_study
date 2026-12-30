@@ -1549,6 +1549,46 @@ describe("App Shell routes", () => {
     ).toBeNull();
   });
 
+  it("저장 리비전으로 돈 완료 실행은 머리의 전략 이름이 세션 링크이고 진행 상자를 그리지 않는다", async () => {
+    server.use(
+      http.get(`${API}/api/v1/backtests/:runId/summary`, ({ params }) =>
+        HttpResponse.json(
+          backtestSummary({ runId: String(params.runId), saved: true }),
+        ),
+      ),
+    );
+    mount("/research/backtests/run-saved");
+    expect(
+      await screen.findByRole("link", { name: "Alpha strategy · v2" }),
+    ).toHaveAttribute("href", "/research/strategies/s1");
+    expect(screen.getByRole("status", { name: "실행 상태" })).toHaveTextContent(
+      "완료",
+    );
+    expect(screen.queryByRole("status", { name: "실행 진행" })).toBeNull();
+  });
+
+  it("인라인 초안으로 돈 실행의 머리에는 전략 세션 링크가 없다", async () => {
+    let summaryRead = false;
+    server.use(
+      http.get(`${API}/api/v1/backtests/:runId/summary`, ({ params }) => {
+        summaryRead = true;
+        return HttpResponse.json(
+          backtestSummary({ runId: String(params.runId) }),
+        );
+      }),
+    );
+    mount("/research/backtests/run-inline");
+    await screen.findByRole("link", { name: "이 실행으로 실험 만들기" });
+    expect(summaryRead).toBe(true);
+    expect(
+      screen
+        .getAllByRole("link")
+        .filter((link) =>
+          link.getAttribute("href")?.startsWith("/research/strategies/"),
+        ),
+    ).toEqual([]);
+  });
+
   it("shows the server-owned failure reason of a failed backtest run", async () => {
     // 이슈 #154: 어댑터가 거절한 실행은 "failed" 배지만 보이고 원인이 화면에 없었다.
     server.use(

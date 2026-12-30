@@ -7,9 +7,15 @@ import type {
   MetricValue,
 } from "../../../shared/api";
 import { t, tFill, tOptional } from "../../../shared/config";
-import { SignedValue } from "../../../shared/ui";
+import { Badge, SignedValue, Tooltip } from "../../../shared/ui";
 import { type ReactNode, useId, useRef } from "react";
 import { EXPLAINING_WARNING_CODES } from "../model/metric-copy";
+import {
+  fullScopeSessionCount,
+  isSmallSample,
+  MIN_SESSIONS_FOR_ANNUALIZED_METRICS,
+  ranOnPracticeData,
+} from "../model/result-caveats";
 import { RUN_ENVIRONMENT_BRIEF_FIELDS } from "../model/run-environment-brief";
 import {
   runEnvironmentApplies,
@@ -122,6 +128,8 @@ export const BacktestRunDetail = ({
       RUN_ENVIRONMENT_BRIEF_FIELDS.has(row.key) &&
       environmentFields?.some((field) => field.name === row.key),
   );
+  const sessions = fullScopeSessionCount(result.metrics);
+  const practiceData = ranOnPracticeData(warnings);
   // 사용 불가 사유를 적은 경고로 가는 연결(이슈 #241). 이유 경고가 없으면 사유 문구만 보인다.
   const explanationFor = (metric: MetricValue): MetricExplanation | null => {
     if (metric.value !== null || !metric.unavailable_reason) return null;
@@ -160,7 +168,7 @@ export const BacktestRunDetail = ({
             {t("backtest.result.registry")}{" "}
             <code>{result.manifest.metric_registry_version}</code>
           </p>
-          {briefEnvironment.length > 0 ? (
+          {briefEnvironment.length > 0 || sessions !== null || practiceData ? (
             <div
               className="run-detail__conditions"
               role="group"
@@ -173,6 +181,35 @@ export const BacktestRunDetail = ({
                     <dd>{row.value}</dd>
                   </div>
                 ))}
+                {practiceData ? (
+                  <div>
+                    <dt>{t("backtest.result.data")}</dt>
+                    <dd>
+                      <Badge tone="warn">{t("chart.practice.badge")}</Badge>
+                    </dd>
+                  </div>
+                ) : null}
+                {sessions === null ? null : (
+                  <div>
+                    <dt>{t("backtest.result.sessions")}</dt>
+                    <dd className="run-detail__sample">
+                      {tFill("backtest.result.sessionCount", {
+                        count: sessions.toLocaleString("ko-KR"),
+                      })}
+                      {isSmallSample(sessions) ? (
+                        <Tooltip
+                          content={tFill("backtest.result.smallSample.description", {
+                            sessions: MIN_SESSIONS_FOR_ANNUALIZED_METRICS,
+                          })}
+                        >
+                          <Badge tone="warn" tabIndex={0}>
+                            {t("backtest.result.smallSample")}
+                          </Badge>
+                        </Tooltip>
+                      ) : null}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </div>
           ) : null}

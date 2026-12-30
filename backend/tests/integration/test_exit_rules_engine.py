@@ -336,6 +336,39 @@ def test_an_entry_cut_by_the_participation_limit_is_reported_as_partially_filled
 
 
 @pytest.mark.parametrize("core", CORES)
+def test_a_reentry_that_only_trims_leftover_shares_is_not_reported_as_unfilled(
+    core: ExecutionCore,
+) -> None:
+    leftover_then_reentry = _Stage(
+        closes={A: (100.0, 100.0, 100.0, *(200.0,) * 5), C: (50.0,) * 8},
+        alphas={A: (3.0, None, None, 3.0, *(None,) * 4), C: (1.0, *(None,) * 7)},
+        participation_rate=0.1,
+        volumes={A: (*(1_000_000,) * 3, *(1_000,) * 5)},
+    )
+    rotate = ExitStep(
+        price_factor_id="mark", execution_price_factor_id="execution", max_holding_sessions=2
+    )
+
+    tape, result = _run(core, rotate, leftover_then_reentry)
+
+    assert _changes(tape)[:4] == [{A: 0.5, C: 0.5}, {}, {A: 0.0, C: 0.0}, {A: 0.5, C: 0.0}], (
+        "s2 가 2세션째라 둘 다 청산하고, s3 에 장부에서 지운 A 는 알파가 있어 바로 다시 든다"
+    )
+    assert [fill for fill in _fills(result) if fill[1] == A][:3] == [
+        (SESSIONS[1], A, "buy", "500"),
+        (SESSIONS[3], A, "sell", "100"),
+        (SESSIONS[4], A, "sell", "50"),
+    ], (
+        "s3 에는 거래량 1,000 × 10% = 100주만 팔려 400주가 남는다. 다시 든 A 의 목표는 "
+        "0.5 × 평가액 140,000(현금 60,000 + 400주 × 200) ÷ 200 = 350주라, s4 에는 매수가 아니라 "
+        "50주 매도가 나간다"
+    )
+    assert _entry_warnings(tape, result) == [], (
+        "매수 주문이 없었어도 계좌에 350주가 있다 — 「한 주도 체결되지 않은 진입」이 아니다"
+    )
+
+
+@pytest.mark.parametrize("core", CORES)
 def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_agree(
     core: ExecutionCore,
 ) -> None:
@@ -354,6 +387,12 @@ def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_a
         "C 는 0.5 × 평가액 105,000 ÷ 50 = 1,050주를 주문하고 남은 현금 50,000 으로 1,000주를 산다"
     )
     assert _held_at_the_end(result) == _book_at_the_end(tape) == {B, C}
+    assert _entry_warnings(tape, result) == [
+        (
+            "portfolio.entry_partially_filled",
+            "entries=3 partially_filled=1 examples=[exit-c@2024-01-09 filled=1000/1050]",
+        )
+    ], "장부가 스스로 되돌린 A 의 진입은 「한 주도 체결되지 않은 진입」으로 세지 않는다"
 
     reference_price_only, unfilled = _run(core, ExitStep(**hold), halted_on_the_fill_session)
     assert (_book_at_the_end(reference_price_only), _held_at_the_end(unfilled)) == ({A, B}, {B}), (

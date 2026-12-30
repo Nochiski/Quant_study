@@ -34,15 +34,21 @@ def with_entry_fill_warnings(result: BacktestRunResult, tape: TargetTape) -> Bac
 
 
 def entry_fill_warnings(tape: TargetTape, artifacts: RawArtifactBundle) -> tuple[DataWarning, ...]:
-    """진입 변경분(비중 > 0)마다 그 신호일의 매수 주문과 체결 수량을 대조한다.
+    """진입 변경분(비중 > 0)마다 장부와 계좌 · 주문 기록을 대조한다.
 
-    주문 수량보다 덜 체결된 진입과 한 주도 체결되지 않은 진입을 따로 센다. 엔진이 주문을 만들지
-    않은 진입(신호일에 가격이 없던 종목)도 한 주도 체결되지 않은 것이다. 변경분이 없는 tape
-    (청산 규칙 구역이 없는 전략)에는 경고가 없다.
+    - 한 주도 체결되지 않은 진입: 장부는 다음 프레임에도 그 종목을 들고 있는데 체결 세션 끝의 계좌
+      보유 수량이 0 이다. 매수 주문이 있었는지는 보지 않는다 — 잔량 정리 중 다시 든 종목은 계좌에
+      잔량이 남아 매수 대신 매도가 나갈 수 있다. 장부가 스스로 되돌린 진입(체결 세션에 거래가
+      없었다)은 부족분이 남지 않으므로 세지 않는다. 마지막 프레임의 진입은 다음 프레임이 없어
+      판정하지 않는다.
+    - 덜 체결된 진입: 그 신호일의 매수 주문이 있고 체결 합이 0 보다 크지만 주문 수량보다 적다.
+
+    변경분이 없는 tape(청산 규칙 구역이 없는 전략)에는 경고가 없다.
     """
+    frames = tape.frames
     entries = [
-        (frame.signal_as_of, frame.execution_on, change.security_id)
-        for frame in tape.frames
+        (index, change.security_id)
+        for index, frame in enumerate(frames)
         for change in frame.changes or ()
         if change.weight > 0
     ]
@@ -56,15 +62,27 @@ def entry_fill_warnings(tape: TargetTape, artifacts: RawArtifactBundle) -> tuple
     filled: dict[str, Decimal] = {}
     for fill in artifacts.fills:
         filled[fill.order_id] = filled.get(fill.order_id, Decimal(0)) + Decimal(fill.quantity)
+    held = {
+        (position.session, position.security_id)
+        for position in artifacts.positions
+        if Decimal(position.quantity) != 0
+    }
     partially_filled: list[str] = []
     unfilled: list[str] = []
-    for signal_as_of, execution_on, security_id in entries:
-        order = buy_orders.get((signal_as_of, security_id))
-        quantity = Decimal(0) if order is None else filled.get(order.order_id, Decimal(0))
-        where = f"{security_id}@{execution_on.isoformat()}"
-        if order is None or quantity == 0:
+    for index, security_id in entries:
+        frame = frames[index]
+        where = f"{security_id}@{frame.execution_on.isoformat()}"
+        kept_by_the_book = index + 1 < len(frames) and any(
+            target.security_id == security_id for target in frames[index + 1].targets
+        )
+        if kept_by_the_book and (frame.execution_on, security_id) not in held:
             unfilled.append(where)
-        elif quantity < Decimal(order.quantity):
+            continue
+        order = buy_orders.get((frame.signal_as_of, security_id))
+        if order is None:
+            continue
+        quantity = filled.get(order.order_id, Decimal(0))
+        if 0 < quantity < Decimal(order.quantity):
             partially_filled.append(f"{where} filled={quantity}/{order.quantity}")
     warnings: list[DataWarning] = []
     if partially_filled:

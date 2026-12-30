@@ -1036,3 +1036,33 @@ def test_a_failed_kiwoom_unified_run_does_not_touch_the_confirmed_build_judgment
     assert c.status is lh.Status.FAIL
     assert rep.ok and c not in rep.failed_required and "kiwoom_unified.run" not in lh.REQUIRED_NO_SKIP
     assert "경고: kiwoom_unified.run" in rep.summary()
+
+
+class _BrokenCollect:
+    """`from kiwoom_unified.collect import …` 가 ImportError 가 아닌 예외로 실패하게 하는 대역."""
+
+    def __getattr__(self, name):
+        raise RuntimeError(f"가짜 import 실패 {name}")
+
+
+@pytest.mark.parametrize("broken", [None, _BrokenCollect()], ids=["import_error", "other_error"])
+@pytest.mark.parametrize("has_file", [True, False])
+def test_a_broken_collector_import_never_stops_the_health_run(tmp_path, monkeypatch, broken, has_file):
+    # 점수 경로 밖 모듈이 깨져도 08:10 건전성(확정 빌드 관문)은 rc 0 이어야 한다 - 이 검사만 warn FAIL 또는 SKIP
+    import sys
+    home = tmp_path / "home"
+    (home / "data" / "calendar").mkdir(parents=True)
+    (home / "data" / "raw").mkdir(parents=True)
+    (home / "data" / "calendar" / "kis_holidays_2026.json").write_text(
+        json.dumps({"year": 2026, "holidays": []}), encoding="utf-8")
+    if has_file:
+        _unified(home / "data" / "raw", [(D, "ok")])
+    monkeypatch.setitem(sys.modules, "kiwoom_unified.collect", broken)
+    out = tmp_path / "out"
+    rc = lh.main(["--date", D, "--home", str(home), "--out", str(out), "--skip", "krx,kiwoom,wise,dart"])
+    assert rc == 0
+    c = {x["name"]: x for x in json.loads((out / f"{D}.json").read_text(encoding="utf-8"))["checks"]}
+    got = c["kiwoom_unified.run"]
+    assert (got["level"], got["status"]) == ("warn", "fail" if has_file else "skip")
+    if has_file:
+        assert "불러오지 못했다" in got["detail"]

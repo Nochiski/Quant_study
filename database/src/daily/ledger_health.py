@@ -475,14 +475,19 @@ def check_kiwoom_unified_run(path: str, d: str, trading_day: bool) -> list[Check
 
     수집기는 `daily_run.db` 에 쓰지 않아 일일 리포트의 런 절이 보지 못한다. 크론 줄이 빠진 날 · 달력이 없어
     실행이 줄을 남기지 못한 날도 이 검사가 FAIL 로 잡는다. 파일이 없거나(`--init` 전) D 앞에 실행이 하나도 없으면
-    (첫 실행 전) · 휴장일이면 SKIP 이다. 읽다 난 `sqlite3.Error` 는 이 검사의 warn FAIL 로 돌린다."""
-    from kiwoom_unified.collect import FINISHED, RUN_TABLE  # 표 이름 · 끝난 상태의 정본은 수집기다
+    (첫 실행 전) · 휴장일이면 SKIP 이다. 읽다 난 `sqlite3.Error` 와 수집기 모듈을 불러오다 난 예외는 이 검사의 warn FAIL 로
+    돌린다 - 점수 경로 밖 모듈 하나가 확정 빌드 관문(`ledger_health` rc)을 멈추면 안 된다."""
     name = "kiwoom_unified.run"
-    expected = f"거래일 D 의 저녁에 부른 실행이 있고 {' 또는 '.join(FINISHED)} 으로 끝났다"
+    expected = "거래일 D 의 저녁에 부른 실행이 있고 다 부르고 끝났다(수집기 `FINISHED` 상태)"
     if not path or not os.path.exists(path):
         return [Check(name, Level.WARN, Status.SKIP, None, expected, "원장 파일 없음 - --init 전")]
     if not trading_day:
         return [Check(name, Level.WARN, Status.SKIP, None, expected, "휴장일 - 부르지 않는다")]
+    try:
+        from kiwoom_unified.collect import FINISHED, RUN_TABLE  # 표 이름 · 끝난 상태의 정본은 수집기다
+    except Exception as e:  # noqa: BLE001  # reason: 어떤 import 실패도 이 warn 검사 하나로 가둔다
+        return [Check(name, Level.WARN, Status.FAIL, None, expected,
+                      f"수집기 모듈을 불러오지 못했다 - kiwoom_unified.collect d={d} err={type(e).__name__}: {e}")]
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=CALL_LOG_READ_TIMEOUT_SEC)
         try:

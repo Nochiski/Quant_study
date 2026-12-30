@@ -38,6 +38,7 @@ from strategy_workbench.domain.analytics.facade.metrics import (
     MetricValue,
 )
 from strategy_workbench.domain.backtest.facade.runs import BacktestRunResult
+from strategy_workbench.domain.portfolio.facade.construction import PortfolioWarningCode
 from strategy_workbench.domain.strategy.facade.specification import exit_rules_enabled
 
 from .ports.outgoing.backtest_results import ResultValidationFacts
@@ -65,7 +66,8 @@ _METRIC_EXPLAINING_WARNING_PREFIXES = (
     "benchmark.",
     "portfolio.sector_unknown_excluded",
     "portfolio.short_sale_banned",
-    "portfolio.entry_",
+    PortfolioWarningCode.ENTRY_PARTIALLY_FILLED.value,
+    PortfolioWarningCode.ENTRY_UNFILLED.value,
     "analytics.base_rate_carried_forward",
 )
 

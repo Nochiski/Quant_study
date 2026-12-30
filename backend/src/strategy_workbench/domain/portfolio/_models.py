@@ -44,8 +44,9 @@ class ExclusionReason(StrEnum):
 
 
 class PortfolioWarningCode(StrEnum):
-    """tape 를 막지는 않지만 결과 해석을 바꾸는 컴파일러 경고의 코드.
+    """`portfolio.*` 경고 코드 — 결과 해석을 바꾸는 사실을 알린다.
 
+    컴파일러가 tape 를 만들며 내는 경고와, 실행 뒤 tape 를 실행 기록과 대조해 내는 경고가 함께 있다.
     값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.
     """
 
@@ -53,6 +54,10 @@ class PortfolioWarningCode(StrEnum):
     SECTOR_UNKNOWN_EXCLUDED = "portfolio.sector_unknown_excluded"
     # 공매도 금지 기간에 체결하는 리밸런싱의 숏을 비우거나 금융주 숏을 뺐다(N-92).
     SHORT_SALE_BANNED = "portfolio.short_sale_banned"
+    # 보유 유지 모드의 진입 주문이 덜 체결됐거나 한 주도 체결되지 않았다. 실행 기록을 봐야 알므로
+    # 실행을 마친 쪽(`application/backtest_run` 의 `entry_fill_warnings`)이 낸다.
+    ENTRY_PARTIALLY_FILLED = "portfolio.entry_partially_filled"
+    ENTRY_UNFILLED = "portfolio.entry_unfilled"
 
 
 @dataclass(frozen=True)

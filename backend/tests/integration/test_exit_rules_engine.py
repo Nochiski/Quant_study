@@ -49,6 +49,7 @@ from strategy_workbench.domain.factor.facade.expression import FactorGraph, Fiel
 from strategy_workbench.domain.portfolio.facade.construction import (
     PortfolioFactorValue,
     PortfolioObservation,
+    PortfolioWarningCode,
     TargetTape,
     compile_target_tape,
 )
@@ -88,6 +89,8 @@ THREE_NAMES = _Stage(
     alphas={A: (3.0, 3.0, 3.0, *(None,) * 5), B: (2.0,) * 8, C: (1.0,) * 8},
 )
 STOP_LOSS = ExitStep(price_factor_id="mark", execution_price_factor_id="execution", stop_loss=0.1)
+PARTIALLY_FILLED = PortfolioWarningCode.ENTRY_PARTIALLY_FILLED.value
+UNFILLED = PortfolioWarningCode.ENTRY_UNFILLED.value
 
 
 def _factor(factor_id: str) -> FactorSignal:
@@ -272,7 +275,7 @@ def test_an_exit_and_the_entry_that_takes_its_slot_fill_on_the_same_session(
     assert _held_at_the_end(result) == _book_at_the_end(tape) == {B, C}
     assert _entry_warnings(tape, result) == [
         (
-            "portfolio.entry_partially_filled",
+            PARTIALLY_FILLED,
             "entries=3 partially_filled=1 examples=[exit-c@2024-01-11 filled=890/1110]",
         )
     ], "진입 셋(A · B · C) 가운데 현금이 모자라 덜 체결된 C 하나를 실행 경고로 알린다"
@@ -329,7 +332,7 @@ def test_an_entry_cut_by_the_participation_limit_is_reported_as_partially_filled
     )
     assert _entry_warnings(tape, result) == [
         (
-            "portfolio.entry_partially_filled",
+            PARTIALLY_FILLED,
             "entries=1 partially_filled=1 examples=[exit-a@2024-01-08 filled=300/1000]",
         )
     ]
@@ -369,6 +372,70 @@ def test_a_reentry_that_only_trims_leftover_shares_is_not_reported_as_unfilled(
 
 
 @pytest.mark.parametrize("core", CORES)
+def test_a_reentry_whose_top_up_buy_went_unfilled_is_reported_with_the_leftover_it_holds(
+    core: ExecutionCore,
+) -> None:
+    leftover_below_the_new_target = _Stage(
+        closes={A: (100.0, 100.0, 100.0, *(200.0,) * 5), C: (50.0,) * 8},
+        alphas={A: (3.0, None, None, 3.0, *(None,) * 4), C: (1.0, *(None,) * 7)},
+        participation_rate=0.1,
+        volumes={A: (*(1_000_000,) * 3, 4_000, 1, *(1_000,) * 3)},
+    )
+    rotate = ExitStep(
+        price_factor_id="mark", execution_price_factor_id="execution", max_holding_sessions=2
+    )
+
+    tape, result = _run(core, rotate, leftover_below_the_new_target)
+
+    assert [fill for fill in _fills(result) if fill[1] == A][:2] == [
+        (SESSIONS[1], A, "buy", "500"),
+        (SESSIONS[3], A, "sell", "400"),
+    ], "s3 에 거래량 4,000 × 10% = 400주가 팔려 100주가 남는다"
+    assert not any(fill[:3] == (SESSIONS[4], A, "buy") for fill in _fills(result)), (
+        "다시 든 A 의 목표는 0.5 × 평가액 110,000(현금 90,000 + 100주 × 200) ÷ 200 = 275주라 "
+        "175주를 더 사야 하지만, s4 거래량 1 로는 한 주도 체결되지 않는다"
+    )
+    assert _entry_warnings(tape, result) == [
+        (UNFILLED, "entries=3 unfilled=1 examples=[exit-a@2024-01-11 held=100]")
+    ], "계좌에 잔량 100주가 있어도 그 진입 주문은 0주 체결이다 — 잔량을 held 로 함께 알린다"
+
+
+@pytest.mark.parametrize("core", CORES)
+def test_unfilled_entries_that_an_exit_rule_drops_next_frame_are_still_reported(
+    core: ExecutionCore,
+) -> None:
+    no_volume = _Stage(
+        closes={A: (100.0,) * 8},
+        alphas={A: (3.0,) * 8},
+        selection_count=1,
+        volumes={A: (0,) * 8},
+    )
+    one_session = ExitStep(
+        price_factor_id="mark", execution_price_factor_id="execution", max_holding_sessions=1
+    )
+
+    tape, result = _run(core, one_session, no_volume)
+
+    assert _fills(result) == [], "거래량이 0 이라 어떤 주문도 체결되지 않는다"
+    assert [index for index, change in enumerate(_changes(tape)) if change.get(A) == 1.0] == [
+        0,
+        2,
+        4,
+        6,
+    ], "체결 세션이 1세션째라 바로 청산하고, 장부에서 지운 프레임마다 다시 든다"
+    assert _entry_warnings(tape, result) == [
+        (
+            UNFILLED,
+            "entries=4 unfilled=3 examples=[exit-a@2024-01-08 held=0, "
+            "exit-a@2024-01-10 held=0, exit-a@2024-01-12 held=0]",
+        )
+    ], (
+        "다음 프레임에 보유 기간 규칙으로 장부에서 빠져도 장부가 되돌린 진입이 아니다. 마지막 "
+        "프레임(s6)의 진입은 다음 프레임이 없어 판정하지 않는다"
+    )
+
+
+@pytest.mark.parametrize("core", CORES)
 def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_agree(
     core: ExecutionCore,
 ) -> None:
@@ -389,7 +456,7 @@ def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_a
     assert _held_at_the_end(result) == _book_at_the_end(tape) == {B, C}
     assert _entry_warnings(tape, result) == [
         (
-            "portfolio.entry_partially_filled",
+            PARTIALLY_FILLED,
             "entries=3 partially_filled=1 examples=[exit-c@2024-01-09 filled=1000/1050]",
         )
     ], "장부가 스스로 되돌린 A 의 진입은 「한 주도 체결되지 않은 진입」으로 세지 않는다"
@@ -400,8 +467,8 @@ def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_a
         "자리를 차지한다"
     )
     assert _entry_warnings(reference_price_only, unfilled) == [
-        ("portfolio.entry_unfilled", "entries=2 unfilled=1 examples=[exit-a@2024-01-08]")
-    ], "그 갈림은 실행 경고로 드러난다"
+        (UNFILLED, "entries=2 unfilled=1 examples=[exit-a@2024-01-08 held=0]")
+    ], "그 갈림은 실행 경고로 드러난다(매수 주문은 있었고 체결이 0주다)"
 
     halted_on_the_signal_session = replace(THREE_NAMES, halted=frozenset({(A, 0)}))
     never_ordered_tape, never_ordered = _run(core, ExitStep(**hold), halted_on_the_signal_session)
@@ -409,8 +476,8 @@ def test_a_candidate_halted_on_its_fill_session_is_dropped_so_book_and_account_a
         "신호일 s0 에 bar 가 없는 A 는 엔진이 주문을 만들지 않는다"
     )
     assert _entry_warnings(never_ordered_tape, never_ordered) == [
-        ("portfolio.entry_unfilled", "entries=2 unfilled=1 examples=[exit-a@2024-01-08]")
-    ], "주문조차 없던 진입도 한 주도 체결되지 않은 진입이다"
+        (UNFILLED, "entries=2 unfilled=1 examples=[exit-a@2024-01-08 held=0]")
+    ], "주문조차 없고 계좌에도 없는 진입도 한 주도 체결되지 않은 진입이다"
 
 
 @pytest.mark.parametrize("core", CORES)
@@ -438,7 +505,7 @@ def test_known_limit_an_entry_left_unfilled_by_an_unsold_exit_stays_in_the_book(
     )
     assert result.artifacts.snapshots[-1].cash == 44_500.0
     assert _entry_warnings(tape, result) == [
-        ("portfolio.entry_unfilled", "entries=3 unfilled=1 examples=[exit-c@2024-01-11]")
+        (UNFILLED, "entries=3 unfilled=1 examples=[exit-c@2024-01-11 held=0]")
     ], "고치지는 않되 조용히 두지 않는다: 한 주도 체결되지 않은 진입을 실행 경고로 알린다"
 
 

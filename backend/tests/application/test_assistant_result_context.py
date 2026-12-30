@@ -22,6 +22,7 @@ from strategy_workbench.domain.backtest.facade.runs import (
     DataWarning,
     WarningSeverity,
 )
+from strategy_workbench.domain.portfolio.facade.construction import PortfolioWarningCode
 from strategy_workbench.domain.strategy.facade.specification import ExitStep
 
 from ..assistant_result_samples import (
@@ -325,7 +326,7 @@ def test_entry_fill_warnings_outlast_ordinary_warnings_under_a_tight_cap() -> No
             base.manifest,
             warnings=(
                 *(DataWarning(f"data.warning.{index}", "경고 문장 " * 20) for index in range(30)),
-                DataWarning("portfolio.entry_unfilled", "진입 미체결 " * 10),
+                DataWarning(PortfolioWarningCode.ENTRY_UNFILLED.value, "진입 미체결 " * 10),
             ),
         ),
     )
@@ -333,9 +334,9 @@ def test_entry_fill_warnings_outlast_ordinary_warnings_under_a_tight_cap() -> No
     payload = json.loads(summarize_backtest_result(noisy, max_chars=5_000))
 
     assert payload["omitted"]["warnings"] > 0
-    assert "portfolio.entry_unfilled" in [item["code"] for item in payload["warnings"]], (
-        "보유 유지 모드에서 현금이 남은 이유를 알려 주는 경고라 다른 경고보다 늦게 던다"
-    )
+    assert PortfolioWarningCode.ENTRY_UNFILLED.value in [
+        item["code"] for item in payload["warnings"]
+    ], "보유 유지 모드에서 현금이 남은 이유를 알려 주는 경고라 다른 경고보다 늦게 던다"
 
 
 def test_info_warnings_are_dropped_before_warning_severity_ones() -> None:

@@ -6512,12 +6512,16 @@ export type PortfolioWarning = {
 /**
  * PortfolioWarningCode
  *
- * tape 를 막지는 않지만 결과 해석을 바꾸는 컴파일러 경고의 코드.
+ * `portfolio.*` 경고 코드 — 결과 해석을 바꾸는 사실을 알린다.
  *
+ * 컴파일러가 tape 를 만들며 내는 경고와, 실행 뒤 tape 를 실행 기록과 대조해 내는 경고가 함께 있다.
  * 값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.
  */
 export type PortfolioWarningCode =
-  "portfolio.sector_unknown_excluded" | "portfolio.short_sale_banned";
+  | "portfolio.sector_unknown_excluded"
+  | "portfolio.short_sale_banned"
+  | "portfolio.entry_partially_filled"
+  | "portfolio.entry_unfilled";
 
 /**
  * ProbeFailure

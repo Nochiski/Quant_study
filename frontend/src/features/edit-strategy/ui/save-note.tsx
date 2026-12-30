@@ -73,7 +73,7 @@ export const SaveNote = ({ state, names, note, onNote, onSaveAndRun, canSave }: 
         type="text"
         maxLength={NOTE_MAX_LENGTH}
         value={note}
-        placeholder={t("toolbar.saveNote.label")}
+        placeholder={t("toolbar.saveNote.placeholder")}
         title={t("toolbar.saveNote.hint")}
         onChange={(event) => onNote(event.target.value)}
       />

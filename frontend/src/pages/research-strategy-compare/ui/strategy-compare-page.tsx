@@ -151,7 +151,7 @@ export const StrategyComparePage = () => {
             return (
               <div
                 className="strategy-compare__scroll"
-                key={group.conditions?.comparison_key ?? ""}
+                key={group.conditions?.comparison_key ?? [...group.runs.values()][0]?.run.run_id}
               >
                 <table className="data-list-page__table">
                   <caption>{caption}</caption>

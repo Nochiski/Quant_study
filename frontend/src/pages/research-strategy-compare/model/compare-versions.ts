@@ -48,7 +48,8 @@ export const comparisonGroups = (
       !wanted.has(provenance.revision)
     )
       continue;
-    const key = summary.conditions?.comparison_key ?? "";
+    // 조건 요약이 없는 옛 실행은 서로 견줄 수 있는지 알 수 없다 — 한데 묶지 않고 실행마다 따로 둔다.
+    const key = summary.conditions?.comparison_key ?? `run:${summary.run.run_id}`;
     const group = groups.get(key) ?? {
       conditions: summary.conditions ?? null,
       runs: new Map<number, BacktestRunSummary>(),

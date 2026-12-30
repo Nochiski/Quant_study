@@ -1975,7 +1975,6 @@ const ko = {
   "strategy.change.error": "바꾼 것을 읽지 못했어요",
   "strategy.change.more": "외 {count}건",
   "backtest.data.period": "{start} ~ {end}",
-  "backtest.data.unknown": "데이터 요약 없음",
   "history.session.selectVersion": "v{revision} 고르기",
   "history.session.selected": "고른 버전 {count}개",
   "history.session.selectHint": "버전을 2~4개 고르면 나란히 비교하고, 2개 고르면 대표 종목으로 확인할 수 있어요.",
@@ -2072,7 +2071,6 @@ const ko = {
   "backtest.context.previousRun": "v{base} 실행 열기",
   "backtest.context.metric": "{name} v{base} {before} → v{target} {after}",
   "backtest.context.check": "대표 종목으로 확인",
-  "backtest.context.robustness": "튼튼한지 확인",
   "backtest.concentration.title": "종목 쏠림",
   "backtest.concentration.available":
     "초기 자본 대비 손익률 {account} 가운데 {name} 한 종목이 {contribution}p 를 냈어요. 이 종목을 빼면 {without} 입니다.",
@@ -5844,7 +5842,6 @@ export const messages = {
     "strategy.change.error": "Could not read what changed",
     "strategy.change.more": "and {count} more",
     "backtest.data.period": "{start} – {end}",
-    "backtest.data.unknown": "No data summary",
     "history.session.selectVersion": "Select v{revision}",
     "history.session.selected": "{count} versions selected",
     "history.session.selectHint":
@@ -5955,7 +5952,6 @@ export const messages = {
     "backtest.context.previousRun": "Open the v{base} run",
     "backtest.context.metric": "{name}: v{base} {before} → v{target} {after}",
     "backtest.context.check": "Check on one stock",
-    "backtest.context.robustness": "Check robustness",
     "backtest.concentration.title": "Concentration in one stock",
     "backtest.concentration.available":
       "Of the {account} profit over initial capital, {name} alone contributed {contribution}p. Without it the figure is {without}.",

@@ -83,3 +83,23 @@ StrategyDocumentUpgrade422Response: TypeAlias = (
 StrategyDocumentSave422Response: TypeAlias = (
     StrategyDocumentInvalidResponse | RequestValidationResponse
 )
+
+
+@dataclass(frozen=True)
+class StrategyRevisionChangeNoteInvalidDetail:
+    """리비전 저장이 변경 메모(한 줄 · 200자 이하)를 거절했다."""
+
+    code: Literal["strategy.revision.change_note_invalid"]
+    message: str
+
+
+@dataclass(frozen=True)
+class StrategyRevisionChangeNoteInvalidResponse:
+    detail: StrategyRevisionChangeNoteInvalidDetail
+
+
+StrategyDocumentRevise422Response: TypeAlias = (
+    StrategyDocumentInvalidResponse
+    | StrategyRevisionChangeNoteInvalidResponse
+    | RequestValidationResponse
+)

@@ -1,6 +1,7 @@
 from strategy_workbench.application.strategy_authoring._documents import (
     DraftDiff,
     DraftDiffRequest,
+    InvalidChangeNoteError,
     InvalidStrategyDocumentError,
     ReviseDocumentRequest,
     RevisionDiff,
@@ -41,6 +42,7 @@ __all__ = [
     "DocumentUpgradeDriftError",
     "DocumentUpgradeSyntaxError",
     "DocumentUpgradeUnsupportedNodeError",
+    "InvalidChangeNoteError",
     "InvalidStrategyDocumentError",
     "InvalidStrategyDraftError",
     "ReviseDocumentRequest",

@@ -12246,7 +12246,19 @@
         "type": "string"
       },
       "ReviseDocumentRequest": {
+        "description": "다음 리비전 저장 요청.\n\n`change_note` 는 왜 바꿨는지 적는 한 줄(선택, 200자 이하)이다. 앞뒤 공백을 떼고 빈 글은 없는\n것으로 본다.",
         "properties": {
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
           "expected_revision": {
             "title": "Expected Revision",
             "type": "integer"
@@ -15146,6 +15158,38 @@
           "schema_version"
         ],
         "title": "StrategyProvenance",
+        "type": "object"
+      },
+      "StrategyRevisionChangeNoteInvalidDetail": {
+        "description": "리비전 저장이 변경 메모(한 줄 · 200자 이하)를 거절했다.",
+        "properties": {
+          "code": {
+            "const": "strategy.revision.change_note_invalid",
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "StrategyRevisionChangeNoteInvalidDetail",
+        "type": "object"
+      },
+      "StrategyRevisionChangeNoteInvalidResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/StrategyRevisionChangeNoteInvalidDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "StrategyRevisionChangeNoteInvalidResponse",
         "type": "object"
       },
       "StrategyRevisionConflictDetail": {
@@ -24624,6 +24668,9 @@
                       "$ref": "#/components/schemas/StrategyDocumentInvalidResponse"
                     },
                     {
+                      "$ref": "#/components/schemas/StrategyRevisionChangeNoteInvalidResponse"
+                    },
+                    {
                       "$ref": "#/components/schemas/RequestValidationResponse"
                     }
                   ],
@@ -24631,7 +24678,7 @@
                 }
               }
             },
-            "description": "Source has error-severity diagnostics, or malformed envelope"
+            "description": "Source has error-severity diagnostics, the change note is not one line of at most 200 characters, or malformed envelope"
           }
         },
         "summary": "Revise Strategy Document"

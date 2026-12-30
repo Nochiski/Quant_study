@@ -1060,6 +1060,8 @@ export type {
   StrategyOperatorCatalog,
   StrategyProposalView,
   StrategyProvenance,
+  StrategyRevisionChangeNoteInvalidDetail,
+  StrategyRevisionChangeNoteInvalidResponse,
   StrategyRevisionConflictDetail,
   StrategyRevisionConflictResponse,
   StrategySourceKind,

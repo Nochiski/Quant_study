@@ -112,6 +112,7 @@ from strategy_workbench.application.strategy_authoring.facade.authoring import (
     DocumentUpgradeUnsupportedNodeError,
     DraftDiff,
     DraftDiffRequest,
+    InvalidChangeNoteError,
     InvalidStrategyDocumentError,
     InvalidStrategyDraftError,
     ReviseDocumentRequest,
@@ -190,10 +191,12 @@ from ._settings_routes import CredentialsFileIssue, register_settings_routes
 from ._sse import SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_SECONDS, SSE_POLL_SECONDS, sse_frame
 from ._strategy_document_contract import (
     StrategyDocumentNotUpgradeableDetail,
+    StrategyDocumentRevise422Response,
     StrategyDocumentSave422Response,
     StrategyDocumentUpgrade422Response,
     StrategyDocumentUpgradeDriftDetail,
     StrategyDocumentUpgradeUnsupportedNodeDetail,
+    StrategyRevisionChangeNoteInvalidDetail,
 )
 from ._strategy_draft_contract import (
     StrategyDraft422Response,
@@ -1193,8 +1196,11 @@ def create_app(
                 "description": "The expected revision is stale",
             },
             422: {
-                "model": StrategyDocumentSave422Response,
-                "description": "Source has error-severity diagnostics, or malformed envelope",
+                "model": StrategyDocumentRevise422Response,
+                "description": (
+                    "Source has error-severity diagnostics, the change note is not one line of "
+                    "at most 200 characters, or malformed envelope"
+                ),
             },
         },
     )
@@ -1204,6 +1210,15 @@ def create_app(
         """Store the next revision; 409 when `expected_revision` is stale."""
         try:
             return strategy_documents.revise(strategy_id, request)
+        except InvalidChangeNoteError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=asdict(
+                    StrategyRevisionChangeNoteInvalidDetail(
+                        "strategy.revision.change_note_invalid", str(error)
+                    )
+                ),
+            ) from error
         except InvalidStrategyDocumentError as error:
             raise _invalid_document(error) from error
         except StrategyNotFoundError as error:

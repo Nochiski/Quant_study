@@ -7393,8 +7393,17 @@ export type RetentionGap =
 
 /**
  * ReviseDocumentRequest
+ *
+ * 다음 리비전 저장 요청.
+ *
+ * `change_note` 는 왜 바꿨는지 적는 한 줄(선택, 200자 이하)이다. 앞뒤 공백을 떼고 빈 글은 없는
+ * 것으로 본다.
  */
 export type ReviseDocumentRequest = {
+  /**
+   * Change Note
+   */
+  change_note?: string | null;
   /**
    * Expected Revision
    */
@@ -9273,6 +9282,29 @@ export type StrategyProvenance = {
    * Strategy Id
    */
   strategy_id?: string | null;
+};
+
+/**
+ * StrategyRevisionChangeNoteInvalidDetail
+ *
+ * 리비전 저장이 변경 메모(한 줄 · 200자 이하)를 거절했다.
+ */
+export type StrategyRevisionChangeNoteInvalidDetail = {
+  /**
+   * Code
+   */
+  code: "strategy.revision.change_note_invalid";
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * StrategyRevisionChangeNoteInvalidResponse
+ */
+export type StrategyRevisionChangeNoteInvalidResponse = {
+  detail: StrategyRevisionChangeNoteInvalidDetail;
 };
 
 /**
@@ -15119,9 +15151,12 @@ export type ReviseStrategyDocumentErrors = {
   /**
    * Response 422 Revisestrategydocument
    *
-   * Source has error-severity diagnostics, or malformed envelope
+   * Source has error-severity diagnostics, the change note is not one line of at most 200 characters, or malformed envelope
    */
-  422: StrategyDocumentInvalidResponse | RequestValidationResponse;
+  422:
+    | StrategyDocumentInvalidResponse
+    | StrategyRevisionChangeNoteInvalidResponse
+    | RequestValidationResponse;
 };
 
 export type ReviseStrategyDocumentError =

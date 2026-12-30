@@ -108,6 +108,7 @@ from strategy_workbench.application.portfolio_design.facade.trace import (
     StrategyTraceSourceRequiresUpgradeError,
 )
 from strategy_workbench.application.stock_chart.facade.chart import (
+    ChartRequestError,
     InstrumentNotFoundError,
     StockChartService,
 )
@@ -900,9 +901,9 @@ def create_app(
         값은 백테스트와 같은 계산 한 번에서 읽는다. 차트의 봉과 겹쳐 그릴 수 있으면 화면 가격으로
         바꿔 싣고(`price_scale: display`), 아니면 전략이 읽은 조정 가격 그대로 싣는다.
         """
-        series = await _await_trace(
-            request,
-            lambda cancelled: strategy_traces.security_series(
+
+        def compute(cancelled: Callable[[], bool]) -> SecuritySeriesView:
+            series = strategy_traces.security_series(
                 SecuritySeriesRequest(
                     strategy_source=body.strategy_source,
                     security_id=body.security_id,
@@ -911,9 +912,11 @@ def create_app(
                     parameter_values=body.parameter_values,
                 ),
                 cancelled=cancelled,
-            ),
-        )
-        return _security_series_view(series, stock_chart)
+            )
+            # 화면 가격 변환은 차트 원장을 읽는다 — 계산과 같은 스레드에서 한다(이벤트 루프 밖).
+            return _security_series_view(series, stock_chart)
+
+        return await _await_trace(request, compute)
 
     app.router.add_api_route(
         "/api/v1/strategies/debug/security-series",
@@ -1626,8 +1629,8 @@ def _security_series_view(
 
     try:
         return view(SeriesPriceScale.DISPLAY, to_display)
-    except InstrumentNotFoundError:
-        # 차트 대상이 아닌 종목(상장폐지 등)은 맞출 봉이 없다.
+    except (InstrumentNotFoundError, ChartRequestError):
+        # 차트 대상이 아닌 종목(상장폐지 등)이거나 차트 원장을 읽을 수 없으면 맞출 봉이 없다.
         return view(SeriesPriceScale.ADJUSTED, lambda points: points)
 
 

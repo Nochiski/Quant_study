@@ -1,6 +1,7 @@
 /**
  * 한상목의 스토리 e2e — 버전을 골라 나란히 비교하고(US-SM-20), 대표 종목 하나로 두 버전이 언제 사고파는지
- * 확인한다(US-SM-21).
+ * 확인한다(US-SM-21). 이어서 결과 화면이 이 실행의 맥락과 종목 쏠림을 보이고(US-DM-04 · US-DM-10), 「규칙
+ * 고치기」로 넘어간 편집기가 그 실행의 실행 설정을 이어받아 메모와 함께 저장하고 바로 백테스트한다(US-SM-03).
  *
  * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/sm.md`다. 버전과 실행은 API 로 쌓고,
  * 세션에서 버전을 골라 두 화면으로 가는 길과 그 화면이 보이는 것을 본다.
@@ -13,7 +14,15 @@ import {
   reviseStrategyDocument,
   startBacktest,
 } from "../../src/shared/api/generated";
-import { apiClient, REQUESTED_ENVIRONMENT, requireData } from "../workbench-helpers";
+import {
+  apiClient,
+  backtest,
+  expectPhase,
+  replaceSource,
+  REQUESTED_ENVIRONMENT,
+  requireData,
+  RUN_ENVIRONMENT,
+} from "../workbench-helpers";
 
 /** 조정 종가의 5일 지수이동평균 ÷ `slow`일 지수이동평균을 점수로 쓰는 전략. */
 const document = (title: string, slow: number): string =>
@@ -165,5 +174,129 @@ test(
     // 버전을 하나만 고른 주소는 고르라는 안내를 보인다.
     await page.goto(`/research/strategies/${first.strategy_id}/compare?versions=2`);
     await expect(page.getByText("비교할 버전을 2~4개 골라야 해요", { exact: false })).toBeVisible();
+  },
+);
+
+test(
+  "US-DM-04 US-DM-10 US-SM-03 결과 화면이 이 실행의 맥락과 종목 쏠림을 보이고, 규칙 고치기로 간 편집기가 실행 설정을 이어받아 메모와 함께 저장하고 백테스트한다",
+  { tag: ["@story", "@US-DM-04", "@US-DM-10", "@US-SM-03"] },
+  async ({ page }) => {
+    test.setTimeout(300_000);
+    const title = `US-SM-03 메모 ${Date.now()}`;
+    const first = requireData(
+      (
+        await createStrategyDocument({
+          client: apiClient,
+          body: { format: "yaml", source: document(title, 20) },
+        })
+      ).data,
+      "create strategy document",
+    );
+    const second = requireData(
+      (
+        await reviseStrategyDocument({
+          client: apiClient,
+          path: { strategy_id: first.strategy_id },
+          body: { expected_revision: first.revision, format: "yaml", source: document(title, 60) },
+        })
+      ).data,
+      "revise strategy document",
+    );
+    const runIds: string[] = [];
+    for (const saved of [first, second]) {
+      const { run_id: runId } = requireData(
+        (
+          await startBacktest({
+            client: apiClient,
+            body: {
+              strategy_source: {
+                kind: "saved_revision",
+                strategy_id: saved.strategy_id,
+                revision: saved.revision,
+                expected_spec_hash: saved.spec_hash,
+              },
+              environment: REQUESTED_ENVIRONMENT,
+            },
+          })
+        ).data,
+        "start backtest",
+      ).run;
+      await expect
+        .poll(
+          async () =>
+            requireData(
+              (await getBacktestStatus({ client: apiClient, path: { run_id: runId } })).data,
+              "poll backtest run state",
+            ).status,
+          { timeout: 120_000, intervals: [1_000] },
+        )
+        .toBe("completed");
+      runIds.push(runId);
+    }
+
+    // v2 실행의 결과 화면: 이 버전에서 바꾼 것과, 같은 실행 설정으로 돌린 v1 실행의 숫자가 나란히 보인다.
+    await page.goto(`/research/backtests/${runIds[1]}`);
+    const context = page.getByRole("region", { name: "이 실행의 맥락" });
+    await expect(context).toContainText("v1 → v2 에서 바꾼 것");
+    await expect(context).toContainText("의 60일 지수이동평균");
+    await expect(context).toContainText("직전 버전 대비");
+    await expect(context).toContainText(/총수익률 v1 [+−]?\d+\.\d{2}% → v2 [+−]?\d+\.\d{2}%/u);
+    await expect(context.getByRole("link", { name: "v1 실행 열기" })).toHaveAttribute(
+      "href",
+      `/research/backtests/${runIds[0]}`,
+    );
+    await expect(context.getByRole("link", { name: "차이 보기" })).toHaveAttribute(
+      "href",
+      new RegExp(`/research/strategies/${first.strategy_id}/compare\\?versions=1(%2C|,)2`, "u"),
+    );
+    // 한 종목만 고르는 전략이라 수익이 그 종목에 기댄다 — 「운일까, 튼튼할까」가 쏠림을 말한다.
+    await expect(page.getByRole("region", { name: "종목 쏠림" })).toContainText(
+      /초기 자본 대비 손익률|손익률이 0 에 가까워/u,
+    );
+    // v1 실행에는 견줄 앞 버전이 없다.
+    await page.goto(`/research/backtests/${runIds[0]}`);
+    await expect(page.getByRole("region", { name: "이 실행의 맥락" })).toContainText(
+      "첫 버전이라 견줄 앞 버전이 없어요.",
+    );
+
+    // 「규칙 고치기」로 간 편집기는 그 실행의 기간 · 유니버스를 이어받아, 설정을 다시 채우지 않아도 실행할 수 있다.
+    await page.goto(`/research/backtests/${runIds[1]}`);
+    await page.getByRole("link", { name: "규칙 고치기" }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/research/strategies/${first.strategy_id}/revisions/2`, "u"),
+    );
+    await page.getByRole("tab", { name: "YAML", exact: true }).click();
+    await expectPhase(page, "저장됨");
+    // 실행 설정이 비어 있으면 이 단추는 막혀 있다 — 열려 있다는 것이 이어받았다는 뜻이다.
+    await expect(backtest(page)).toBeEnabled();
+    await expect(page.getByText(RUN_ENVIRONMENT.start, { exact: false }).first()).toBeVisible();
+
+    // 저장본을 고치면 저장 버튼 아래에 바꾼 것과 메모 칸이 생기고, 「저장하고 백테스트」가 새 버전으로 실행한다.
+    await replaceSource(page, document(title, 90));
+    await expectPhase(page, "검증 통과");
+    const changes = page.getByText(/^바꾼 것 \d+건$/u);
+    await expect(changes).toBeVisible();
+    await changes.click();
+    await expect(page.getByText("의 90일 지수이동평균", { exact: false }).first()).toBeVisible();
+    await page.getByRole("textbox", { name: "왜 바꿨나요? (선택)" }).fill("느린 선을 90일로 더 늘림");
+    await page.getByRole("button", { name: "저장하고 백테스트", exact: true }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/research/strategies/${first.strategy_id}/revisions/3`, "u"),
+    );
+    await expectPhase(page, "저장됨");
+
+    // 세션의 v3 카드에 메모와 그 버전으로 돌린 백테스트가 남는다.
+    await page.goto(`/research/strategies/${first.strategy_id}`);
+    const latest = page.getByRole("article", { name: "v3" });
+    await expect(latest).toContainText("느린 선을 90일로 더 늘림");
+    await expect
+      .poll(
+        async () => {
+          await page.reload();
+          return latest.getByRole("link", { name: "백테스트" }).count();
+        },
+        { timeout: 60_000, intervals: [2_000] },
+      )
+      .toBeGreaterThan(0);
   },
 );

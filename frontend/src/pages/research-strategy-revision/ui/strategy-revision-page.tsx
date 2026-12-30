@@ -270,9 +270,11 @@ export const StrategyRevisionPage = () => {
   // 「저장하고 백테스트」: 저장이 끝나 새 저장본으로 실행할 수 있게 되면 한 번 실행한다.
   const runAfterSave = useRef(false);
   const saveAndRun = useCallback(() => {
+    // 저장이 실제로 시작될 때만 예약한다 — 저장할 것이 없는데 예약이 남으면 나중에 누르지 않은 실행이 시작된다.
+    if (!canSave) return;
     runAfterSave.current = true;
     saveWithNote();
-  }, [saveWithNote]);
+  }, [canSave, saveWithNote]);
   useEffect(() => {
     if (!runAfterSave.current) return;
     if (status.kind === "conflict" || status.kind === "invalid" || status.kind === "failed") {

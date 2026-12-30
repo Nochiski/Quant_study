@@ -115,7 +115,7 @@ export const StrategyCheckChart = ({ candles, sides, name }: StrategyCheckChartP
           ) : null}
           {lines.map((item, index) => (
             <path
-              key={`${item.revision}:${item.line.node_id}`}
+              key={item.line.signature}
               className={`check-chart__line check-chart__line--${(index % 6) + 1}`}
               d={path(item.line.points)}
             />
@@ -183,7 +183,7 @@ export const StrategyCheckChart = ({ candles, sides, name }: StrategyCheckChartP
             </li>
           ) : null}
           {lines.map((item, index) => (
-            <li key={`${item.revision}:${item.line.node_id}`}>
+            <li key={item.line.signature}>
               <span
                 className={`check-chart__swatch check-chart__swatch--${(index % 6) + 1}`}
                 aria-hidden="true"

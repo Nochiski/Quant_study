@@ -116,7 +116,7 @@ export const SelectionFunnel = ({ context }: { context: StrategyDebuggerContext 
               </thead>
               <tbody>
                 {data.conditions.map((condition, index) => (
-                  <tr key={condition.node_id}>
+                  <tr key={`${index}:${condition.node_id}`}>
                     <th scope="row">
                       {tFill("strategy.funnel.condition", {
                         index: index + 1,

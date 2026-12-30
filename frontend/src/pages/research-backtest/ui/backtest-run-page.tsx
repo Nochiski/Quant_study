@@ -178,7 +178,7 @@ export const BacktestRunPage = () => {
               onClick={() => {
                 const environment = request.data?.environment;
                 if (environment && provenance.strategy_id)
-                  rememberRunEnvironment(provenance.strategy_id, environment);
+                  rememberRunEnvironment(provenance.strategy_id, environment, environmentFields);
               }}
             >
               {t("backtest.result.rules")}

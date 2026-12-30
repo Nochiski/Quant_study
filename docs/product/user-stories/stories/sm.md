@@ -54,6 +54,7 @@
 - 기능 영역: 리비전 저장 · Diff · 전략 이력 · 저장 충돌
 - e2e:
   - `frontend/e2e/workbench.workflow.spec.ts` :: creates, recovers, validates, versions, traces and backtests
+  - `frontend/e2e/stories/sm.version-check.spec.ts` :: US-DM-04 US-DM-10 US-SM-03 결과 화면이 이 실행의 맥락과 종목 쏠림을 보이고, 규칙 고치기로 간 편집기가 실행 설정을 이어받아 메모와 함께 저장하고 백테스트한다
 
 수용 기준
 
@@ -105,7 +106,7 @@
 
 - Given 실행 설정에서 초기 자본을 0으로 둔 상태, When 백테스트를 누르면, Then "백테스트 시작 실패"와
   422 사유가 보인다.
-- Given 엔진·초기 자본·벤치마크·연환산 거래일·OOS 시작일을 정한 실행, Then 결과의 "Manifest ·
+- Given 엔진·초기 자본·벤치마크·연환산 거래일·OOS 시작일을 정한 실행, Then 결과의 "실행 기록 ·
   데이터 경고 · 재현성 정보"에 같은 값과 전략 버전, 데이터 스냅샷, 실행 지문이 보인다.
 - Given 실행 중인 백테스트, When "실행 취소"를 누르면 상태가 cancelled가 되고, "동일 설정
   재실행"을 누르면 서버가 기억한 요청 그대로 새 실행이 시작된다.
@@ -125,7 +126,7 @@
   (`positions.unpriced_at_end`, N-108). mock 데이터에는 상장폐지가 없어 브라우저 e2e는 이 경고를 밟지 않는다.
   backend `tests/integration/test_delisting_accounts.py`가 확인한다.
 - 비고: 값이 없는 지표 칸은 사용 불가 사유를 로케일 문구로 보인다(예: "벤치마크 값이 비어 계산할 수
-  없습니다"). 그 이유를 적은 데이터 경고가 있으면 칸의 "데이터 경고에서 이유 보기"가 접힌 Manifest를
+  없습니다"). 그 이유를 적은 데이터 경고가 있으면 칸의 "데이터 경고에서 이유 보기"가 접힌 실행 기록을
   펼치고 그 경고로 간다(이슈 #241). frontend `backtest-run-detail.test.tsx`가 확인한다.
 - 비고: 데이터 스냅샷은 `원천 판:필드 계약 판`이다. 원장을 다시 짓지 않아도 필드를 읽는 규칙(필드
   선언·카탈로그 매크로)이 바뀌면 뒷부분과 실행 지문이 바뀐다(이슈 #235). 판이 갈리는 경우는 backend
@@ -149,7 +150,7 @@
   기록에서 전략 해시는 같고 실행 설정 해시는 다르다.
 - 비고: lang2 완료 정의 5번과 Phase 3 exit "같은 전략·다른 기간 → 같은 spec_hash e2e"가 이 스토리다.
   실행 설정 해시는 run manifest의 environment_hash 값이다.
-- 비고: 결과 화면의 "Manifest · 데이터 경고 · 재현성 정보"가 "Strategy hash"와 실행 설정 묶음의 "실행
+- 비고: 결과 화면의 "실행 기록 · 데이터 경고 · 재현성 정보"가 "Strategy hash"와 실행 설정 묶음의 "실행
   설정 hash"를 앞 16자로 보인다(P3-02). 수용 기준은 두 실행 기록의 해시를 말하고, US-DM-05 e2e가 같은
   흐름에서 두 run manifest의 `strategy_hash`가 같고 `environment_hash`가 다름을 이미 단언한다. 빠져 있던
   것은 이 스토리 태그뿐이라 그 e2e에 `@US-SM-06`을 더했다(2026-09-28, 문서 최신화 #258).

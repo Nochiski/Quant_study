@@ -125,4 +125,53 @@ describe("summarizeChanges", () => {
       "문서",
     ]);
   });
+
+  it("앞쪽 팩터를 지우면 위치가 밀린 포인터를 팩터 id 로 다시 짝지어 지운 팩터를 말한다", () => {
+    const factor = (factor_id: string, label: string, field_id: string) => ({
+      factor_id,
+      label,
+      direction: "high",
+      graph: { output_node_id: "value", nodes: [{ kind: "field", node_id: "value", field_id }] },
+    });
+    const base = spec(25, {
+      factors: [factor("momentum", "모멘텀", "price.adj_close"), factor("value", "가치", "price.market_cap")],
+    } as Partial<StrategySpec>);
+    const target = spec(25, {
+      factors: [factor("value", "가치", "price.market_cap")],
+    } as Partial<StrategySpec>);
+
+    // backend 의미 차이는 배열을 위치로 견준다: 0번이 바뀌고 1번이 삭제된 것으로 온다.
+    const items = summarizeChanges(
+      [
+        changed("/factors/0/factor_id", "momentum", "value"),
+        changed("/factors/0/graph/nodes/0/field_id", "price.adj_close", "price.market_cap"),
+        changed("/factors/0/label", "모멘텀", "가치"),
+        { pointer: "/factors/1", kind: "removed", before: {}, after: null },
+      ],
+      { base, target, conditions: null, names },
+    );
+
+    expect(items.map((item) => item.text)).toEqual(["팩터 삭제 — 모멘텀"]);
+  });
+
+  it("앞쪽 거르기 규칙을 지우면 지운 규칙을 말한다", () => {
+    const rule = (field_id: string, value: number) => ({ field_id, operator: "gte", value });
+    const base = spec(25, {
+      eligibility: { rules: [rule("price.market_cap", 1000), rule("price.adj_close", 5)] },
+    } as Partial<StrategySpec>);
+    const target = spec(25, {
+      eligibility: { rules: [rule("price.adj_close", 5)] },
+    } as Partial<StrategySpec>);
+
+    const items = summarizeChanges(
+      [
+        changed("/eligibility/rules/0/field_id", "price.market_cap", "price.adj_close"),
+        changed("/eligibility/rules/0/value", 1000, 5),
+        { pointer: "/eligibility/rules/1", kind: "removed", before: {}, after: null },
+      ],
+      { base, target, conditions: null, names },
+    );
+
+    expect(items.map((item) => item.text)).toEqual(["거르기 규칙 삭제 — 시가총액 ≥ 1000"]);
+  });
 });

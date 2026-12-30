@@ -87,10 +87,10 @@ export const summarizeChanges = (
             after: valueText(section, name, entry.after),
           });
 
-  const graphText = (index: number): string[] => {
-    const label = factorLabel(index);
-    const before = baseFactors[index];
-    const after = targetFactors[index];
+  type Factor = (typeof baseFactors)[number];
+  const graphText = (before: Factor | undefined, after: Factor | undefined): string[] => {
+    const named = after ?? before;
+    const label = named?.label || named?.factor_id || "";
     if (before === undefined || after === undefined)
       return [tFill("strategy.change.graph", { factor: label })];
     const conditionsOf = (list: readonly FactorConditions[] | undefined, id: string) =>
@@ -129,6 +129,65 @@ export const summarizeChanges = (
     ];
   };
 
+  // 의미 차이의 포인터는 배열 위치다. 팩터를 더하거나 지우면 뒤 팩터의 위치가 밀려, 위치로 읽으면 다른
+  // 팩터의 이름으로 말하게 된다. 팩터 id 가 위치마다 같을 때만 위치로 읽고, 아니면 id 로 짝지어 읽는다.
+  const factorsAligned =
+    baseFactors.length === targetFactors.length &&
+    baseFactors.every((factor, index) => factor.factor_id === targetFactors[index]?.factor_id);
+  const factorChangesById = (): string[] => {
+    const before = new Map(baseFactors.map((factor) => [factor.factor_id, factor]));
+    const after = new Map(targetFactors.map((factor) => [factor.factor_id, factor]));
+    const nameOf = (factor: Factor) => factor.label || factor.factor_id;
+    const lines: string[] = [];
+    for (const factor of targetFactors)
+      if (!before.has(factor.factor_id))
+        lines.push(tFill("strategy.change.factorAdded", { factor: nameOf(factor) }));
+    for (const factor of baseFactors)
+      if (!after.has(factor.factor_id))
+        lines.push(tFill("strategy.change.factorRemoved", { factor: nameOf(factor) }));
+    for (const factor of targetFactors) {
+      const previous = before.get(factor.factor_id);
+      if (previous === undefined) continue;
+      const fields = new Set([...Object.keys(previous), ...Object.keys(factor)]);
+      for (const name of fields) {
+        if (name === "graph" || name === "factor_id") continue;
+        const was = (previous as Record<string, unknown>)[name];
+        const now = (factor as Record<string, unknown>)[name];
+        if (JSON.stringify(was) !== JSON.stringify(now))
+          lines.push(
+            tFill("strategy.change.changed", {
+              name: `${nameOf(factor)} · ${fieldName("factors", name)}`,
+              before: valueText("factors", name, was),
+              after: valueText("factors", name, now),
+            }),
+          );
+      }
+      if (JSON.stringify(previous.graph) !== JSON.stringify(factor.graph))
+        lines.push(...graphText(previous, factor));
+    }
+    return lines;
+  };
+  // 거르기 규칙에는 id 가 없다. 개수가 같으면 위치로 읽고, 달라졌으면 규칙 문장으로 견줘 빠진 것 · 새로
+  // 생긴 것을 말한다(같은 문장이 여럿이면 개수만큼 센다).
+  const baseRules = base.eligibility?.rules ?? [];
+  const targetRules = target.eligibility?.rules ?? [];
+  const rulesAligned = baseRules.length === targetRules.length;
+  const ruleChangesByContent = (): string[] => {
+    const before = baseRules.map(ruleText);
+    const after = targetRules.map(ruleText);
+    const remaining = [...before];
+    const added = after.filter((text) => {
+      const index = remaining.indexOf(text);
+      if (index === -1) return true;
+      remaining.splice(index, 1);
+      return false;
+    });
+    return [
+      ...added.map((rule) => tFill("strategy.change.ruleAdded", { rule })),
+      ...remaining.map((rule) => tFill("strategy.change.ruleRemoved", { rule })),
+    ];
+  };
+
   const items: ChangeItem[] = [];
   const seen = new Set<string>();
   const once = (key: string): boolean => {
@@ -139,6 +198,10 @@ export const summarizeChanges = (
   for (const entry of entries) {
     const [section = "", second, third] = entry.pointer.split("/").slice(1);
     const area = areaOf(section);
+    if (section === "factors" && second !== undefined && !factorsAligned) {
+      if (once("factors")) items.push(...factorChangesById().map((text) => ({ area, text })));
+      continue;
+    }
     if (section === "factors" && second !== undefined) {
       const index = Number(second);
       if (third === undefined) {
@@ -152,11 +215,17 @@ export const summarizeChanges = (
         });
       } else if (third === "graph") {
         if (once(`graph:${index}`))
-          items.push(...graphText(index).map((text) => ({ area, text })));
+          items.push(
+            ...graphText(baseFactors[index], targetFactors[index]).map((text) => ({ area, text })),
+          );
       } else {
         const label = `${factorLabel(index)} · ${fieldName(section, third)}`;
         items.push({ area, text: scalar(label, entry, section, third) });
       }
+      continue;
+    }
+    if (section === "eligibility" && second === "rules" && third !== undefined && !rulesAligned) {
+      if (once("rules")) items.push(...ruleChangesByContent().map((text) => ({ area, text })));
       continue;
     }
     if (section === "eligibility" && second === "rules" && third !== undefined) {

@@ -287,7 +287,8 @@ describe("백테스트 결과 화면의 AI 패널", () => {
     expect(await screen.findByText("계좌 요약을 불러오지 못했습니다. 기존 성과 결과는 아래에서 볼 수 있습니다.")).toBeVisible();
     const card = (name: string) =>
       within(highlights).getByText(name, { exact: true }).closest("div");
-    expect(card("샤프 비율")).toHaveTextContent(/^샤프 비율0\.8700흔들림 한 단위당/u);
+    // 긴 설명은 「이 숫자 읽는 법」 뒤에 접혀 있다 — 숫자가 먼저, 뜻은 그 아래에 남는다.
+    expect(card("샤프 비율")).toHaveTextContent(/^샤프 비율0\.8700이 숫자 읽는 법흔들림 한 단위당/u);
     expect(card("최대 낙폭")).toHaveTextContent(
       "가장 높았던 때에서 가장 많이 떨어진 폭입니다.",
     );

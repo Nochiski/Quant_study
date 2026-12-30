@@ -12,6 +12,7 @@ import {
   backtestHistoryQuery,
   RUN_KINDS,
   runKindLabel,
+  RunDataBrief,
   RunHeadline,
   type BacktestRunSummary,
   type RunKind,
@@ -361,6 +362,7 @@ export const BacktestsPage = () => {
                       </td>
                       <td>
                         <RunHeadline headline={item.headline} layout="inline" />
+                        <RunDataBrief conditions={item.conditions} data={item.data} />
                       </td>
                       <td>
                         {displayTime(item.run.created_at)}

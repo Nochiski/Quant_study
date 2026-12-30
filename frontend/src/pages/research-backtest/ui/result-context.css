@@ -1,0 +1,59 @@
+/* 결과 머리 띠(바꾼 것 · 직전 버전 대비)와 검증 영역의 주의(종목 쏠림 · 앱 밖 탐색). */
+.result-context {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-medium);
+  background: var(--surface-raised);
+}
+
+.result-context > div {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-width: 0;
+}
+
+.result-context h3,
+.result-caveats h4 {
+  margin: 0;
+  font-size: var(--text-size-small);
+  color: var(--text-muted);
+}
+
+.result-context p,
+.result-caveats p {
+  margin: 0;
+}
+
+.result-context__hint {
+  color: var(--text-muted);
+  font-size: var(--text-size-small);
+}
+
+.result-context__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: var(--text-size-small);
+}
+
+.result-caveats {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.result-caveats section {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.result-caveats__warning {
+  padding: var(--space-2);
+  border-left: 3px solid var(--status-warn);
+  background: var(--surface-subtle);
+  font-size: var(--text-size-small);
+}

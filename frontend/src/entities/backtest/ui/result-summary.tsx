@@ -62,15 +62,21 @@ const SummaryCard = ({
         metric={metric}
       />
       {note ? <p className="metric-highlights__note">{note}</p> : null}
-      {plain === null ? null : (
-        <p className="metric-highlights__plain">{plain.description}</p>
-      )}
-      {alsoExplains.map(metricPlainCopy).map((copy, index) =>
-        copy === null ? null : (
-          <p className="metric-highlights__plain" key={index}>
-            <dfn>{copy.name}</dfn> {copy.description}
-          </p>
-        ),
+      {plain === null && alsoExplains.length === 0 ? null : (
+        // 긴 설명은 접어 둔다 — 숫자를 먼저 읽고, 뜻이 궁금할 때만 편다.
+        <details className="ui-disclosure metric-highlights__explain">
+          <summary>{t("backtest.summary.explain")}</summary>
+          {plain === null ? null : (
+            <p className="metric-highlights__plain">{plain.description}</p>
+          )}
+          {alsoExplains.map(metricPlainCopy).map((copy, index) =>
+            copy === null ? null : (
+              <p className="metric-highlights__plain" key={index}>
+                <dfn>{copy.name}</dfn> {copy.description}
+              </p>
+            ),
+          )}
+        </details>
       )}
     </div>
   );

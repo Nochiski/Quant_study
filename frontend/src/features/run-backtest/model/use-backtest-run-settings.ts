@@ -93,6 +93,15 @@ const writeStored = (key: string, values: RunEnvironmentValues): void => {
 };
 
 
+/**
+ * 한 실행이 쓴 실행 설정을 그 전략의 마지막 사용값으로 둔다. 결과 화면에서 편집기로 넘어갈 때 그 실행의
+ * 기간 · 유니버스 · 비용을 이어받게 한다 — 편집기는 열릴 때 이 저장값을 읽는다.
+ */
+export const rememberRunEnvironment = (
+  strategyId: string,
+  environment: RunEnvironment,
+): void => writeStored(strategyId, runEnvironmentWireRecord(environment));
+
 /** 실행 계획 설명이 따로 싣는 결측 정책 칸(#357 C-P3-16). */
 
 /**

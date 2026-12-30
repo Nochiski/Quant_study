@@ -27,10 +27,15 @@ import {
 import { AssistStrategySidebar } from "../../../features/assist-strategy";
 import { CheckCapacity } from "../../../features/check-capacity";
 import { RobustnessCheck } from "../../../features/check-robustness";
-import { BacktestRunActions, universeDisplayName } from "../../../features/run-backtest";
+import {
+  BacktestRunActions,
+  rememberRunEnvironment,
+  universeDisplayName,
+} from "../../../features/run-backtest";
 import { t } from "../../../shared/config";
 import { Link, useNavigate, useParams } from "../../../shared/lib/router";
 import { Badge, Button } from "../../../shared/ui";
+import { ResultCaveats, ResultContext } from "./result-context";
 import "./backtest-run-page.css";
 
 
@@ -169,6 +174,12 @@ export const BacktestRunPage = () => {
                 strategyId: provenance.strategy_id,
                 revision: String(provenance.revision),
               }}
+              // 편집기가 이 실행의 기간 · 유니버스 · 비용으로 열리게 한다(조건만 바꿔 다시 돌릴 수 있다).
+              onClick={() => {
+                const environment = request.data?.environment;
+                if (environment && provenance.strategy_id)
+                  rememberRunEnvironment(provenance.strategy_id, environment);
+              }}
             >
               {t("backtest.result.rules")}
             </Link>
@@ -216,6 +227,17 @@ export const BacktestRunPage = () => {
           error={result.error}
           className="page-state page-state--error"
         />
+        {result.data &&
+        summary.data &&
+        provenance?.kind === "saved_revision" &&
+        provenance.strategy_id != null &&
+        provenance.revision != null ? (
+          <ResultContext
+            strategyId={provenance.strategy_id}
+            revision={provenance.revision}
+            summary={summary.data}
+          />
+        ) : null}
         {result.data ? (
           <BacktestRunDetail
             result={result.data}
@@ -231,6 +253,7 @@ export const BacktestRunPage = () => {
                 {summary.data ? (
                   <RobustnessCheck runId={runId} single={summary.data.kind === "single"} />
                 ) : null}
+                <ResultCaveats runId={runId} strategyId={provenance?.strategy_id} />
               </BacktestValidationReport>
             }
             account={accountReport.data?.summary}

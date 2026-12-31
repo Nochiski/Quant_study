@@ -47,6 +47,10 @@ _PY = """#!/usr/bin/env bash
 if [ "$1" = "-" ]; then
   PYTHONPATH="$REAL_SRC" exec "$REAL_PY" "$@"
 fi
+if [ "$1" = "src/backfill_wise.py" ]; then
+  echo "$* built=$(grep -c '^build_morning' "$QL_HOME/calls.txt" 2>/dev/null || true)" >> "$QL_HOME/wise.txt"
+  exit "${WISE_STALE_RC:-0}"
+fi
 if [ "$1" = "-c" ]; then
   case "$2" in
     *_morning.json*) exit "${GUARD_RC:-1}" ;;
@@ -66,6 +70,8 @@ if [ "$1" = "-m" ]; then
 fi
 exit 0
 """
+# (위 대역의 `src/backfill_wise.py` 는 08:10 하루 전 판 다시 받기(N-129) — 인자와 그때까지 확정 빌드 횟수를 wise.txt 에
+# 적고 WISE_STALE_RC 로 끝난다. calls.txt 에 적지 않아 다른 시험의 단계 목록은 그대로다)
 # 대역 sqlite3 — KRX 단계 질의에 'D 수집 완료'(미완료·fatal 0건, D 기록 1건)로 답한다
 _SQLITE = """#!/usr/bin/env bash
 case "$2" in
@@ -459,6 +465,34 @@ def test_daily_build_skipped_paths_never_run_model_step(tmp_path: Path, args: tu
     assert r.rc == 0, r.out
     assert not set(MODEL_STEPS) & set(r.mods)
     assert "build_morning" not in r.mods
+
+
+def _wise_refetch(tmp_path: Path) -> list[str]:
+    p = tmp_path / "quant-ledger" / "wise.txt"
+    return p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+
+
+@pytest.mark.parametrize("wise_rc", [0, 1, 124])
+def test_daily_build_refetches_stale_wise_pages_before_the_build_and_goes_on(tmp_path: Path, wise_rc: int) -> None:
+    """N-129 — 확정 빌드(stage) 앞에서 그날 여전히 하루 전 판인 WISE 요약 화면만 한 번 더 받는다. 실패 · 2분 상한
+    초과(timeout rc 124)여도 warn 없이 로그만 남기고 확정 빌드 · 모델 단계로 이어 간다."""
+    r = _run(tmp_path, "daily_build.sh", "--date", D, wise_stale_rc=wise_rc)
+    assert r.rc == 0, r.out
+    assert _wise_refetch(tmp_path) == ["src/backfill_wise.py --refetch-stale built=0"]
+    assert r.mods == [*LEDGER_STEPS, "build_morning", *MODEL_STEPS, *TAIL]
+    assert [n.split("|")[0] for n in r.notify] == ["info"]
+
+
+@pytest.mark.parametrize(("args", "guard_rc"), [
+    (("--date", D, "--dry-run"), 1),
+    (("--date", D, "--no-build"), 1),
+    ((), 0),                             # 이미 확정판이 있어 건너뛰는 날
+])
+def test_daily_build_without_a_build_never_refetches_wise(tmp_path: Path, args: tuple[str, ...],
+                                                          guard_rc: int) -> None:
+    r = _run(tmp_path, "daily_build.sh", *args, guard_rc=guard_rc)
+    assert r.rc == 0, r.out
+    assert _wise_refetch(tmp_path) == []
 
 
 def test_daily_build_model_step_takes_the_build_lock_itself(tmp_path: Path) -> None:

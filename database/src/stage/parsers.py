@@ -514,6 +514,15 @@ def analyst_summary_contradicted(text: str, fetched_date: str) -> bool:
     return _broker_opinion_after(text, _months_before(ref, _NO_OPINION_CONTRADICT_MONTHS))
 
 
+def analyst_summary_base_date(text: str) -> str | None:
+    """c1010001 화면의 기준일(`[기준:YYYY.MM.DD]`)을 YYYY-MM-DD 로. 없거나 달력에 없으면 None - 수집기가 그날 받은
+    다른 화면보다 기준일이 앞선 하루 전 판을 가른다(N-129). stage 는 기준일을 원문 글자 그대로 `base_date` 에 둔다."""
+    base = _BASE_RE.search(text)
+    bd = _BASE_DATE_RE.search(base.group(1)) if base else None
+    day = _ymd(int(bd[1]), int(bd[2]), int(bd[3])) if bd else None
+    return day.isoformat() if day else None
+
+
 def _summary_cells(text: str) -> list[str] | None:
     """요약 표(cTB15) 마지막 행의 셀 글자. 표나 행이 없으면 None."""
     m = _TB15_RE.search(text)

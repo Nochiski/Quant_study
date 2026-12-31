@@ -33,7 +33,11 @@ from strategy_workbench.domain.backtest.facade.environment import (
     run_environment_schema_hash,
 )
 from strategy_workbench.domain.canonical.facade.encoding import canonical_json_hash
-from strategy_workbench.domain.factor.facade.expression import FieldMetadata
+from strategy_workbench.domain.factor.facade.conditions import (
+    CONDITION_TEMPLATES,
+    ConditionTemplate,
+)
+from strategy_workbench.domain.factor.facade.expression import FieldMetadata, FieldNode
 from strategy_workbench.domain.factor.facade.operators import (
     OperatorDefinition,
     operator_definitions,
@@ -225,6 +229,18 @@ class StrategyOperatorCatalog:
     operators: tuple[OperatorDefinition, ...]
 
 
+@dataclass(frozen=True)
+class ConditionTemplateCatalog:
+    """조건 블록에 넣을 수 있는 조건 틀 전부. `catalog_hash` 가 ETag 다.
+
+    문장은 담지 않는다 — 소비자는 `name_key` 를 자기 로케일 사전에서 찾는다. 연결된 어댑터에 없는
+    필드를 읽는 틀은 빠지므로 해시도 어댑터에 따라 다르다.
+    """
+
+    catalog_hash: str
+    templates: tuple[ConditionTemplate, ...]
+
+
 def operator_catalog_hash(operators: tuple[OperatorDefinition, ...]) -> str:
     """정의 전부의 canonical JSON sha256. 정의가 하나라도 바뀌면 ETag가 바뀐다."""
     return canonical_json_hash([asdict(definition) for definition in operators])
@@ -298,6 +314,23 @@ class StrategyAuthoringService:
         )
         return StrategyOperatorCatalog(
             catalog_hash=operator_catalog_hash(operators), operators=operators
+        )
+
+    def condition_templates(self) -> ConditionTemplateCatalog:
+        """조건 틀 카탈로그. 연결된 어댑터가 주는 필드만 읽는 틀을 싣는다."""
+        fields = self._fields_or_none()
+        known = None if fields is None else {field.field_id for field in fields}
+        templates = tuple(
+            template
+            for template in CONDITION_TEMPLATES
+            if known is None
+            or all(
+                node.field_id in known for node in template.nodes if isinstance(node, FieldNode)
+            )
+        )
+        return ConditionTemplateCatalog(
+            catalog_hash=canonical_json_hash([asdict(template) for template in templates]),
+            templates=templates,
         )
 
     def _fields_or_none(self) -> tuple[FieldMetadata, ...] | None:

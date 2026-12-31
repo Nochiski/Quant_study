@@ -123,6 +123,7 @@ from strategy_workbench.application.stock_chart.facade.ports import (
 from strategy_workbench.application.strategy_authoring.facade.authoring import (
     CompiledDocument,
     CompileRequest,
+    ConditionTemplateCatalog,
     DocumentNotUpgradeableError,
     DocumentUpgradeDriftError,
     DocumentUpgradeSyntaxError,
@@ -1426,6 +1427,23 @@ def create_app(
         않는다. ETag는 카탈로그 해시이며 If-None-Match가 맞으면 304로 답한다.
         """
         catalog = strategy_authoring.operators()
+        return _etag_response(catalog.catalog_hash, if_none_match, response, catalog)
+
+    @app.get(
+        "/api/v1/strategy-documents/condition-templates",
+        operation_id="getConditionTemplateCatalog",
+        response_model=ConditionTemplateCatalog,
+        responses={304: {"description": "Not modified (ETag matched If-None-Match)"}},
+    )
+    def condition_template_catalog(
+        response: Response, if_none_match: Annotated[str | None, Header()] = None
+    ) -> ConditionTemplateCatalog | Response:
+        """조건 블록에 넣을 수 있는 조건 틀 전부.
+
+        틀마다 미리 이어 둔 노드와, 그 가운데 「참이면 1 · 거짓이면 0」 조건 노드의 id 를 담는다.
+        조건 블록이 보일 수 있는 틀 목록과 그 그래프 모양의 유일한 출처다. ETag 는 카탈로그 해시다.
+        """
+        catalog = strategy_authoring.condition_templates()
         return _etag_response(catalog.catalog_hash, if_none_match, response, catalog)
 
     @app.get(

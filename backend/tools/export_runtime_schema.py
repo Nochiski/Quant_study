@@ -4,6 +4,9 @@
   읽어 두 런타임이 같은 모양을 본다. 파일이 낡으면 `tests/domain/test_strategy_schema.py`가 깨진다.
 - `operator-catalog.json`: `GET /api/v1/strategy-documents/operators` 응답. frontend i18n 커버리지
   테스트가 이 파일을 순회해 이름 없는 연산자가 화면에 나가지 못하게 한다(P1-03).
+- `condition-templates.json`: `GET /api/v1/strategy-documents/condition-templates` 의
+  `templates`(어댑터 없이 전부). frontend 조건 목록 테스트가 실제 틀을 넣어 보고, i18n 커버리지
+  테스트가 이름 없는 틀이 화면에 나가지 못하게 한다.
 - `run-environment-schema.json`: `GET /api/v1/run-environments/schema` 의 `schema`. frontend
   실행 설정 패널 테스트와 설명 키 커버리지 테스트가 이 파일을 읽는다(P3-02, BACKLOG-013). 전략
   문서 스키마와 다른 산출물이다 — 실행 설정은 전략 문서 밖에 있다(spec D6).
@@ -33,6 +36,7 @@ from strategy_workbench.domain.backtest.facade.environment import (
     backtest_run_options_schema,
     run_environment_schema,
 )
+from strategy_workbench.domain.factor.facade.conditions import CONDITION_TEMPLATES
 from strategy_workbench.domain.factor.facade.operators import operator_definitions
 from strategy_workbench.domain.strategy.facade.schema import strategy_document_schema
 
@@ -85,12 +89,18 @@ def parameter_seeds(schema: dict[str, Any]) -> dict[str, int | None]:
 _MISSING = object()
 
 
+def condition_templates() -> dict[str, Any]:
+    """조건 틀 전부(어댑터로 거르지 않은 목록)."""
+    return {"templates": [asdict(template) for template in CONDITION_TEMPLATES]}
+
+
 def main() -> None:
     schema = strategy_document_schema()
     _write("runtime-schema.json", schema)
     _write("parameter-seeds.json", {"seeds": parameter_seeds(schema)})
     _write("run-environment-schema.json", run_environment_schema())
     _write("run-options-schema.json", backtest_run_options_schema())
+    _write("condition-templates.json", condition_templates())
     operators = operator_definitions()
     _write(
         "operator-catalog.json",

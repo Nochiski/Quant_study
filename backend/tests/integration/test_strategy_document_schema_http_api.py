@@ -139,3 +139,29 @@ def test_operator_catalog_endpoint_returns_304_for_a_matching_etag() -> None:
     cached = client.get("/api/v1/strategy-documents/operators", headers={"If-None-Match": etag})
 
     assert cached.status_code == 304 and cached.headers["ETag"] == etag
+
+
+def test_condition_template_catalog_endpoint_serves_templates_with_their_condition_nodes() -> None:
+    client = TestClient(build_http_app())
+
+    response = client.get("/api/v1/strategy-documents/condition-templates")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert response.headers["ETag"] == f'"{body["catalog_hash"]}"'
+    alignment = next(
+        template
+        for template in body["templates"]
+        if template["template_id"] == "moving_average_alignment"
+    )
+    assert alignment["name_key"] == "condition.template.moving_average_alignment"
+    assert alignment["condition_node_ids"] == ["short_ok", "mid_ok"]
+    kinds = {node["node_id"]: node["kind"] for node in alignment["nodes"]}
+    assert {kinds[node_id] for node_id in alignment["condition_node_ids"]} == {"conditional"}
+    assert kinds["mid"] == "time_series"
+
+    cached = client.get(
+        "/api/v1/strategy-documents/condition-templates",
+        headers={"If-None-Match": response.headers["ETag"]},
+    )
+    assert cached.status_code == 304

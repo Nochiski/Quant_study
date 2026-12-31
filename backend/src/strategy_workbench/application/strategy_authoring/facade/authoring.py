@@ -20,6 +20,7 @@ from strategy_workbench.application.strategy_authoring._drafts import (
 from strategy_workbench.application.strategy_authoring._service import (
     CompiledDocument,
     CompileRequest,
+    ConditionTemplateCatalog,
     DocumentNotUpgradeableError,
     DocumentUpgradeDriftError,
     DocumentUpgradeSyntaxError,
@@ -38,6 +39,7 @@ __all__ = [
     "DraftDiffRequest",
     "CompileRequest",
     "CompiledDocument",
+    "ConditionTemplateCatalog",
     "DocumentNotUpgradeableError",
     "DocumentUpgradeDriftError",
     "DocumentUpgradeSyntaxError",

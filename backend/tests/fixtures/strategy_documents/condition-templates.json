@@ -1,0 +1,293 @@
+{
+  "templates": [
+    {
+      "template_id": "value_threshold",
+      "name_key": "condition.template.value_threshold",
+      "nodes": [
+        {
+          "node_id": "value",
+          "field_id": "price.market_cap",
+          "kind": "field"
+        },
+        {
+          "node_id": "limit",
+          "value": 100000000000,
+          "kind": "constant"
+        },
+        {
+          "node_id": "value_passes",
+          "operator": "gte",
+          "left_node_id": "value",
+          "right_node_id": "limit",
+          "kind": "comparison"
+        },
+        {
+          "node_id": "value_ok_yes",
+          "value": 1,
+          "kind": "constant"
+        },
+        {
+          "node_id": "value_ok_no",
+          "value": 0,
+          "kind": "constant"
+        },
+        {
+          "node_id": "value_ok",
+          "predicate_node_id": "value_passes",
+          "true_node_id": "value_ok_yes",
+          "false_node_id": "value_ok_no",
+          "kind": "conditional"
+        }
+      ],
+      "condition_node_ids": [
+        "value_ok"
+      ]
+    },
+    {
+      "template_id": "moving_average_order",
+      "name_key": "condition.template.moving_average_order",
+      "nodes": [
+        {
+          "node_id": "close",
+          "field_id": "price.adj_close",
+          "kind": "field"
+        },
+        {
+          "node_id": "fast",
+          "operator": "ema",
+          "input_node_id": "close",
+          "window": 5,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "slow",
+          "operator": "ema",
+          "input_node_id": "close",
+          "window": 25,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "fast_over_slow",
+          "operator": "gt",
+          "left_node_id": "fast",
+          "right_node_id": "slow",
+          "kind": "comparison"
+        },
+        {
+          "node_id": "order_ok_yes",
+          "value": 1,
+          "kind": "constant"
+        },
+        {
+          "node_id": "order_ok_no",
+          "value": 0,
+          "kind": "constant"
+        },
+        {
+          "node_id": "order_ok",
+          "predicate_node_id": "fast_over_slow",
+          "true_node_id": "order_ok_yes",
+          "false_node_id": "order_ok_no",
+          "kind": "conditional"
+        }
+      ],
+      "condition_node_ids": [
+        "order_ok"
+      ]
+    },
+    {
+      "template_id": "moving_average_alignment",
+      "name_key": "condition.template.moving_average_alignment",
+      "nodes": [
+        {
+          "node_id": "close",
+          "field_id": "price.adj_close",
+          "kind": "field"
+        },
+        {
+          "node_id": "short",
+          "operator": "ema",
+          "input_node_id": "close",
+          "window": 5,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "mid",
+          "operator": "ema",
+          "input_node_id": "close",
+          "window": 25,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "long",
+          "operator": "ema",
+          "input_node_id": "close",
+          "window": 75,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "short_over_mid",
+          "operator": "gt",
+          "left_node_id": "short",
+          "right_node_id": "mid",
+          "kind": "comparison"
+        },
+        {
+          "node_id": "mid_over_long",
+          "operator": "gt",
+          "left_node_id": "mid",
+          "right_node_id": "long",
+          "kind": "comparison"
+        },
+        {
+          "node_id": "short_ok_yes",
+          "value": 1,
+          "kind": "constant"
+        },
+        {
+          "node_id": "short_ok_no",
+          "value": 0,
+          "kind": "constant"
+        },
+        {
+          "node_id": "short_ok",
+          "predicate_node_id": "short_over_mid",
+          "true_node_id": "short_ok_yes",
+          "false_node_id": "short_ok_no",
+          "kind": "conditional"
+        },
+        {
+          "node_id": "mid_ok_yes",
+          "value": 1,
+          "kind": "constant"
+        },
+        {
+          "node_id": "mid_ok_no",
+          "value": 0,
+          "kind": "constant"
+        },
+        {
+          "node_id": "mid_ok",
+          "predicate_node_id": "mid_over_long",
+          "true_node_id": "mid_ok_yes",
+          "false_node_id": "mid_ok_no",
+          "kind": "conditional"
+        }
+      ],
+      "condition_node_ids": [
+        "short_ok",
+        "mid_ok"
+      ]
+    },
+    {
+      "template_id": "price_over_moving_average",
+      "name_key": "condition.template.price_over_moving_average",
+      "nodes": [
+        {
+          "node_id": "close",
+          "field_id": "price.adj_close",
+          "kind": "field"
+        },
+        {
+          "node_id": "average",
+          "operator": "ema",
+          "input_node_id": "close",
+          "window": 25,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "close_over_average",
+          "operator": "gt",
+          "left_node_id": "close",
+          "right_node_id": "average",
+          "kind": "comparison"
+        },
+        {
+          "node_id": "above_ok_yes",
+          "value": 1,
+          "kind": "constant"
+        },
+        {
+          "node_id": "above_ok_no",
+          "value": 0,
+          "kind": "constant"
+        },
+        {
+          "node_id": "above_ok",
+          "predicate_node_id": "close_over_average",
+          "true_node_id": "above_ok_yes",
+          "false_node_id": "above_ok_no",
+          "kind": "conditional"
+        }
+      ],
+      "condition_node_ids": [
+        "above_ok"
+      ]
+    },
+    {
+      "template_id": "moving_average_rising",
+      "name_key": "condition.template.moving_average_rising",
+      "nodes": [
+        {
+          "node_id": "close",
+          "field_id": "price.adj_close",
+          "kind": "field"
+        },
+        {
+          "node_id": "average",
+          "operator": "ema",
+          "input_node_id": "close",
+          "window": 75,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "change",
+          "operator": "momentum",
+          "input_node_id": "average",
+          "window": 5,
+          "kind": "time_series",
+          "lag": 0
+        },
+        {
+          "node_id": "flat",
+          "value": 0,
+          "kind": "constant"
+        },
+        {
+          "node_id": "change_passes",
+          "operator": "gte",
+          "left_node_id": "change",
+          "right_node_id": "flat",
+          "kind": "comparison"
+        },
+        {
+          "node_id": "rising_ok_yes",
+          "value": 1,
+          "kind": "constant"
+        },
+        {
+          "node_id": "rising_ok_no",
+          "value": 0,
+          "kind": "constant"
+        },
+        {
+          "node_id": "rising_ok",
+          "predicate_node_id": "change_passes",
+          "true_node_id": "rising_ok_yes",
+          "false_node_id": "rising_ok_no",
+          "kind": "conditional"
+        }
+      ],
+      "condition_node_ids": [
+        "rising_ok"
+      ]
+    }
+  ]
+}

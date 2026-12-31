@@ -1,3 +1,10 @@
+from strategy_workbench.application.strategy_design.ports.outgoing.outside_research import (
+    OutsideResearchColumn,
+    OutsideResearchFile,
+    OutsideResearchFileNotFoundError,
+    OutsideResearchKind,
+    OutsideResearchRepositoryPort,
+)
 from strategy_workbench.application.strategy_design.ports.outgoing.research_note import (
     ResearchNote,
     ResearchNoteRepositoryPort,
@@ -19,6 +26,11 @@ from strategy_workbench.application.strategy_design.ports.outgoing.strategy_repo
 )
 
 __all__ = [
+    "OutsideResearchColumn",
+    "OutsideResearchFile",
+    "OutsideResearchFileNotFoundError",
+    "OutsideResearchKind",
+    "OutsideResearchRepositoryPort",
     "Page",
     "PageRequest",
     "ResearchNote",

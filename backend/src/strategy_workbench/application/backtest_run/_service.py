@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict, deque
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime
 from threading import Event, Lock, RLock, Thread
@@ -58,6 +58,10 @@ from strategy_workbench.domain.backtest.facade.market_reference import (
     MARKET_REFERENCE_INDICES,
     MarketReferenceReport,
     project_market_reference,
+)
+from strategy_workbench.domain.backtest.facade.run_comparison import (
+    RunComparison,
+    project_run_comparison,
 )
 from strategy_workbench.domain.backtest.facade.runs import (
     AdmissionRejectionCode,
@@ -219,6 +223,17 @@ class BacktestResultNotReadyError(RuntimeError):
     pass
 
 
+class RunsNotComparableError(ValueError):
+    """한 표 · 한 차트에 놓을 수 없는 실행을 함께 견주려 했다(견줌 키가 다르다)."""
+
+
+MAX_COMPARED_RUNS = 8
+"""한 번에 견주는 실행 수의 상한(기준 포함). 한 요청이 읽는 결과 파일 수를 묶는다."""
+
+DATA_LABEL_MAX_LENGTH = 40
+"""데이터 이름표의 글자 수 상한. 목록 한 줄의 배지에 들어가는 길이다."""
+
+
 # 팩터 수익률 캐시 키: (회귀 실행 설정 해시, 데이터 판, 레지스트리 판본, 평가 규칙 판본).
 _FactorReturnsKey = tuple[str, str, str, str]
 # 계산해 두는 키 수(결과와 오래가는 실패 모두). 한 키는 구간 수(5년 약 1200) × 숫자 일곱이라 작다 —
@@ -330,6 +345,7 @@ class BacktestRunService:
         background: Callable[[Callable[[], None]], None] | None = None,
         security_directory: SecurityDirectoryPort | None = None,
         market_index: MarketIndexPort | None = None,
+        data_label: str | None = None,
     ) -> None:
         """`run_execution` 은 run 계산을 돌릴 전송을 만든다(spec D10).
 
@@ -338,7 +354,16 @@ class BacktestRunService:
         composition root 가 정한다.
 
         `memory_reserve_gb` 는 메모리 가드가 run 마다 잡는 예약치를 추정식 대신 고정한다(spec D8).
+
+        `data_label` 은 이 서비스가 읽는 데이터의 이름표다(`RunDataSummary.label`). 받은 원장이
+        아닌 데이터로 앱을 띄운 사람이 적고, 이 서비스가 끝낸 모든 실행에 붙는다.
         """
+        if data_label is not None and not 0 < len(data_label) <= DATA_LABEL_MAX_LENGTH:
+            raise ValueError(
+                "data_label must be 1 to "
+                f"{DATA_LABEL_MAX_LENGTH} characters — data_label={data_label!r}"
+            )
+        self._data_label = data_label
         if run_slots < 1:
             raise ValueError(f"run_slots must be at least 1 — run_slots={run_slots!r}")
         if memory_reserve_gb is not None and not 0 < memory_reserve_gb < float("inf"):
@@ -664,8 +689,7 @@ class BacktestRunService:
         덮는다."""
         stored = self._repository.get(run_id)
         with self._lock:
-            record = self._records.get(run_id)
-            return stored if record is None else replace(stored, run=record.state)
+            return self._with_live_state(stored)
 
     def request(self, run_id: str) -> BacktestRunSpec:
         """접수한 원본 요청을 돌려준다(저장소가 정본).
@@ -699,12 +723,23 @@ class BacktestRunService:
         self, items: tuple[BacktestRunSummary, ...]
     ) -> tuple[BacktestRunSummary, ...]:
         with self._lock:
-            return tuple(
-                replace(item, run=self._records[item.run.run_id].state)
-                if item.run.run_id in self._records
-                else item
-                for item in items
-            )
+            return tuple(self._with_live_state(item) for item in items)
+
+    def _with_live_state(self, stored: BacktestRunSummary) -> BacktestRunSummary:
+        """저장소에서 읽은 행에 메모리 상태(진행률)를 덮는다. `self._lock` 안에서 부른다.
+
+        완료 상태만은 덮지 않는다. 완료 전이 · 머리 지표 · 데이터 요약은 한 트랜잭션으로 적히므로,
+        읽은 행이 아직 완료 전인데 메모리가 완료면 읽기와 덮기 사이에 완료가 끼어든 것이다 — 그때
+        완료를 덮으면 머리 지표 · 데이터 요약 없는 완료 행이 나간다. 읽은 그대로(끝나기 전) 돌려주면
+        다음 조회가 완료 행을 통째로 읽는다.
+        """
+        record = self._records.get(stored.run.run_id)
+        if record is None or (
+            record.state.status is RunStatus.COMPLETED
+            and stored.run.status is not RunStatus.COMPLETED
+        ):
+            return stored
+        return replace(stored, run=record.state)
 
     def result(self, run_id: str) -> BacktestRunResult:
         """완료된 run 의 결과를 산출물 저장소에서 읽는다(V1-04).
@@ -748,6 +783,55 @@ class BacktestRunService:
             loaded.closes,
             build_default_metric_registry(),
             unavailable_reason=loaded.unavailable_reason,
+        )
+
+    def compare_runs(
+        self, run_ids: Sequence[str], *, base_run_id: str | None = None
+    ) -> RunComparison:
+        """완료 run 여럿의 누적 수익률 곡선과 기준 대비 총수익률 차. 기준 실행이 맨 앞이고 나머지는
+        `run_ids` 순서다(겹친 id 는 한 번).
+
+        견줄 수 있는 실행만 받는다 — 견줌 키(`RunConditions.comparison_key`)가 모두 같아야 한다.
+        조건 요약이 없는 옛 실행은 무엇과도 견줄 수 없다. 총수익률은 목록 머리 지표와 같은 값이다.
+
+        Raises:
+            BacktestRunNotFoundError: 없는 run 이 있을 때.
+            BacktestResultNotReadyError: 끝나지 않은 run 이 있을 때.
+            RunsNotComparableError: 견줌 키가 다르거나 없는 실행이 섞였거나, 기준을 합쳐
+                `MAX_COMPARED_RUNS` 개를 넘을 때.
+        """
+        ordered = tuple(dict.fromkeys((*(() if base_run_id is None else (base_run_id,)), *run_ids)))
+        if len(ordered) > MAX_COMPARED_RUNS:
+            raise RunsNotComparableError(
+                "too many runs to compare — "
+                f"runs={len(ordered)} max_runs={MAX_COMPARED_RUNS} base_run_id={base_run_id}"
+            )
+        summaries = [self.summary(run_id) for run_id in ordered]
+        for summary in summaries:
+            if summary.run.status is not RunStatus.COMPLETED:
+                raise BacktestResultNotReadyError(
+                    "backtest result is not ready: "
+                    f"run_id={summary.run.run_id} status={summary.run.status}"
+                )
+        keys = {
+            None if summary.conditions is None else summary.conditions.comparison_key
+            for summary in summaries
+        }
+        if len(ordered) > 1 and (None in keys or len(keys) > 1):
+            raise RunsNotComparableError(
+                "runs are not comparable — "
+                f"run_ids={list(ordered)} distinct_comparison_keys={len(keys)} "
+                f"missing_conditions={None in keys}"
+            )
+        return project_run_comparison(
+            [self.result(run_id) for run_id in ordered],
+            {
+                summary.run.run_id: None
+                if summary.headline is None
+                else summary.headline.total_return
+                for summary in summaries
+            },
+            base_run_id=base_run_id,
         )
 
     def holdings_overview(self, run_id: str) -> HoldingsOverview:
@@ -1157,7 +1241,11 @@ class BacktestRunService:
                 session_sharpe=committed.session_sharpe,
                 metric_registry_version=committed.metric_registry_version,
                 headline=committed.headline,
-                data=committed.data,
+                data=(
+                    committed.data
+                    if committed.data is None or self._data_label is None
+                    else replace(committed.data, label=self._data_label)
+                ),
             )
         except Exception:
             logger.exception(

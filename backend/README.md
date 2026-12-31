@@ -261,6 +261,7 @@ extra 목록과 ruff 대상은 CI(`.github/workflows/ci.yml` backend job)와 같
 | `STRATEGY_WORKBENCH_ALLOWED_ORIGINS` | `DEFAULT_ALLOWED_ORIGINS`(개발 서버의 두 루프백 이름) | CORS 허용 origin(쉼표로 구분) |
 | `STRATEGY_WORKBENCH_EQUITY_ADAPTER` | `mock` | `mock` 또는 `duckdb` |
 | `STRATEGY_WORKBENCH_EQUITY_ROOT` | 없음 | duckdb adapter가 읽을 equity 층 루트. `duckdb`면 필수 |
+| `STRATEGY_WORKBENCH_EQUITY_LABEL` | 없음 | 데이터 이름표(40자까지). 받은 원장이 아닌 데이터(대용 점수를 넣은 연구용 원장 등)로 띄울 때 적는다. 이 서버가 끝낸 실행의 데이터 요약에 붙고, 이름표가 다른 실행은 견줌 키가 달라 한 표에서 견주지 않는다(연습용 데이터 실행도 받은 원장 실행과 키가 다르다) |
 | `STRATEGY_WORKBENCH_ASSISTANT_DB_PATH` | `.local/assistant.sqlite3` | 어시스턴트 세션 저장소(예전 프로파일 표는 시작할 때 `.env`로 옮긴다) |
 | `STRATEGY_WORKBENCH_ASSISTANT_SECRETS_PATH` | OS 기본 사용자 설정 위치 | 예전 비밀 파일(`secrets.json`). 서버·S07 명령줄이 열 때 여기 남은 공급자·키움 모의 키를 아래 `.env`로 옮긴다 |
 | `STRATEGY_WORKBENCH_CREDENTIALS_ENV_PATH` | 내 문서 `auto_trading/.env` | AI 공급자 연결·API 키와 키움 모의 앱 키·시크릿·계좌번호(`STRATEGY_WORKBENCH_KIWOOM_MOCK_*`) 저장 파일. OS "문서" 폴더(윈도우 알려진 폴더, 리눅스 XDG)를 쓰고 다른 도구의 줄은 건드리지 않는다. 테스트·e2e는 반드시 임시 경로로 바꾼다 |

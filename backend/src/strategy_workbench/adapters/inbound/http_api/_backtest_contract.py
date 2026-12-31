@@ -185,6 +185,17 @@ class BacktestResultUnreadableResponse:
 
 
 @dataclass(frozen=True)
+class BacktestComparisonNotComparableDetail:
+    code: Literal["backtest.comparison.not_comparable"]
+    message: str
+
+
+@dataclass(frozen=True)
+class BacktestComparisonNotComparableResponse:
+    detail: BacktestComparisonNotComparableDetail
+
+
+@dataclass(frozen=True)
 class TrialLineageMergeRequest:
     """합칠 계열(`source_strategy_id`). 경로의 계열이 남는다."""
 

@@ -612,6 +612,27 @@ export type BacktestCancelResult = {
 };
 
 /**
+ * BacktestComparisonNotComparableDetail
+ */
+export type BacktestComparisonNotComparableDetail = {
+  /**
+   * Code
+   */
+  code: "backtest.comparison.not_comparable";
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * BacktestComparisonNotComparableResponse
+ */
+export type BacktestComparisonNotComparableResponse = {
+  detail: BacktestComparisonNotComparableDetail;
+};
+
+/**
  * BacktestEnvironmentRequiredDetail
  *
  * 실행 설정 없이 들어온 실행 요청. schema 1.2 문서는 문서에 실행 설정을 담지 않는다.
@@ -2342,6 +2363,24 @@ export type ClosedHolding = {
    * Settled Amount
    */
   settled_amount: number | null;
+};
+
+/**
+ * ComparedRun
+ */
+export type ComparedRun = {
+  /**
+   * Cumulative Returns
+   */
+  cumulative_returns: Array<number | null>;
+  /**
+   * Run Id
+   */
+  run_id: string;
+  /**
+   * Total Return Vs Base
+   */
+  total_return_vs_base: number | null;
 };
 
 /**
@@ -6101,6 +6140,169 @@ export type OutputTypeRule =
   | "boolean_series";
 
 /**
+ * OutsideResearchColumnBody
+ */
+export type OutsideResearchColumnBody = {
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Numeric
+   */
+  numeric: boolean;
+};
+
+/**
+ * OutsideResearchCurvesBody
+ *
+ * 곡선 파일에서 고른 열. `values` 는 `sessions` 와 같은 길이다.
+ */
+export type OutsideResearchCurvesBody = {
+  file: OutsideResearchFileBody;
+  /**
+   * Series
+   */
+  series: Array<OutsideResearchSeriesBody>;
+  /**
+   * Sessions
+   */
+  sessions: Array<string>;
+};
+
+/**
+ * OutsideResearchErrorDetail
+ */
+export type OutsideResearchErrorDetail = {
+  /**
+   * Code
+   */
+  code:
+    | "strategy.not_found"
+    | "strategy.outside_research.file_not_found"
+    | "strategy.outside_research.request_invalid"
+    | "strategy.outside_research.name_invalid"
+    | "strategy.outside_research.empty"
+    | "strategy.outside_research.malformed"
+    | "strategy.outside_research.too_large"
+    | "strategy.outside_research.too_many_rows"
+    | "strategy.outside_research.too_many_columns"
+    | "strategy.outside_research.duplicate_column"
+    | "strategy.outside_research.ragged_row"
+    | "strategy.outside_research.too_many_files"
+    | "strategy.outside_research.column_unknown"
+    | "strategy.outside_research.not_curves";
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * OutsideResearchErrorResponse
+ */
+export type OutsideResearchErrorResponse = {
+  detail: OutsideResearchErrorDetail;
+};
+
+/**
+ * OutsideResearchFileBody
+ */
+export type OutsideResearchFileBody = {
+  /**
+   * Columns
+   */
+  columns: Array<OutsideResearchColumnBody>;
+  /**
+   * File Id
+   */
+  file_id: string;
+  /**
+   * Imported At
+   */
+  imported_at: string;
+  kind: OutsideResearchKind;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Row Count
+   */
+  row_count: number;
+};
+
+/**
+ * OutsideResearchImportRequest
+ *
+ * 파일 이름과 CSV 원문.
+ */
+export type OutsideResearchImportRequest = {
+  /**
+   * Content
+   */
+  content: string;
+  /**
+   * Name
+   */
+  name: string;
+};
+
+/**
+ * OutsideResearchKind
+ *
+ * 가져온 파일의 종류. 값의 owner 다.
+ */
+export type OutsideResearchKind = "table" | "curves";
+
+/**
+ * OutsideResearchListingBody
+ *
+ * 전략에 붙은 파일(가져온 순서)과 결과 표 줄 수 합.
+ */
+export type OutsideResearchListingBody = {
+  /**
+   * Files
+   */
+  files: Array<OutsideResearchFileBody>;
+  /**
+   * Table Rows
+   */
+  table_rows: number;
+};
+
+/**
+ * OutsideResearchRowsBody
+ *
+ * 파일의 한 쪽. 칸은 `file.columns` 순서이고 가져온 글자 그대로이며 빈 칸은 null 이다.
+ */
+export type OutsideResearchRowsBody = {
+  file: OutsideResearchFileBody;
+  /**
+   * Offset
+   */
+  offset: number;
+  /**
+   * Rows
+   */
+  rows: Array<Array<string | null>>;
+};
+
+/**
+ * OutsideResearchSeriesBody
+ */
+export type OutsideResearchSeriesBody = {
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Values
+   */
+  values: Array<number | null>;
+};
+
+/**
  * OverviewStatus
  */
 export type OverviewStatus = "available" | "practice_data";
@@ -7788,12 +7990,31 @@ export type RollingMetricPoint = {
 };
 
 /**
+ * RunComparison
+ */
+export type RunComparison = {
+  /**
+   * Base Run Id
+   */
+  base_run_id: string | null;
+  /**
+   * Runs
+   */
+  runs: Array<ComparedRun>;
+  /**
+   * Sessions
+   */
+  sessions: Array<string>;
+};
+
+/**
  * RunConditions
  *
  * 목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.
  *
  * `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를
- * 견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).
+ * 견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정 · 요청 파라미터 값 · 데이터
+ * 이름표 · 연습용 여부).
  */
 export type RunConditions = {
   /**
@@ -7827,6 +8048,10 @@ export type RunConditions = {
  * 소유한다.
  */
 export type RunDataSummary = {
+  /**
+   * Label
+   */
+  label?: string | null;
   /**
    * Practice Data
    */
@@ -12076,6 +12301,54 @@ export type StartBacktestResponses = {
 export type StartBacktestResponse =
   StartBacktestResponses[keyof StartBacktestResponses];
 
+export type CompareBacktestsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Run Id
+     */
+    run_id: Array<string>;
+    /**
+     * Base Run Id
+     */
+    base_run_id?: string | null;
+  };
+  url: "/api/v1/backtests/comparison";
+};
+
+export type CompareBacktestsErrors = {
+  /**
+   * The backtest run does not exist
+   */
+  404: BacktestRunNotFoundResponse;
+  /**
+   * The run has not completed with a result
+   */
+  409: BacktestResultNotReadyResponse;
+  /**
+   * The completed run's result file is missing, altered or unreadable
+   */
+  410: BacktestResultUnreadableResponse;
+  /**
+   * The runs do not share one comparison key
+   */
+  422: BacktestComparisonNotComparableResponse;
+};
+
+export type CompareBacktestsError =
+  CompareBacktestsErrors[keyof CompareBacktestsErrors];
+
+export type CompareBacktestsResponses = {
+  /**
+   * Successful Response
+   */
+  200: RunComparison;
+};
+
+export type CompareBacktestsResponse =
+  CompareBacktestsResponses[keyof CompareBacktestsResponses];
+
 export type ListLatestBacktestsData = {
   body?: never;
   path?: never;
@@ -15346,6 +15619,220 @@ export type DiffStrategyDraftResponses = {
 
 export type DiffStrategyDraftResponse =
   DiffStrategyDraftResponses[keyof DiffStrategyDraftResponses];
+
+export type ListOutsideResearchData = {
+  body?: never;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/outside-research";
+};
+
+export type ListOutsideResearchErrors = {
+  /**
+   * Not Found
+   */
+  404: OutsideResearchErrorResponse;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type ListOutsideResearchError =
+  ListOutsideResearchErrors[keyof ListOutsideResearchErrors];
+
+export type ListOutsideResearchResponses = {
+  /**
+   * Successful Response
+   */
+  200: OutsideResearchListingBody;
+};
+
+export type ListOutsideResearchResponse =
+  ListOutsideResearchResponses[keyof ListOutsideResearchResponses];
+
+export type ImportOutsideResearchData = {
+  body: OutsideResearchImportRequest;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/outside-research";
+};
+
+export type ImportOutsideResearchErrors = {
+  /**
+   * Not Found
+   */
+  404: OutsideResearchErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: OutsideResearchErrorResponse;
+};
+
+export type ImportOutsideResearchError =
+  ImportOutsideResearchErrors[keyof ImportOutsideResearchErrors];
+
+export type ImportOutsideResearchResponses = {
+  /**
+   * Successful Response
+   */
+  201: OutsideResearchFileBody;
+};
+
+export type ImportOutsideResearchResponse =
+  ImportOutsideResearchResponses[keyof ImportOutsideResearchResponses];
+
+export type DeleteOutsideResearchData = {
+  body?: never;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+    /**
+     * File Id
+     */
+    file_id: string;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/outside-research/{file_id}";
+};
+
+export type DeleteOutsideResearchErrors = {
+  /**
+   * Not Found
+   */
+  404: OutsideResearchErrorResponse;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type DeleteOutsideResearchError =
+  DeleteOutsideResearchErrors[keyof DeleteOutsideResearchErrors];
+
+export type DeleteOutsideResearchResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type DeleteOutsideResearchResponse =
+  DeleteOutsideResearchResponses[keyof DeleteOutsideResearchResponses];
+
+export type GetOutsideResearchCurvesData = {
+  body?: never;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+    /**
+     * File Id
+     */
+    file_id: string;
+  };
+  query: {
+    /**
+     * Column
+     */
+    column: Array<string>;
+  };
+  url: "/api/v1/strategies/{strategy_id}/outside-research/{file_id}/curves";
+};
+
+export type GetOutsideResearchCurvesErrors = {
+  /**
+   * Not Found
+   */
+  404: OutsideResearchErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: OutsideResearchErrorResponse;
+};
+
+export type GetOutsideResearchCurvesError =
+  GetOutsideResearchCurvesErrors[keyof GetOutsideResearchCurvesErrors];
+
+export type GetOutsideResearchCurvesResponses = {
+  /**
+   * Successful Response
+   */
+  200: OutsideResearchCurvesBody;
+};
+
+export type GetOutsideResearchCurvesResponse =
+  GetOutsideResearchCurvesResponses[keyof GetOutsideResearchCurvesResponses];
+
+export type GetOutsideResearchRowsData = {
+  body?: never;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+    /**
+     * File Id
+     */
+    file_id: string;
+  };
+  query?: {
+    /**
+     * Offset
+     */
+    offset?: number;
+    /**
+     * Limit
+     */
+    limit?: number;
+    /**
+     * Sort By
+     */
+    sort_by?: string | null;
+    /**
+     * Descending
+     */
+    descending?: boolean;
+  };
+  url: "/api/v1/strategies/{strategy_id}/outside-research/{file_id}/rows";
+};
+
+export type GetOutsideResearchRowsErrors = {
+  /**
+   * Not Found
+   */
+  404: OutsideResearchErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: OutsideResearchErrorResponse;
+};
+
+export type GetOutsideResearchRowsError =
+  GetOutsideResearchRowsErrors[keyof GetOutsideResearchRowsErrors];
+
+export type GetOutsideResearchRowsResponses = {
+  /**
+   * Successful Response
+   */
+  200: OutsideResearchRowsBody;
+};
+
+export type GetOutsideResearchRowsResponse =
+  GetOutsideResearchRowsResponses[keyof GetOutsideResearchRowsResponses];
 
 export type GetResearchNoteData = {
   body?: never;

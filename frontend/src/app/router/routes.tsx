@@ -109,6 +109,10 @@ const StrategySessionPage = lazyRouteComponent(
   () => import("../../pages/research-strategies"),
   "StrategySessionPage",
 );
+const OutsideResearchPage = lazyRouteComponent(
+  () => import("../../pages/research-strategies"),
+  "OutsideResearchPage",
+);
 const StrategyComparePage = lazyRouteComponent(
   () => import("../../pages/research-strategy-compare"),
   "StrategyComparePage",
@@ -295,6 +299,12 @@ const strategyCompareRoute = createRoute({
   component: StrategyComparePage,
 });
 
+const strategyOutsideRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/research/strategies/$strategyId/outside",
+  component: OutsideResearchPage,
+});
+
 const strategyCheckRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/research/strategies/$strategyId/check",
@@ -417,6 +427,7 @@ const routeTree = rootRoute.addChildren([
   newStrategyRoute,
   strategySessionRoute,
   strategyCompareRoute,
+  strategyOutsideRoute,
   strategyCheckRoute,
   strategyRevisionRoute,
   backtestsRoute,

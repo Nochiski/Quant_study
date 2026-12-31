@@ -61,6 +61,17 @@ export const backtestHistoryQuery = (
   });
 
 /**
+ * 견줄 수 있는 완료 실행들의 누적 수익률 곡선과 기준 대비 총수익률 차(backend 가 계산한 값 그대로). 완료
+ * 결과에서 읽는 값이라 같은 실행 묶음이면 다시 읽지 않는다.
+ */
+export const runComparisonQuery = (runIds: readonly string[], baseRunId: string | null) =>
+  queryOptions({
+    queryKey: ["backtests", "comparison", [...runIds], baseRunId],
+    queryFn: ({ signal }) => strategyWorkbenchApi.compareBacktests(runIds, baseRunId, signal),
+    staleTime: Infinity,
+  });
+
+/**
  * 전략마다 가장 최근 run 한 행(전략 목록 한 쪽). 이력 목록과 같은 키 아래라 실행을 시작하면 함께 새로
  * 읽고, 도는 run 이 있으면 이력 목록처럼 1초마다 다시 읽는다.
  */

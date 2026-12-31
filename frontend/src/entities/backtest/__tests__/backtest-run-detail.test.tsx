@@ -118,7 +118,7 @@ describe("run 상세의 실행 설정", () => {
         }}
         environmentFields={FIELDS}
         universeName={(id) => `KRX 보통주 (${id})`}
-        practiceData
+        data={{ sessions: 3, practice_data: true }}
       />,
     );
     const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));

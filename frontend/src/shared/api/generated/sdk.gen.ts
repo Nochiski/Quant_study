@@ -20,6 +20,9 @@ import type {
   CancelExperimentResponses,
   CheckLedgerRefreshData,
   CheckLedgerRefreshResponses,
+  CompareBacktestsData,
+  CompareBacktestsErrors,
+  CompareBacktestsResponses,
   CompileStrategyDocumentData,
   CompileStrategyDocumentErrors,
   CompileStrategyDocumentResponses,
@@ -59,6 +62,9 @@ import type {
   DeleteKiwoomMockConnectionData,
   DeleteKiwoomMockConnectionErrors,
   DeleteKiwoomMockConnectionResponses,
+  DeleteOutsideResearchData,
+  DeleteOutsideResearchErrors,
+  DeleteOutsideResearchResponses,
   DeleteStrategyDraftData,
   DeleteStrategyDraftErrors,
   DeleteStrategyDraftResponses,
@@ -174,6 +180,12 @@ import type {
   GetMarketSectorData,
   GetMarketSectorErrors,
   GetMarketSectorResponses,
+  GetOutsideResearchCurvesData,
+  GetOutsideResearchCurvesErrors,
+  GetOutsideResearchCurvesResponses,
+  GetOutsideResearchRowsData,
+  GetOutsideResearchRowsErrors,
+  GetOutsideResearchRowsResponses,
   GetResearchNoteData,
   GetResearchNoteErrors,
   GetResearchNoteResponses,
@@ -203,6 +215,9 @@ import type {
   GetTrialLedgerData,
   GetTrialLedgerErrors,
   GetTrialLedgerResponses,
+  ImportOutsideResearchData,
+  ImportOutsideResearchErrors,
+  ImportOutsideResearchResponses,
   ListAssistantProvidersData,
   ListAssistantProvidersResponses,
   ListAssistantSessionsData,
@@ -228,6 +243,9 @@ import type {
   ListLibraryFactorsData,
   ListLibraryFactorsErrors,
   ListLibraryFactorsResponses,
+  ListOutsideResearchData,
+  ListOutsideResearchErrors,
+  ListOutsideResearchResponses,
   ListRobustnessChecksData,
   ListRobustnessChecksErrors,
   ListRobustnessChecksResponses,
@@ -601,6 +619,21 @@ export const startBacktest = <ThrowOnError extends boolean = false>(
       ...options.headers,
     },
   });
+
+/**
+ * Compare Backtests
+ *
+ * 견줄 수 있는 완료 run 여럿의 누적 수익률 곡선과 기준 대비 총수익률 차(결과를 읽을 때
+ * 투영, 저장하지 않는다).
+ */
+export const compareBacktests = <ThrowOnError extends boolean = false>(
+  options: Options<CompareBacktestsData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    CompareBacktestsResponses,
+    CompareBacktestsErrors,
+    ThrowOnError
+  >({ url: "/api/v1/backtests/comparison", ...options });
 
 /**
  * List Latest Backtests
@@ -1981,6 +2014,82 @@ export const diffStrategyDraft = <ThrowOnError extends boolean = false>(
       "Content-Type": "application/json",
       ...options.headers,
     },
+  });
+
+/**
+ * List Outside Research
+ */
+export const listOutsideResearch = <ThrowOnError extends boolean = false>(
+  options: Options<ListOutsideResearchData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    ListOutsideResearchResponses,
+    ListOutsideResearchErrors,
+    ThrowOnError
+  >({ url: "/api/v1/strategies/{strategy_id}/outside-research", ...options });
+
+/**
+ * Import Outside Research
+ */
+export const importOutsideResearch = <ThrowOnError extends boolean = false>(
+  options: Options<ImportOutsideResearchData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    ImportOutsideResearchResponses,
+    ImportOutsideResearchErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/outside-research",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Delete Outside Research
+ */
+export const deleteOutsideResearch = <ThrowOnError extends boolean = false>(
+  options: Options<DeleteOutsideResearchData, ThrowOnError>,
+) =>
+  (options.client ?? client).delete<
+    DeleteOutsideResearchResponses,
+    DeleteOutsideResearchErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/outside-research/{file_id}",
+    ...options,
+  });
+
+/**
+ * Get Outside Research Curves
+ */
+export const getOutsideResearchCurves = <ThrowOnError extends boolean = false>(
+  options: Options<GetOutsideResearchCurvesData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetOutsideResearchCurvesResponses,
+    GetOutsideResearchCurvesErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/outside-research/{file_id}/curves",
+    ...options,
+  });
+
+/**
+ * Get Outside Research Rows
+ */
+export const getOutsideResearchRows = <ThrowOnError extends boolean = false>(
+  options: Options<GetOutsideResearchRowsData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetOutsideResearchRowsResponses,
+    GetOutsideResearchRowsErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/strategies/{strategy_id}/outside-research/{file_id}/rows",
+    ...options,
   });
 
 /**

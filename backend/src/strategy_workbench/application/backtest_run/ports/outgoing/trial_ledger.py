@@ -52,6 +52,9 @@ class RunDataSummary:
     sessions: int
     # 연습용(mock) 데이터로 돈 실행인가 — 결과 매니페스트 경고에 `MOCK_DATA_WARNING_CODE` 가 있다.
     practice_data: bool
+    # 데이터 이름표. 받은 원장이 아닌 데이터(대용 점수를 넣은 연구용 원장 등)로 앱을 띄운 사람이
+    # 설정에 적은 한 줄이고, 완료 기록 때 그 실행에 붙는다. 적지 않았으면 None 이다.
+    label: str | None = None
 
 
 class TrialLedgerPort(Protocol):

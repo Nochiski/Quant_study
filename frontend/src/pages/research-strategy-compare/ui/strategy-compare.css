@@ -1,4 +1,4 @@
-/* 버전 나란히 비교: 조건 표와 실행 조건별 성과 표. */
+/* 버전 나란히 비교: 열이 버전인 한 표(바꾼 것 → 실행 묶음별 성과 → 판정)와 누적 수익률 차트. */
 .strategy-compare {
   display: grid;
   gap: var(--space-4);
@@ -30,11 +30,45 @@
 }
 
 .strategy-compare__scroll {
+  position: relative;
   overflow-x: auto;
 }
 
-.strategy-compare caption {
-  padding-bottom: var(--space-1);
-  text-align: left;
-  font-weight: 600;
+.strategy-compare .strategy-compare__table {
+  width: 100%;
+  min-width: 40rem;
+  table-layout: fixed;
+}
+
+.strategy-compare__table thead td {
+  width: 9rem;
+}
+
+.strategy-compare__table th[scope="row"] {
+  color: var(--text-muted);
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.strategy-compare__table td {
+  vertical-align: top;
+}
+
+.strategy-compare__group th {
+  background: var(--surface-subtle);
+}
+
+.strategy-compare__swatch {
+  display: inline-block;
+  width: var(--space-3);
+  height: 3px;
+  margin-right: var(--space-2);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.strategy-compare__charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  gap: var(--space-4);
 }

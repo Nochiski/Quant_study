@@ -5,8 +5,8 @@
 
 | slice | route |
 | --- | --- |
-| `research-strategies` | 전략 목록과 전략 세션(버전별 바꾼 것 · 메모 · 판정 · 실행, 결론 · 시도 원장) |
-| `research-strategy-compare` | `/research/strategies/$strategyId/compare` 버전 나란히 비교. 비교할 버전은 주소(`versions`)가 갖는다 |
+| `research-strategies` | 전략 목록, 전략 세션(버전별 바꾼 것 · 메모 · 판정 · 실행, 결론 · 시도 원장), `/research/strategies/$strategyId/outside` 앱 밖 연구(가져온 CSV 의 줄 · 곡선과 앱 밖 탐색 횟수) |
+| `research-strategy-compare` | `/research/strategies/$strategyId/compare` 버전 나란히 비교(열이 버전인 한 표와 실행 묶음별 누적 수익률). 비교할 버전은 주소(`versions`)가 갖는다 |
 | `research-strategy-check` | `/research/strategies/$strategyId/check` 대표 종목으로 확인. 버전 둘과 종목은 주소(`base` · `target` · `security`)가 갖는다 |
 | `research-strategy-new` | 새 전략 초안 |
 | `research-strategy-revision` | 저장된 리비전 편집 |

@@ -12,6 +12,7 @@ from strategy_workbench.adapters.outbound.strategy_sqlite._schema import (
     _V1_SCHEMA_OBJECTS,
     _V2_ADDED_SCHEMA_OBJECTS,
     _V3_ADDED_SCHEMA_OBJECTS,
+    SCHEMA_VERSION,
 )
 from strategy_workbench.adapters.outbound.strategy_sqlite.facade.repository import (
     SQLiteResearchNoteRepository,
@@ -87,7 +88,7 @@ def test_a_version_3_file_gains_the_note_tables_without_losing_its_rows(tmp_path
 
     assert repository.get("s1").conclusion == "보류"
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (4,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
         assert connection.execute("SELECT strategy_id FROM strategy_heads").fetchall() == [("s1",)]
 
 

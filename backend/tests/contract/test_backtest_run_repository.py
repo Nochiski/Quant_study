@@ -383,14 +383,14 @@ def test_a_file_owned_by_someone_else_is_refused(prepare: str, match: str, tmp_p
 @pytest.mark.parametrize(
     ("tamper", "match"),
     [
-        ("PRAGMA user_version = 14", "newer than this server"),
-        ("CREATE TABLE stray (x)", "does not match version 13"),
-        ("DROP TABLE experiment_controls", "does not match version 13"),
-        ("DROP TABLE experiment_window_picks", "does not match version 13"),
-        ("DROP TABLE backtest_run_starts", "does not match version 13"),
-        ("DROP TABLE experiment_control_changes", "does not match version 13"),
-        ("DROP TABLE experiment_sources", "does not match version 13"),
-        ("DROP TABLE backtest_run_headlines", "does not match version 13"),
+        ("PRAGMA user_version = 15", "newer than this server"),
+        ("CREATE TABLE stray (x)", "does not match version 14"),
+        ("DROP TABLE experiment_controls", "does not match version 14"),
+        ("DROP TABLE experiment_window_picks", "does not match version 14"),
+        ("DROP TABLE backtest_run_starts", "does not match version 14"),
+        ("DROP TABLE experiment_control_changes", "does not match version 14"),
+        ("DROP TABLE experiment_sources", "does not match version 14"),
+        ("DROP TABLE backtest_run_headlines", "does not match version 14"),
     ],
 )
 def test_a_future_or_edited_schema_is_refused(tamper: str, match: str, tmp_path: Path) -> None:
@@ -447,6 +447,50 @@ def test_the_comparison_key_separates_runs_that_differ_only_in_parameter_values(
     assert default.environment_hash == tuned.environment_hash
     assert default.comparison_key != tuned.comparison_key
     assert tuned.comparison_key == run_conditions(_ENVIRONMENT, {"window": 60}).comparison_key
+
+
+def test_a_data_label_is_stored_with_the_summary_and_separates_the_comparison_key(
+    tmp_path: Path,
+) -> None:
+    """받은 원장이 아닌 데이터로 돈 실행은 실행 설정이 같아도 다른 데이터라 견주지 않는다."""
+    path = tmp_path / "research.sqlite3"
+    repository = SQLiteBacktestRunRepository(path)
+    for run_id in ("run-1", "run-2"):
+        _add(repository, _summary(run_id), _REQUESTS["saved_revision"], **_NO_LINEAGE)
+    plain = RunDataSummary(sessions=79, practice_data=False)
+    labelled = RunDataSummary(sessions=3313, practice_data=False, label="대용 점수")
+
+    _complete(repository, "run-1", data=plain)
+    _complete(repository, "run-2", data=labelled)
+
+    reopened = SQLiteBacktestRunRepository(path)
+    first, second = reopened.get("run-1"), reopened.get("run-2")
+    assert (first.data, second.data) == (plain, labelled)
+    values = _REQUESTS["saved_revision"].parameter_values
+    assert first.conditions == run_conditions(_ENVIRONMENT, values)
+    assert second.conditions == run_conditions(_ENVIRONMENT, values, "대용 점수")
+    assert first.conditions is not None and second.conditions is not None
+    assert first.conditions.comparison_key != second.conditions.comparison_key
+    assert first.conditions.environment_hash == second.conditions.environment_hash
+
+
+def test_practice_data_runs_are_not_compared_with_ledger_runs(tmp_path: Path) -> None:
+    """두 어댑터가 같은 유니버스 id 를 쓰므로, 같은 실행 설정이어도 연습용 데이터 실행은 받은
+    원장 실행과 다른 키다. 받은 원장 실행의 키는 데이터 칸이 생기기 전과 같다."""
+    path = tmp_path / "research.sqlite3"
+    repository = SQLiteBacktestRunRepository(path)
+    for run_id in ("run-1", "run-2"):
+        _add(repository, _summary(run_id), _REQUESTS["saved_revision"], **_NO_LINEAGE)
+    values = _REQUESTS["saved_revision"].parameter_values
+
+    _complete(repository, "run-1", data=RunDataSummary(sessions=120, practice_data=True))
+    _complete(repository, "run-2", data=RunDataSummary(sessions=120, practice_data=False))
+
+    practice, ledger = repository.get("run-1").conditions, repository.get("run-2").conditions
+    assert practice == run_conditions(_ENVIRONMENT, values, None, True)
+    assert ledger == run_conditions(_ENVIRONMENT, values)
+    assert practice is not None and ledger is not None
+    assert practice.comparison_key != ledger.comparison_key
 
 
 def test_the_data_summary_is_written_once_with_the_completion(tmp_path: Path) -> None:

@@ -362,7 +362,11 @@ export const BacktestsPage = () => {
                       </td>
                       <td>
                         <RunHeadline headline={item.headline} layout="inline" />
-                        <RunDataBrief conditions={item.conditions} data={item.data} />
+                        <RunDataBrief
+                          conditions={item.conditions}
+                          data={item.data}
+                          completed={item.run.status === "completed"}
+                        />
                       </td>
                       <td>
                         {displayTime(item.run.created_at)}

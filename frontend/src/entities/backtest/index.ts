@@ -1,4 +1,4 @@
-export { useBacktestAccountReport, useBacktestMarketReference, backtestHistoryQuery, latestBacktestsQuery, trialLedgerQuery, useBacktestRequest, useBacktestResult, useBacktestStatus, useBacktestSummary, useBacktestTrialPreview, useCancelBacktest, useMergeTrialLineage, useRunEnvironmentSchema, useStartBacktest } from "./model/backtest-queries";
+export { useBacktestAccountReport, useBacktestMarketReference, backtestHistoryQuery, latestBacktestsQuery, runComparisonQuery, trialLedgerQuery, useBacktestRequest, useBacktestResult, useBacktestStatus, useBacktestSummary, useBacktestTrialPreview, useCancelBacktest, useMergeTrialLineage, useRunEnvironmentSchema, useStartBacktest } from "./model/backtest-queries";
 export { RUN_KINDS, isRunKind, runKindLabel } from "./model/run-kind";
 export { runEnvironmentApplies, runEnvironmentDisplayValue, runEnvironmentFields, runEnvironmentLabel, runEnvironmentName, runEnvironmentOptionLabel, runEnvironmentValueLabel, runEnvironmentWireNumber, runEnvironmentWireText, type RunEnvironmentField } from "./model/run-environment-fields";
 export { RUN_ENVIRONMENT_BRIEF_FIELDS } from "./model/run-environment-brief";
@@ -7,7 +7,9 @@ export {
   backtestStartRejectionMessage,
   requestRejectionMessage,
 } from "./model/backtest-error";
+export { ratioPercentMagnitude, signedRatioPercent } from "./model/metric-format";
 export { BacktestRunDetail } from "./ui/backtest-run-detail";
+export { CHART_SERIES_COLORS } from "./model/chart-series-colors";
 export { LineChart, type ChartSeries } from "./ui/line-chart";
 export {
   BacktestResultFailure,
@@ -32,5 +34,6 @@ export { RunParameterSelection } from "./ui/run-parameter-selection";
 
 export { BacktestFactorRegression } from "./ui/backtest-factor-regression";
 export { RunHeadline } from "./ui/run-headline";
-export { RunDataBrief } from "./ui/run-data-brief";
+export { RunDataBrief, RunDataSource } from "./ui/run-data-brief";
+export { runDataSourceName } from "./model/run-data-source";
 export { useBacktestHoldings } from "./model/backtest-queries";

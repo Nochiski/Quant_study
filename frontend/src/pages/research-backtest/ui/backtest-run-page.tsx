@@ -229,6 +229,7 @@ export const BacktestRunPage = () => {
         />
         {result.data &&
         summary.data &&
+        !summary.isPlaceholderData &&
         provenance?.kind === "saved_revision" &&
         provenance.strategy_id != null &&
         provenance.revision != null ? (
@@ -275,7 +276,11 @@ export const BacktestRunPage = () => {
             }
             environmentFields={environmentFields}
             universeName={(id) => universeDisplayName(universes, id)}
-            practiceData={summary.data?.data?.practice_data ?? false}
+            data={
+              summary.data === undefined || summary.isPlaceholderData
+                ? undefined
+                : (summary.data.data ?? null)
+            }
           />
         ) : null}
       </div>

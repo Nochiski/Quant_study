@@ -122,6 +122,10 @@ test(
     await expect(latest).toContainText("느린 선을 60일로 늘림");
     await expect(page.getByRole("article", { name: "v1" })).toContainText("첫 버전");
 
+    // 판정을 적어 두면 비교 표의 맨 아래 줄에 그대로 보인다.
+    await page.getByRole("combobox", { name: "v2 판정" }).selectOption({ label: "후보" });
+    await expect(page.getByRole("combobox", { name: "v2 판정" })).toHaveValue("candidate");
+
     // 버전 둘을 골라 나란히 비교한다(US-SM-20).
     await page.getByRole("checkbox", { name: "v1 고르기" }).check();
     await page.getByRole("checkbox", { name: "v2 고르기" }).check();
@@ -130,22 +134,55 @@ test(
       new RegExp(`/research/strategies/${first.strategy_id}/compare\\?versions=1(%2C|,)2`, "u"),
     );
     await expect(page.getByRole("heading", { level: 1, name: "버전 나란히 비교" })).toBeVisible();
-    const conditions = page.getByRole("region", { name: "조건", exact: true });
-    await expect(conditions.getByRole("row", { name: /^v1/u })).toContainText("기준");
-    await expect(conditions.getByRole("row", { name: /^v2/u })).toContainText(
-      "의 60일 지수이동평균",
+    // 한 표에서 한 열이 한 버전이다: 바꾼 것 → 같은 실행 설정끼리의 숫자 → 판정을 위에서 아래로 읽는다.
+    const table = page.getByRole("region", { name: "조건과 성과", exact: true });
+    await expect(table.getByRole("columnheader", { name: "v1", exact: true })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "v2", exact: true })).toBeVisible();
+    await expect(table.getByRole("row", { name: /^변경 메모/u })).toContainText(
+      "느린 선을 60일로 늘림",
     );
-    const performance = page.getByRole("region", { name: "성과", exact: true });
-    await expect(performance.getByRole("row", { name: /^v1/u }).getByRole("link")).toHaveAttribute(
-      "href",
-      `/research/backtests/${runIds[0]}`,
-    );
-    await expect(performance.getByRole("row", { name: /^v2/u }).getByRole("link")).toHaveAttribute(
-      "href",
-      `/research/backtests/${runIds[1]}`,
-    );
-    await expect(performance.getByRole("row", { name: /^v2/u })).toContainText("총수익률");
-    await expect(performance).toContainText("세션");
+    const changes = table.getByRole("row", { name: /^기준과 달라진 것/u });
+    await expect(changes.getByRole("cell").nth(0)).toHaveText("기준");
+    await expect(changes.getByRole("cell").nth(1)).toContainText("의 60일 지수이동평균");
+    const returns = table.getByRole("row", { name: /^총수익률/u }).getByRole("cell");
+    await expect(returns).toHaveText([/^(상승 |하락 )?[+−]?\d+\.\d{2}%$/u, /^(상승 |하락 )?[+−]?\d+\.\d{2}%$/u]);
+    // 기준 대비는 기준 열이 비고, 다른 열은 총수익률 차(%p)다.
+    await expect(table.getByRole("row", { name: /^기준 대비/u }).getByRole("cell")).toHaveText([
+      "—",
+      /^[+−]?\d+\.\d{2}%p$/u,
+    ]);
+    const runs = table.getByRole("row", { name: /^실행/u }).getByRole("link");
+    await expect(runs.nth(0)).toHaveAttribute("href", `/research/backtests/${runIds[0]}`);
+    await expect(runs.nth(1)).toHaveAttribute("href", `/research/backtests/${runIds[1]}`);
+    // 버전마다 그 실행의 세션 수와 데이터 출처가 따로 붙는다 — 묶음 안에서도 출처는 실행의 것이다.
+    await expect(table.getByRole("row", { name: /^실행 조건/u })).toBeVisible();
+    await expect(table.getByRole("row", { name: /^데이터/u }).getByRole("cell")).toHaveText([
+      /\d+세션.*연습용 데이터/u,
+      /\d+세션.*연습용 데이터/u,
+    ]);
+    await expect(table.getByRole("row", { name: /^판정/u }).getByRole("cell")).toHaveText([
+      /판정 없음$/u,
+      /후보$/u,
+    ]);
+    // 같은 실행 설정으로 끝난 두 버전의 누적 수익률이 한 차트에 겹친다.
+    const curves = page.getByRole("region", { name: "누적 수익률 겹쳐 보기" });
+    await expect(
+      curves.getByRole("img", { name: "버전 2개의 누적 수익률을 겹친 선 차트" }),
+    ).toBeVisible();
+    // 차트 제목이 어느 묶음의 어떤 데이터인지 말한다.
+    await expect(curves.getByRole("heading", { name: /^실행 조건 .* · 연습용 데이터$/u })).toBeVisible();
+    // 좁은 화면에서도 넓은 표는 자기 칸 안에서 스크롤하고 페이지는 가로로 넘치지 않는다.
+    const wideViewport = page.viewportSize();
+    await page.setViewportSize({ width: 360, height: 800 });
+    expect(
+      await page.evaluate(
+        () => {
+          const root = globalThis.document.documentElement;
+          return root.scrollWidth - root.clientWidth;
+        },
+      ),
+    ).toBeLessThanOrEqual(0);
+    if (wideViewport) await page.setViewportSize(wideViewport);
 
     // 대표 종목으로 확인(US-SM-21): 두 실행이 보유했던 종목이 기본으로 골라지고 차트와 구간 표가 보인다.
     await page.getByRole("link", { name: "v1 · v2 대표 종목으로 확인" }).click();

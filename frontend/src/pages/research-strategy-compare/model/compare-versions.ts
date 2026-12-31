@@ -1,4 +1,6 @@
+import { runDataSourceName } from "../../../entities/backtest";
 import type { BacktestRunSummary, RunConditions } from "../../../shared/api";
+import { t, tFill } from "../../../shared/config";
 
 export const COMPARE_MIN = 2;
 export const COMPARE_MAX = 4;
@@ -27,8 +29,8 @@ export type ComparisonGroup = {
 };
 
 /**
- * 고른 버전으로 끝난 단일 백테스트를 견줄 수 있는 것끼리 묶는다 — 실행 설정과 요청 파라미터 값이 모두 같은
- * 실행이다(backend 가 낸 `comparison_key`). 조건이 다른 실행의 숫자는 한 표에 놓지 않는다. 한 묶음에서 같은 버전의 실행이 여럿이면 가장 최근 것만 든다. 묶음은
+ * 고른 버전으로 끝난 단일 백테스트를 견줄 수 있는 것끼리 묶는다 — 무엇이 같아야 견줄 수 있는지는 backend 가 낸
+ * `comparison_key` 가 정한다(실행 설정 · 요청 파라미터 값 · 데이터). 키가 다른 실행의 숫자는 한 표에 놓지 않는다. 한 묶음에서 같은 버전의 실행이 여럿이면 가장 최근 것만 든다. 묶음은
  * 든 버전이 많은 순, 같으면 최근 실행이 있는 순이다.
  */
 export const comparisonGroups = (
@@ -66,3 +68,52 @@ export const comparisonGroups = (
       right.runs.size - left.runs.size || right.latest.localeCompare(left.latest),
   );
 };
+
+/**
+ * 묶음 하나에서 backend 에 견줘 달라고 보낼 실행: 고른 버전 순서의 실행 id 와 기준 버전(가장 낮은 버전)의
+ * 실행 id. 기준 버전이 이 묶음에서 돈 적이 없으면 기준은 null 이다 — 기준 대비가 비어 온다.
+ */
+export const groupRuns = (
+  group: ComparisonGroup,
+  versions: readonly number[],
+): { runIds: string[]; baseRunId: string | null } => ({
+  runIds: versions.flatMap((revision) => {
+    const summary = group.runs.get(revision);
+    return summary === undefined ? [] : [summary.run.run_id];
+  }),
+  baseRunId: group.runs.get(versions[0] ?? Number.NaN)?.run.run_id ?? null,
+});
+
+/** 화면에 놓인 묶음의 자리: 몇 번째 묶음인지와 묶음 수. */
+export type GroupPosition = { index: number; total: number };
+
+/**
+ * 묶음의 이름(기간 · 유니버스). 묶음이 둘 이상이면 번호를 붙여, 기간 · 유니버스가 같고 비용 · 파라미터 값 ·
+ * 데이터 종류만 다른 묶음끼리도 표와 차트에서 짝을 찾는다.
+ */
+export const groupCaption = (group: ComparisonGroup, position: GroupPosition): string => {
+  const caption =
+    group.conditions === null
+      ? t("history.compare.groupUnknown")
+      : tFill("history.compare.group", {
+          start: group.conditions.start,
+          end: group.conditions.end,
+          universe: group.conditions.universe_id,
+        });
+  return position.total > 1
+    ? tFill("history.compare.groupNumbered", { number: position.index + 1, caption })
+    : caption;
+};
+
+/**
+ * 묶음에 든 실행들의 데이터 출처 이름(겹치면 한 번, 버전 순). 데이터 요약 없이 끝난 옛 실행은 받은 원장 실행과
+ * 같은 묶음에 들 수 있어 이름이 둘이 될 수 있다 — 한쪽만 적지 않는다.
+ */
+export const groupDataNames = (group: ComparisonGroup, versions: readonly number[]): string[] => [
+  ...new Set(
+    versions.flatMap((revision) => {
+      const summary = group.runs.get(revision);
+      return summary === undefined ? [] : [runDataSourceName(summary.data ?? null)];
+    }),
+  ),
+];

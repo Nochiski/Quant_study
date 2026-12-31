@@ -6,3 +6,9 @@
   color: var(--text-muted);
   font-size: var(--text-size-small);
 }
+
+.ui-badge.run-data-brief__unknown {
+  border-style: dashed;
+  border-color: var(--border-control);
+  background: transparent;
+}

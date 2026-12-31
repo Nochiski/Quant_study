@@ -25,6 +25,7 @@ from strategy_workbench.application.backtest_run.facade.factor_regression import
     RunFactorRegression,
 )
 from strategy_workbench.application.backtest_run.facade.runs import (
+    MAX_COMPARED_RUNS,
     AccountReport,
     BacktestArtifactUnreadableError,
     BacktestCancelResult,
@@ -39,7 +40,9 @@ from strategy_workbench.application.backtest_run.facade.runs import (
     HoldingsOverview,
     MarketReferenceReport,
     RetiredRunRequestError,
+    RunComparison,
     RunKind,
+    RunsNotComparableError,
     SecurityTradesReport,
     SessionHoldingsReport,
     TrialLedger,
@@ -150,6 +153,7 @@ from strategy_workbench.application.strategy_authoring.facade.ports import (
 )
 from strategy_workbench.application.strategy_design.facade.design import (
     InvalidStrategyError,
+    OutsideResearchService,
     ResearchNoteService,
     SavedStrategy,
     StrategyDesignService,
@@ -178,6 +182,7 @@ from strategy_workbench.domain.strategy.facade.validation import StrategyValidat
 from ._assistant_routes import register_assistant_routes
 from ._backtest_contract import (
     Backtest422Response,
+    BacktestComparisonNotComparableResponse,
     BacktestRequestRetiredResponse,
     BacktestResultNotReadyResponse,
     BacktestResultUnreadableResponse,
@@ -201,6 +206,7 @@ from ._experiment_routes import register_experiment_routes
 from ._factor_library_routes import register_factor_library_routes
 from ._ledger_refresh_routes import STARTS_WORK, register_ledger_refresh_routes
 from ._market_routes import register_market_routes
+from ._outside_research_routes import register_outside_research_routes
 from ._pagination import CANONICAL_PAGE_INTEGER_VALIDATOR
 from ._research_note_routes import register_research_note_routes
 from ._settings_routes import CredentialsFileIssue, register_settings_routes
@@ -420,6 +426,7 @@ def create_app(
     continuous_accounts: ContinuousAccountService | None = None,
     factor_library: FactorLibraryService | None = None,
     research_notes: ResearchNoteService | None = None,
+    outside_research: OutsideResearchService | None = None,
     broker_connections: BrokerConnectionService | None = None,
     market_overview: MarketOverviewService | None = None,
     stock_chart: StockChartService | None = None,
@@ -522,6 +529,36 @@ def create_app(
         """전략마다 가장 최근 run 한 행 — 전략 목록 한 쪽이 행마다 목록을 묻지 않게 한다."""
         return backtest_runs.latest_runs(strategy_id, kind=kind)
 
+    @app.get(
+        "/api/v1/backtests/comparison",
+        operation_id="compareBacktests",
+        responses={
+            **_backtest_result_responses(),
+            422: {
+                "model": BacktestComparisonNotComparableResponse,
+                "description": "The runs do not share one comparison key",
+            },
+        },
+    )
+    def compare_backtests(
+        run_id: Annotated[
+            list[Annotated[str, StringConstraints(min_length=1)]],
+            Query(min_length=1, max_length=MAX_COMPARED_RUNS),
+        ],
+        base_run_id: Annotated[str | None, Query(min_length=1)] = None,
+    ) -> RunComparison:
+        """견줄 수 있는 완료 run 여럿의 누적 수익률 곡선과 기준 대비 총수익률 차(결과를 읽을 때
+        투영, 저장하지 않는다)."""
+        try:
+            return _completed_result_view(
+                lambda: backtest_runs.compare_runs(run_id, base_run_id=base_run_id)
+            )
+        except RunsNotComparableError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={"code": "backtest.comparison.not_comparable", "message": str(error)},
+            ) from error
+
     def admitted(call: Callable[[], _T]) -> _T:
         """시작·미리 계산·실험 기반 검사의 거절을 실행 요청 거절 코드로 낸다.
 
@@ -585,6 +622,8 @@ def create_app(
         register_factor_library_routes(app, factor_library)
     if research_notes is not None:
         register_research_note_routes(app, research_notes)
+    if outside_research is not None:
+        register_outside_research_routes(app, outside_research)
     # 키움 모의 연결 설정(S06 ②-2)도 서비스가 올 때만 생긴다.
     if broker_connections is not None:
         register_broker_connection_routes(app, broker_connections)

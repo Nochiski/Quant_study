@@ -1,10 +1,13 @@
 from strategy_workbench.application.backtest_run._scheduler import RunLaneControls
 from strategy_workbench.application.backtest_run._service import (
+    DATA_LABEL_MAX_LENGTH,
     DEFAULT_RUN_SLOTS,
+    MAX_COMPARED_RUNS,
     BacktestParameterValueError,
     BacktestResultNotReadyError,
     BacktestRunService,
     InvalidBacktestRunError,
+    RunsNotComparableError,
     StaleStrategyReferenceError,
     StrategyReferenceNotFoundError,
     StrategyRevisionRequiresUpgradeError,
@@ -34,6 +37,7 @@ from strategy_workbench.domain.backtest.facade.holdings import (
     SessionHoldingsReport,
 )
 from strategy_workbench.domain.backtest.facade.market_reference import MarketReferenceReport
+from strategy_workbench.domain.backtest.facade.run_comparison import RunComparison
 from strategy_workbench.domain.backtest.facade.runs import (
     BacktestCancelResult,
     BacktestRunResult,
@@ -54,6 +58,8 @@ from strategy_workbench.domain.backtest.facade.trials import TrialLedger, TrialP
 __all__ = [
     "AccountReport",
     "MarketReferenceReport",
+    "RunComparison",
+    "RunsNotComparableError",
     "AccountReportProvenance",
     "AccountReportStatus",
     "AccountReportSummary",
@@ -61,7 +67,9 @@ __all__ = [
     "SecurityTradesReport",
     "SessionHoldingsReport",
     "RunLaneControls",
+    "DATA_LABEL_MAX_LENGTH",
     "DEFAULT_RUN_SLOTS",
+    "MAX_COMPARED_RUNS",
     "BacktestParameterValueError",
     "BacktestResultNotReadyError",
     "BacktestArtifactUnreadableError",

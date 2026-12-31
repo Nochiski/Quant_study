@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -97,14 +98,62 @@ def test_list_rows_carry_the_conditions_and_data_the_result_screen_shows(tmp_pat
         **_ENVIRONMENT,
         "environment_hash": result["manifest"]["environment_hash"],
     }
-    # 조건은 요청에서 읽어 결과가 나오기 전에도 같다.
-    assert accepted["conditions"] == {**item["conditions"], "comparison_key": comparison_key}
+    # 기간 · 유니버스 · 환경 해시는 요청에서 읽어 결과가 나오기 전에도 같다. 견줌 키는 어떤 데이터로
+    # 돌았는지(연습용 · 이름표)가 완료 때 정해지므로 완료 뒤의 값을 쓴다.
+    assert accepted["conditions"].pop("comparison_key") != comparison_key
+    assert accepted["conditions"] == item["conditions"]
     full_samples = {
         metric["sample_count"] for metric in result["metrics"] if metric["scope"] == "full"
     }
     assert full_samples == {item["data"]["sessions"]}
     assert "equity.mock_data" in {warning["code"] for warning in result["manifest"]["warnings"]}
     assert item["data"]["practice_data"] is True
+
+
+def test_a_run_that_completes_between_the_read_and_the_overlay_is_not_shown_half_completed(
+    tmp_path: Path,
+) -> None:
+    """목록 · 한 행 조회가 저장소를 읽은 직후 실행이 끝나도, 머리 지표와 데이터 요약이 없는 완료
+    행을 내지 않는다. 화면은 완료 행에서 폴링을 멈추므로 그런 행은 「출처 미확인」으로 굳는다."""
+    app = build_http_app(
+        research_db_path=tmp_path / "research.sqlite3", artifact_root=tmp_path / "runs"
+    )
+    client = TestClient(app)
+    runs = app.state.container.backtest_runs
+    repository = runs._repository  # pyright: ignore[reportPrivateUsage]  # reason: 읽기와 덮기 사이를 벌린다
+
+    # mock: 저장소 읽기와 메모리 상태 덮기 사이에 완료가 끼어드는 순서는 실제 저장소로 만들 수
+    # 없어, 읽기가 값을 돌려주기 직전에 실행이 끝나도록 읽기 한 번만 감싼다.
+    def read_then_finish(read: Callable[..., Any], run_id: str) -> Callable[..., Any]:
+        def reading(*args: Any, **kwargs: Any) -> Any:
+            stored = read(*args, **kwargs)
+            assert wait_for_terminal_state(client, run_id)["status"] == "completed"
+            return stored
+
+        return reading
+
+    listed_run = _start(client)
+    read_list = repository.list
+    repository.list = read_then_finish(read_list, listed_run)
+    try:
+        [listed] = client.get("/api/v1/backtests").json()["items"]
+    finally:
+        repository.list = read_list
+
+    single_run = _start(client)
+    read_one = repository.get
+    repository.get = read_then_finish(read_one, single_run)
+    try:
+        single = client.get(f"/api/v1/backtests/{single_run}/summary").json()
+    finally:
+        repository.get = read_one
+
+    for row in (listed, single):
+        assert row["run"]["status"] != "completed"
+        assert (row["headline"], row["data"]) == (None, None)
+    settled = client.get("/api/v1/backtests").json()["items"]
+    assert [item["run"]["status"] for item in settled] == ["completed", "completed"]
+    assert all(item["headline"] is not None and item["data"] is not None for item in settled)
 
 
 def test_latest_runs_route_is_not_read_as_a_run_id_and_needs_a_strategy(tmp_path: Path) -> None:

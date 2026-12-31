@@ -61,11 +61,13 @@ _RUN_ROWS = """(
         backtest_run_headlines.sharpe AS headline_sharpe,
         backtest_run_headlines.max_drawdown AS headline_max_drawdown,
         backtest_run_data_summaries.sessions AS data_sessions,
-        backtest_run_data_summaries.practice_data AS data_practice
+        backtest_run_data_summaries.practice_data AS data_practice,
+        backtest_run_data_labels.label AS data_label
     FROM backtest_runs
     LEFT JOIN backtest_run_starts USING (accepted_order)
     LEFT JOIN backtest_run_headlines USING (accepted_order)
     LEFT JOIN backtest_run_data_summaries USING (accepted_order)
+    LEFT JOIN backtest_run_data_labels USING (accepted_order)
 )"""
 _STATE_COLUMNS = f"{_SUMMARY_COLUMNS}, started_at"
 # 실행 종류와 쓰는 실험(검증 랩 V5-03, #382)은 저장하지 않고 같은 파일에서 읽는다. 실험 attempt 가
@@ -106,7 +108,7 @@ _NEWEST_FIRST = "accepted_order DESC"
 _READ_COLUMNS = (
     f"{_STATE_COLUMNS}, kind, experiment_id, experiment_paused, has_headline, "
     "headline_total_return, headline_sharpe, headline_max_drawdown, "
-    "data_sessions, data_practice, environment_json, parameter_values_json"
+    "data_sessions, data_practice, data_label, environment_json, parameter_values_json"
 )
 
 
@@ -274,6 +276,14 @@ class SQLiteBacktestRunRepository:
                     """,
                     (data.sessions, int(data.practice_data), run_id),
                 )
+                if data.label is not None:
+                    connection.execute(
+                        """
+                        INSERT OR IGNORE INTO backtest_run_data_labels (accepted_order, label)
+                        SELECT accepted_order, ? FROM backtest_runs WHERE run_id = ?
+                        """,
+                        (data.label, run_id),
+                    )
 
     def trial_ledger(self, lineage_id: str) -> TrialLedgerRecords:
         with self._database.transaction(write=False) as connection:
@@ -457,13 +467,17 @@ def _summary(row: sqlite3.Row) -> BacktestRunSummary:
                 else run_conditions(
                     environment,
                     decode_parameter_values(row["parameter_values_json"], run_id=run.run_id),
+                    row["data_label"],
+                    bool(row["data_practice"]),
                 )
             ),
             data=(
                 None
                 if row["data_sessions"] is None
                 else RunDataSummary(
-                    sessions=row["data_sessions"], practice_data=bool(row["data_practice"])
+                    sessions=row["data_sessions"],
+                    practice_data=bool(row["data_practice"]),
+                    label=row["data_label"],
                 )
             ),
         )

@@ -15,7 +15,7 @@ UI · 화면 · UX · 접근성 리뷰 요청에는 ui-ux-pro-max 를 우선 사
 | [react-effects](docs/development/react-effects.md) | React 밖 콜백이 읽는 상태는 commit 시점에 동기화(`useCommittedRef`) |
 | [ui-quality](docs/development/ui-quality.md) | primitive · 토큰 · 접근성 · i18n · raw metric |
 | 루트 [code-style](../docs/development/code-style.md) 「주석」 절 | 새로 쓰는 주석 · 기존 주석 정리 · 억제 · 적용 범위(Python 과 같은 기준) |
-| [testing](docs/development/testing.md) | 사용자 동작 · wire 경계 테스트, 프론트 경로의 쓰나 · 지우나, 공유 fixture owner, 스토리 e2e 태그 |
+| [testing](docs/development/testing.md) | 사용자 동작 · wire 경계 테스트, 프론트 경로의 쓰나 · 지우나, 공유 fixture owner, 사용자 동작의 수용 기준 e2e |
 
 프론트도 루트 `AGENTS.md`의 strategy-workbench-sot(팩터 · 지표 공식 · 전략 validation 을 복제하지 않음)를 따른다.
 
@@ -41,9 +41,8 @@ npm run build
 npm run test:e2e          # Playwright 전체 게이트(백엔드 준비 필요, e2e/README.md)
 ```
 
-- 스토리 · e2e 태그를 바꿨으면 traceability 표를 다시 쓰고 Playwright 목록과 대조한다. 명령은 `docs/product/user-stories/README.md` 「검사 도구」가 정본이다(CI 「유저 스토리 e2e가 릴리스 게이트에 드는지 확인」).
-
+- Node 는 CI 와 같은 22.18.0 을 쓴다(`.github/workflows/ci.yml`). Node 25 에서는 전역 `localStorage` 가 jsdom 것을 가려 vitest 일부가 `localStorage.getItem is not a function` 으로 실패한다 — 환경 실패이지 회귀가 아니다.
 - UI · API · i18n 변경 시 관련 Playwright spec 의 test id · 문구 · API path 영향을 검색하고 함께 고친다. 스크린샷 기준을 갱신할 때는 `npm run test:e2e:update`(`--update-snapshots=changed`)로 바뀐 것만 갱신한다.
 - 일부 e2e 만 돌릴 때 Windows 에서 `npm run test:e2e -- --grep "A|B"`는 `|`가 바뀌어 조용히 한쪽만 돈다. `node e2e/run-playwright.mjs --grep "A|B"`를 직접 부른다.
 - 여러 checkout 에서 동시에 e2e 를 돌리면 다른 checkout 의 backend 를 물고 통과할 수 있다. `e2e/run-playwright.mjs`의 잠금 · 포트 규칙을 우회하지 않는다.
-- opt-in project(`real-equity`, 실데이터 duckdb)만으로 스토리의 `구현됨-e2e`를 주장하지 않는다(유저 스토리 하네스).
+- opt-in project(`real-equity`, 실데이터 duckdb)는 릴리스 게이트에서 돌지 않는다. 그 테스트만으로 사용자 동작을 지킨다고 보지 않는다.

@@ -1,6 +1,6 @@
 /**
  * AI 어시스턴트 e2e가 함께 쓰는 헬퍼 — 설정 화면의 공급자 보장, 사이드바 열기·질문·대화 로케이터.
- * `assistant.workflow.spec.ts`와 유저 스토리 e2e(`stories/`)가 같은 접근성 이름을 보도록 한 곳에 둔다.
+ * `assistant.workflow.spec.ts`와 사용자 흐름 e2e(`stories/`)가 같은 접근성 이름을 보도록 한 곳에 둔다.
  * 공급자는 backend 대본 adapter다(`STRATEGY_WORKBENCH_ASSISTANT_FAKE_PROVIDER=1`, e2e README).
  */
 import { expect, type Page } from "@playwright/test";
@@ -70,6 +70,9 @@ export const ask = async (page: Page, text: string) => {
  * 이미 있으면 다시 만들지 않는다 — 이 project의 backend DB는 테스트 사이에 살아 있어서, 매번
  * 등록하면 같은 이름의 카드가 쌓이고 그다음 조회가 둘을 집는다. 그러면서도 테스트 하나만 단독으로
  * 돌릴 때는 스스로 만든다.
+ *
+ * 그래서 공급자 등록 테스트(US-DM-01)는 활성 공급자가 이미 있으면 등록 단계를 밟지 않고 지나간다.
+ * 그 테스트가 등록을 실제로 밟는 것은 먼저 도는 project가 공급자를 만들지 않는 동안뿐이다.
  */
 export const ensureProvider = async (page: Page, label = PROVIDER_LABEL) => {
   const response = await page.goto("/settings");

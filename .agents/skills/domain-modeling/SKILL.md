@@ -2,7 +2,7 @@
 name: domain-modeling
 description: 프로젝트 도메인 용어를 다듬어 루트 용어집에 그 자리에서 적는다 — 기존 정의와 어긋난 말을 짚고, 흐린 말에 정확한 용어를 제안하고, 경계 사례로 개념 사이를 가르고, 코드와 대조한다. 「용어 정리」 · 「용어집」 · 「GLOSSARY」 · 「이거 뭐라고 부를까」 요청, 이름 짓기 · 이름 바꾸기 논의, 설계 대화에서 같은 개념이 여러 말로 불릴 때 쓴다. 용어집을 읽고 그 말을 쓰기만 할 때는 이 스킬이 아니다 — 그건 루트 AGENTS.md 의 기본 규칙이다.
 metadata:
-  source: mattpocock/skills@4ae2317ddb22 skills/engineering/domain-modeling (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어로 옮기고 turbot 에 맞췄다 — ADR 대신 spec 「핵심 설계 결정」 · PR 본문 「설계 결정」 · database 결정 장부, 용어집은 루트 `GLOSSARY.md` 한 파일과 그 형식
+  source: mattpocock/skills@4ae2317ddb22 skills/engineering/domain-modeling (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어로 옮기고 turbot 에 맞췄다 — ADR 대신 PR 본문 「설계 결정」 · database 결정 장부, 용어집은 루트 `GLOSSARY.md` 한 파일과 그 형식
 ---
 
 # domain-modeling — 도메인 용어 다듬기
@@ -37,15 +37,15 @@ metadata:
 
 용어가 정해지면 그 자리에서 적는다 — 모았다가 한 번에 적지 않는다. 형식은 [glossary-format.md](references/glossary-format.md)다.
 
-용어집에는 구현 설명을 쓰지 않는다. spec · 메모장 · 구현 결정 보관소가 아니라 용어집이다.
+용어집에는 구현 설명을 쓰지 않는다. 메모장 · 구현 결정 보관소가 아니라 용어집이다.
 
 ### 이름을 바꾸기로 정하면 범위를 함께 묶는다
 
-표기를 바꾸기로 정하면(새 「피할 말」이 생기면) 그 말이 남은 곳을 처음부터 전수로 묶어 보인다 — 화면 문구(`frontend/src/shared/config/messages.ts`) · 문서(`docs/manual/` · 스토리 포함) · 주석 · 로그 · 진단 메시지, 이름까지 바꾸기로 했으면 backend 도메인 · HTTP 응답 필드 · 오류 코드 · `backend/openapi.json` 과 생성 SDK · database 열 · 개발 도구(`tools/quant_study_dev`). 뜻이 다른 같은 글자는 뺀다. 지난 기록(`docs/superpowers/**` · `docs/planning/**` · `database/docs/` 의 날짜 붙은 plans · reviews · research)은 그때의 기록이라 고치지 않는다. 받침이 바뀌면 조사도 맞춘다(판 → 현재 빌드: 이 → 가, 을 → 를).
+표기를 바꾸기로 정하면(새 「피할 말」이 생기면) 그 말이 남은 곳을 처음부터 전수로 묶어 보인다 — 화면 문구(`frontend/src/shared/config/messages.ts`) · 문서(`docs/manual/` 포함) · e2e 제목 · 주석 · 로그 · 진단 메시지, 이름까지 바꾸기로 했으면 backend 도메인 · HTTP 응답 필드 · 오류 코드 · `backend/openapi.json` 과 생성 SDK · database 열 · 개발 도구(`tools/quant_study_dev`). 뜻이 다른 같은 글자는 뺀다. 지난 기록(`docs/superpowers/**` · `docs/planning/**` · `database/docs/` 의 날짜 붙은 plans · reviews · research)은 그때의 기록이라 고치지 않는다. 받침이 바뀌면 조사도 맞춘다(판 → 현재 빌드: 이 → 가, 을 → 를).
 
 ## 결정 기록
 
-원본 스킬은 결정을 `docs/adr/` 에 남기지만, 이 저장소의 설계 결정은 진행 중에는 로컬 spec 의 「리뷰 요약 → 핵심 설계 결정」(grill-me spec 템플릿)에, 머지 뒤에는 PR 본문 「설계 결정」에 남는다(`docs/contributing/module-docs.md`). database 는 예외로 자기 결정 장부 `database/docs/DECISIONS.md` 에 N- 번호로 남긴다 — 그 장부의 머리 규칙(상태 넷, 사용자 원문 · 날짜)을 따른다. `docs/adr/` 를 만들지 않는다 — 결정 기록이 두 곳이 된다.
+원본 스킬은 결정을 `docs/adr/` 에 남기지만, 이 저장소의 설계 결정은 PR 본문 「설계 결정」에 남는다(`docs/contributing/module-docs.md`). database 는 예외로 자기 결정 장부 `database/docs/DECISIONS.md` 에 N- 번호로 남긴다 — 그 장부의 머리 규칙(상태 넷, 사용자 원문 · 날짜)을 따른다. `docs/adr/` 를 만들지 않는다 — 결정 기록이 두 곳이 된다.
 
 결정을 기록하자고 제안하는 것은 셋이 모두 참일 때뿐이다.
 
@@ -53,7 +53,7 @@ metadata:
 2. **맥락 없이 보면 놀랍다** — 나중에 읽는 사람이 「왜 이렇게 했지?」라고 묻는다.
 3. **실제 trade-off 의 결과다** — 진짜 대안이 있었고 이유가 있어 하나를 골랐다.
 
-하나라도 빠지면 기록하지 않는다. 그 작업의 PR 본문 「설계 결정」에 남기고(진행 중이면 spec 에 먼저 적는다), PR 도 없는 결정(버린 구조 개선 후보 등)은 어디에 남길지 사용자에게 묻는다.
+하나라도 빠지면 기록하지 않는다. 그 작업의 PR 본문 「설계 결정」에 남기고, PR 도 없는 결정(버린 구조 개선 후보 등)은 어디에 남길지 사용자에게 묻는다.
 
 기록할 만한 것:
 

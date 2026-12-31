@@ -100,6 +100,29 @@ export default tseslint.config(
     },
   },
   {
+    // 사용자 동작의 수용 기준은 테스트가 소유한다(frontend/docs/development/testing.md). 건너뛴 e2e 는
+    // 게이트를 초록으로 둔 채 그 기준을 없앤다. 호출이 아니라 멤버 접근을, 객체 이름을 가리지 않고 막아
+    // `info.skip()` · 변수에 담는 꼴까지 잡는다(`.fail` 은 `expect.fail` 같은 정당한 꼴이 있어 이름을 가린다).
+    // opt-in 실데이터 spec 은 환경이 없을 때 스스로 건너뛰므로 뺀다.
+    files: ["e2e/**/*.ts"],
+    ignores: ["e2e/**/workbench.real-equity.spec.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          "MemberExpression[property.name=/^(skip|fixme)$/]",
+          "MemberExpression[object.name=/^(test|testInfo|info)$/][property.name='fail']",
+          "MemberExpression[object.callee.object.name='test'][object.callee.property.name='info'][property.name='fail']",
+          "VariableDeclarator[init.name='test'] > ObjectPattern > Property[key.name=/^(skip|fixme|fail)$/]",
+        ].map((selector) => ({
+          selector,
+          message:
+            "e2e 에 skip · fixme · fail 을 남기지 않는다. 테스트를 고친다 — 지우는 것은 그 동작을 없앴을 때뿐이다(frontend/docs/development/testing.md).",
+        })),
+      ],
+    },
+  },
+  {
     files: ["src/shared/api/generated/**/*.{ts,tsx}"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",

@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { readdirSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -81,9 +82,8 @@ const mockProjects = [
     use: chromiumUse(1440, 900, "light"),
   },
   {
-    // 유저 스토리 하네스(`docs/product/user-stories/`)가 스토리 하나를 위해 새로 쓴 e2e. 스크린샷
-    // 기준선을 만들지 않으므로 1440 light 하나로 수집한다. 기존 spec에 붙인 스토리 태그는 그 spec의
-    // project에서 돈다.
+    // 사용자 흐름 하나를 처음부터 끝까지 지키는 e2e(`e2e/stories/`). 스크린샷 기준선을 만들지
+    // 않으므로 1440 light 하나로 수집한다.
     name: "chromium-stories",
     testMatch: /stories[\\/][^\\/]+\.spec\.ts/u,
     use: chromiumUse(1440, 900, "light"),
@@ -98,6 +98,29 @@ const realEquityProjects = [
   },
 ];
 
+// 어느 project 의 `testMatch` 에도 걸리지 않는 spec 은 한 번도 돌지 않는데 게이트는 초록이다.
+// 사용자가 화면에서 확인하는 결과는 e2e 가 지키므로, 그런 파일이 있으면 설정을 읽을 때 멈춘다.
+// 스크린샷 기준선 폴더(`__screenshots__/<spec 이름>/`)는 파일이 아니라서 뺀다.
+const e2eDirectory = resolve(frontendDirectory, "e2e");
+const collectedBy = [...mockProjects, ...realEquityProjects].map(
+  (project) => project.testMatch,
+);
+const uncollectedSpecs = readdirSync(e2eDirectory, {
+  recursive: true,
+  encoding: "utf8",
+}).filter(
+  (file) =>
+    /\.spec\.[cm]?[jt]sx?$/u.test(file) &&
+    !collectedBy.some((pattern) => pattern.test(file)) &&
+    statSync(resolve(e2eDirectory, file)).isFile(),
+);
+if (uncollectedSpecs.length > 0) {
+  throw new Error(
+    `No Playwright project collects these specs, so they would never run: ${uncollectedSpecs.join(", ")}. ` +
+      "Move them directly under e2e/stories/ or add a project testMatch in playwright.config.ts.",
+  );
+}
+
 export default defineConfig({
   testDir: "./e2e",
   outputDir: "./test-results",
@@ -105,6 +128,8 @@ export default defineConfig({
     "{testDir}/__screenshots__/{testFilePath}/{projectName}/{arg}{ext}",
   fullyParallel: false,
   workers: 1,
+  // 남겨 둔 `test.only` 가 나머지 테스트를 끈 채 게이트를 통과하지 못하게 한다.
+  forbidOnly: ci,
   retries: ci ? 1 : 0,
   reporter: ci
     ? [["line"], ["html", { open: "never" }]]

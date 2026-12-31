@@ -104,7 +104,7 @@ lag·coverage·근거를 읽고, 실제 0·원천 생략 0·결측·미수집·c
 
 ## 개발
 
-Node 22.18 이상을 기준으로 한다. backend가 실행 중일 때 YAML workbench는
+Node 22.18(CI 와 같은 판)을 기준으로 한다 — Node 25 에서는 단위 테스트 일부가 환경 문제로 실패한다. backend가 실행 중일 때 YAML workbench는
 `http://localhost:8000`의 document compile/revision, trace, backtest API를 호출한다.
 
 ```powershell

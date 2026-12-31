@@ -2,7 +2,7 @@
 
 이 폴더는 서버(`~/quant-ledger`)에 배포되는 일일 파이프라인이다: 원장 → stage → equity → factor_inputs → model → deliver.
 `CLAUDE.md`는 이 파일을 import하며 별도 규칙 본문을 갖지 않는다. 저장소 공통 규칙(루트 `AGENTS.md`와 그 「여러 앱 공통 개발 규칙」 표의 `docs/development/` 문서)에 더해 아래를 지킨다.
-이 폴더는 자기 결정 장부와 커밋하는 플랜(`docs/plans/`) 관례를 유지한다 — 루트의 「spec · 플랜은 `.local/`에 두고 커밋하지 않는다」 규칙의 예외다.
+이 폴더는 자기 결정 장부와 커밋하는 플랜(`docs/plans/`) 관례를 유지한다 — `docs/` 의 AGENTS.md 「spec · 실행 플랜 문서는 선택이고 `.local/` 에 둔다」 규칙의 예외다.
 
 ## 결정과 플랜
 - 결정 정본은 `docs/DECISIONS.md` 하나다. 미확정 값은 사용자에게 묻는다.

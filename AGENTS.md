@@ -9,14 +9,14 @@
 | `backend/` | Strategy Workbench API(`strategy_workbench`, 헥사고날) · 실행 커널(`backtest_engine`, `rust/backtest_core`) | [backend/AGENTS.md](backend/AGENTS.md) |
 | `frontend/` | Strategy Workbench 웹(React · Vite · FSD) · Playwright e2e | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | `database/` | 서버에 배포되는 일일 파이프라인(원장 → stage → equity → factor_inputs → model → deliver) | [database/AGENTS.md](database/AGENTS.md) |
-| `docs/` | 유저 스토리 하네스 · 기획 패키지 · 매뉴얼 · 공통 개발 규칙 · 기여 규칙 | [docs/AGENTS.md](docs/AGENTS.md) |
+| `docs/` | 제품 방향 · 페르소나 · 매뉴얼 · 공통 개발 규칙 · 기여 규칙 · 지난 기획 기록 | [docs/AGENTS.md](docs/AGENTS.md) |
 | `design-system/` | Strategy Workbench 디자인 기준(`strategy-workbench/MASTER.md`) | 프론트 ui-quality 규칙 |
 | 루트 `GLOSSARY.md` | 도메인 용어집 — 같은 개념은 표기 하나, 「피할 말」 | [domain-modeling](.agents/skills/domain-modeling/SKILL.md) |
 | `.agents/skills/` | 저장소 공용 에이전트 스킬 | 개인 설정 · 자격증명 제외 |
 | 루트 `pyproject.toml` · `package.json` · `tools/` | `uv run dev`(백엔드 · 프론트 dev 서버를 함께 띄움) · `uv run server` · CI 검사기(`tools/quant_study_dev`) | 앱 의존성을 두지 않음 |
 | `workspace/<이름>/` | 개인 작업 공간 | 남의 폴더는 건드리지 않음 |
 | 각 폴더의 `CLAUDE.md` | 같은 폴더의 `AGENTS.md` import | 정책 본문은 `AGENTS.md`에서만 수정 |
-| `.local/` | 진행 중 spec(`specs/`), 선택적인 로컬 실행 플랜 · 리뷰 패키지 · 판정 대장(`plans/`), 스킬 산출물(`analysis/` · `canvas/`) | 커밋하지 않음 — 남길 것은 테스트 · 게이트 · 현재 문서 · PR 본문으로 옮김 |
+| `.local/` | 작업 중 메모(선택적인 spec · 실행 플랜), 스킬 산출물(`analysis/` · `canvas/`) | 커밋하지 않음 — 남길 것은 테스트 · 게이트 · 현재 문서 · PR 본문으로 옮김 |
 
 ## 편집 전 읽을 것과 적용 범위
 
@@ -30,7 +30,7 @@
 1. 편집하거나 리뷰하기 전에, 대상 파일(리뷰면 바뀐 파일)마다 그 폴더부터 저장소 루트까지 있는 `AGENTS.md`(이 파일 · 앱 · 모듈 레슨)를 대화에 없으면 직접 읽는다. 이미 대화에 있으면 다시 읽지 않는다. Claude Code 는 대상 파일을 열면 그 경로의 `CLAUDE.md`(→ `AGENTS.md`)가 자동으로 들어온다(새 파일이면 그 폴더의 기존 파일을 연다).
 2. 자동으로 들어오지 않는 경우 — Codex(저장소 루트에서 시작하면 이 파일만 들어온다), 지침 없이 시작한 서브에이전트, 파일을 열지 않고 diff 만 보는 리뷰 — 는 대상 경로의 상위 폴더마다 `AGENTS.md`가 있는지 보고(`git ls-files`) 읽는다.
 3. 코드 작업 전 아래 「여러 앱 공통 개발 규칙」 표와 앱 `AGENTS.md`의 상세 개발 규칙 표에서 「적용 내용」이 작업과 겹치는 문서를 읽는다. 겹치는지 판단할 수 없으면 읽고, 표에 없는 새 문서가 있으면 그것도 확인한다. 반대 앱 규칙은 그 앱에도 영향이 있을 때 읽는다.
-4. 리뷰는 [리뷰 정책](docs/contributing/review-policy.md), 사용자 동작을 바꾸는 작업은 [유저 스토리 하네스](docs/contributing/user-story-harness.md), 모듈 README · AGENTS 작성은 [모듈 문서 규칙](docs/contributing/module-docs.md)을 읽는다. spec · 기획 작업은 `docs/` 의 AGENTS.md 를 읽는다.
+4. 리뷰는 [리뷰 정책](docs/contributing/review-policy.md), 모듈 README · AGENTS 작성은 [모듈 문서 규칙](docs/contributing/module-docs.md), 문서를 더하거나 구현 전 결정을 정할 때는 `docs/` 의 AGENTS.md 를 읽는다.
 5. 두 앱을 함께 바꾸는 작업은 양쪽 규칙과 공통 계약을 모두 읽는다. 문서의 관련 경로 표시는 읽기 범위를 설명하며 자동 glob 주입 기능이 아니다.
 
 하위 규칙은 공통 게이트 · 안전 규칙을 완화하지 않는다. 서로 양립할 수 없는 지침은 임의로 우회하지 말고 충돌 위치와 영향을 알린다.
@@ -51,12 +51,12 @@
 - **「UI 리뷰해줘」, 「화면 리뷰」, 「UX 검토」, 「접근성 봐줘」 요청에는 [ui-ux-pro-max](.agents/skills/ui-ux-pro-max/SKILL.md)를 우선 사용한다.** 코드 리뷰에 UI 품질 검토도 포함되면 `review-code`와 함께 적용한다.
 - **PR을 올리기 직전에는 [pre-pr-review](.agents/skills/pre-pr-review/SKILL.md)로 최종 diff를 로컬 리뷰한다**(SoT · 책임 분리, 잠재 버그, 영향 범위). CI 에는 자동 코드 리뷰를 두지 않는다.
 - 일반 코드 리뷰는 [review-code](.agents/skills/review-code/SKILL.md), 구조 시각화는 [module-map](.agents/skills/module-map/SKILL.md), 설계 후보 비교 자료는 [discussion-canvas](.agents/skills/discussion-canvas/SKILL.md)를 사용한다.
-- 기획 인터뷰 · spec 작성 · 유저 스토리 정리(「spec 써줘」, 「유저스토리 정리」, 「기획 인터뷰」), 구현 전 「spec 리뷰」, 계획 · 설계 결정을 끝까지 묻기(「grill me」, 「따져 봐」)는 [grill-me](.agents/skills/grill-me/SKILL.md)를 사용한다. 용어 정리 · 이름 짓기 · 용어집 편집은 domain-modeling 을 사용한다.
+- 구현 전에 정할 결정이 여럿 걸린 자리, 계획 · 설계 결정을 끝까지 묻기(「grill me」, 「따져 봐」, 「기획 인터뷰」, 「spec 써줘」)는 [grill-me](.agents/skills/grill-me/SKILL.md)를 사용한다. 용어 정리 · 이름 짓기 · 용어집 편집은 domain-modeling 을 사용한다.
 - 구조 개선 후보 찾기(「아키텍처 개선」, 「구조 개선 후보」)는 [improve-codebase-architecture](.agents/skills/improve-codebase-architecture/SKILL.md), 모듈 인터페이스 · seam 설계는 [codebase-design](.agents/skills/codebase-design/SKILL.md)을 사용한다.
 - PR 작성은 [pr](.agents/skills/pr/SKILL.md)(PR 본문 형식의 정본), 기존 PR 본문 정리는 [editing-pr](.agents/skills/editing-pr/SKILL.md), 이슈 작성은 [issue](.agents/skills/issue/SKILL.md)(결함 보고 4요소 형식의 정본)를 사용한다. 외부 생성 · 수정은 실제 사용자 요청 범위를 따른다.
 - 주석 정리(「주석 정리」, 「no-comments」)는 [no-comments](.agents/skills/no-comments/SKILL.md), 같은 지적이 반복되는 실수를 구조로 막기(「correct」, 「같은 실수 못 하게」)는 [correct](.agents/skills/correct/SKILL.md), 「왜 이렇게 만들었어」는 [why](.agents/skills/why/SKILL.md), 작은 diff 가 다른 곳에서 깨뜨릴 것 찾기(「blast radius」, 「이거 뭐 깨져?」)는 [blast-radius](.agents/skills/blast-radius/SKILL.md)를 사용한다. 기술 문서 · README 를 쓰거나 다듬어 달라는 요청(「technical-writing」, 「unslop」, 「문서 다듬어」)에는 [technical-writing](.agents/skills/technical-writing/SKILL.md)과 [unslop](.agents/skills/unslop/SKILL.md)을 사용한다.
 - 원칙 이름으로 지시받거나(「더하기 전에 빼기로 가」) 설계 · 리팩터 · 디버깅 · 검증을 시작할 때는 [principles](.agents/skills/principles/SKILL.md) 목차에서 「적용할 때」가 겹치는 원칙을 읽는다.
-- 외부 출처에서 가져온 위 스킬들([고지](.agents/skills/THIRD-PARTY-NOTICES.md))이 저장소 규칙 — code-style 의 주석 · TODO · ignore 사유, 협업 언어, `AGENTS.md` · spec 템플릿 · PR 본문 형식 — 과 다르면 저장소 규칙을 따른다.
+- 외부 출처에서 가져온 위 스킬들([고지](.agents/skills/THIRD-PARTY-NOTICES.md))이 저장소 규칙 — code-style 의 주석 · TODO · ignore 사유, 협업 언어, `AGENTS.md` · PR 본문 형식 — 과 다르면 저장소 규칙을 따른다.
 - 이 저장소에는 Claude 전용 스킬 자동 등록 폴더가 없다. Claude 는 `CLAUDE.md → AGENTS.md → 해당 SKILL.md`로 읽고 수행하며, `/스킬명` 메뉴 등록을 보장한다고 안내하지 않는다. 스킬의 로컬 스크립트 · 데이터는 저장소에 포함된 경로를 쓰고 개인 홈 경로에 의존하지 않는다.
 
 ## 협업 언어
@@ -84,19 +84,19 @@
 
 ## 계약과 검증
 
-- 기능 · 공용 API · 스키마 변경은 관련 spec 을 먼저 확정한다. spec 의 범위 제외 항목을 구현하지 않는다. hotfix 는 사후 spec 을 허용한다.
-- 사용자 동작을 바꾸는 PR 은 같은 PR 에서 유저 스토리 · 수용 기준 · e2e 태그를 갱신한다([유저 스토리 하네스](docs/contributing/user-story-harness.md)). 구현 전 main 또는 스택 base 에서 관련 e2e 기준선을 기록한다.
-- 기존 실패 · 환경 실패와 새 회귀를 구분한다. 계약 변경과 영향받는 테스트 · 문서를 함께 갱신한다. 검증하지 못한 항목은 명시한다.
+- 기능 · 공용 API · 스키마 변경은 구현 전에 사용자와 범위 · 수용 기준 · 범위 제외를 정한다(`docs/` 의 AGENTS.md 「구현 전에 정하는 것」). 요청이 이미 다 말하고 있으면 다시 묻지 않는다. 범위 제외로 정한 것은 구현하지 않는다.
+- 사용자가 보는 동작을 바꾸는 PR 은 같은 PR 에서 그 동작을 지키는 테스트를 더하거나 고친다. 수용 기준은 문서가 아니라 테스트가 소유한다 — 화면에서 확인하는 결과는 브라우저 e2e, 그 안의 분기와 mock 게이트에서 돌 수 없는 흐름의 분담은 [frontend testing](frontend/docs/development/testing.md)이 정본이다.
+- 기존 실패 · 환경 실패와 새 회귀를 구분한다. 계약(API 응답 · 오류 코드 · fixture)을 바꾸면 영향받는 테스트 · e2e · 문서를 같은 PR 에서 고치고 머지 전에 다시 실행한다 — 증상에 맞춰 기대값을 깎아 통과시키지 않는다. 검증하지 못한 항목은 명시한다.
 - `backend/openapi.json` 과 프론트 생성 SDK(`frontend/src/shared/api/generated/`)는 커밋되는 생성물이다. API 계약을 바꾸면 `frontend/` 에서 `npm run api:generate` 로 둘 다 다시 만들어 같은 PR 에 넣는다(CI 가 `git diff --exit-code` 로 본다). 생성물을 손으로 고치지 않는다.
 - 백엔드 ruff · pyright · pytest · cargo(fmt · clippy · test), 프론트 typecheck · lint · test · build, e2e 기준을 유지한다. 게이트는 PR diff 가 아니라 전체 범위다. 커버리지는 머지 기준이 아니다 — 테스트는 testing 문서의 작성 · 삭제 기준으로 판단한다. 기준 하향 · 실패 테스트의 삭제 · 불필요한 skip · 사유 없는 lint / type 억제로 우회하지 않는다.
 - CI · lockfile · 공유 계약 · 에이전트 규칙 변경은 영향받는 앱까지 검증한다. CI 성공만으로 실행되지 않은 e2e 가 통과했다고 보고하지 않는다.
-- 실행 플랜 작성 · 존재 · 커밋이나 spec / plan 파일명 일치를 구현 선행 조건으로 요구하지 않는다(예외: `database/` 는 자기 플랜 관례를 따른다). 계약은 코드 · 테스트 · 게이트가 지키게 하고, 결정 · 검증 결과는 PR 본문에 남긴다.
+- spec · 실행 플랜 문서를 구현 선행 조건으로 요구하지 않는다(예외: `database/` 는 자기 결정 장부 · 플랜 관례를 따른다). 계약은 코드 · 테스트 · 게이트가 지키게 하고, 결정 · 검증 결과는 PR 본문에 남긴다.
 
-### Spec 인터뷰와 PR 작성
+### PR 작성
 
-- **요구사항 · 제약사항 · 설계 대안과 선택 이유 · 위험 · 수용 기준 · 데이터 관계는 spec 인터뷰에서 확인한다. PR 작성을 위한 별도 문답 절차를 반복하지 않는다.** **spec 은 저장소 루트 `.local/specs/` 에 로컬로 두고 커밋하지 않는다 — 지금 동작의 정본은 코드 · 테스트 · 게이트이고, 스토리는 `docs/product/user-stories/` 로, 설계 결정 · 대안 · 범위 제외는 PR 본문으로 옮긴다**(`docs/` 의 AGENTS.md 「저장과 변경」).
-- **PR 은 확정된 spec 인터뷰 결과, 최종 diff, 실제 검증 결과에서 작성한다.** 중간 커밋 일지를 나열하거나 제약 · 선택 이유 · 테스트 결과를 추측해서 채우지 않는다.
-- **데이터 · 계약 · 상태에 닿는 PR 본문에는 관련 ERD 를 Mermaid `erDiagram` 으로, 코드의 의존 · 책임이 바뀌는 PR 본문에는 구조 다이어그램을 Mermaid `classDiagram` 으로 직접 표시한다. 대상이 아니면 「해당 없음 — 사유」 한 줄을 쓴다.** 판정표와 작성 기준의 정본은 `pr` 스킬의 PR 본문 형식이다.
+- PR 은 사용자와 정한 결정, 최종 diff, 실제 검증 결과에서 작성한다. 중간 커밋 일지를 나열하거나 제약 · 선택 이유 · 테스트 결과를 추측해서 채우지 않는다. 이미 답을 받은 것을 PR 을 쓰려고 다시 묻지 않는다.
+- 머지 뒤 「왜」를 찾는 곳은 PR 본문이다. 설계 결정 · 검토한 대안 · 범위 제외를 거기 남기고, 작업 중 메모(`.local/`)는 링크하지 않는다.
+- 데이터 · 계약 · 상태에 닿는 PR 본문에는 관련 ERD 를 Mermaid `erDiagram` 으로, 코드의 의존 · 책임이 바뀌는 PR 본문에는 구조 다이어그램을 Mermaid `classDiagram` 으로 직접 표시한다. 대상이 아니면 「해당 없음 — 사유」 한 줄을 쓴다. 판정표와 작성 기준의 정본은 `pr` 스킬의 PR 본문 형식이다.
 
 ## Git 과 리뷰
 

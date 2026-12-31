@@ -13,7 +13,7 @@
 | 여러 모듈이 지킬 규칙 · 앱 레이어 | 루트 · 앱 AGENTS.md, `docs/development/` · `<앱>/docs/development/` |
 | 사실의 owner | owner 모듈의 docstring 과 import(strategy-workbench-sot) — 위치 대장 문서를 따로 두지 않는다 |
 | 모듈 고유 불변식 | 코드 · 테스트가 정본 — 어겨서 실수가 나면 레슨 |
-| 설계 근거 | PR 본문(진행 중이면 `.local/specs/` 의 spec) |
+| 설계 근거 | PR 본문 |
 | 파일 · 심볼 목록, 사용처, 레이어 · 의존 관계 | 적지 않는다 — 코드(facade `DEPENDS_ON` · slice `index.ts`)에서 찾는다 |
 
 ## 2. 모듈 `AGENTS.md` — 레슨

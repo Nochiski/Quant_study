@@ -1,7 +1,7 @@
 /**
  * 한상목의 스토리 e2e — 내 PC에서 내 키움 모의 계좌를 연결하고 확인한다(US-SM-18, S06 ②-3).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/sm.md`다. 백엔드는 키움 대신 대본
+ * 백엔드는 키움 대신 대본
  * probe(`STRATEGY_WORKBENCH_BROKER_FAKE_PROBE=1`)를 쓴다: 계좌 `5012345678`이면 연결됨, 아니면 계좌 불일치.
  * 키 값은 모두 가짜다.
  */

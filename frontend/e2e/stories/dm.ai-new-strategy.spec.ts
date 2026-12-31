@@ -2,7 +2,7 @@
  * 정동민의 스토리 e2e — 빈 새 전략에서 말로 한 아이디어를 AI가 전략으로 바꿔 주고 바로 백테스트한다
  * (US-DM-03).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`다. 공급자는 backend 대본
+ * 공급자는 backend 대본
  * adapter이고, 질문의 "새 전략" 낱말이 `idea_to_new_strategy` 대본을 고른다(`_scenarios.py`). 그 대본은
  * 편집기의 `schema_version` 줄을 살려 전략 전체를 제안한다. 제안 미리보기·덮어쓰기 확인은 같은 스토리의
  * `assistant.workflow.spec.ts` 테스트가 본다.

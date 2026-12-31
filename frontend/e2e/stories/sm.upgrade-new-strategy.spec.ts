@@ -2,7 +2,7 @@
  * 한상목의 스토리 e2e — 예전 schema로 쓴 YAML을 새 전략 화면에 붙여 넣고 현재 버전으로 올려 저장·실행한다
  * (US-SM-07, #257).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/sm.md`다. 저장된 동결 revision에서
+ * 저장된 동결 revision에서
  * 올리는 흐름은 `workbench.workflow.spec.ts`가 본다. 여기서는 저장본이 없는 새 전략 화면에서도 같은 배너가
  * 뜨고, 업그레이드 응답의 실행 설정을 사용자가 채운 뒤 저장과 백테스트까지 가는지를 본다. 변환 규칙과
  * 현재 버전 문자열은 backend 소유라 응답 값과 비교하고 frontend에 적지 않는다.

@@ -77,6 +77,7 @@ const experiment = (
     run: { ...BASE, metric_windows: [] },
     split: SPLIT,
     design: {
+      kind: "parameter_search",
       search: { axes: [{ parameter_id: "top_n", values: [10, 20] }] },
       parameter_values: {},
       windows: WINDOWS,
@@ -202,6 +203,13 @@ const server = setupServer(
   http.get(
     `${API}/api/v1/strategies/:strategyId/revisions/:revision/document`,
     () => HttpResponse.json(document),
+  ),
+  http.get(`${API}/api/v1/strategies/:strategyId`, () =>
+    HttpResponse.json({
+      spec: document.spec,
+      spec_hash: document.spec_hash,
+      requires_upgrade: false,
+    }),
   ),
 );
 
@@ -462,7 +470,7 @@ describe("experiments", () => {
     const row = (id: string) => screen.getByText(id).closest("tr")!;
     expect(row("e-run")).toHaveTextContent("실행 중");
     expect(row("e-run")).toHaveTextContent("완료 3 / 8 · 실행 중 1 · 실패 1");
-    expect(row("e-run")).toHaveTextContent("s1 · v2");
+    await waitFor(() => expect(row("e-run")).toHaveTextContent("탐색 · v2"));
     // 끝난 실험은 조작 없이 같은 설정으로 다시 만들기만 있다.
     expect(within(row("e-done")).queryByRole("button")).not.toBeInTheDocument();
     expect(
@@ -496,6 +504,80 @@ describe("experiments", () => {
       within(row("e-run")).getByRole("button", { name: "실험 취소 확인" }),
     );
     await waitFor(() => expect(cancelled).toEqual(["e-run"]));
+  });
+
+  it("실험 줄은 종류 이름·출발 실행·전략 이름을 보이고 이름을 못 읽으면 전략 ID 를 보인다", async () => {
+    const search = experiment("exp-search-0001", "running");
+    server.use(
+      http.get(`${API}/api/v1/experiments`, () =>
+        HttpResponse.json({
+          items: [
+            search,
+            {
+              ...search,
+              record: {
+                ...search.record,
+                experiment_id: "exp-check-0002",
+                source_run_id: "run-abcdef-123456",
+              },
+            },
+            {
+              ...search,
+              record: {
+                ...search.record,
+                experiment_id: "exp-sweep-0003",
+                design: { ...search.record.design, kind: "capacity_sweep" },
+                run: {
+                  ...search.record.run,
+                  strategy_source: { ...SAVED, strategy_id: "s-gone" },
+                },
+              },
+            },
+          ],
+          next_after: null,
+          slots: { total: 3, running: 1 },
+          max_priority: 5,
+        }),
+      ),
+      http.get(`${API}/api/v1/strategies/s-gone`, () =>
+        HttpResponse.json(
+          { detail: { code: "strategy.not_found", message: "missing" } },
+          { status: 404 },
+        ),
+      ),
+    );
+    mount("/research/experiments");
+    const row = async (id: string) =>
+      within((await screen.findByTitle(id)).closest("tr")!);
+
+    const searchRow = await row("exp-search-0001");
+    expect(
+      searchRow.getByRole("link", { name: "파라미터 탐색" }),
+    ).toHaveAttribute("href", "/research/experiments/exp-search-0001");
+    expect(searchRow.getByTitle("exp-search-0001")).toHaveTextContent(/^exp-sear$/u);
+    expect(searchRow.queryByText(/에서 시작$/u)).toBeNull();
+    expect(await searchRow.findByRole("link", { name: "탐색" })).toHaveAttribute(
+      "href",
+      "/research/strategies/s1",
+    );
+
+    const checkRow = await row("exp-check-0002");
+    expect(
+      checkRow.getByRole("link", { name: "튼튼한지 확인" }),
+    ).toHaveAttribute("href", "/research/experiments/exp-check-0002");
+    expect(
+      checkRow.getByRole("link", { name: "실행 run-abcd에서 시작" }),
+    ).toHaveAttribute("href", "/research/backtests/run-abcdef-123456");
+
+    const sweepRow = await row("exp-sweep-0003");
+    expect(sweepRow.getByRole("link", { name: "용량 확인" })).toHaveAttribute(
+      "href",
+      "/research/experiments/exp-sweep-0003",
+    );
+    expect(await sweepRow.findByRole("link", { name: "s-gone" })).toHaveAttribute(
+      "href",
+      "/research/strategies/s-gone",
+    );
   });
 
   // #402 리뷰 P2-1·P3-2: 뒤쪽 실험도 커서로 열어 조작하고, 조작 거절은 코드 번역으로 말한다.

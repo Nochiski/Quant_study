@@ -39,6 +39,14 @@ class InstrumentKind(StrEnum):
     INDEX = "index"
 
 
+STORED_PRICE_FIELD_IDS: tuple[str, ...] = ("price.adj_close",)
+"""종목 봉의 저장 좌표(전방 조정 가격)와 같은 눈금의 전략 필드.
+
+이 필드에 건 이동평균 같은 수준 값은 봉과 같은 배율로 화면 가격이 된다. 원주가 필드(`price.close`
+· `price.open`)는 분할 · 증자 앞뒤로 눈금이 달라 들지 않는다.
+"""
+
+
 @dataclass(frozen=True)
 class InstrumentRef:
     """차트 대상의 식별자. 종목은 `code` = 티커, 지수는 `code` = `<index_class>:<index_name>`이다

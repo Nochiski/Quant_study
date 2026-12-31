@@ -176,7 +176,10 @@ const CatalogDetails = ({
           [t("contract.coverage"), `${field.coverage.estimated_coverage_pct}%`],
           [
             t("contract.window"),
-            `${field.coverage.starts_on} → ${field.coverage.ends_on}`,
+            // 채움 0% 는 값이 한 번도 없다는 뜻이라 시작일(캘린더 첫날)을 보이지 않는다
+            field.coverage.estimated_coverage_pct === 0
+              ? t("contract.noData")
+              : `${field.coverage.starts_on} → ${field.coverage.ends_on}`,
           ],
           [t("contract.venues"), field.coverage.venues.join(", ") || EMPTY],
           [

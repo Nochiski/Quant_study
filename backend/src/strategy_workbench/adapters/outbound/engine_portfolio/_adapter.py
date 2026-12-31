@@ -77,6 +77,11 @@ class BacktestEnginePortfolioAdapter:
         *,
         max_participation: float | None = None,
     ) -> SetPortfolioTarget:
+        """프레임을 엔진 목표로 옮긴다.
+
+        `frame.changes` 가 있으면(청산 규칙 구역이 활성) 그 종목만 바꾸는 `PATCH` 이고, 없으면
+        `frame.targets` 가 목표 전체인 `REPLACE` 다.
+        """
         execution = (
             ExecutionPolicy.market_next_open()
             if max_participation is None
@@ -98,8 +103,8 @@ class BacktestEnginePortfolioAdapter:
                     ),
                     weight=target.weight,
                 )
-                for target in frame.targets
+                for target in (frame.targets if frame.changes is None else frame.changes)
             ),
-            scope=TargetScope.REPLACE,
+            scope=TargetScope.REPLACE if frame.changes is None else TargetScope.PATCH,
             execution=execution,
         )

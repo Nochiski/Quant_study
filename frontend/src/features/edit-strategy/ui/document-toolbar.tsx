@@ -21,6 +21,8 @@ type DocumentToolbarProps = {
   canRun: boolean;
   runBlockedReason?: string;
   runSettings?: ReactNode;
+  /** 저장 전 확인 줄(바꾼 것 · 변경 메모). 버튼 줄 아래에 둔다. */
+  saveNote?: ReactNode;
   /** 거절이 가리킨 요청 본문의 칸(점 경로) → 실행 설정 칸 이름. 모르면 null. */
   runFieldLabel?: (field: string) => string | null;
   decision: BacktestSourceDecision;
@@ -58,6 +60,7 @@ export const DocumentToolbar = ({
   canRun,
   runBlockedReason,
   runSettings,
+  saveNote,
   runFieldLabel,
   decision,
   runStatus,
@@ -115,6 +118,7 @@ export const DocumentToolbar = ({
           </span>
         ) : null}
       </div>
+      {saveNote}
       {runStatus.kind === "failed" ? (
         // 줄은 버튼 줄 아래에 따로 두어 긴 문장이 버튼 폭을 빼앗지 않게 한다(#260).
         <FailureNotice

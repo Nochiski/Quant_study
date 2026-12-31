@@ -46,17 +46,18 @@ from strategy_workbench.domain.factor.facade.validation import (
 )
 
 
-def test_registry_is_the_versioned_source_of_truth_for_fifty_factor_ids() -> None:
+def test_registry_is_the_versioned_source_of_truth_for_every_factor_id() -> None:
     registry = build_default_factor_registry()
     definitions = registry.all()
 
     assert registry.version == "factor-registry-v1"
-    assert len(definitions) == 50
+    # 카탈로그 50 + 매크로 민감도 4(N-111)
+    assert len(definitions) == 54
     assert {item.category for item in definitions} == set(FactorCategory)
     implemented = [
         item for item in definitions if item.availability is FactorAvailability.IMPLEMENTED
     ]
-    assert len(implemented) == 7
+    assert len(implemented) == 11
     assert {item.category for item in implemented} == set(FactorCategory)
     assert all(item.default_graph is not None for item in implemented)
 
@@ -85,7 +86,7 @@ def test_catalog_history_of_every_implemented_factor_is_its_graph_minimum() -> N
         != validate_factor_graph(item.default_graph).minimum_history_sessions
     }
 
-    assert len(implemented) == 7
+    assert len(implemented) == 11
     assert mismatched == {}
 
 
@@ -114,7 +115,7 @@ def test_factor_catalog_document_tracks_every_registry_identifier() -> None:
     definitions = build_default_factor_registry().all()
 
     assert all(f"`{definition.factor_id}`" in document for definition in definitions)
-    assert document.count("| implemented |") == 7
+    assert document.count("| implemented |") == 11
 
 
 def test_validator_rejects_cycle_unit_type_and_insufficient_history() -> None:

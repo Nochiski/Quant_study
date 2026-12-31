@@ -1157,6 +1157,7 @@ class BacktestRunService:
                 session_sharpe=committed.session_sharpe,
                 metric_registry_version=committed.metric_registry_version,
                 headline=committed.headline,
+                data=committed.data,
             )
         except Exception:
             logger.exception(

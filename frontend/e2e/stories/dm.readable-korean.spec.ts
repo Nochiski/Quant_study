@@ -228,7 +228,10 @@ test(
     // 이력 줄은 서버 원문 대신 결과 화면과 같은 한글 문장을 보이고, 원문은 접힌 "서버 사유"에만 둔다.
     const response = await page.goto("/research/backtests");
     expect(response?.ok()).toBe(true);
-    const row = page.getByRole("row").filter({ hasText: WIPED_OUT.run_id });
+    // 실행 ID 는 앞 8자만 보이고 전체는 title 에 남는다.
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByTitle(WIPED_OUT.run_id, { exact: true }) });
     await expect(row.getByText(`실행 오류: ${sentence}`)).toBeVisible();
     // 줄에는 접힌 묶음이 둘(서버 사유·재현 정보)이라 서버 사유 묶음을 내용으로 고른다.
     await expect(

@@ -1,5 +1,14 @@
 {
   "seeds": {
+    "ExitStep.execution_price_factor_id": null,
+    "ExitStep.hold_factor_id": null,
+    "ExitStep.hold_minimum": null,
+    "ExitStep.max_holding_sessions": 1,
+    "ExitStep.price_factor_id": null,
+    "ExitStep.reentry_cooldown_sessions": 1,
+    "ExitStep.stop_loss": null,
+    "ExitStep.take_profit": null,
+    "ExitStep.trailing_stop": null,
     "FloatParameter.step": null,
     "PortfolioStep.liquidity_field_id": null,
     "PortfolioStep.minimum_liquidity": null,

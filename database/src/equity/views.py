@@ -6,9 +6,10 @@ S06 이 내는 4개: `v_cum_adj`·`v_adj_price`·`v_adj_volume`·`v_firm_mktcap`
 `v_unfolded_event`(보유 수량 축 미해결 사건) · `v_adj_close`(가격 축 공백을 가린 수정주가) + N-93 2개:
 `v_holder_annual` · `v_dividend_annual`(사업보고서 표의 그날 최근 보고서 한 줄) + N-94 2개:
 `v_shares_annual` · `v_treasury_annual`(같은 규칙의 주식 총수 · 자사주 증감) + N-97 1개: `v_dividend_dps`
-(주당 배당을 그날 주식 기준으로 - 분할 · 병합마다 한 줄) + N-104 3개: `v_audit_annual`(사업보고서
-감사의견 비적정) · `v_market_index`(코스피 · 코스닥을 종목 격자에) · `v_consensus_profit`(컨센서스 영업이익 ·
-순이익을 WISE 로 잇기). 본문은 하나의
+(주당 배당을 그날 주식 기준으로 — 분할 · 병합마다 한 줄) + N-105 1개: `v_short_merged`(폐지 종목 빈칸을
+KIS 로 채운 공매도 · 대차) + N-101 1개: `v_macro_series`(매크로 계열을 모든 종목에 붙인 격자)
++ N-104 3개: `v_audit_annual`(사업보고서 감사의견 비적정) · `v_market_index`(코스피 · 코스닥을 종목
+격자에) · `v_consensus_profit`(컨센서스 영업이익 · 순이익을 WISE 로 잇기). 본문은 하나의
 템플릿이고 읽는 자리(`{price_daily}` 등)만 두 방식으로 채운다 —
   카탈로그: `render_macros(equity_root)` 가 커밋된 테이블의 MANIFEST 파티션 경로(**절대경로**,
             P1c)를 `read_parquet([...])` 로 넣어 `catalog.write_catalog` 에 준다.
@@ -65,7 +66,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import inputs
+from . import inputs, rules_s28
 
 # 행 표식 통과 (규칙 e1.15.0 · 결정 V2-2):
 #   가격 행을 싣는 두 뷰(`v_adj_price`·`v_adj_price_fwd`)가 `price_daily` 의 `basis` 와
@@ -84,6 +85,8 @@ TTM_SPAN_MIN_DAYS, TTM_SPAN_MAX_DAYS = 240, 300
 # 인접 분기 보고서의 period_end 간격(일) — 실원장 90~92일(비분기말 결산도 분기 간격이다). 현금흐름
 # 분기값(누계 − 직전 누계)은 직전 행이 바로 앞 분기일 때만 선다.
 QUARTER_GAP_MIN_DAYS, QUARTER_GAP_MAX_DAYS = 80, 100
+# 12개월로 보는 사업보고서 기간의 일수(시작일 · 말일 포함, 365 ± 15 — N-85)
+FISCAL_YEAR_MIN_DAYS, FISCAL_YEAR_MAX_DAYS = 350, 380
 # 무상증자 척도 창의 길이(세션, #249) — `v_credit_balance` 가 권리락일부터 이만큼의 신용잔고 행을
 # 가린다. 실원장(2026-09-19 판) 무상증자 631건(권리락일 2019-06 이후)의 권리락일 → 신주 상장일은
 # 중앙값 15 · p95 22 · p99 약 35 세션이고, 상장 뒤에도 옛 단위 융자가 상환되는 동안 잔고율 20세션
@@ -110,6 +113,8 @@ SIGNATURES: dict[str, str] = {
     "v_dividend_dps": "v_dividend_dps(as_of)",                      # N-97 주당 배당, 그날 주식 기준
     "v_shares_annual": "v_shares_annual(as_of)",                    # N-94 사업보고서 주식 총수
     "v_treasury_annual": "v_treasury_annual(as_of)",                # N-94 사업보고서 자사주 증감
+    "v_short_merged": "v_short_merged(as_of)",                      # N-105 공매도 · 대차 원천 합침
+    "v_macro_series": "v_macro_series(as_of)",                      # N-101 매크로 계열
     "v_audit_annual": "v_audit_annual(as_of)",                      # N-104 사업보고서 감사의견
     "v_market_index": "v_market_index(as_of)",                      # N-104 지수를 종목 격자에
     "v_consensus_profit": "v_consensus_profit(as_of)",              # N-104 영업이익 · 순이익 잇기
@@ -134,10 +139,15 @@ MACRO_INPUTS: dict[str, tuple[str, ...]] = {
                        "adj_factor", "trading_calendar"),
     "v_shares_annual": ("shares_outstanding", "corp_ticker", "price_daily"),
     "v_treasury_annual": ("treasury_stock", "shares_outstanding", "corp_ticker", "price_daily"),
+    "v_short_merged": ("short_daily",),
+    "v_macro_series": ("macro_series", "trading_calendar", "universe_daily"),
     "v_audit_annual": ("audit_opinion",),
     "v_market_index": ("index_daily", "universe_daily"),
     "v_consensus_profit": ("consensus_daily", "consensus_matrix"),
 }
+# 만들지 못해도 카탈로그를 세우는 매크로(N-101) — 그 매크로만 빠지고 `macros_skipped` 에 까닭이 남는다. 연구 체인 밖에서 짓는
+# 표를 읽는 뷰만 여기 둔다. 나머지 뷰는 지금처럼 하나라도 깨지면 카탈로그를 교체하지 않는다.
+ISOLATED: tuple[str, ...] = ("v_macro_series",)
 # 매크로가 다른 매크로를 부르는 경우 — 같은 카탈로그(또는 같은 세션)에 함께 있어야 한다.
 MACRO_DEPENDS: dict[str, tuple[str, ...]] = {
     "v_adj_price": ("v_cum_adj",), "v_adj_volume": ("v_cum_adj",),
@@ -726,6 +736,80 @@ QUALIFY row_number() OVER (PARTITION BY corp_code, available_date
                            ORDER BY eff_date DESC NULLS LAST) = 1
 """
 
+# 공매도 · 대차의 두 원천을 행마다 하나로 고른다(N-105). 표 `short_daily` 는 키움 · KIS 를 나란히 두고
+# 합치지 않는다 — 키움은 폐지 종목을 주지 않아 화면에서 그 종목이 통째로 비었고(생존 편향), KIS 는 그 빈
+# 종목을 메우려고 받은 원장이다. 두 원천이 함께 값을 가진 칸은 실원장에 0 이라 한 종목의 시계열 안에서
+# 원천이 바뀌지 않는다.
+#   · 키움이 답한 칸은 키움이다. 공매도의 `src_omitted` 도 답이다(그날 공매도가 없었다, FX-3-001).
+#     대차의 `src_omitted` 는 0 이라는 규약이 없어 답이 아니다.
+#   · 아니면 KIS 가 `measured` 일 때만 KIS. KIS 의 생략 · 빈 응답은 쓰지 않고 키움의 사유를 그대로 둔다 —
+#     사유를 옮기면 어댑터가 KIS 의 생략을 0 으로 읽는다.
+#   · 2010-05-24 ~ 06-04(아홉 거래일)의 KIS 공매도는 0 까지 고르지 않는다 — 원천이 앞 거래일 값을 되풀이한다:
+#     0 보다 큰 1,188칸 중 584칸이 앞 거래일과 수량 · 금액이 같다(그 밖의 날은 306,053칸 중 143칸).
+#     표에는 받은 그대로 남는다. 키움 값과 대차는 해당 없다.
+#   · `short_src` · `lending_src` 는 고른 원천이고, 값을 준 원천이 없으면 NULL 이다.
+_SHORT_MERGED = """
+WITH pick AS (
+    SELECT *,
+           CASE WHEN fill_kind_short_kiwoom.kind IN ('measured', 'src_omitted') THEN 'kiwoom'
+                WHEN fill_kind_short_kis.kind = 'measured'
+                     AND date NOT BETWEEN DATE '2010-05-24' AND DATE '2010-06-04'
+                     THEN 'kis' END                                            AS short_src,
+           CASE WHEN fill_kind_lending_kiwoom.kind = 'measured' THEN 'kiwoom'
+                WHEN fill_kind_loan_kis.kind = 'measured' THEN 'kis' END       AS lending_src
+    FROM {short_daily}
+    WHERE date <= as_of
+)
+SELECT ticker, date,
+       CASE WHEN short_src = 'kis' THEN short_volume_kis_shr
+            ELSE short_volume_kiwoom_shr END                   AS short_volume_shr,
+       CASE WHEN short_src = 'kis' THEN short_value_kis_krw
+            ELSE short_value_kiwoom_krw END                    AS short_value_krw,
+       CASE WHEN short_src = 'kis' THEN fill_kind_short_kis
+            ELSE fill_kind_short_kiwoom END                    AS fill_kind_short,
+       short_src,
+       CASE WHEN lending_src = 'kis' THEN lending_balance_kis_shr
+            ELSE lending_balance_kiwoom_shr END                AS lending_balance_shr,
+       CASE WHEN lending_src = 'kis' THEN fill_kind_loan_kis
+            ELSE fill_kind_lending_kiwoom END                  AS fill_kind_lending,
+       lending_src, available_date, available_basis
+FROM pick
+"""
+
+# 매크로 계열(N-101) — 그날까지 공개된 값을 (날짜 × 종목) 격자의 모든 종목에 똑같이 붙인다. 열은 `rules_s28.OPEN_SERIES` 뿐이라
+# 막은 계열은 여기서 읽을 수 없다. 공개된 것 가운데 **가장 늦은 기간**을 먼저 고르고 같은 기간 안에서 나중 판본을 고른다 —
+# 공개일 순서만 보면 석 달 전 값의 수정본이 이번 달 값 자리에 들어간다. 그 값의 공개일에서 `STALE_DAYS` 가 지나면 빈 값이다.
+# 그날 장에서 못 쓰는 하루(`Rule.lag_sessions`)는 여기서 더하지 않는다 — 다른 격자처럼 읽는 쪽이 세션 랙으로 더한다.
+# 늦게 여는 계열(`Series.open_from`)은 그 앞 기간의 행을 먼저 뺀다 — 앞 값이 여는 날로 이어지지 않는다.
+_MACRO_SERIES = f"""
+WITH ev AS (
+    SELECT series_id, freq, date, available_date, value FROM {{macro_series}}
+    WHERE true {" ".join(f"AND NOT (series_id = '{s.series_id}' AND date < DATE '{s.open_from}')"
+                        for s in rules_s28.OPEN_SERIES if s.open_from)}
+    QUALIFY row_number() OVER (PARTITION BY series_id, available_date ORDER BY date DESC) = 1
+),
+cur AS (
+    SELECT * FROM ev QUALIFY date = max(date) OVER (PARTITION BY series_id ORDER BY available_date)
+),
+cell AS (
+    SELECT c.date, s.series_id FROM {{trading_calendar}} c
+    CROSS JOIN (VALUES {", ".join(f"('{s.series_id}')" for s in rules_s28.OPEN_SERIES)}) s(series_id)
+    WHERE c.date <= as_of
+),
+wide AS (
+    SELECT cell.date,
+           {", ".join(f"max(cur.value) FILTER (WHERE cur.series_id = '{s.series_id}') AS {s.series_id}"
+                      for s in rules_s28.OPEN_SERIES)}
+    FROM cell ASOF JOIN cur ON cur.series_id = cell.series_id AND cell.date >= cur.available_date
+    WHERE cell.date - cur.available_date
+          <= CASE cur.freq {" ".join(f"WHEN '{f}' THEN {d}" for f, d in rules_s28.STALE_DAYS.items())} END
+    GROUP BY cell.date
+)
+SELECT u.ticker, u.date, u.date AS available_date, wide.* EXCLUDE (date)
+FROM {{universe_daily}} u LEFT JOIN wide ON wide.date = u.date
+WHERE u.date <= as_of
+"""
+
 # 사업보고서 감사의견의 비적정 여부(N-104). 표 `audit_opinion` 은 한 보고서가 당기 · 전기 · 전전기 줄을
 # 함께 싣는다(11-27 사본 사업보고서 25,653개 중 24,219개가 세 줄). 당기 줄만 읽는다 - 기수 이름에
 # '당기'가 있고 '전기'가 없는 줄, 그런 줄이 없으면 줄이 하나뿐이고 기수 이름에 '전기'가 없는 보고서의
@@ -1017,6 +1101,10 @@ WHERE rn = 1
     #      · 사업보고서 행 자기 TTM 은 **연간 값 그대로**다(항등식): `annual_ok` 이고 직전 3행 값이 셋이며
     #        매출은 기준이 하나일 때. 4분기를 9개월 누계로 세우면 앞 3행 + 4분기의 합이 연간과 달라질 수
     #        있는데, 그 시점 12개월 값은 보고된 연간이 가장 정확하다. 공개일은 창 규칙 그대로다.
+    #      · 회계연도가 12개월이 아닌 사업보고서(`short_fy`, 분할 신설 · 결산기 변경)의 자기 TTM 은 손익 · 현금흐름 모두
+    #        NULL 이다(N-85) — 창 폭은 분기말 간격이라 첫 분기가 한 달이어도 통과한다. 그 4분기는 바른 3개월 값이라 다음
+    #        해 창에는 그대로 쓴다. 단 사업보고서가 직전 분기 말 뒤에 시작하면(결산기 변경) 그 누계가 9개월 누계를
+    #        품지 않으므로 현금흐름 4분기를 만들지 않는다. 기간 시작일이 없으면 짧다는 증거가 없어 세운다.
     #      · 현금흐름: 1분기 보고서는 누계 그대로, 나머지는 누계 − 바로 앞 분기 보고서 누계(간격
     #        QUARTER_GAP, 같은 fs_div).
     #      · 분기값의 공개일 = 그 값을 만든 행들의 available_date max(창 밖 행에 기대는 파생 포함) —
@@ -1098,7 +1186,11 @@ chain AS (
                                                   WHEN '11011' THEN '11014' END
             AND r.p1_fs_div = r.fs_div
             AND date_diff('day', r.p1_period_end, r.period_end)
-                BETWEEN {quarter_gap_min} AND {quarter_gap_max})     AS cf_prev_ok
+                BETWEEN {quarter_gap_min} AND {quarter_gap_max}
+            AND (r.report_code = '11011' AND r.period_start > r.p1_period_end) IS NOT TRUE) AS cf_prev_ok,
+           (r.report_code = '11011'
+            AND date_diff('day', r.period_start, r.period_end) + 1
+                NOT BETWEEN {fiscal_year_min} AND {fiscal_year_max}) IS TRUE AS short_fy
     FROM prev r
 ),
 q AS (
@@ -1116,14 +1208,14 @@ q AS (
                      CASE WHEN NOT c.flow_3m_is_ytd THEN c.net_income END
                 WHEN c.q4_ok THEN c.net_income_q4_derived END        AS q_net_income,
            -- 사업보고서 행 자기 TTM(항등식) — 연간 값 그대로. 조건은 4분기를 뷰가 세우던 때와 같다.
-           CASE WHEN c.annual_ok AND c.p_cnt_revenue = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_revenue = 3
                      AND c.p_basis_min = c.revenue_basis AND c.p_basis_max = c.revenue_basis
                 THEN c.revenue END                                   AS a_revenue,
-           CASE WHEN c.annual_ok AND c.p_cnt_gross_profit = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_gross_profit = 3
                 THEN c.gross_profit END                              AS a_gross_profit,
-           CASE WHEN c.annual_ok AND c.p_cnt_op_profit = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_op_profit = 3
                 THEN c.op_profit END                                 AS a_op_profit,
-           CASE WHEN c.annual_ok AND c.p_cnt_net_income = 3
+           CASE WHEN c.annual_ok AND NOT c.short_fy AND c.p_cnt_net_income = 3
                 THEN c.net_income END                                AS a_net_income,
            CASE WHEN c.report_code = '11013' THEN c.cf_operating_ytd
                 WHEN c.cf_prev_ok
@@ -1192,7 +1284,7 @@ SELECT o.corp_code, o.period_end, o.report_code, o.fs_div AS fs_div_used,
        CASE WHEN o.report_code = '11011' THEN o.a_net_income
             WHEN o.ttm_window_ok AND o.ttm_cnt_net_income = 4
             THEN o.ttm_sum_net_income END                            AS ttm_net_income,
-       CASE WHEN o.ttm_window_ok AND o.ttm_cnt_cf_operating = 4
+       CASE WHEN o.ttm_window_ok AND NOT o.short_fy AND o.ttm_cnt_cf_operating = 4
             THEN o.ttm_sum_cf_operating END                          AS ttm_cf_operating,
        coalesce(d.first_correction_dt <= (SELECT cutoff FROM cut), FALSE) AS has_correction,
        o.ttm_income_available_date, o.ttm_cf_available_date,
@@ -1307,6 +1399,8 @@ WHERE a.date <= as_of
     "v_dividend_dps": _DIVIDEND_DPS,
     "v_shares_annual": _SHARES_ANNUAL,
     "v_treasury_annual": _TREASURY_ANNUAL,
+    "v_short_merged": _SHORT_MERGED,
+    "v_macro_series": _MACRO_SERIES,
     "v_audit_annual": _AUDIT_ANNUAL,
     "v_market_index": _MARKET_INDEX,
     "v_consensus_profit": _CONSENSUS_PROFIT,
@@ -1322,6 +1416,8 @@ def render_body(name: str, sources: dict[str, str], template: str | None = None)
                        ttm_span_min=TTM_SPAN_MIN_DAYS, ttm_span_max=TTM_SPAN_MAX_DAYS,
                        quarter_gap_min=QUARTER_GAP_MIN_DAYS,
                        quarter_gap_max=QUARTER_GAP_MAX_DAYS,
+                       fiscal_year_min=FISCAL_YEAR_MIN_DAYS,
+                       fiscal_year_max=FISCAL_YEAR_MAX_DAYS,
                        bonus_window=BONUS_SCALE_WINDOW_SESSIONS,
                        **fill).strip()
 
@@ -1390,7 +1486,7 @@ def install_temp_macros(con: duckdb.DuckDBPyConnection, sources: dict[str, str],
 
 
 __all__ = ["AUDIT_NON_CLEAN_CLASSES", "BONUS_SCALE_WINDOW_SESSIONS", "CONSENSUS_LAG_SESSIONS", "FACTOR_LAG_SESSIONS",
-           "FIN_LAG_SESSIONS", "MACRO_DEPENDS",
+           "FIN_LAG_SESSIONS", "FISCAL_YEAR_MAX_DAYS", "FISCAL_YEAR_MIN_DAYS", "ISOLATED", "MACRO_DEPENDS",
            "MACRO_INPUTS", "MIXED_KIND_WORDS", "NON_COMMON_KIND_WORDS", "PRICE_LAG_SESSIONS",
            "QUARTER_GAP_MAX_DAYS",
            "QUARTER_GAP_MIN_DAYS", "SIGNATURES", "TEMPLATES", "TTM_SPAN_MAX_DAYS",

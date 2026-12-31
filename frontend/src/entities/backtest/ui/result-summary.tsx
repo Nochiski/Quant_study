@@ -30,7 +30,10 @@ export type ResultMetrics = {
 const money = (value: number) =>
   `₩${value.toLocaleString("ko-KR", { maximumFractionDigits: 0 })}`;
 
-/** 지표 카드 하나. 영어 이름은 registry `label`, 쉬운 이름·뜻은 i18n 이 소유한다(결과 설명 spec R4). */
+/**
+ * 지표 카드 하나. 제목은 i18n 이 소유하는 쉬운 이름이고 그 아래에 한 줄 뜻을 둔다(결과 설명 spec R4). 쉬운 이름이
+ * 없는 지표는 registry `label` 을 제목으로 쓴다.
+ */
 const SummaryCard = ({
   metricId,
   metrics,
@@ -52,19 +55,28 @@ const SummaryCard = ({
   const Cell = signed ? SignedMetricCell : MetricCell;
   return (
     <div>
-      <span>{definition.label}</span>
+      <span>{plain?.name ?? definition.label}</span>
       <Cell
         definition={definition}
         explanation={metrics.explanationFor(metric)}
         metric={metric}
       />
       {note ? <p className="metric-highlights__note">{note}</p> : null}
-      {[plain, ...alsoExplains.map(metricPlainCopy)].map((copy, index) =>
-        copy === null ? null : (
-          <p className="metric-highlights__plain" key={index}>
-            <dfn>{copy.name}</dfn> {copy.description}
-          </p>
-        ),
+      {plain === null && alsoExplains.length === 0 ? null : (
+        // 긴 설명은 접어 둔다 — 숫자를 먼저 읽고, 뜻이 궁금할 때만 편다.
+        <details className="ui-disclosure metric-highlights__explain">
+          <summary>{t("backtest.summary.explain")}</summary>
+          {plain === null ? null : (
+            <p className="metric-highlights__plain">{plain.description}</p>
+          )}
+          {alsoExplains.map(metricPlainCopy).map((copy, index) =>
+            copy === null ? null : (
+              <p className="metric-highlights__plain" key={index}>
+                <dfn>{copy.name}</dfn> {copy.description}
+              </p>
+            ),
+          )}
+        </details>
       )}
     </div>
   );

@@ -1,0 +1,37 @@
+/* 선정 미리보기의 통과 수 표. */
+.selection-funnel {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.selection-funnel h4,
+.selection-funnel p {
+  margin: 0;
+}
+
+.selection-funnel table {
+  border-collapse: collapse;
+  font-size: var(--text-size-small);
+}
+
+.selection-funnel caption {
+  padding-bottom: var(--space-1);
+  text-align: left;
+  color: var(--text-muted);
+}
+
+.selection-funnel th,
+.selection-funnel td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: 400;
+}
+
+.selection-funnel td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

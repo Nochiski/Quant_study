@@ -240,6 +240,18 @@ _DEFINITIONS: tuple[OperatorDefinition, ...] = (
     ),
     _definition(
         TimeSeriesNode,
+        TimeSeriesOperator.EMA,
+        reads_past_sessions=True,
+        params=("window", "lag"),
+        output_type_rule=OutputTypeRule.NUMERIC_SERIES,
+        unit_rule=UnitRule.SAME_AS_INPUT,
+        example=(
+            "{ kind: time_series, node_id: ema_20, operator: ema, input_node_id: close,"
+            " window: 20 }"
+        ),
+    ),
+    _definition(
+        TimeSeriesNode,
         TimeSeriesOperator.STANDARD_DEVIATION,
         reads_past_sessions=True,
         params=("window", "lag"),

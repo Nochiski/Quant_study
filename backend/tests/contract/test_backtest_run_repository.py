@@ -14,12 +14,17 @@ from typing import Any
 
 import pytest
 
+from strategy_workbench.adapters.outbound.research_sqlite._schema import V12_SCHEMA_OBJECTS
 from strategy_workbench.adapters.outbound.research_sqlite.facade.repository import (
     ResearchStorageError,
     SQLiteBacktestRunRepository,
 )
 from strategy_workbench.adapters.outbound.strategy_memory.facade.repository import (
     InMemoryStrategyRepository,
+)
+from strategy_workbench.application.backtest_run.facade.ports import (
+    RunDataSummary,
+    run_conditions,
 )
 from strategy_workbench.application.backtest_run.facade.runs import (
     BacktestRunNotFoundError,
@@ -29,7 +34,10 @@ from strategy_workbench.application.backtest_run.facade.runs import (
 from strategy_workbench.application.strategy_design.facade.design import StrategyDesignService
 from strategy_workbench.application.strategy_design.facade.ports import PageRequest
 from strategy_workbench.domain.analytics.facade.metrics import MetricScope
-from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
+from strategy_workbench.domain.backtest.facade.environment import (
+    RunEnvironment,
+    environment_hash,
+)
 from strategy_workbench.domain.backtest.facade.runs import (
     BacktestRunSpec,
     BacktestRunState,
@@ -375,14 +383,14 @@ def test_a_file_owned_by_someone_else_is_refused(prepare: str, match: str, tmp_p
 @pytest.mark.parametrize(
     ("tamper", "match"),
     [
-        ("PRAGMA user_version = 13", "newer than this server"),
-        ("CREATE TABLE stray (x)", "does not match version 12"),
-        ("DROP TABLE experiment_controls", "does not match version 12"),
-        ("DROP TABLE experiment_window_picks", "does not match version 12"),
-        ("DROP TABLE backtest_run_starts", "does not match version 12"),
-        ("DROP TABLE experiment_control_changes", "does not match version 12"),
-        ("DROP TABLE experiment_sources", "does not match version 12"),
-        ("DROP TABLE backtest_run_headlines", "does not match version 12"),
+        ("PRAGMA user_version = 14", "newer than this server"),
+        ("CREATE TABLE stray (x)", "does not match version 13"),
+        ("DROP TABLE experiment_controls", "does not match version 13"),
+        ("DROP TABLE experiment_window_picks", "does not match version 13"),
+        ("DROP TABLE backtest_run_starts", "does not match version 13"),
+        ("DROP TABLE experiment_control_changes", "does not match version 13"),
+        ("DROP TABLE experiment_sources", "does not match version 13"),
+        ("DROP TABLE backtest_run_headlines", "does not match version 13"),
     ],
 )
 def test_a_future_or_edited_schema_is_refused(tamper: str, match: str, tmp_path: Path) -> None:
@@ -393,6 +401,96 @@ def test_a_future_or_edited_schema_is_refused(tamper: str, match: str, tmp_path:
 
     with pytest.raises(ResearchStorageError, match=match):
         SQLiteBacktestRunRepository(path)
+
+
+def _complete(repository: SQLiteBacktestRunRepository, run_id: str, **recorded: Any) -> None:
+    repository.record_trial_result(
+        replace(
+            _summary(run_id).run,
+            status=RunStatus.COMPLETED,
+            progress=1.0,
+            stage="completed",
+            artifact_sha256="c" * 64,
+        ),
+        session_sharpe=None,
+        metric_registry_version="metric-registry-v4",
+        **recorded,
+    )
+
+
+def test_a_run_carries_its_request_conditions_before_it_has_a_result(tmp_path: Path) -> None:
+    """실행 조건은 접수한 요청에서 읽는다. 해시는 그 요청의 실행 설정 전체로 낸 값이다 — 기간·
+    유니버스가 같아도 수수료가 다르면 다른 조건이다."""
+    path = tmp_path / "research.sqlite3"
+    repository = SQLiteBacktestRunRepository(path)
+    _add(repository, _summary("run-1"), _REQUESTS["saved_revision"], **_NO_LINEAGE)
+    _add(repository, _summary("run-2"), _REQUESTS["inline_draft"], **_NO_LINEAGE)
+    _add(repository, _summary("run-3"), BacktestRunSpec(), **_NO_LINEAGE)
+
+    newest_first = SQLiteBacktestRunRepository(path).list(PageRequest()).items
+
+    cheaper = replace(_ENVIRONMENT, fee_bps=7.5)
+    assert [item.conditions for item in newest_first] == [
+        None,
+        run_conditions(cheaper, _REQUESTS["inline_draft"].parameter_values),
+        run_conditions(_ENVIRONMENT, _REQUESTS["saved_revision"].parameter_values),
+    ]
+    assert environment_hash(cheaper) != environment_hash(_ENVIRONMENT)
+    assert [item.data for item in newest_first] == [None, None, None]
+
+
+def test_the_comparison_key_separates_runs_that_differ_only_in_parameter_values() -> None:
+    """실행 설정이 같아도 요청이 준 파라미터 값이 다르면 숫자를 견줄 수 없는 실행이다."""
+    default = run_conditions(_ENVIRONMENT, {})
+    tuned = run_conditions(_ENVIRONMENT, {"window": 60})
+
+    assert default.environment_hash == tuned.environment_hash
+    assert default.comparison_key != tuned.comparison_key
+    assert tuned.comparison_key == run_conditions(_ENVIRONMENT, {"window": 60}).comparison_key
+
+
+def test_the_data_summary_is_written_once_with_the_completion(tmp_path: Path) -> None:
+    path = tmp_path / "research.sqlite3"
+    repository = SQLiteBacktestRunRepository(path)
+    for run_id in ("run-1", "run-2", "run-3"):
+        _add(repository, _summary(run_id), _REQUESTS["saved_revision"], **_NO_LINEAGE)
+
+    _complete(repository, "run-1", data=RunDataSummary(sessions=120, practice_data=True))
+    _complete(repository, "run-2", data=RunDataSummary(sessions=0, practice_data=False))
+    _complete(repository, "run-3")
+
+    reopened = SQLiteBacktestRunRepository(path)
+    assert reopened.get("run-1").data == RunDataSummary(sessions=120, practice_data=True)
+    # 0세션·실데이터는 「값 없음」과 다르다.
+    assert reopened.get("run-2").data == RunDataSummary(sessions=0, practice_data=False)
+    assert reopened.get("run-3").data is None
+
+
+def test_a_version_12_file_gains_the_data_summary_and_its_old_runs_have_none(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "research.sqlite3"
+    with sqlite3.connect(path) as connection:
+        for _object_type, _name, statement in V12_SCHEMA_OBJECTS:
+            connection.execute(statement)
+        connection.execute(
+            "INSERT INTO backtest_runs (run_id, status, progress, stage, message, created_at, "
+            "updated_at, artifact_sha256, strategy_kind, spec_hash, schema_version, request_json) "
+            "VALUES ('run-1', 'completed', 1.0, 'completed', 'm', '2026-09-29T09:00:00+00:00', "
+            f"'2026-09-29T09:00:00+00:00', '{'c' * 64}', 'inline_draft', '{'a' * 64}', '1.2', "
+            "'{}')"
+        )
+        connection.execute("PRAGMA application_id = 1398231635")
+        connection.execute("PRAGMA user_version = 12")
+
+    repository = SQLiteBacktestRunRepository(path)
+
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (
+            SQLiteBacktestRunRepository.SCHEMA_VERSION,
+        )
+    old = repository.get("run-1")
+    assert (old.run.status, old.data) == (RunStatus.COMPLETED, None)
 
 
 def test_the_first_start_time_is_kept_and_read_everywhere(tmp_path: Path) -> None:

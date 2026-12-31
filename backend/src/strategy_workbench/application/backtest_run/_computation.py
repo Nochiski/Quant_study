@@ -34,8 +34,10 @@ from strategy_workbench.domain.backtest.facade.runs import (
 )
 from strategy_workbench.domain.backtest.facade.trials import representative_sharpe
 
+from ._entry_fills import with_entry_fill_warnings
 from .ports.outgoing.artifact_store import BacktestArtifactStorePort
 from .ports.outgoing.backtest_data import (
+    MOCK_DATA_WARNING_CODE,
     BacktestDataNotReadyError,
     BacktestDataPort,
     BacktestDataQuery,
@@ -55,7 +57,7 @@ from .ports.outgoing.run_execution import (
     RunJob,
     RunOutcome,
 )
-from .ports.outgoing.trial_ledger import RunHeadline
+from .ports.outgoing.trial_ledger import RunDataSummary, RunHeadline
 
 # 실행 진행 막대에서 단계가 차지하는 구간. 실데이터 실측에서 tape 단계가 실행 시간의 96~97% 를
 # 쓰므로(이슈 #162, 6개월·9.5년 구간) 막대 대부분을 tape 에 주고 나머지 단계를 그 뒤에 둔다.
@@ -270,10 +272,12 @@ class RunComputation:
             cancelled=cancelled,
         )
         _raise_if_cancelled(cancelled)
+        result = with_entry_fill_warnings(result, tape)
         progress("artifact", _ARTIFACT_PROGRESS, "Committing artifacts")
         # 시도 요약은 커밋 앞에서 구한다 — 구하다 실패하면 보이지 않을 결과 파일을 남기지 않는다.
         session_sharpe = representative_sharpe(result)
         headline = run_headline(result)
+        data = run_data_summary(result)
         commit = self.artifact_store.commit(result)
         return RunCommitted(
             sha256=commit.sha256,
@@ -281,6 +285,7 @@ class RunComputation:
             metric_registry_version=result.manifest.metric_registry_version,
             headline=headline,
             footprint=footprint,
+            data=data,
         )
 
 
@@ -367,6 +372,31 @@ def run_headline(result: BacktestRunResult) -> RunHeadline:
         total_return=values.get("total_return"),
         sharpe=values.get("sharpe"),
         max_drawdown=values.get("max_drawdown"),
+    )
+
+
+def run_data_summary(result: BacktestRunResult) -> RunDataSummary | None:
+    """완료 결과의 데이터 요약. FULL 범위 지표가 없는 결과는 None 이다.
+
+    세션 수의 owner 는 지표 계산(`domain/analytics` 의 `compute_analytics`)이다 — 한 범위의 모든
+    지표가 같은 `sample_count`(세션 수익률 개수)를 싣는다. 여기서는 머리 지표와 같은 FULL
+    `total_return` 행의 값을 옮기기만 해서 결과 화면의 지표 표·검증 보고가 보이는 표본 수와 같다.
+    """
+    sessions = next(
+        (
+            metric.sample_count
+            for metric in result.metrics
+            if metric.scope is MetricScope.FULL and metric.metric_id == "total_return"
+        ),
+        None,
+    )
+    if sessions is None:
+        return None
+    return RunDataSummary(
+        sessions=sessions,
+        practice_data=any(
+            warning.code == MOCK_DATA_WARNING_CODE for warning in result.manifest.warnings
+        ),
     )
 
 

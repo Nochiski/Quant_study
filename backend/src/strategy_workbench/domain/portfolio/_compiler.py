@@ -27,6 +27,7 @@ from strategy_workbench.domain.strategy.facade.specification import (
     StrategySpec,
     WeightingMethod,
     composite_factors,
+    exit_rules_enabled,
     inverse_risk_factor_id,
     strategy_spec_hash,
 )
@@ -39,10 +40,19 @@ from ._construction_trace import (
     PortfolioConstructionTrace,
     PortfolioFrameSummary,
     PortfolioTraceSelection,
+    SelectionFunnel,
     TargetTapeTraceResult,
+)
+from ._holding_book import (
+    HoldingBook,
+    HoldingBookStep,
+    advance_holding_book,
+    entry_weight_before_cap,
+    open_holding_book,
 )
 from ._krx_short_sale import ShortSaleRule, bans_all_shorts, is_short_banned, short_sale_rule
 from ._models import (
+    OMITTED_FROM_TAPE_HASH_WHEN_DEFAULT,
     CandidateDecision,
     CandidateSide,
     ExclusionReason,
@@ -52,6 +62,7 @@ from ._models import (
     TargetFrame,
     TargetPosition,
     TargetTape,
+    published_factor_value,
 )
 
 _T = TypeVar("_T")
@@ -79,6 +90,15 @@ _BLOCKING_EXCLUSIONS: frozenset[ExclusionReason] = frozenset(
         ExclusionReason.LIQUIDITY_FAILED,
     }
 )
+
+# 팩터 값을 보기 전에 후보를 빼는 사유(거르기 규칙 · 순위 컷 · 국면 · 유동성). 선정 깔때기의
+# 「거르기 통과」 단계다. 목록을 다시 적지 않고 차단 사유에서 유니버스 · 팩터 값 · 점수 하한 단계를
+# 뺀다 — 차단 사유가 늘면 거르기 단계가 받아, 뒤 단계가 앞 단계의 부분집합으로 남는다.
+_FILTER_EXCLUSIONS: frozenset[ExclusionReason] = _BLOCKING_EXCLUSIONS - {
+    ExclusionReason.NOT_IN_UNIVERSE,
+    ExclusionReason.MISSING_FACTOR,
+    ExclusionReason.SCORE_THRESHOLD,
+}
 
 # 값이 없어 순위에 들지 못한 사유 — 프레임 요약의 "결측 제외"(lang2 P4-03). 규칙 위반·순위 컷과
 # 달리 데이터가 고르지 못하게 한 종목이다. `MISSING_RISK` 는 선정 뒤 비중 단계의 일이라 넣지 않는다.
@@ -257,6 +277,7 @@ def _compile_target_tape(
     # The book is folded frame by frame: the compiler owns `previous_weight` from the second
     # rebalance on, and `PortfolioObservation.previous_weight` seeds only the first (D-002).
     carried: dict[str, float] | None = None
+    holding_book = open_holding_book(spec) if exit_rules_enabled(spec) else None
     unknown_sector_frames: list[tuple[date, int]] = []
     short_sale_frames: list[tuple[TargetFrame, ShortSaleRule]] = []
     frame_count = max(len(prepared_schedule.pairs), 1)
@@ -278,20 +299,36 @@ def _compile_target_tape(
             if trace_selection is not None and trace_as_of == signal_as_of
             else None
         )
-        frame_result = _compile_frame(
-            spec,
-            signal_as_of,
-            execution_on,
-            frame_observations,
-            previous_weights,
-            trace_security_ids=selected_ids,
-            include_order_delta=(
-                trace_selection is not None
-                and selected_ids is not None
-                and trace_selection.include_order_delta
-            ),
-            checkpoint=checkpoint,
+        include_order_delta = (
+            trace_selection is not None
+            and selected_ids is not None
+            and trace_selection.include_order_delta
         )
+        if holding_book is None:
+            frame_result = _compile_frame(
+                spec,
+                signal_as_of,
+                execution_on,
+                frame_observations,
+                previous_weights,
+                trace_security_ids=selected_ids,
+                include_order_delta=include_order_delta,
+                checkpoint=checkpoint,
+            )
+        else:
+            if carried is None:
+                _reject_opening_weights(previous_weights, signal_as_of)
+            frame_result, holding_book = _compile_holding_frame(
+                spec,
+                signal_as_of,
+                execution_on,
+                frame_observations,
+                holding_book,
+                previous_weights,
+                trace_security_ids=selected_ids,
+                include_order_delta=include_order_delta,
+                checkpoint=checkpoint,
+            )
         frame = frame_result.frame
         if frame_result.unknown_sector_ids:
             unknown_sector_frames.append((signal_as_of, len(frame_result.unknown_sector_ids)))
@@ -486,6 +523,16 @@ class _SideSelection:
     buffer_retained: set[str]
 
 
+@dataclass(frozen=True)
+class _RankedFrame:
+    """한 프레임의 후보 판정과 순위. 선정·비중은 아직 정하지 않았다."""
+
+    decisions: list[CandidateDecision]
+    ranked: list[CandidateDecision]
+    observations_by_id: dict[str, PortfolioObservation]
+    contributions_by_id: dict[str, tuple[FactorContributionTrace, ...]]
+
+
 def _rank_candidates(
     spec: StrategySpec,
     decisions: Iterable[CandidateDecision],
@@ -507,19 +554,16 @@ def _rank_candidates(
         primary = (1 if short else -1) * (item.composite_score or 0.0)
         if factor_id is None:
             return primary, False, 0.0
-        observation = observations[item.security_id]
-        value = next(
-            (factor for factor in observation.factor_values if factor.factor_id == factor_id), None
-        )
         # 결측 정책은 평가기에서 이미 적용했다. 공개 전 값은 순위에 누출하지 않는다.
-        if value is None or value.value is None or value.available_date > observation.as_of:
+        value = published_factor_value(observations[item.security_id], factor_id)
+        if value is None:
             return primary, True, 0.0
-        if not math.isfinite(value.value):
+        if not math.isfinite(value):
             raise ValueError(
                 f"동점 해소 팩터 값은 유한해야 합니다: factor_id={factor_id!r} "
-                f"security_id={item.security_id!r} value={value.value!r}"
+                f"security_id={item.security_id!r} value={value!r}"
             )
-        return primary, False, (-1 if direction is FactorDirection.HIGH else 1) * value.value
+        return primary, False, (-1 if direction is FactorDirection.HIGH else 1) * value
 
     return sorted(eligible, key=key)
 
@@ -592,18 +636,14 @@ def _select_sides(
     return _SideSelection(long_ids, short_ids, buffer_retained)
 
 
-def _compile_frame(
+def _rank_frame(
     spec: StrategySpec,
-    signal_as_of: date,
-    execution_on: date,
     observations: tuple[PortfolioObservation, ...],
-    previous_weights: Mapping[str, float],
     *,
-    trace_security_ids: set[str] | None = None,
-    include_order_delta: bool = False,
-    checkpoint: Callable[[], None] = _noop_checkpoint,
-) -> _FrameCompilation:
-    """One rebalance. `previous_weights` is the book carried in, never read off observations."""
+    trace_security_ids: set[str] | None,
+    checkpoint: Callable[[], None],
+) -> _RankedFrame:
+    """후보마다 eligibility·합성 점수를 판정하고 순위를 매긴다."""
     # 정규화는 후보 하나로 판단할 수 없는 횡단면 사실이라 점수 계산보다 먼저 프레임 전체에서 센다.
     normalized_signals = _cross_sectional_signals(spec, observations, checkpoint=checkpoint)
     scored = [
@@ -633,10 +673,46 @@ def _compile_frame(
         item.security_id: index
         for index, item in _checkpointed(enumerate(ranked, start=1), checkpoint)
     }
-    decisions = [
-        replace(decision, rank=rank_by_id.get(decision.security_id))
-        for decision in _checkpointed(decisions, checkpoint)
-    ]
+    return _RankedFrame(
+        decisions=[
+            replace(decision, rank=rank_by_id.get(decision.security_id))
+            for decision in _checkpointed(decisions, checkpoint)
+        ],
+        ranked=ranked,
+        observations_by_id=observations_by_id,
+        contributions_by_id=contributions_by_id,
+    )
+
+
+def _compile_frame(
+    spec: StrategySpec,
+    signal_as_of: date,
+    execution_on: date,
+    observations: tuple[PortfolioObservation, ...],
+    previous_weights: Mapping[str, float],
+    *,
+    trace_security_ids: set[str] | None = None,
+    include_order_delta: bool = False,
+    checkpoint: Callable[[], None] = _noop_checkpoint,
+) -> _FrameCompilation:
+    """One rebalance. `previous_weights` is the book carried in, never read off observations.
+
+    Raises:
+        ValueError: 청산 규칙 구역이 활성인 spec 이다. 보유 유지 모드는 프레임 사이 장부가 있어야
+            해서 `_compile_target_tape` 만 다룬다 — 여기서 받으면 규칙이 조용히 무시된다.
+    """
+    if exit_rules_enabled(spec):
+        raise ValueError(
+            "exit rules need the holding book folded by compile_target_tape — "
+            f"signal_as_of={signal_as_of} title={spec.title!r}"
+        )
+    ranked_frame = _rank_frame(
+        spec, observations, trace_security_ids=trace_security_ids, checkpoint=checkpoint
+    )
+    decisions = ranked_frame.decisions
+    ranked = ranked_frame.ranked
+    observations_by_id = ranked_frame.observations_by_id
+    contributions_by_id = ranked_frame.contributions_by_id
     rule = (
         short_sale_rule(execution_on)
         if spec.portfolio.side is PortfolioSide.LONG_SHORT
@@ -736,6 +812,146 @@ def _compile_frame(
     )
 
 
+def _reject_opening_weights(previous_weights: Mapping[str, float], signal_as_of: date) -> None:
+    """보유 유지 모드는 빈 장부에서 시작한다. 진입 기준가를 모르는 시작 보유는 받지 않는다."""
+    opening = sorted(security_id for security_id, weight in previous_weights.items() if weight != 0)
+    if opening:
+        raise ValueError(
+            "exit rules start from an empty book and cannot take opening weights — "
+            f"signal_as_of={signal_as_of} count={len(opening)} security_ids={opening[:5]}"
+        )
+
+
+def _compile_holding_frame(
+    spec: StrategySpec,
+    signal_as_of: date,
+    execution_on: date,
+    observations: tuple[PortfolioObservation, ...],
+    book: HoldingBook,
+    previous_weights: Mapping[str, float],
+    *,
+    trace_security_ids: set[str] | None,
+    include_order_delta: bool,
+    checkpoint: Callable[[], None],
+) -> tuple[_FrameCompilation, HoldingBook]:
+    """보유 유지 모드의 한 프레임. 후보 판정 · 순위는 `_rank_frame` 그대로, 선정은 장부가 정한다."""
+    ranked_frame = _rank_frame(
+        spec, observations, trace_security_ids=trace_security_ids, checkpoint=checkpoint
+    )
+    step = advance_holding_book(
+        spec,
+        book,
+        ranked_frame.observations_by_id,
+        [item.security_id for item in ranked_frame.ranked],
+        sector_cap_tolerance=_SECTOR_CAP_TOLERANCE,
+    )
+    observed = {
+        decision.security_id: _holding_decision(decision, step)
+        for decision in _checkpointed(ranked_frame.decisions, checkpoint)
+    }
+    decisions = tuple(
+        sorted(
+            (
+                *observed.values(),
+                *(
+                    _unobserved_exit(signal_as_of, security_id, reason)
+                    for security_id, reason in step.exit_reasons.items()
+                    if security_id not in observed
+                ),
+            ),
+            key=lambda item: item.security_id,
+        )
+    )
+    decisions_by_id = {item.security_id: item for item in decisions}
+    targets = tuple(
+        _holding_target(security_id, weight, decisions_by_id.get(security_id))
+        for security_id, weight in _checkpointed(step.weights.items(), checkpoint)
+    )
+    before_cap = entry_weight_before_cap(spec)
+    trace_candidates = (
+        tuple(
+            _candidate_trace(
+                decision,
+                ranked_frame.contributions_by_id.get(decision.security_id, ()),
+                previous_weights.get(decision.security_id, 0.0),
+                before_cap
+                if decision.security_id in step.entered
+                else step.weights.get(decision.security_id),
+                include_order_delta=include_order_delta,
+            )
+            for decision in _checkpointed(decisions, checkpoint)
+            if decision.security_id in trace_security_ids
+        )
+        if trace_security_ids is not None
+        else ()
+    )
+    return (
+        _FrameCompilation(
+            frame=TargetFrame(
+                signal_as_of=signal_as_of,
+                execution_on=execution_on,
+                targets=targets,
+                candidates=decisions,
+                changes=step.changes,
+            ),
+            trace_candidates=trace_candidates,
+            unknown_sector_ids=step.unknown_sector_ids,
+        ),
+        step.book,
+    )
+
+
+def _holding_target(
+    security_id: str, weight: float, decision: CandidateDecision | None
+) -> TargetPosition:
+    """장부 종목 하나의 목표. 점수 · 순위는 이 프레임의 후보 판정 값이고, 없으면 지어내지 않는다."""
+    return TargetPosition(
+        security_id=security_id,
+        weight=weight,
+        composite_score=None if decision is None else decision.composite_score,
+        rank=None if decision is None else decision.rank,
+        side=CandidateSide.LONG,
+    )
+
+
+def _unobserved_exit(as_of: date, security_id: str, reason: ExclusionReason) -> CandidateDecision:
+    """관측 행이 없어 비중 0 만 나간 장부 종목의 감사 기록. 그날 그리드에 없어 유니버스 밖이다."""
+    return CandidateDecision(
+        as_of=as_of,
+        security_id=security_id,
+        eligible=False,
+        selected=False,
+        composite_score=None,
+        rank=None,
+        side=None,
+        target_weight=0.0,
+        sector_id=None,
+        exclusion_reasons=tuple(dict.fromkeys((ExclusionReason.NOT_IN_UNIVERSE, reason))),
+    )
+
+
+def _holding_decision(decision: CandidateDecision, step: HoldingBookStep) -> CandidateDecision:
+    """후보 판정에 장부의 결과를 얹는다. 보유 종목은 진입 조건이 풀려도 선정으로 남는다."""
+    weight = step.weights.get(decision.security_id)
+    exit_reason = step.exit_reasons.get(decision.security_id)
+    reasons = list(decision.exclusion_reasons)
+    if exit_reason is not None:
+        reasons.append(exit_reason)
+    elif weight is None and decision.eligible:
+        reasons.append(
+            ExclusionReason.EXIT_REENTRY_COOLDOWN
+            if decision.security_id in step.cooling
+            else step.passed_over.get(decision.security_id, ExclusionReason.OUTSIDE_SELECTION)
+        )
+    return replace(
+        decision,
+        selected=weight is not None,
+        side=None if weight is None else CandidateSide.LONG,
+        target_weight=0.0 if weight is None else weight,
+        exclusion_reasons=tuple(dict.fromkeys(reasons)),
+    )
+
+
 def _frame_summary(
     candidates: tuple[CandidateDecision, ...],
     *,
@@ -759,6 +975,32 @@ def _frame_summary(
         missing=sum(
             not _MISSING_VALUE_EXCLUSIONS.isdisjoint(item.exclusion_reasons) for item in members
         ),
+    )
+
+
+def selection_funnel(candidates: tuple[CandidateDecision, ...]) -> SelectionFunnel:
+    """프레임 후보의 최종 사유로 단계별 통과 수를 센다. 판정을 다시 하지 않고 사유를 읽는다."""
+    members = [
+        set(item.exclusion_reasons)
+        for item in candidates
+        if ExclusionReason.NOT_IN_UNIVERSE not in item.exclusion_reasons
+    ]
+    filtered = [reasons for reasons in members if _FILTER_EXCLUSIONS.isdisjoint(reasons)]
+    scored = [reasons for reasons in filtered if ExclusionReason.MISSING_FACTOR not in reasons]
+    return SelectionFunnel(
+        universe=len(members),
+        filtered=len(filtered),
+        scored=len(scored),
+        above_threshold=sum(ExclusionReason.SCORE_THRESHOLD not in reasons for reasons in scored),
+        selected=sum(item.selected for item in candidates),
+    )
+
+
+def passed_filters(candidate: CandidateDecision) -> bool:
+    """유니버스 안에서 거르기 단계를 지난 후보인가(`SelectionFunnel.filtered` 와 같은 술어)."""
+    reasons = candidate.exclusion_reasons
+    return ExclusionReason.NOT_IN_UNIVERSE not in reasons and _FILTER_EXCLUSIONS.isdisjoint(
+        reasons
     )
 
 
@@ -1628,10 +1870,8 @@ def _risk_value(spec: StrategySpec, observation: PortfolioObservation) -> float 
     factor_id = inverse_risk_factor_id(spec)
     if factor_id is None:
         return _field(observation, spec.risk.risk_field_id)
-    value = next((item for item in observation.factor_values if item.factor_id == factor_id), None)
-    if value is None or value.available_date > observation.as_of or not _number(value.value):
-        return None
-    return float(value.value)
+    value = published_factor_value(observation, factor_id)
+    return float(value) if _number(value) else None
 
 
 def _field(observation: PortfolioObservation, field_id: str | None) -> float | None:
@@ -1762,6 +2002,11 @@ def _canonical_payload(
                 getattr(value, model_field.name), checkpoint=checkpoint
             )
             for model_field in fields(value)
+            if not (
+                model_field.metadata.get("tape-hash")
+                == OMITTED_FROM_TAPE_HASH_WHEN_DEFAULT["tape-hash"]
+                and getattr(value, model_field.name) == model_field.default
+            )
         }
     if isinstance(value, (tuple, list)):
         return [

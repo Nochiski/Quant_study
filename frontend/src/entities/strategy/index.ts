@@ -2,6 +2,9 @@ export {
   retireStrategyListQueries,
   strategiesQuery,
   strategiesKey,
+  researchNoteKey,
+  researchNoteQuery,
+  strategyConditionsQuery,
   strategyContractQuery,
   strategyDiffQuery,
   strategyDocumentQuery,
@@ -24,3 +27,15 @@ export type {
   StrategySummary,
 } from "../../shared/api";
 export type { StrategySpec } from "./model/strategy";
+export {
+  joinConditions,
+  readNodeExpression,
+  type ExpressionNames,
+} from "./model/node-expression";
+export {
+  summarizeChanges,
+  type ChangeContext,
+  type ChangeItem,
+} from "./model/change-summary";
+export { useRevisionChanges, type RevisionChanges } from "./model/use-revision-changes";
+export { ChangeList } from "./ui/change-list";

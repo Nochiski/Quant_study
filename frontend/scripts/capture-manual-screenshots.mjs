@@ -505,7 +505,10 @@ try {
   await expect(
     page.getByRole("heading", { name: "백테스트 이력" }),
   ).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: runId })).toHaveCount(1);
+  // 이력 줄은 실행 ID 앞 8자를 보이고 전체 ID 는 그 글자의 title 로 둔다.
+  await expect(
+    page.getByRole("row").filter({ has: page.getByTitle(runId, { exact: true }) }),
+  ).toHaveCount(1);
   await capture(page, "10-backtest-history.png");
 
   await page.getByRole("link", { name: "전략", exact: true }).click();

@@ -967,6 +967,8 @@ export type BacktestRunState = {
  * 뜻이다.
  */
 export type BacktestRunSummary = {
+  conditions?: RunConditions | null;
+  data?: RunDataSummary | null;
   /**
    * Experiment Id
    */
@@ -2405,6 +2407,28 @@ export type CompiledDocument = {
 };
 
 /**
+ * ConcentrationStatus
+ */
+export type ConcentrationStatus =
+  "available" | "no_positions" | "return_near_zero";
+
+/**
+ * ConditionPassAverage
+ *
+ * 거르기를 지난 종목 가운데 이 조건까지 차례로 모두 참인 종목의 하루 평균 수.
+ */
+export type ConditionPassAverage = {
+  /**
+   * Node Id
+   */
+  node_id: string;
+  /**
+   * Passed
+   */
+  passed: number;
+};
+
+/**
  * ConditionalNode
  */
 export type ConditionalNode = {
@@ -3520,7 +3544,16 @@ export type ExclusionReason =
   | "missing_risk"
   | "turnover_buffer"
   | "minimum_trade"
-  | "short_sale_banned";
+  | "short_sale_banned"
+  | "exit_stop_loss"
+  | "exit_take_profit"
+  | "exit_trailing_stop"
+  | "exit_holding_period"
+  | "exit_hold_condition"
+  | "exit_unconfirmed_entry"
+  | "exit_reentry_cooldown"
+  | "entry_not_traded"
+  | "entry_sector_cap";
 
 /**
  * ExecutionCore
@@ -3531,6 +3564,57 @@ export type ExecutionCore = "rust" | "python";
  * ExecutionTiming
  */
 export type ExecutionTiming = "next_open";
+
+/**
+ * ExitStep
+ *
+ * 보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).
+ *
+ * 손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·
+ * `take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.
+ * `execution_price_factor_id` 는 거래가 있던 세션에만 값이 있는 체결 기준가 팩터다(예: 수정 시가).
+ * 체결 세션의 이 값이 진입 기준가이고, 이 값이 있는지로 그 세션에 거래가 있었는지를 본다 — 비우면
+ * 가격 팩터 값이 그 둘을 대신한다. `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇
+ * 세션 동안 다시 사지 않을지다.
+ */
+export type ExitStep = {
+  /**
+   * Execution Price Factor Id
+   */
+  execution_price_factor_id?: string | null;
+  /**
+   * Hold Factor Id
+   */
+  hold_factor_id?: string | null;
+  /**
+   * Hold Minimum
+   */
+  hold_minimum?: number | null;
+  /**
+   * Max Holding Sessions
+   */
+  max_holding_sessions?: number | null;
+  /**
+   * Price Factor Id
+   */
+  price_factor_id?: string | null;
+  /**
+   * Reentry Cooldown Sessions
+   */
+  reentry_cooldown_sessions?: number | null;
+  /**
+   * Stop Loss
+   */
+  stop_loss?: number | null;
+  /**
+   * Take Profit
+   */
+  take_profit?: number | null;
+  /**
+   * Trailing Stop
+   */
+  trailing_stop?: number | null;
+};
 
 /**
  * Experiment
@@ -4061,12 +4145,51 @@ export type FactorCatalogFacets = {
  * FactorCategory
  */
 export type FactorCategory =
-  "price" | "financial" | "consensus" | "flow" | "short" | "credit" | "event";
+  | "price"
+  | "financial"
+  | "consensus"
+  | "flow"
+  | "short"
+  | "credit"
+  | "event"
+  | "macro";
 
 /**
  * FactorComparisonOperator
  */
 export type FactorComparisonOperator = "gt" | "gte" | "lt" | "lte" | "eq";
+
+/**
+ * FactorCondition
+ *
+ * 팩터의 조건 하나. `node_id` 는 판정 노드이고 `fingerprint` 는 그 식의 구조 지문이다.
+ */
+export type FactorCondition = {
+  /**
+   * Fingerprint
+   */
+  fingerprint: string;
+  /**
+   * Node Id
+   */
+  node_id: string;
+};
+
+/**
+ * FactorConditions
+ *
+ * 팩터 출력이 조건들의 곱일 때 그 조건들. 그 모양이 아니면 `conditions` 가 비어 있다.
+ */
+export type FactorConditions = {
+  /**
+   * Conditions
+   */
+  conditions: Array<FactorCondition>;
+  /**
+   * Factor Id
+   */
+  factor_id: string;
+};
 
 /**
  * FactorContributionStatus
@@ -5010,6 +5133,7 @@ export type HoldingRow = {
  * HoldingsOverview
  */
 export type HoldingsOverview = {
+  concentration: ReturnConcentration;
   /**
    * Fill Count
    */
@@ -6445,12 +6569,16 @@ export type PortfolioWarning = {
 /**
  * PortfolioWarningCode
  *
- * tape 를 막지는 않지만 결과 해석을 바꾸는 컴파일러 경고의 코드.
+ * `portfolio.*` 경고 코드 — 결과 해석을 바꾸는 사실을 알린다.
  *
+ * 컴파일러가 tape 를 만들며 내는 경고와, 실행 뒤 tape 를 실행 기록과 대조해 내는 경고가 함께 있다.
  * 값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.
  */
 export type PortfolioWarningCode =
-  "portfolio.sector_unknown_excluded" | "portfolio.short_sale_banned";
+  | "portfolio.sector_unknown_excluded"
+  | "portfolio.short_sale_banned"
+  | "portfolio.entry_partially_filled"
+  | "portfolio.entry_unfilled";
 
 /**
  * ProbeFailure
@@ -7177,6 +7305,79 @@ export type ResearchDataWarning = {
 };
 
 /**
+ * ResearchNoteBody
+ *
+ * 전략 하나의 연구 기록. 적은 것이 없으면 값이 비어 있다.
+ */
+export type ResearchNoteBody = {
+  /**
+   * Conclusion
+   */
+  conclusion: string | null;
+  /**
+   * Outside Trials
+   */
+  outside_trials: number | null;
+  /**
+   * Strategy Id
+   */
+  strategy_id: string;
+  /**
+   * Updated At
+   */
+  updated_at: string | null;
+  /**
+   * Verdicts
+   */
+  verdicts: Array<RevisionVerdictBody>;
+};
+
+/**
+ * ResearchNoteErrorDetail
+ */
+export type ResearchNoteErrorDetail = {
+  /**
+   * Code
+   */
+  code:
+    | "strategy.not_found"
+    | "strategy.research_note.request_invalid"
+    | "strategy.research_note.conclusion_too_long"
+    | "strategy.research_note.outside_trials_out_of_range";
+  /**
+   * Field
+   */
+  field?: string | null;
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * ResearchNoteErrorResponse
+ */
+export type ResearchNoteErrorResponse = {
+  detail: ResearchNoteErrorDetail;
+};
+
+/**
+ * ResearchNoteUpdateRequest
+ *
+ * 결론과 앱 밖 탐색 횟수를 통째로 바꿔 적는다. 비우려면 null 을 보낸다.
+ */
+export type ResearchNoteUpdateRequest = {
+  /**
+   * Conclusion
+   */
+  conclusion: string | null;
+  /**
+   * Outside Trials
+   */
+  outside_trials: number | null;
+};
+
+/**
  * ResearchPanelCell
  */
 export type ResearchPanelCell = {
@@ -7321,9 +7522,52 @@ export type RetentionGap =
   "out_of_sample_unavailable" | "no_train_sharpe" | "non_positive_train_sharpe";
 
 /**
+ * ReturnConcentration
+ *
+ * 계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.
+ *
+ * 종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는
+ * 그 손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서
+ * 그 기여를 뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는
+ * 다시 계산하지 않는다.
+ *
+ * `flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의
+ * `CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.
+ */
+export type ReturnConcentration = {
+  /**
+   * Account Return
+   */
+  account_return: number | null;
+  /**
+   * Flagged
+   */
+  flagged: boolean;
+  /**
+   * Return Without Top
+   */
+  return_without_top: number | null;
+  status: ConcentrationStatus;
+  /**
+   * Top Contribution
+   */
+  top_contribution: number | null;
+  top_security: SecurityLabel | null;
+};
+
+/**
  * ReviseDocumentRequest
+ *
+ * 다음 리비전 저장 요청.
+ *
+ * `change_note` 는 왜 바꿨는지 적는 한 줄(선택, 200자 이하)이다. 앞뒤 공백을 떼고 빈 글은 없는
+ * 것으로 본다.
  */
 export type ReviseDocumentRequest = {
+  /**
+   * Change Note
+   */
+  change_note?: string | null;
   /**
    * Expected Revision
    */
@@ -7423,6 +7667,38 @@ export type RevisionSummary = {
 };
 
 /**
+ * RevisionVerdict
+ *
+ * 버전 하나에 사람이 붙이는 판정. 값의 owner 다.
+ */
+export type RevisionVerdict =
+  "baseline" | "candidate" | "alternative" | "rejected" | "on_hold";
+
+/**
+ * RevisionVerdictBody
+ */
+export type RevisionVerdictBody = {
+  /**
+   * Revision
+   */
+  revision: number;
+  /**
+   * Updated At
+   */
+  updated_at: string;
+  verdict: RevisionVerdict;
+};
+
+/**
+ * RevisionVerdictUpdateRequest
+ *
+ * 버전의 판정. null 이면 지운다.
+ */
+export type RevisionVerdictUpdateRequest = {
+  verdict: RevisionVerdict | null;
+};
+
+/**
  * RiskStep
  */
 export type RiskStep = {
@@ -7509,6 +7785,56 @@ export type RollingMetricPoint = {
    * Value
    */
   value: number | null;
+};
+
+/**
+ * RunConditions
+ *
+ * 목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.
+ *
+ * `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를
+ * 견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).
+ */
+export type RunConditions = {
+  /**
+   * Comparison Key
+   */
+  comparison_key: string;
+  /**
+   * End
+   */
+  end: string;
+  /**
+   * Environment Hash
+   */
+  environment_hash: string;
+  /**
+   * Start
+   */
+  start: string;
+  /**
+   * Universe Id
+   */
+  universe_id: string;
+};
+
+/**
+ * RunDataSummary
+ *
+ * 완료 run 이 어떤 데이터로 얼마나 길게 돌았나. 목록이 결과 파일을 열지 않고 읽는 투영이다.
+ *
+ * 머리 지표와 같은 자리(완료 기록)에서 한 번 적는다. 값을 정하는 규칙은 `run_data_summary` 가
+ * 소유한다.
+ */
+export type RunDataSummary = {
+  /**
+   * Practice Data
+   */
+  practice_data: boolean;
+  /**
+   * Sessions
+   */
+  sessions: number;
 };
 
 /**
@@ -8232,6 +8558,173 @@ export type SecurityRef = {
 };
 
 /**
+ * SecuritySeriesBody
+ *
+ * 대표 종목으로 확인 요청. 어느 필드의 선을 낼지는 서버가 정한다(차트 눈금에 맞는 필드).
+ */
+export type SecuritySeriesBody = {
+  environment?: RunEnvironment | null;
+  /**
+   * Parameter Values
+   */
+  parameter_values?: {
+    [key: string]: number | number | string | boolean;
+  };
+  /**
+   * Security Id
+   */
+  security_id: string;
+  /**
+   * Strategy Source
+   */
+  strategy_source: SavedRevisionReference | InlineDraft;
+};
+
+/**
+ * SecuritySeriesChange
+ *
+ * 신호일에 이 종목의 보유가 어떻게 바뀌나. 체결은 그 프레임의 `execution_on` 이다.
+ */
+export type SecuritySeriesChange = "entry" | "exit";
+
+/**
+ * SecuritySeriesDecision
+ *
+ * 한 신호일의 실행 계획이 이 종목에 내린 판정.
+ *
+ * `held` 는 이 프레임의 목표에 이 종목이 있는가다(보유 유지 모드에서는 진입 대기 · 보유).
+ * `eligible` · `selected` · `rank` 는 그날 이 종목의 관측 행이 없으면 None 이다.
+ */
+export type SecuritySeriesDecision = {
+  change: SecuritySeriesChange | null;
+  /**
+   * Eligible
+   */
+  eligible: boolean | null;
+  /**
+   * Exclusion Reasons
+   */
+  exclusion_reasons: Array<ExclusionReason>;
+  /**
+   * Execution On
+   */
+  execution_on: string;
+  /**
+   * Held
+   */
+  held: boolean;
+  /**
+   * Rank
+   */
+  rank: number | null;
+  /**
+   * Selected
+   */
+  selected: boolean | null;
+  /**
+   * Signal As Of
+   */
+  signal_as_of: string;
+};
+
+/**
+ * SecuritySeriesLine
+ *
+ * 한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.
+ *
+ * `signature` 는 노드 이름과 무관한 식의 모양이다(`LevelSeriesNode.signature`). 두 버전의 선이
+ * 같은 식인지는 이 값으로 가린다 — 연산 · 기간이 같아도 시차(`lag`)나 입력 사슬이 다르면 다른
+ * 선이다.
+ */
+export type SecuritySeriesLine = {
+  /**
+   * Factor Id
+   */
+  factor_id: string;
+  /**
+   * Field Id
+   */
+  field_id: string;
+  /**
+   * Lag
+   */
+  lag: number;
+  /**
+   * Node Id
+   */
+  node_id: string;
+  /**
+   * Operator
+   */
+  operator: string;
+  /**
+   * Points
+   */
+  points: Array<SecuritySeriesPoint>;
+  /**
+   * Signature
+   */
+  signature: string;
+  /**
+   * Window
+   */
+  window: number;
+};
+
+/**
+ * SecuritySeriesPoint
+ */
+export type SecuritySeriesPoint = {
+  /**
+   * As Of
+   */
+  as_of: string;
+  /**
+   * Value
+   */
+  value: number | null;
+};
+
+/**
+ * SecuritySeriesView
+ */
+export type SecuritySeriesView = {
+  /**
+   * Data Snapshot Id
+   */
+  data_snapshot_id: string;
+  /**
+   * Decisions
+   */
+  decisions: Array<SecuritySeriesDecision>;
+  /**
+   * Lines
+   */
+  lines: Array<SecuritySeriesLine>;
+  /**
+   * Parameter Values
+   */
+  parameter_values: {
+    [key: string]: number | number | string | boolean;
+  };
+  /**
+   * Price Field Id
+   */
+  price_field_id: string | null;
+  price_scale: SeriesPriceScale;
+  /**
+   * Prices
+   */
+  prices: Array<SecuritySeriesPoint>;
+  security: SecurityRef;
+  strategy: StrategyProvenance;
+  /**
+   * Target Tape Hash
+   */
+  target_tape_hash: string;
+};
+
+/**
  * SecurityTradeSession
  */
 export type SecurityTradeSession = {
@@ -8307,6 +8800,95 @@ export type SecurityTradesReport = {
 export type SecurityTradesStatus = "available" | "security_not_traded";
 
 /**
+ * SelectionFunnelAverage
+ *
+ * 표본 프레임에 걸친 하루 평균 종목 수. 칸의 뜻은 `SelectionFunnel` 과 같다.
+ */
+export type SelectionFunnelAverage = {
+  /**
+   * Above Threshold
+   */
+  above_threshold: number;
+  /**
+   * Filtered
+   */
+  filtered: number;
+  /**
+   * Scored
+   */
+  scored: number;
+  /**
+   * Selected
+   */
+  selected: number;
+  /**
+   * Universe
+   */
+  universe: number;
+};
+
+/**
+ * SelectionFunnelBody
+ */
+export type SelectionFunnelBody = {
+  environment?: RunEnvironment | null;
+  /**
+   * Parameter Values
+   */
+  parameter_values?: {
+    [key: string]: number | number | string | boolean;
+  };
+  /**
+   * Strategy Source
+   */
+  strategy_source: SavedRevisionReference | InlineDraft;
+};
+
+/**
+ * SelectionFunnelResponse
+ */
+export type SelectionFunnelResponse = {
+  /**
+   * Condition Base
+   */
+  condition_base: number | null;
+  /**
+   * Condition Factor Id
+   */
+  condition_factor_id: string | null;
+  /**
+   * Condition Sampled Frames
+   */
+  condition_sampled_frames: number;
+  /**
+   * Conditions
+   */
+  conditions: Array<ConditionPassAverage>;
+  /**
+   * Data Snapshot Id
+   */
+  data_snapshot_id: string;
+  /**
+   * Frame Count
+   */
+  frame_count: number;
+  /**
+   * Holds Positions
+   */
+  holds_positions: boolean;
+  /**
+   * Sampled Frames
+   */
+  sampled_frames: number;
+  stages: SelectionFunnelAverage | null;
+  strategy: StrategyProvenance;
+  /**
+   * Target Tape Hash
+   */
+  target_tape_hash: string;
+};
+
+/**
  * SelectionMethod
  */
 export type SelectionMethod = "top_n" | "percentile";
@@ -8346,6 +8928,16 @@ export type SelectionTransition = {
  * `none` 은 세금 없음을 뜻한다.
  */
 export type SellTax = "krx_statutory" | "custom" | "none";
+
+/**
+ * SeriesPriceScale
+ *
+ * `prices` · `lines` 값의 눈금.
+ *
+ * `display` 는 개별종목차트의 봉과 같은 화면 가격이라 그 봉 위에 겹쳐 그릴 수 있다. `adjusted` 는
+ * 전략이 읽은 조정 가격 그대로다 — 연습용 데이터이거나 차트 대상이 아닌 종목이라 맞출 봉이 없다.
+ */
+export type SeriesPriceScale = "display" | "adjusted";
 
 /**
  * SessionHistoryView
@@ -9026,6 +9618,10 @@ export type StrategyDraftInvalidResponse = {
  */
 export type StrategyExplanation = {
   /**
+   * Factor Conditions
+   */
+  factor_conditions?: Array<FactorConditions>;
+  /**
    * Steps
    */
   steps: Array<StrategyExplanationStep>;
@@ -9205,6 +9801,29 @@ export type StrategyProvenance = {
 };
 
 /**
+ * StrategyRevisionChangeNoteInvalidDetail
+ *
+ * 리비전 저장이 변경 메모(한 줄 · 200자 이하)를 거절했다.
+ */
+export type StrategyRevisionChangeNoteInvalidDetail = {
+  /**
+   * Code
+   */
+  code: "strategy.revision.change_note_invalid";
+  /**
+   * Message
+   */
+  message: string;
+};
+
+/**
+ * StrategyRevisionChangeNoteInvalidResponse
+ */
+export type StrategyRevisionChangeNoteInvalidResponse = {
+  detail: StrategyRevisionChangeNoteInvalidDetail;
+};
+
+/**
  * StrategyRevisionConflictDetail
  */
 export type StrategyRevisionConflictDetail = {
@@ -9243,6 +9862,7 @@ export type StrategySpec = {
    */
   description?: string;
   eligibility?: EligibilityStep;
+  exit?: ExitStep;
   /**
    * Factors
    */
@@ -9629,13 +10249,41 @@ export type SynthesizedNode = {
 export type SynthesizedNodeRole = "promoted_output" | "promotion_constant";
 
 /**
+ * TargetChange
+ *
+ * 보유 유지 모드에서 이 프레임이 바꾸는 종목 하나.
+ *
+ * 진입은 진입 비중이고, 청산과 잔량 정리(장부에서 지운 종목에 한동안 다시 싣는 0)는 0 이다.
+ */
+export type TargetChange = {
+  /**
+   * Security Id
+   */
+  security_id: string;
+  /**
+   * Weight
+   */
+  weight: number;
+};
+
+/**
  * TargetFrame
+ *
+ * 한 신호일의 목표.
+ *
+ * `changes` 가 `None` 이면 `targets` 가 목표 전체이고 목록에 없는 보유는 판다. 값이 있으면
+ * (청산 규칙 구역이 활성) 그 종목만 바꾸고 나머지 보유는 건드리지 않는다 — 이때 `targets` 는
+ * 이 프레임 결정 뒤의 장부(진입 대기 + 보유)이고 비중은 진입 때 정한 값이다.
  */
 export type TargetFrame = {
   /**
    * Candidates
    */
   candidates: Array<CandidateDecision>;
+  /**
+   * Changes
+   */
+  changes?: Array<TargetChange> | null;
   /**
    * Execution On
    */
@@ -9652,16 +10300,21 @@ export type TargetFrame = {
 
 /**
  * TargetPosition
+ *
+ * 목표 종목 하나. `composite_score` · `rank` 는 그 프레임의 후보 판정 값이다.
+ *
+ * 보유 유지 모드에서 진입 조건이 풀렸거나 관측 행이 없는 보유 종목은 그 프레임의 점수 · 순위가
+ * 없다(`None`). 그 밖의 프레임에서는 늘 값이 있다.
  */
 export type TargetPosition = {
   /**
    * Composite Score
    */
-  composite_score: number;
+  composite_score: number | null;
   /**
    * Rank
    */
-  rank: number;
+  rank: number | null;
   /**
    * Security Id
    */
@@ -9780,7 +10433,7 @@ export type TimeSeriesNode = {
  * TimeSeriesOperator
  */
 export type TimeSeriesOperator =
-  "mean" | "std" | "momentum" | "delta" | "min" | "max";
+  "mean" | "ema" | "std" | "momentum" | "delta" | "min" | "max";
 
 /**
  * Timeframe
@@ -14396,6 +15049,84 @@ export type CreateStrategyResponses = {
 export type CreateStrategyResponse =
   CreateStrategyResponses[keyof CreateStrategyResponses];
 
+export type TraceSecuritySeriesData = {
+  body: SecuritySeriesBody;
+  path?: never;
+  query?: never;
+  url: "/api/v1/strategies/debug/security-series";
+};
+
+export type TraceSecuritySeriesErrors = {
+  /**
+   * The immutable strategy revision does not exist
+   */
+  404: TraceStrategyNotFoundResponse;
+  /**
+   * The saved revision hash differs from the expected hash
+   */
+  409: TraceStrategyStaleResponse;
+  /**
+   * A coded trace preflight or request-body diagnostic
+   */
+  422: TraceUnprocessableResponse;
+  /**
+   * The client cancelled the request
+   */
+  499: TraceCancelledResponse;
+};
+
+export type TraceSecuritySeriesError =
+  TraceSecuritySeriesErrors[keyof TraceSecuritySeriesErrors];
+
+export type TraceSecuritySeriesResponses = {
+  /**
+   * Successful Response
+   */
+  200: SecuritySeriesView;
+};
+
+export type TraceSecuritySeriesResponse =
+  TraceSecuritySeriesResponses[keyof TraceSecuritySeriesResponses];
+
+export type TraceSelectionFunnelData = {
+  body: SelectionFunnelBody;
+  path?: never;
+  query?: never;
+  url: "/api/v1/strategies/debug/selection-funnel";
+};
+
+export type TraceSelectionFunnelErrors = {
+  /**
+   * The immutable strategy revision does not exist
+   */
+  404: TraceStrategyNotFoundResponse;
+  /**
+   * The saved revision hash differs from the expected hash
+   */
+  409: TraceStrategyStaleResponse;
+  /**
+   * A coded trace preflight or request-body diagnostic
+   */
+  422: TraceUnprocessableResponse;
+  /**
+   * The client cancelled the request
+   */
+  499: TraceCancelledResponse;
+};
+
+export type TraceSelectionFunnelError =
+  TraceSelectionFunnelErrors[keyof TraceSelectionFunnelErrors];
+
+export type TraceSelectionFunnelResponses = {
+  /**
+   * Successful Response
+   */
+  200: SelectionFunnelResponse;
+};
+
+export type TraceSelectionFunnelResponse =
+  TraceSelectionFunnelResponses[keyof TraceSelectionFunnelResponses];
+
 export type TraceStrategyData = {
   body: StrategyTraceRequest;
   path?: never;
@@ -14616,6 +15347,78 @@ export type DiffStrategyDraftResponses = {
 export type DiffStrategyDraftResponse =
   DiffStrategyDraftResponses[keyof DiffStrategyDraftResponses];
 
+export type GetResearchNoteData = {
+  body?: never;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/research-note";
+};
+
+export type GetResearchNoteErrors = {
+  /**
+   * Not Found
+   */
+  404: ResearchNoteErrorResponse;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetResearchNoteError =
+  GetResearchNoteErrors[keyof GetResearchNoteErrors];
+
+export type GetResearchNoteResponses = {
+  /**
+   * Successful Response
+   */
+  200: ResearchNoteBody;
+};
+
+export type GetResearchNoteResponse =
+  GetResearchNoteResponses[keyof GetResearchNoteResponses];
+
+export type UpdateResearchNoteData = {
+  body: ResearchNoteUpdateRequest;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/research-note";
+};
+
+export type UpdateResearchNoteErrors = {
+  /**
+   * Not Found
+   */
+  404: ResearchNoteErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ResearchNoteErrorResponse;
+};
+
+export type UpdateResearchNoteError =
+  UpdateResearchNoteErrors[keyof UpdateResearchNoteErrors];
+
+export type UpdateResearchNoteResponses = {
+  /**
+   * Successful Response
+   */
+  200: ResearchNoteBody;
+};
+
+export type UpdateResearchNoteResponse =
+  UpdateResearchNoteResponses[keyof UpdateResearchNoteResponses];
+
 export type ListStrategyRevisionsData = {
   body?: never;
   path: {
@@ -14728,6 +15531,46 @@ export type GetStrategyDocumentResponses = {
 
 export type GetStrategyDocumentResponse =
   GetStrategyDocumentResponses[keyof GetStrategyDocumentResponses];
+
+export type SetRevisionVerdictData = {
+  body: RevisionVerdictUpdateRequest;
+  path: {
+    /**
+     * Strategy Id
+     */
+    strategy_id: string;
+    /**
+     * Revision
+     */
+    revision: number;
+  };
+  query?: never;
+  url: "/api/v1/strategies/{strategy_id}/revisions/{revision}/verdict";
+};
+
+export type SetRevisionVerdictErrors = {
+  /**
+   * Not Found
+   */
+  404: ResearchNoteErrorResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: ResearchNoteErrorResponse;
+};
+
+export type SetRevisionVerdictError =
+  SetRevisionVerdictErrors[keyof SetRevisionVerdictErrors];
+
+export type SetRevisionVerdictResponses = {
+  /**
+   * Successful Response
+   */
+  200: ResearchNoteBody;
+};
+
+export type SetRevisionVerdictResponse =
+  SetRevisionVerdictResponses[keyof SetRevisionVerdictResponses];
 
 export type GetTrialLedgerData = {
   body?: never;
@@ -15014,9 +15857,12 @@ export type ReviseStrategyDocumentErrors = {
   /**
    * Response 422 Revisestrategydocument
    *
-   * Source has error-severity diagnostics, or malformed envelope
+   * Source has error-severity diagnostics, the change note is not one line of at most 200 characters, or malformed envelope
    */
-  422: StrategyDocumentInvalidResponse | RequestValidationResponse;
+  422:
+    | StrategyDocumentInvalidResponse
+    | StrategyRevisionChangeNoteInvalidResponse
+    | RequestValidationResponse;
 };
 
 export type ReviseStrategyDocumentError =

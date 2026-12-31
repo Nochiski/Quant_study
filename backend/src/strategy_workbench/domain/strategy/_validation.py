@@ -41,8 +41,10 @@ from ._hydrate import SUPPORTED_SCHEMA_VERSIONS
 from ._models import (
     CATALOG_EQUITY_FIELD,
     CROSS_SECTIONAL_ELIGIBILITY_OPERATORS,
+    EXIT_RULE_FIELDS,
     ChoiceParameter,
     EligibilityOperator,
+    ExitStep,
     FloatParameter,
     IntegerParameter,
     PortfolioSide,
@@ -50,6 +52,10 @@ from ._models import (
     StrategySpec,
     WeightingMethod,
     composite_factors,
+    exit_factor_references,
+    exit_reference_factor_ids,
+    exit_rules_enabled,
+    exit_unsupported_settings,
     inverse_risk_factor_id,
     parameter_value_allowed,
 )
@@ -269,8 +275,9 @@ def _risk_source_issues(spec: StrategySpec) -> Iterator[ValidationIssue]:
         yield semantic_issue(
             "strategy.signal.no_alpha_factor",
             "factors",
-            "리스크 팩터를 빼고 나면 점수를 낼 알파 팩터가 없습니다. 알파 팩터를 하나 이상 "
-            f"추가하세요: risk_factor_id={excluded!r} factors={factor_ids!r}",
+            f"리스크 팩터{_also_exit_factors(spec)}를 빼고 나면 점수를 낼 알파 팩터가 없습니다. "
+            f"알파 팩터를 하나 이상 추가하세요: risk_factor_id={excluded!r}"
+            f"{_exit_factors_context(spec)} factors={factor_ids!r}",
         )
 
 
@@ -299,9 +306,151 @@ def _tie_breaker_issues(spec: StrategySpec) -> Iterator[ValidationIssue]:
         yield semantic_issue(
             "strategy.signal.no_alpha_factor",
             "factors",
-            "보조·역가중 팩터를 빼고 나면 점수를 낼 알파 팩터가 없습니다. 알파 팩터를 하나 이상 "
-            f"추가하세요: tie_breaker_factor_id={factor_id!r} factors={factor_ids!r}",
+            f"보조·역가중 팩터{_also_exit_factors(spec)}를 빼고 나면 점수를 낼 알파 팩터가 "
+            f"없습니다. 알파 팩터를 하나 이상 추가하세요: tie_breaker_factor_id={factor_id!r}"
+            f"{_exit_factors_context(spec)} factors={factor_ids!r}",
         )
+
+
+def _exit_issues(spec: StrategySpec) -> Iterator[ValidationIssue]:
+    """청산 규칙 구역의 문서 규칙: 참조 무결성, 유지 조건의 짝, 읽히지 않는 설정, 지원 조합.
+
+    값 범위는 제약 카탈로그(`STRATEGY_SCALAR_CONSTRAINTS`)가 본다. 활성 판정·참조 칸·지원 조합표의
+    owner 는 `_models.py` 이고 여기서는 그 결과를 진단으로 옮기기만 한다.
+    """
+    step = spec.exit
+    factor_ids = [factor.factor_id for factor in spec.factors]
+    enabled = exit_rules_enabled(spec)
+    for name, factor_id in exit_factor_references(spec):
+        if factor_id not in factor_ids:
+            yield semantic_issue(
+                "strategy.exit.factor_missing",
+                f"exit.{name}",
+                "청산 규칙이 읽는 팩터가 이 문서의 팩터 목록에 없습니다: "
+                f"factor_id={factor_id!r} factors={factor_ids!r}",
+            )
+        elif enabled:
+            label = next(factor.label for factor in spec.factors if factor.factor_id == factor_id)
+            yield semantic_issue(
+                "strategy.exit.factor_excluded",
+                f"exit.{name}",
+                "청산 규칙이 읽는 팩터는 청산 판정에만 쓰이고 합성 점수에서는 빠집니다"
+                f"(가중치 무시): 팩터={label!r}",
+                severity=ValidationSeverity.WARNING,
+            )
+    if not enabled:
+        for name, value in _exit_cells_no_rule_reads(step):
+            yield semantic_issue(
+                "strategy.exit.inactive_setting",
+                f"exit.{name}",
+                "청산 규칙이 하나도 없어 이 칸은 읽히지 않습니다. 규칙을 하나 이상 적거나 이 칸을 "
+                f"지우세요: {name}={value!r} rules={list(EXIT_RULE_FIELDS)!r}",
+            )
+    if (step.hold_factor_id is None) != (step.hold_minimum is None):
+        yield semantic_issue(
+            "strategy.exit.hold_condition",
+            f"exit.{'hold_factor_id' if step.hold_factor_id is None else 'hold_minimum'}",
+            "유지 조건은 팩터(hold_factor_id)와 기준값(hold_minimum)을 함께 적어야 합니다: "
+            f"hold_factor_id={step.hold_factor_id!r} hold_minimum={step.hold_minimum!r}",
+        )
+    if not enabled:
+        return
+    if step.price_factor_id is None:
+        yield semantic_issue(
+            "strategy.exit.price_factor_required",
+            "exit.price_factor_id",
+            "청산 규칙을 쓰려면 손익을 잴 가격 팩터(price_factor_id)를 지정해야 합니다.",
+        )
+    elif step.execution_price_factor_id is None:
+        yield semantic_issue(
+            "strategy.exit.execution_price_factor_recommended",
+            "exit.execution_price_factor_id",
+            "체결 기준가 팩터(execution_price_factor_id)가 없어 가격 팩터 값이 있는 세션을 거래가 "
+            "있던 세션으로 봅니다. 가격 필드에는 거래정지일에도 거래소 기준가(직전 종가)가 실릴 "
+            "수 있어 정지 종목을 체결된 것으로 볼 수 있습니다. 시가처럼 거래가 있어야 값이 서는 "
+            "팩터를 지정하세요: "
+            f"price_factor_id={step.price_factor_id!r}",
+            severity=ValidationSeverity.WARNING,
+        )
+    for setting in exit_unsupported_settings(spec):
+        yield semantic_issue(
+            "strategy.exit.unsupported_mode",
+            setting.path,
+            f"청산 규칙은 이 설정과 함께 쓸 수 없습니다. 이 칸을 {setting.required} 로 바꾸세요: "
+            f"actual={setting.actual!r} required={setting.required!r}",
+        )
+    excluded = exit_reference_factor_ids(spec) & set(factor_ids)
+    if excluded and not composite_factors(spec) and not _another_rule_reports_no_alpha(spec):
+        yield semantic_issue(
+            "strategy.signal.no_alpha_factor",
+            "factors",
+            "청산 규칙이 읽는 팩터를 빼고 나면 점수를 낼 알파 팩터가 없습니다. 알파 팩터를 "
+            f"하나 이상 추가하세요: exit_factors={sorted(excluded)!r} factors={factor_ids!r}",
+        )
+
+
+def _exit_cells_no_rule_reads(step: ExitStep) -> Iterator[tuple[str, object]]:
+    """규칙이 하나도 없는 구역에 적힌 칸. `hold_minimum` 은 유지 조건의 짝 규칙이 따로 말한다."""
+    for item in dataclasses.fields(step):
+        value = getattr(step, item.name)
+        if value is not None and item.name != "hold_minimum":
+            yield item.name, value
+
+
+def _another_rule_reports_no_alpha(spec: StrategySpec) -> bool:
+    """동점 해소 · 역가중 팩터가 있으면 그 규칙이 `strategy.signal.no_alpha_factor` 를 낸다.
+
+    그 문장은 청산 규칙이 읽는 팩터도 원인으로 함께 말한다(`_also_exit_factors`).
+    """
+    return (
+        spec.portfolio.tie_breaker_factor_id is not None or inverse_risk_factor_id(spec) is not None
+    )
+
+
+def _excluded_exit_factors(spec: StrategySpec) -> list[str]:
+    declared = {factor.factor_id for factor in spec.factors}
+    return sorted(exit_reference_factor_ids(spec) & declared)
+
+
+def _also_exit_factors(spec: StrategySpec) -> str:
+    """다른 규칙의 「알파 0개」 문장에 붙는 주어 조각 — 청산 참조 팩터도 합성에서 빠졌을 때만."""
+    return "와 청산 규칙이 읽는 팩터" if _excluded_exit_factors(spec) else ""
+
+
+def _exit_factors_context(spec: StrategySpec) -> str:
+    excluded = _excluded_exit_factors(spec)
+    return f" exit_factors={excluded!r}" if excluded else ""
+
+
+def exit_price_issue(field_name: str, detail: str) -> ValidationIssue:
+    """가격 팩터 값이 0 이하라 손익을 잴 수 없다는 진단.
+
+    팩터 값을 봐야 알 수 있어 tape 컴파일을 돌린 쪽이 부른다. `field_name` 은 그 값을 낸
+    `exit` 칸 이름이고 `detail` 은 재현 컨텍스트(`key=value`)다.
+    """
+    return semantic_issue(
+        "strategy.exit.price_not_positive",
+        f"exit.{field_name}",
+        "청산 규칙의 가격 팩터 값은 0보다 커야 손익을 잴 수 있습니다. 가격 수준을 내는 팩터인지 "
+        f"확인하세요 — {detail}",
+    )
+
+
+def exit_missing_policy_issue(missing: str) -> ValidationIssue:
+    """실행 설정의 결측 처리가 빈 팩터 값을 채워 청산 규칙과 함께 쓸 수 없다는 진단.
+
+    채우는 정책은 청산 규칙이 읽는 팩터의 빈 칸까지 채운다. 그러면 거래정지 종목의 체결 기준가가
+    남의 값으로 서서 거래된 것으로 판정되고, 「유지 조건 값이 없으면 판다」도 걸리지 않는다. 실행
+    설정을 봐야 알 수 있어 파이프라인을 준비하는 쪽이 부른다. `missing` 은 고른 정책 값이다.
+    """
+    return semantic_issue(
+        "strategy.exit.missing_policy_fills",
+        "exit",
+        "청산 규칙은 빈 팩터 값을 채우지 않는 결측 처리에서만 쓸 수 있습니다. 지금 실행 설정은 "
+        "청산 규칙이 읽는 팩터의 빈 칸까지 채워, 거래정지 종목을 거래된 것으로 보게 됩니다. 실행 "
+        "설정의 결측 처리를 '그 종목을 빼기'나 '빈 값 그대로 두기'로 바꾸고, 채우려면 그래프의 "
+        f"fill 노드로 팩터마다 채우세요: missing={missing!r}",
+    )
 
 
 def _output_type_issue(
@@ -687,6 +836,7 @@ def validate_strategy(
         )
     issues.extend(_risk_source_issues(spec))
     issues.extend(_tie_breaker_issues(spec))
+    issues.extend(_exit_issues(spec))
     if spec.risk.sector_neutral and spec.portfolio.side is PortfolioSide.LONG_ONLY:
         issues.append(
             semantic_issue(

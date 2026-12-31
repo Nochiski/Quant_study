@@ -1,9 +1,13 @@
 from strategy_workbench.domain.backtest._holdings import (
+    CONCENTRATION_FLAG_SHARE,
+    CONCENTRATION_MIN_RETURN,
     ClosedHolding,
+    ConcentrationStatus,
     HoldingChange,
     HoldingPeriod,
     HoldingRow,
     HoldingsOverview,
+    ReturnConcentration,
     SecurityFillRow,
     SecurityLabel,
     SecurityName,
@@ -24,11 +28,15 @@ from strategy_workbench.domain.backtest._holdings import (
 )
 
 __all__ = [
+    "CONCENTRATION_FLAG_SHARE",
+    "CONCENTRATION_MIN_RETURN",
     "ClosedHolding",
+    "ConcentrationStatus",
     "HoldingChange",
     "HoldingPeriod",
     "HoldingRow",
     "HoldingsOverview",
+    "ReturnConcentration",
     "SecurityFillRow",
     "SecurityLabel",
     "SecurityName",

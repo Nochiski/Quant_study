@@ -1,0 +1,31 @@
+/* 「바꾼 것」 목록: 단계 이름(작게) + 내용 한 줄. */
+.change-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.change-list__area,
+.change-list__state {
+  color: var(--text-muted);
+  font-size: var(--text-size-small);
+}
+
+.change-list__area {
+  flex: none;
+}
+
+.change-list__state {
+  margin: 0;
+}

@@ -41,8 +41,10 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from strategy_workbench.domain.equity.facade.research_data import (
+    OPEN_MACRO_SERIES,
     FieldFrequency,
     FieldValueType,
+    MacroSeries,
 )
 
 PRICE_TABLE = "price_daily"
@@ -81,7 +83,10 @@ ADJ_TABLE = "price_adj_daily"
 CONSENSUS_MACRO = "v_consensus"
 FIN_MACRO = "v_fin_latest"
 CREDIT_MACRO = "v_credit_balance"
+SHORT_MACRO = "v_short_merged"
 ADJ_MACRO = "v_adj_close"
+MACRO_SERIES_TABLE = "macro_series"
+MACRO_SERIES_MACRO = "v_macro_series"
 # 정기보고서 표의 그날 최근 사업보고서 한 줄(N-93) — 줄 고르기 규칙은 원장 뷰가 정한다
 HOLDER_ANNUAL_MACRO = "v_holder_annual"
 DIVIDEND_ANNUAL_MACRO = "v_dividend_annual"
@@ -157,6 +162,10 @@ class SourceSpec:
     따로 이어, 한 원천의 두 필드를 시점을 달리해 섞는 식은 같은 행의 층 이동을 건너도 결측이 되지
     않는다(필드를 더하려면 평가기를 먼저 원천 단위로 바꾼다, #349 리뷰 P3-3).
 
+    `profiled` 가 거짓이면 이 원천 필드의 랙 · 값 타입 정본이 `dataset_profile` 이 아니다. 매크로
+    계열(N-111)은 원장이 그 표에 올리지 않고 계열 선언(`rules_s28.OPEN_SERIES`)이 정본이라, 필드
+    선언의 랙이 폴백이 아니라 정본의 생성물이다 — 부팅 폴백 경고와 근거의 폴백 표시를 내지 않는다.
+
     `omitted_is_zero` 는 그 원천의 `src_omitted`(원천이 행을 뺀 칸)가 원장 규약상 "그날 0" 이라는
     선언이다. 참이면 어댑터가 그 칸을 값 0 의 SOURCE_OMITTED_ZERO 로 내고, 거짓이면 MISSING 으로
     접는다(#371). 어느 원천이 참인가의 정본은 FIELD_MAP §1 「결측 어휘」다.
@@ -184,6 +193,7 @@ class SourceSpec:
     omitted_is_zero: bool = False
     date_expr: str | None = None
     carry_sessions: int | None = None
+    profiled: bool = True
 
 
 @dataclass(frozen=True)
@@ -362,6 +372,41 @@ def _wise_ratio_source(name: str) -> SourceSpec:
         lag_basis=_WISE_LAG_BASIS,
         requires=(FIN_RATIO_WISE_TABLE,),
         frequency=FieldFrequency.ANNUAL,
+    )
+
+
+_MACRO_LAG_BASIS = (
+    "available_date = 값이 공개된 한국 날짜(원장 macro_series, 기간 끝 + 계열마다 정한 달력일) → "
+    "그날 장에서 못 쓰는 만큼의 세션 랙은 필드마다 원장 계열 선언(rules_s28.OPEN_SERIES)을 따른다"
+)
+
+
+def _macro_source(name: str, frequency: FieldFrequency) -> SourceSpec:
+    """매크로 계열을 모든 종목에 붙인 원장 뷰(`v_macro_series`, N-101)를 읽는 격자 원천.
+
+    뷰가 그날 보이는 값(공개일 이하 가장 늦은 기간, 오래 멈춘 계열은 빈 값)을 고르고, 어댑터는 열만
+    읽는다. 매크로 표가 없는 판이면 뷰가 카탈로그에 없어 이 원천의 필드만 빠진다. 일별과 월별은
+    빈도만 다르다.
+    """
+    return SourceSpec(
+        name=name,
+        dataset_id=MACRO_SERIES_TABLE,
+        relation=MACRO_SERIES_MACRO,
+        is_macro=True,
+        mode=SourceMode.GRID,
+        axis=SourceAxis.TICKER,
+        key_column="ticker",
+        available_expr="available_date",
+        content_expr="date",
+        reduce=Reduce.NONE,
+        row_filter=None,
+        pick_order=None,
+        # 필드마다 계열 선언의 랙을 적는다(`_macro_field`) — 이 값은 쓰이지 않는다
+        lag_sessions=1,
+        lag_basis=_MACRO_LAG_BASIS,
+        requires=(MACRO_SERIES_TABLE, CALENDAR_TABLE, UNIVERSE_TABLE, MACRO_SERIES_MACRO),
+        frequency=frequency,
+        profiled=False,
     )
 
 
@@ -627,10 +672,13 @@ _BASE_SOURCES: tuple[SourceSpec, ...] = (
         kind_expr="fill_kind['kind']",
     ),
     SourceSpec(
-        name="short_kiwoom",
+        # 폐지 종목의 키움 빈칸을 KIS 로 채운 값을 원장 뷰에서 읽는다(N-105). 어느 원천을 쓰는지는
+        # 뷰가 정한다. 카탈로그에 뷰가 없으면 이 원천이 빠진다 — 표로 돌아가면 폐지 종목이 조용히
+        # 빈다.
+        name="short",
         dataset_id=SHORT_TABLE,
-        relation=SHORT_TABLE,
-        is_macro=False,
+        relation=SHORT_MACRO,
+        is_macro=True,
         mode=SourceMode.GRID,
         axis=SourceAxis.TICKER,
         key_column="ticker",
@@ -641,17 +689,17 @@ _BASE_SOURCES: tuple[SourceSpec, ...] = (
         pick_order=None,  # grain (date, ticker) — 격자 셀당 1행
         lag_sessions=1,
         lag_basis=_GRID_LAG_BASIS,
-        requires=(SHORT_TABLE,),
+        requires=(SHORT_TABLE, SHORT_MACRO),
         frequency=FieldFrequency.DAILY,
-        kind_expr="fill_kind_short_kiwoom['kind']",
+        kind_expr="fill_kind_short['kind']",
         # 키움 공매도 샤드가 그 종목·그날을 처리하고 행을 뺐으면 그날 공매도가 없었다(FX-3-001)
         omitted_is_zero=True,
     ),
     SourceSpec(
-        name="lending_kiwoom",
+        name="lending",
         dataset_id=SHORT_TABLE,
-        relation=SHORT_TABLE,
-        is_macro=False,
+        relation=SHORT_MACRO,
+        is_macro=True,
         mode=SourceMode.GRID,
         axis=SourceAxis.TICKER,
         key_column="ticker",
@@ -662,9 +710,9 @@ _BASE_SOURCES: tuple[SourceSpec, ...] = (
         pick_order=None,
         lag_sessions=1,
         lag_basis=_GRID_LAG_BASIS,
-        requires=(SHORT_TABLE,),
+        requires=(SHORT_TABLE, SHORT_MACRO),
         frequency=FieldFrequency.DAILY,
-        kind_expr="fill_kind_lending_kiwoom['kind']",
+        kind_expr="fill_kind_lending['kind']",
     ),
     SourceSpec(
         name="credit",
@@ -852,6 +900,8 @@ _BASE_BY_NAME = {spec.name: spec for spec in _BASE_SOURCES}
 SOURCE_SPECS: tuple[SourceSpec, ...] = (
     *_BASE_SOURCES,
     *(replace(_BASE_BY_NAME[base], name=name) for name, base in _SIBLING_SOURCES.items()),
+    _macro_source("macro_daily", FieldFrequency.DAILY),
+    _macro_source("macro_monthly", FieldFrequency.MONTHLY),
 )
 
 # ── 필드 ──────────────────────────────────────────────────────────────────────
@@ -1183,6 +1233,131 @@ _N104_FIELDS: tuple[FieldSpec, ...] = (
         for metric, name in (("op", "영업이익"), ("ni", "순이익"))
     ),
 )
+
+
+# 원장 계열 단위 → 필드 계약 단위. 새 단위는 자동 통과하지 않는다(모듈을 올릴 때 KeyError).
+_MACRO_UNITS: dict[str | None, str] = {
+    "%": "pct",
+    "%p": "pct",
+    "배": "배",
+    "원": "KRW",
+    "pt": "pt",
+    "지수": "index",
+    "계약": "contracts",
+    "달러": "USD",
+    "환율": "fx_rate",
+    None: "source_unit",
+}
+# 나머지(지수 · 가격 · 환율 수준)는 PRICE
+_MACRO_VALUE_TYPES: dict[str | None, FieldValueType] = {
+    "%": FieldValueType.RATIO,
+    "%p": FieldValueType.RATIO,
+    "배": FieldValueType.RATIO,
+    "계약": FieldValueType.COUNT,
+    None: FieldValueType.AMOUNT,
+}
+_MACRO_REVISED = (
+    "과거 값은 발표 당시 값이 아니라 나중에 고쳐진 지금 값이라, 그때는 몰랐던 숫자일 수 있습니다."
+)
+
+
+# 계열 하나에만 붙는 주의. 값 숫자는 적지 않는다(공개 저장소).
+_MACRO_SATURDAY = (
+    "2017년 무렵부터 토요일 값이 있어, 주말 뒤 보이는 값과 하루 변화는 금요일이 아니라 토요일 "
+    "값 기준입니다."
+)
+_MACRO_NOTES: dict[str, str] = {
+    "wti": "2020-04-20 값이 음수라 변화율로 쓰면 그 앞뒤가 뜻이 없습니다.",
+    "usdjpy": _MACRO_SATURDAY,
+    "eurusd": _MACRO_SATURDAY,
+    "usdcny": _MACRO_SATURDAY,
+}
+_MACRO_OVERSEAS = (
+    "해외 계열이라 한국과 그 나라 중 한쪽만 쉰 날 앞뒤로는 짝이 하루 어긋날 수 있습니다."
+)
+
+
+def _macro_group(series: MacroSeries) -> str:
+    """필드 고르기 화면의 매크로 묶음 — 금리 · 환율 · 해외 지수 · 원자재 · 파생 · 물가와 경기."""
+    if series.freq != "D":
+        return "매크로 · 물가와 경기"
+    if series.source == "krx_drv":
+        return "매크로 · 파생"
+    if series.unit in ("%", "%p"):
+        return "매크로 · 금리"
+    if series.jump == "fx":
+        return "매크로 · 환율"
+    if series.jump == "commodity":
+        return "매크로 · 원자재"
+    return "매크로 · 해외 지수"
+
+
+def _macro_field(series: MacroSeries) -> FieldSpec:
+    """원장 계열 선언 하나를 필드로 옮긴다. 이름 · 단위 · 랙은 생성물에서만 읽는다(N-111)."""
+    if series.freq not in ("D", "M"):
+        # 원천은 일별 · 월별 둘뿐이다. 분기 계열을 "월 통계"로 보이지 않게 여기서 멈춘다.
+        raise ValueError(
+            f"매크로 계열 {series.series_id} 의 freq={series.freq!r} 는 필드로 열 원천이 없다 "
+            "(일별 D · 월별 M 만) — 원천과 묶음 라벨을 먼저 정한다"
+        )
+    unit_text = series.unit or "한국은행 응답 단위"
+    daily = series.freq == "D"
+    if daily:
+        days = series.pairing_sessions
+        label = series.name
+        if series.pairing_is_exact:
+            tail = (
+                f"신호일에 보이는 값은 {days}거래일 전 시장의 값이라, 종목 수익률과 견줄 때는 "
+                f"수익률을 {days}세션 물려야 같은 날끼리 짝이 됩니다."
+            )
+        else:
+            tail = (
+                f"공개를 {series.offset_days}일 늦춰 잡아 신호일에 보이는 값은 대개 {days}거래일 "
+                "전 시장의 값입니다. 주말 · 휴일에 따라 거래일 수가 달라져 종목 수익률과 거래일 "
+                "수로 짝을 맞출 수 없습니다."
+            )
+        if (first := series.first_visible()) is not None:
+            published, signal = first
+            tail += (
+                f" {series.open_from} 값부터 엽니다(공개일 {published.isoformat()}, 첫 신호일 "
+                f"{signal.isoformat()}). 그 앞은 원천이 비거나 틀려 열지 않습니다."
+            )
+        if series.source == "kis_ovs":
+            tail += " " + _MACRO_OVERSEAS
+    else:
+        label = f"{series.name}(월 통계, 나중에 고쳐진 지금 값)"
+        tail = _MACRO_REVISED
+    return FieldSpec(
+        field_id=series.field_id,
+        source="macro_daily" if daily else "macro_monthly",
+        expr=series.series_id,
+        label=label,
+        unit=_MACRO_UNITS[series.unit],
+        value_type=_MACRO_VALUE_TYPES.get(series.unit, FieldValueType.PRICE),
+        description=" ".join(
+            part
+            for part in (
+                f"{series.name}({unit_text})입니다. 모든 종목에 같은 값이 붙습니다.",
+                tail,
+                _MACRO_NOTES.get(series.series_id, ""),
+            )
+            if part
+        ),
+        disclosure_basis=(
+            f"기간 끝 + {series.offset_days}일에 공개된 한국 날짜, 그날 장에서 못 쓰면 "
+            f"{series.lag_sessions}세션 더 물린다(원장 매크로 계열 공개 규칙)"
+        ),
+        evidence=(
+            f"equity.duckdb v_macro_series(as_of).{series.series_id} ← macro_series "
+            f"(source={series.source}, freq={series.freq}, rules_s28.OPEN_SERIES)"
+        ),
+        lag_sessions=series.lag_sessions,
+        lag_basis=(
+            f"available_date = 공개된 한국 날짜(기간 끝 + {series.offset_days}일, 원장 "
+            f"rules_s28.OPEN_SERIES) → 그날 장에서 못 쓰는 만큼 {series.lag_sessions} 세션"
+        ),
+        group=_macro_group(series),
+    )
 
 
 FIELD_SPECS: tuple[FieldSpec, ...] = (
@@ -1629,56 +1804,57 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         evidence="flow_daily.samo_fund_krw ← 키움 samo_fund_krw ∪ KIS pe_fund_ntby_tr_pbmn_krw",
     ),
     # ── short_daily (FIELD_MAP §2 short.*) ───────────────────────────────────
-    # 원천은 키움(ka10014) 하나로 고정한다 — 표는 두 원천을 나란히 두고, 키움이 커버가
-    # 넓다(절단본 18,265 대 KIS 3,891). 폴백 병합은 원천을 섞으므로 하지 않는다(DESIGN §4-3).
+    # 표는 키움 · KIS 를 나란히 두고, 뷰가 키움을 먼저 쓰되 키움이 주지 않는 폐지 종목만 KIS 로
+    # 채운다(N-105, DESIGN §4-3). 두 원천이 함께 값을 가진 칸은 없다.
     FieldSpec(
         field_id="short.short_sale_volume",
-        source="short_kiwoom",
-        expr="short_volume_kiwoom_shr",
-        label="공매도 거래량(키움)",
+        source="short",
+        expr="short_volume_shr",
+        label="공매도 거래량",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "공매도 거래량(주)입니다. 키움 원천만 사용합니다. 원천이 뺀 날은 0이고, 수집하지 못한"
-            " 날은 빈 값입니다."
+            "공매도 거래량(주)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 "
+            "한국투자증권 값을 씁니다. 공매도가 없던 날은 0이고, 수집하지 못한 날은 빈 값입니다."
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
-        evidence="키움 ka10014; 결측 사유는 fill_kind_short_kiwoom",
+        evidence="v_short_merged.short_volume_shr ← 키움 ka10014, 폐지 종목은 KIS(N-105)",
     ),
     FieldSpec(
         field_id="short.short_sale_value",
-        source="short_kiwoom",
-        expr="short_value_kiwoom_krw",
-        label="공매도 거래대금(키움)",
+        source="short",
+        expr="short_value_krw",
+        label="공매도 거래대금",
         unit="KRW",
         value_type=FieldValueType.AMOUNT,
         description=(
-            "공매도 거래대금(원)입니다. 한 원천(키움)만 써서 시계열에 원천이 섞이지 않습니다. "
-            "원천이 뺀 날은 공매도가 없던 날이라 0 이고, 수집하지 못한 날은 빈 값입니다."
+            "공매도 거래대금(원)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 "
+            "한국투자증권 값을 씁니다. 공매도가 없던 날은 0이고, 수집하지 못한 날은 빈 값입니다."
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
-            "short_daily.short_value_kiwoom_krw ← stg_short_daily_kiwoom.shrts_trde_prica_krw "
-            "(unit_scale=1e3), 결측 사유는 fill_kind_short_kiwoom"
+            "v_short_merged.short_value_krw ← stg_short_daily_kiwoom.shrts_trde_prica_krw"
+            "(unit_scale=1e3), 폐지 종목은 stg_short_daily_kis.ssts_tr_pbmn_krw(N-105)"
         ),
     ),
     # GAP-04 종결(S09-2)로 원천이 키움(ka20068)이다. 단위는 원장 항등식으로 주 단위를
-    # 확정했고(금액축 ÷ 잔고 = 종가), 폴백 병합은 하지 않는다. KIS 축은 별도 열이다.
+    # 확정했고(금액축 ÷ 잔고 = 종가), 폐지 종목은 뷰가 KIS 로 채운다(N-105).
     FieldSpec(
         field_id="short.borrowed_quantity",
-        source="lending_kiwoom",
-        expr="lending_balance_kiwoom_shr",
-        label="대차잔고(주식수, 키움)",
+        source="lending",
+        expr="lending_balance_shr",
+        label="대차잔고(주식수)",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
-            "대차잔고(주)입니다. 한 원천(키움)만 쓰고, 원천이 준 음수 잔고도 그대로 둡니다. "
+            "대차잔고(주)입니다. 키움 값을 쓰고, 키움이 주지 않는 상장폐지 종목은 한국투자증권 "
+            "값을 씁니다. 원천이 준 음수 잔고도 그대로 둡니다. "
             + _BLANK_NOT_ZERO
         ),
         disclosure_basis="원장 날짜(공표 시각 미제공, basis default)",
         evidence=(
-            "short_daily.lending_balance_kiwoom_shr ← stg_lending_daily.rmnd, 결측 "
-            "사유는 fill_kind_lending_kiwoom(금액축 lending_balance_kiwoom_krw 는 내부 스코프)"
+            "v_short_merged.lending_balance_shr ← stg_lending_daily.rmnd, 폐지 종목은 "
+            "stg_loan_daily_kis.rmnd_stcn_shr(N-105)"
         ),
     ),
     # ── credit_daily (FIELD_MAP §2 credit.*) ─────────────────────────────────
@@ -1941,6 +2117,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
       for metric in _WISE_MATRIX_MORE
       for lookback in _WISE_MATRIX_LOOKBACKS),
     *_N104_FIELDS,
+    # ── 매크로 계열 60 (원장 rules_s28.OPEN_SERIES 의 생성물, N-111) ───────────
+    *(_macro_field(series) for series in OPEN_MACRO_SERIES),
 )
 
 # 아래 필드의 사용자 대면 사유 문장 — compile 진단과 질의 거절이 싣는다(#316). 원장

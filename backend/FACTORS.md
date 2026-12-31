@@ -1,9 +1,9 @@
 # Factor Registry v1
 
-이 문서는 `domain.factor`의 `FactorRegistry`가 공개하는 50개 안정 ID와 Equity field 요구사항을
+이 문서는 `domain.factor`의 `FactorRegistry`가 공개하는 54개 안정 ID와 Equity field 요구사항을
 사람이 검토할 수 있게 고정한 카탈로그입니다. 실행 의미의 SoT는 코드의 versioned registry입니다.
 테스트(`tests/domain/test_factor_research.py`)는 registry의 모든 factor ID가 이 문서에 있는지와
-`implemented` 행이 7개인지만 확인합니다. 범주·선호·필드·최소 이력 열은 registry를 고칠 때 같은
+`implemented` 행이 11개인지만 확인합니다. 범주·선호·필드·최소 이력 열은 registry를 고칠 때 같은
 PR에서 사람이 맞춥니다.
 
 - 상태 `implemented`: 기본 graph가 registry에 있다. 편집기는 이 팩터만, 연결된 어댑터가 그 graph의
@@ -39,6 +39,12 @@ PR에서 사람이 맞춥니다.
   결측이 된다. 가린 칸은 이동평균 같은 중간 계산을 거쳐도 이어진다. 구간은 필드마다 따로라, 12-1
   모멘텀에 다른 필드의 오늘 값을 섞어도 모멘텀 쪽 구간은 넓어지지 않는다. 가리지 않은 결측은 경계가
   아니라 건너도 된다
+- **지수이동평균이 읽는 창은 기간의 네 배다.** `time_series.ema` 는 `window = N` 을 기간으로 읽어 평활
+  계수 α = 2/(N+1) 을 정하고, 건너뛰는 세션(`lag`)만큼 물린 최근 4N 세션을 가중치 (1−α)^i(i 는
+  최근에서 몇 세션 앞인가)로 더해 가중치 합으로 나눈다. 차트의 재귀식은 과거 전체를 읽어 백테스트
+  시작일에 따라 값이 달라지므로 읽는 창을 고정했다 — 4N 세션이면 가중치 합의 99.97%를 담는다. 위의 창
+  규칙(창에 결측이 하나라도 있으면 결측, 구간에 가린 칸이 들면 결측)과 최소 이력은 집계 기간 N 이 아니라
+  이 4N 세션을 기준으로 한다. 읽는 창의 정본은 `domain/factor/_history.py` 의 `node_read_window` 다
 - 원장이 조정하지 않거나 적용일을 기준가로 확인하지 못한 사건은 가리지 않는다. 유상증자 권리락처럼
   원장이 계수를 만들지 않는 사건(`unknown_price_only`)은 조정 없이 남아 그날 수익률에 가격 변화가
   그대로 들어간다. 계수를 못 낸 명목일 사건(`no_price_match`·`ratio_null`·`near_dup_suppressed` 등 —
@@ -154,6 +160,27 @@ PR에서 사람이 맞춥니다.
 | 48 | `event.insider_trade` | event | high | `event.insider_net_buy`, `price.market_cap` | 1 | catalog_only |
 | 49 | `event.index_rebalance` | event | high | `event.index_membership_change` | 1 | catalog_only |
 | 50 | `event.disclosure_sentiment` | event | high | `event.disclosure_sentiment` | 1 | catalog_only |
+| 51 | `macro.vkospi_beta_60d` | macro | high | `price.adj_close`, `macro.vkospi` | 62 | implemented |
+| 52 | `macro.rate_beta_60d` | macro | high | `price.adj_close`, `macro.ktb3y` | 62 | implemented |
+| 53 | `macro.fx_beta_60d` | macro | high | `price.adj_close`, `macro.usdkrw_close` | 62 | implemented |
+| 54 | `macro.oil_beta_60d` | macro | high | `price.adj_close`, `macro.brent` | 63 | implemented |
+
+매크로 민감도 넷(N-111, 계획의 팩터 35 변동성 · 36 금리 · 환율 · 유가)은 종목 일별 수익률을 매크로
+일별 변화(변동성지수 · 금리는 차이, 환율 · 유가는 변화율)에 60세션 창으로 회귀한 기울기다. 기울기 =
+(곱의 평균 − 평균의 곱) ÷ 모집단 표준편차². 매크로 값은 신호일에 그 계열의 공개 지연만큼 전 시장의
+값이라, 종목 수익률을 같은 세션 수(원장 계열 선언의 기간 끝 → 공개일 달력일 + 세션 랙: 거래소 ·
+한국은행 1, 원자재 2)만큼 물려 같은 날끼리 짝을 맞춘다. 최소 이력은 그 세션 수에 따라 다르다.
+시장 수익률을 함께 넣는 원래 정의는 벤치마크 필드가 열린 뒤의 일이다.
+
+- 값이 클수록 그 계열이 오를 때 같이 오르는 종목이다. 화면 이름에 창(60일)과 시장 수익률 제외를
+  적고, 팩터 설명(전략 안내의 팩터 목록)에 이 뜻을 보인다.
+- 변동성지수는 시장과 반대로 움직이는 성질이 커서, 변동성 민감도가 크면 시장이 빠질 때 덜 빠지는
+  (시장에 덜 민감한) 종목에 가깝다.
+- 유가는 브렌트 근월이다. WTI 근월은 2020-04-20 값이 음수라 변화율이 그 앞뒤로 뜻이 없고, 그 두
+  날이 창 안 기울기를 지배해 약 석 달 동안 모든 종목의 값이 0 근처가 된다. 변화율로 쓰는 계열은
+  원장 선언에서 음수를 허용하지 않아야 한다(`tests/domain/test_macro_beta_factors.py` 가 막는다).
+- 해외 계열(유가)은 한국 거래일로 세션을 세므로, 한국과 그 나라 중 한쪽만 쉰 날 앞뒤로는 짝이 하루
+  어긋난다(미국만 쉬면 변화 0 인 짝, 한국만 쉬면 그 나라 이틀치 변화가 한 짝). 계산은 그대로 둔다.
 
 ## M3 executable subset
 
@@ -170,3 +197,4 @@ validator/compiler/evaluator를 통과하며 UI(YAML source editor, 그리고 �
 | short | `short.short_balance_ratio` | short balance ratio |
 | credit | `credit.margin_balance_change_20d` | 20-session change of margin balance ratio (balance / shares outstanding) |
 | event | `event.earnings_surprise` | PIT earnings surprise |
+| macro | `macro.vkospi_beta_60d` 외 3(N-111) | 60-session slope of daily return on the macro daily change, return lagged by the series' publication delay |

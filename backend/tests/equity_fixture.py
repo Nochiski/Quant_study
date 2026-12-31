@@ -181,6 +181,26 @@ def span_table(rows: list[SpanRow]) -> pa.Table:
     )
 
 
+def macro_series_table(rows: Sequence[tuple[str, str, date, date, float]]) -> pa.Table:
+    """`macro_series`(원장 S28) 열. 뷰는 series_id · freq · date · available_date · value 만
+    읽는다."""
+    return pa.table(
+        {
+            "series_id": [row[0] for row in rows],
+            "date": pa.array([row[2] for row in rows], type=pa.date32()),
+            "available_date": pa.array([row[3] for row in rows], type=pa.date32()),
+            "value": pa.array([row[4] for row in rows], type=pa.float64()),
+            "unit": [None] * len(rows),
+            "source": ["test"] * len(rows),
+            "freq": [row[1] for row in rows],
+            "value_basis": ["final"] * len(rows),
+            "fetched_at_utc": [None] * len(rows),
+            "is_backfill": pa.array([True] * len(rows), type=pa.bool_()),
+            "available_basis": ["convention"] * len(rows),
+        },
+    )
+
+
 def calendar_table(sessions: list[date]) -> pa.Table:
     ordered = sorted(sessions)
     return pa.table(
@@ -693,9 +713,9 @@ ShortRow = tuple[
 """ticker, date, short_volume_kiwoom_shr, short_value_kiwoom_krw, lending_balance_kiwoom_shr,
 fill_kind_short_kiwoom, fill_kind_lending_kiwoom — 결측 사유가 원천마다 하나다(S09).
 
-대차 축은 S09-2(2026-09-08)에 KIS → 키움(ka20068)으로 옮겼다. 어댑터가 읽는 컬럼만 담는
-합성표라 KIS 축(`lending_balance_kis_shr`·`fill_kind_loan_kis`)은 여기 없다 — 실물
-`short_daily` 에는 둘 다 있다."""
+KIS 축은 전부 `not_collected` 다 — 폐지 종목을 KIS 로 채우는 규칙은 원장
+`tests/test_equity_v_short_merged.py` 와 절단본을 읽는 `tests/test_equity_s21_workbench.py` 가
+본다."""
 
 
 def short_table(rows: list[ShortRow]) -> pa.Table:
@@ -708,6 +728,11 @@ def short_table(rows: list[ShortRow]) -> pa.Table:
             "lending_balance_kiwoom_shr": _decimal([r[4] for r in rows], pa.decimal128(12, 0)),
             "fill_kind_short_kiwoom": _fill_kind([r[5] for r in rows]),
             "fill_kind_lending_kiwoom": _fill_kind([r[6] for r in rows]),
+            "short_volume_kis_shr": _decimal([None] * len(rows), pa.decimal128(10, 0)),
+            "short_value_kis_krw": _decimal([None] * len(rows), pa.decimal128(15, 0)),
+            "lending_balance_kis_shr": _decimal([None] * len(rows), pa.decimal128(12, 0)),
+            "fill_kind_short_kis": _fill_kind([("not_collected", "none")] * len(rows)),
+            "fill_kind_loan_kis": _fill_kind([("not_collected", "none")] * len(rows)),
             "available_date": pa.array([r[1] for r in rows], type=pa.date32()),
             "available_basis": pa.array(["default"] * len(rows), type=pa.string()),
         }
@@ -770,7 +795,8 @@ def import_ledger_module(name: str) -> ModuleType:
 LEDGER_MACROS = (
     "v_fin_latest", "v_credit_balance", "v_unfolded_event", "v_adj_close", "v_consensus",
     "v_holder_annual", "v_dividend_annual", "v_dividend_dps", "v_shares_annual",
-    "v_treasury_annual", "v_audit_annual", "v_market_index", "v_consensus_profit",
+    "v_treasury_annual", "v_short_merged", "v_macro_series", "v_audit_annual", "v_market_index",
+    "v_consensus_profit",
 )
 
 
@@ -1585,6 +1611,18 @@ WB_PROFILE_FIELDS = (
     *WB_INDEX_FIELDS,
     *WB_N104_FIELDS,
 )
+# 매크로 계열 손 픽스처(원장 S28, N-111) — (series_id, freq, 기간 날짜, 공개된 한국 날짜, 값).
+# 값은 지어낸 것이다. 거래소 파생(vkospi)은 다음 날 공개, 한국은행 일별(ktb3y)은 그날 공개, 월 통계
+# (cpi)는 기간 끝 + 10일 공개다.
+WB_MACRO_ROWS: list[tuple[str, str, date, date, float]] = [
+    *(("vkospi", "D", day, nxt, 14.0 + 0.5 * i)
+      for i, (day, nxt) in enumerate(zip(WB_SESSIONS[4:-1], WB_SESSIONS[5:], strict=True))),
+    *(("ktb3y", "D", day, day, 3.20 + 0.01 * i) for i, day in enumerate(WB_SESSIONS[4:])),
+    ("cpi", "M", date(2023, 11, 30), date(2023, 12, 10), 112.0),
+    ("cpi", "M", date(2023, 12, 31), date(2024, 1, 10), 113.0),
+]
+
+
 WB_PROFILE_ROWS = [
     (
         field_id,
@@ -1610,6 +1648,7 @@ def build_workbench_root(
     extra_policy_rows: list[PolicyRow] | None = None,
     wise: bool = True,
     market_index: bool = False,
+    macro: bool = True,
 ) -> Path:
     """워크벤치 어댑터 손 픽스처 equity_root 를 만든다.
 
@@ -1630,8 +1669,10 @@ def build_workbench_root(
     `profile_rows` 를 주면 `dataset_profile` 을 그 행으로 쓴다(기본 `WB_PROFILE_ROWS`). 일부 필드의
     행만 빠진 대장을 만들 때 쓴다.
 
-    `wise=False` 면 WISE 3표(원장 S26, #608)가 없는 옛 판 루트다. `market_index=True` 면
-    코스피 · 코스닥 `index_daily` 를 더한다(N-104) - 기본은 지수 표가 없는 루트다.
+    `wise=False` 면 WISE 3표(원장 S26, #608)가 없는 옛 판 루트다. `macro=False` 면 매크로 계열 표
+    (원장 S28, N-111)가 없는 판이다 — 실제 원장 사본이 아직 그렇다.
+    `market_index=True` 면 코스피 · 코스닥 `index_daily` 를 더한다(N-104) - 기본은 지수 표가 없는
+    루트다.
     """
     prices: list[PriceRow] = []
     universe: list[UniverseRow] = []
@@ -1818,6 +1859,8 @@ def build_workbench_root(
             root, "consensus_annual", wise_annual_table(), year_column="fetched_date"
         )
         write_equity_table(root, "fin_ratio_wise", wise_ratio_table(), year_column="fetched_date")
+    if macro:
+        write_equity_table(root, "macro_series", macro_series_table(WB_MACRO_ROWS))
     if profile:
         write_equity_table(
             root, "dataset_profile", profile_table(profile_rows or WB_PROFILE_ROWS)

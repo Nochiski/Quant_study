@@ -968,3 +968,101 @@ def _call_log_paths(tmp_path, krx):
     p = _paths(tmp_path, krx=krx, kiwoom=str(tmp_path / "kiwoom.db"))
     p.run_db = str(tmp_path / "daily_run.db")
     return p
+
+
+# ── 합친 수급 매일 받기의 실행 (N-130, warn) ─────────────────────────────────────────────
+# 수집기는 `daily_run.db` 에 쓰지 않아 다음 날 아침 일일 리포트의 런 절이 보지 못한다. 크론 줄이 빠지거나 파일 · 달력이
+# 없어 며칠 이어 실패해도 알 수 있게 D 의 실행 기록을 본다. 표는 실제 수집기의 `--init` · `open_ledger` 로 만든다.
+def _unified(tmp_path, runs=()):
+    import datetime as _dt
+
+    from kis_extra import store as kis_store
+    from kiwoom_unified import collect
+    path = tmp_path / "kiwoom_unified.db"
+    kis_store.create(path, lambda: _dt.datetime(2026, 9, 1, tzinfo=_dt.UTC))
+    con = collect.open_ledger(path)
+    con.executemany("INSERT INTO unified_run (trade_date, started_utc, status) VALUES (?, 't', ?)", runs)
+    con.commit(); con.close()
+    return path
+
+
+def _unified_check(tmp_path, path, **kw):
+    p = _paths(tmp_path, **kw)
+    p.kiwoom_unified = str(path)
+    rep = lh.run(D, p, skip=frozenset(_MODEL_SOURCES))
+    return rep, _by(rep)["kiwoom_unified.run"]
+
+
+@pytest.mark.parametrize(("runs", "want"), [
+    ([(DP, "ok"), (D, "ok")], lh.Status.PASS),
+    ([(D, "stopped"), (D, "warn")], lh.Status.PASS),              # 손으로 다시 돌려 끝났다
+    ([(DP, "ok"), (D, "evening_busy")], lh.Status.FAIL),
+    ([(D, "running")], lh.Status.FAIL),                            # 끊겨 running 이 남았다
+    ([(DP, "ok")], lh.Status.FAIL),                                # D 에 아예 안 돌았다(크론 줄 누락 · 파일 · 달력 없음)
+])
+def test_kiwoom_unified_run_passes_only_when_d_ended_ok_or_warn(tmp_path, runs, want):
+    _, c = _unified_check(tmp_path, _unified(tmp_path, runs))
+    assert c.level is lh.Level.WARN and c.status is want
+
+
+@pytest.mark.parametrize("case", ["no_file", "no_run_yet", "first_run_after_d", "holiday"])
+def test_kiwoom_unified_run_skips_before_the_first_run_and_on_holidays(tmp_path, case):
+    runs = {"no_run_yet": [], "first_run_after_d": [("20260909", "ok")]}.get(case, [(DP, "ok")])
+    path = tmp_path / "nothing.db" if case == "no_file" else _unified(tmp_path, runs)
+    _, c = _unified_check(tmp_path, path, holidays=(D,) if case == "holiday" else ())
+    assert c.status is lh.Status.SKIP
+
+
+@pytest.mark.parametrize("broken", ["corrupt", "schema"])
+def test_an_unreadable_kiwoom_unified_ledger_fails_only_its_check(tmp_path, broken):
+    # 원장은 WAL 이라 쓰는 쪽이 읽기를 막지 않는다 - 깨진 파일과 칸이 다른 표로 읽기 오류를 낸다
+    path = _unified(tmp_path, [(D, "ok")])
+    good, _ = _unified_check(tmp_path, path)
+    if broken == "corrupt":
+        path.write_bytes(b"not a sqlite file" * 100)
+    else:
+        con = sqlite3.connect(path)
+        con.execute("DROP TABLE unified_run")
+        con.execute("CREATE TABLE unified_run (run_id INTEGER, day TEXT, status TEXT)")
+        con.commit(); con.close()
+    bad, c = _unified_check(tmp_path, path)
+    assert c.level is lh.Level.WARN and c.status is lh.Status.FAIL and "읽지 못했다" in c.detail
+    assert [x for x in bad.checks if x.name != c.name] == [x for x in good.checks if x.name != c.name]
+
+
+def test_a_failed_kiwoom_unified_run_does_not_touch_the_confirmed_build_judgment(tmp_path):
+    # warn 이라 확정판 판정(`ok`) · 필수 검사에 들지 않는다 - 점수 경로 밖 원장이다
+    rep, c = _unified_check(tmp_path, _unified(tmp_path, [(DP, "ok")]))
+    assert c.status is lh.Status.FAIL
+    assert rep.ok and c not in rep.failed_required and "kiwoom_unified.run" not in lh.REQUIRED_NO_SKIP
+    assert "경고: kiwoom_unified.run" in rep.summary()
+
+
+class _BrokenCollect:
+    """`from kiwoom_unified.collect import …` 가 ImportError 가 아닌 예외로 실패하게 하는 대역."""
+
+    def __getattr__(self, name):
+        raise RuntimeError(f"가짜 import 실패 {name}")
+
+
+@pytest.mark.parametrize("broken", [None, _BrokenCollect()], ids=["import_error", "other_error"])
+@pytest.mark.parametrize("has_file", [True, False])
+def test_a_broken_collector_import_never_stops_the_health_run(tmp_path, monkeypatch, broken, has_file):
+    # 점수 경로 밖 모듈이 깨져도 08:10 건전성(확정 빌드 관문)은 rc 0 이어야 한다 - 이 검사만 warn FAIL 또는 SKIP
+    import sys
+    home = tmp_path / "home"
+    (home / "data" / "calendar").mkdir(parents=True)
+    (home / "data" / "raw").mkdir(parents=True)
+    (home / "data" / "calendar" / "kis_holidays_2026.json").write_text(
+        json.dumps({"year": 2026, "holidays": []}), encoding="utf-8")
+    if has_file:
+        _unified(home / "data" / "raw", [(D, "ok")])
+    monkeypatch.setitem(sys.modules, "kiwoom_unified.collect", broken)
+    out = tmp_path / "out"
+    rc = lh.main(["--date", D, "--home", str(home), "--out", str(out), "--skip", "krx,kiwoom,wise,dart"])
+    assert rc == 0
+    c = {x["name"]: x for x in json.loads((out / f"{D}.json").read_text(encoding="utf-8"))["checks"]}
+    got = c["kiwoom_unified.run"]
+    assert (got["level"], got["status"]) == ("warn", "fail" if has_file else "skip")
+    if has_file:
+        assert "불러오지 못했다" in got["detail"]

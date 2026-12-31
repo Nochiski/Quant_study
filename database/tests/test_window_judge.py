@@ -528,6 +528,27 @@ def test_DART_crit_만_있는_날은_통과하고_판정_밖으로_보인다(tmp
     assert "판정 밖 crit" in wj.render(res, None)
 
 
+def test_재부팅_crit_은_세지_않고_끊긴_체인은_런_로그로_실패(tmp_path: Path) -> None:
+    """재부팅 알림은 판정 밖 crit 이다 - 점수 체인이 끊긴 날은 남은 running 런이 실패를 만들고, 체인이 다 ok 인 날은
+    재부팅 crit 만으로 실패하지 않는다."""
+    from daily import reboot_alert
+    home = _home(tmp_path)
+    _chain(home, "20261012", {"postclose_fi": "running", "postclose_model": None,
+                              "postclose_excel": None, "postclose_v3": None})          # 18:12 전원 끊김
+    _good(home, "20261013", "20261014")
+    _notify(home,
+            f"2026-10-12T09:20:00Z crit {reboot_alert.TITLE_PREFIX}10-12(월) 18:12 쯤 꺼짐 · 10-12(월) 18:20 켜짐 | x",
+            f"2026-10-13T03:00:00Z crit {reboot_alert.TITLE_PREFIX}10-13(화) 11:50 쯤 꺼짐 · 10-13(화) 12:00 켜짐 | x",
+            f"2026-10-13T03:05:00Z crit {reboot_alert.TITLE_ERROR}2) | x")
+    res = _judge(home, "20261012", "20261014")
+    assert _day(res, "20261012").status == "fail"
+    assert any("postclose_fi" in r for r in _day(res, "20261012").fails)
+    assert not any("서버가 꺼졌다" in r for r in _day(res, "20261012").fails)
+    assert _day(res, "20261013").status == "pass"
+    assert any("서버가 꺼졌다" in r for r in _day(res, "20261013").ignored)
+    assert any("재부팅 알림 판정 실패" in r for r in _day(res, "20261013").ignored)
+
+
 def test_아침_빌드_crit_이면_실패(tmp_path: Path) -> None:
     home = _home(tmp_path)
     _good(home, "20261012", "20261013")

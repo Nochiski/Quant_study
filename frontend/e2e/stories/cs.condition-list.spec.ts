@@ -29,7 +29,7 @@ test("빈 팩터를 조건으로 시작해 조건을 더하고 숫자를 고치�
   page,
 }) => {
   const source = mustReplace(
-    mustReplace(GOLDEN, "퀄리티 모멘텀", "조건 블록"),
+    mustReplace(GOLDEN, "퀄리티 모멘텀", "조건 목록"),
     "portfolio:\n",
     `${ENTRY_FACTOR}portfolio:\n`,
   );

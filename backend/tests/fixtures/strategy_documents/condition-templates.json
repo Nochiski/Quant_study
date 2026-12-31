@@ -2,7 +2,7 @@
   "templates": [
     {
       "template_id": "value_threshold",
-      "name_key": "condition.template.value_threshold",
+      "description_key": "condition.template.value_threshold",
       "nodes": [
         {
           "node_id": "value",
@@ -45,7 +45,7 @@
     },
     {
       "template_id": "moving_average_order",
-      "name_key": "condition.template.moving_average_order",
+      "description_key": "condition.template.moving_average_order",
       "nodes": [
         {
           "node_id": "close",
@@ -99,7 +99,7 @@
     },
     {
       "template_id": "moving_average_alignment",
-      "name_key": "condition.template.moving_average_alignment",
+      "description_key": "condition.template.moving_average_alignment",
       "nodes": [
         {
           "node_id": "close",
@@ -186,7 +186,7 @@
     },
     {
       "template_id": "price_over_moving_average",
-      "name_key": "condition.template.price_over_moving_average",
+      "description_key": "condition.template.price_over_moving_average",
       "nodes": [
         {
           "node_id": "close",
@@ -232,7 +232,7 @@
     },
     {
       "template_id": "moving_average_rising",
-      "name_key": "condition.template.moving_average_rising",
+      "description_key": "condition.template.moving_average_rising",
       "nodes": [
         {
           "node_id": "close",

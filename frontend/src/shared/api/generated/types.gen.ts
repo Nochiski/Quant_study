@@ -2472,7 +2472,8 @@ export type ConditionPassAverage = {
  *
  * 조건 틀 하나. `condition_node_ids` 는 이 틀이 내는 1 · 0 조건 노드다(틀 안의 순서).
  *
- * `name_key` 는 i18n 키 stem 이다 — `<stem>` 은 이름, `<stem>.description` 은 한 줄 설명.
+ * `description_key` 는 i18n 키 stem 이다 — `<stem>` 은 이름, `<stem>.description` 은 한 줄 설명
+ * (연산자 정의의 `description_key` 와 같은 약속).
  */
 export type ConditionTemplate = {
   /**
@@ -2480,9 +2481,9 @@ export type ConditionTemplate = {
    */
   condition_node_ids: Array<string>;
   /**
-   * Name Key
+   * Description Key
    */
-  name_key: string;
+  description_key: string;
   /**
    * Nodes
    */
@@ -2508,10 +2509,10 @@ export type ConditionTemplate = {
 /**
  * ConditionTemplateCatalog
  *
- * 조건 블록에 넣을 수 있는 조건 틀 전부. `catalog_hash` 가 ETag 다.
+ * 조건 목록에 넣을 수 있는 조건 틀 전부. `catalog_hash` 가 ETag 다.
  *
- * 문장은 담지 않는다 — 소비자는 `name_key` 를 자기 로케일 사전에서 찾는다. 연결된 어댑터에 없는
- * 필드를 읽는 틀은 빠지므로 해시도 어댑터에 따라 다르다.
+ * 문장은 담지 않는다 — 소비자는 `description_key` 를 자기 로케일 사전에서 찾는다. 연결된 어댑터에
+ * 없는 필드를 읽는 틀은 빠지므로 해시도 어댑터에 따라 다르다.
  */
 export type ConditionTemplateCatalog = {
   /**

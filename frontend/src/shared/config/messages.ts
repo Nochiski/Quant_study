@@ -2211,6 +2211,7 @@ const ko = {
   "condition.template.price_over_moving_average.description": "수정 종가가 지수이동평균보다 큰 종목.",
   "condition.template.moving_average_rising": "이동평균 상승",
   "condition.template.moving_average_rising.description": "지수이동평균의 기간 수익률이 0 이상인 종목.",
+  "recipe.conditions.templatesEmpty": "연결된 데이터로 넣을 수 있는 조건이 없습니다. 고급 편집기에서 직접 이을 수 있습니다.",
   "strategy.stage.eligibility": "유니버스",
   "strategy.stage.eligibility.description": "어떤 종목을 후보로 둘지 정합니다.",
   "strategy.stage.signal": "알파 팩터",
@@ -6222,6 +6223,8 @@ export const messages = {
     "condition.template.moving_average_rising": "Rising moving average",
     "condition.template.moving_average_rising.description":
       "Securities whose exponential moving average has a non-negative period return.",
+    "recipe.conditions.templatesEmpty":
+      "The connected data offers no conditions to add. You can wire one in the advanced editor.",
     "strategy.stage.eligibility": "Universe",
     "strategy.stage.eligibility.description": "Which stocks are candidates.",
     "strategy.stage.signal": "Alpha",

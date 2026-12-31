@@ -80,3 +80,21 @@ def test_condition_template_fixture_is_current() -> None:
         "condition-templates.json is stale; regenerate with: "
         "uv run python tools/export_runtime_schema.py"
     )
+
+
+def test_condition_decomposition_fixture_is_current() -> None:
+    """frontend 가 자기 판정으로 이 사례를 풀어 답을 대조한다 — 낡으면 옛 규칙끼리 맞아 통과한다."""
+    from tools.export_runtime_schema import condition_decomposition_cases
+
+    fixture = json.loads((_FIXTURES / "condition-decomposition.json").read_text(encoding="utf-8"))
+    cases = json.loads(json.dumps(condition_decomposition_cases()))
+
+    assert fixture == cases, (
+        "condition-decomposition.json is stale; regenerate with: "
+        "uv run python tools/export_runtime_schema.py"
+    )
+    answers = {case["name"]: case["predicate_node_ids"] for case in cases["cases"]}
+    assert answers["product_of_two"] == ["a_p", "b_p"]
+    assert answers["right_deep_product"] == ["a_p", "b_p", "c_p"]
+    assert answers["product_with_a_plain_term"] == []
+    assert answers["conditional_with_other_values"] == []

@@ -49,6 +49,7 @@ const setup = (
     blocked?: boolean;
     diagnostics?: React.ComponentProps<typeof RecipePanel>["diagnostics"];
     definitions?: OperatorDefinition[];
+    conditionTemplates?: React.ComponentProps<typeof RecipePanel>["conditionTemplates"];
   } = {},
 ) => {
   let latest = initial;
@@ -91,7 +92,9 @@ const setup = (
           status: "ready",
           definitions: extra.definitions ?? operators,
         }}
-        conditionTemplates={{ status: "ready", templates: conditionTemplates }}
+        conditionTemplates={
+          extra.conditionTemplates ?? { status: "ready", templates: conditionTemplates }
+        }
         factorIndex={0}
         plans={{ status: "blocked", reason: "pending" }}
         diagnostics={extra.diagnostics ?? []}
@@ -264,46 +267,81 @@ describe("레시피 단계 패널", () => {
     ).toBeDisabled();
     expect(source()).toBe(blank);
   });
-  it("빈 팩터를 조건으로 시작해 숫자를 고치고, 조건을 더하고 지운다", async () => {
-    const { user, source } = setup();
-    const start = screen.getByRole("region", { name: "조건으로 시작" });
-    await user.click(within(start).getByRole("button", { name: "이동평균 비교" }));
+  it("조건을 넣으면 조건 목록으로 바뀌고 초점이 목록으로 간다 — 칸 묶음은 그 노드를 읽은 문장으로 가린다", async () => {
+    const { user } = setup();
+    await user.click(
+      within(screen.getByRole("region", { name: "조건으로 시작" })).getByRole("button", {
+        name: "이동평균 비교",
+      }),
+    );
 
-    const first = screen.getByRole("article", {
+    const list = screen.getByRole("list", { name: "조건 목록" });
+    expect(list).toHaveFocus();
+    const card = within(list).getByRole("article", {
       name: "조건 1: 수정 종가의 5일 지수이동평균 > 수정 종가의 25일 지수이동평균",
     });
-    expect(screen.queryByRole("region", { name: "조건으로 시작" })).toBeNull();
-    const [fastWindow] = within(first).getAllByRole("spinbutton", { name: /기간/u });
-    await user.clear(fastWindow!);
-    await user.type(fastWindow!, "10");
-    await user.tab();
     expect(
-      screen.getByRole("article", {
-        name: "조건 1: 수정 종가의 10일 지수이동평균 > 수정 종가의 25일 지수이동평균",
-      }),
-    ).toBeVisible();
+      within(card)
+        .getAllByRole("heading", { level: 4 })
+        .map((heading) => heading.textContent),
+    ).toEqual([
+      "수정 종가",
+      "수정 종가의 5일 지수이동평균",
+      "수정 종가의 25일 지수이동평균",
+      "수정 종가의 5일 지수이동평균 > 수정 종가의 25일 지수이동평균",
+    ]);
+  });
 
-    const adding = screen.getByRole("region", { name: "조건 추가" });
-    await user.click(within(adding).getByRole("button", { name: "가격이 이동평균 위" }));
-    expect(
-      screen.getByRole("article", {
-        name: "조건 2: 수정 종가 > 수정 종가의 25일 지수이동평균",
+  it.each([
+    [{ status: "loading" } as const, "넣을 수 있는 조건을 불러오는 중입니다."],
+    [
+      { status: "unavailable" } as const,
+      "넣을 수 있는 조건을 불러오지 못했습니다. 고급 편집기에서 직접 이을 수 있습니다.",
+    ],
+    [
+      { status: "ready", templates: [] } as const,
+      "연결된 데이터로 넣을 수 있는 조건이 없습니다. 고급 편집기에서 직접 이을 수 있습니다.",
+    ],
+  ])("넣을 수 있는 조건이 없는 상태(%j)는 단추 대신 그 사정을 말한다", (state, text) => {
+    setup(blank, { conditionTemplates: state });
+
+    const start = screen.getByRole("region", { name: "조건으로 시작" });
+    expect(within(start).getByRole("status")).toHaveTextContent(text);
+    expect(within(start).queryByRole("button")).toBeNull();
+  });
+
+  it("조건을 지워도 그 조건 칸에 입력하던 상태가 옆 조건으로 옮겨 가지 않는다", async () => {
+    const { user } = setup();
+    await user.click(
+      within(screen.getByRole("region", { name: "조건으로 시작" })).getByRole("button", {
+        name: "가격이 이동평균 위",
       }),
-    ).toBeVisible();
-    expect(source()).toContain("operator: multiply");
+    );
+    const addAnother = () =>
+      user.click(
+        within(screen.getByRole("region", { name: "조건 추가" })).getByRole("button", {
+          name: "가격이 이동평균 위",
+        }),
+      );
+    await addAnother();
+    await addAnother();
+    const windowOf = (name: RegExp) =>
+      within(screen.getByRole("article", { name })).getByRole("spinbutton", {
+        name: /기간/u,
+      });
+    await user.clear(windowOf(/^조건 1:/u));
+    await user.tab();
+    expect(windowOf(/^조건 1:/u)).toHaveValue(null);
 
     await user.click(
       within(screen.getByRole("article", { name: /^조건 1:/u })).getByRole("button", {
         name: "조건 지우기",
       }),
     );
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(
-      screen.getByRole("article", {
-        name: "조건 1: 수정 종가 > 수정 종가의 25일 지수이동평균",
-      }),
-    ).toBeVisible();
-    expect(source()).not.toContain("multiply");
-    expect(source()).toContain("output_node_id: above_ok");
+
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(screen.getByRole("list", { name: "조건 목록" })).toHaveFocus();
+    expect(windowOf(/^조건 1:/u)).toHaveValue(25);
+    expect(windowOf(/^조건 2:/u)).toHaveValue(25);
   });
 });

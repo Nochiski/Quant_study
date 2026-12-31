@@ -8,8 +8,10 @@ import type { ConditionTemplate, FactorGraph } from "../../../shared/api";
 import { valueAtPointer } from "../../../shared/lib/yaml12";
 import {
   firstFreeNodeId,
+  graphNodeIds,
   nodeSlotsByKind,
   setNodeField,
+  settingShown,
   type NodeSlots,
 } from "./graph-transactions";
 import type { JsonSchema } from "./schema-navigator";
@@ -21,6 +23,8 @@ type ProductNode = Extract<GraphNode, { kind: "binary" }>;
 export type ConditionItem = {
   /** 1 · 0 조건 노드의 pointer. */
   pointer: string;
+  /** 1 · 0 조건 노드의 이름. 지우고 더해도 같은 조건을 가리킨다(pointer 는 자리가 당겨지면 바뀐다). */
+  nodeId: string;
   predicateNodeId: string;
   /** 이 조건만 읽는 노드(조건 노드와 그 1 · 0 상수는 뺀다), 문서 순서. 숫자 · 필드를 고치는 칸이다. */
   own: string[];
@@ -39,8 +43,7 @@ export type ConditionOperation =
   | { kind: "remove"; index: number };
 export type ConditionFailure = "not-found" | "not-conditions" | "unknown-kind";
 export type ConditionTransaction =
-  | { ops: SourceOperation[] }
-  | { error: ConditionFailure };
+  { ops: SourceOperation[] } | { error: ConditionFailure };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -114,6 +117,7 @@ export const projectConditionList = (
       reach.some((other, at) => at !== position && other.has(index));
     return {
       pointer: pointerOf(indexOf(condition.conditionNodeId)),
+      nodeId: condition.conditionNodeId,
       predicateNodeId: condition.predicateNodeId,
       own: parts.filter((index) => !elsewhere(index)).map(pointerOf),
       shared: parts.filter(elsewhere).map(pointerOf),
@@ -135,12 +139,8 @@ const documentNode = (
   if (slots.operator !== null) value[slots.operator] = source[slots.operator];
   for (const { key } of slots.inputs)
     value[key] = rename.get(String(source[key]));
-  for (const { key, facts } of slots.settings) {
-    const setting = source[key];
-    if (setting === null || setting === undefined) continue;
-    if (facts.hasDefault && facts.defaultValue === setting) continue;
-    value[key] = setting;
-  }
+  for (const { key, facts } of slots.settings)
+    if (settingShown(source[key], facts.defaultValue)) value[key] = source[key];
   return value;
 };
 
@@ -179,16 +179,29 @@ export const conditionTransaction = (
     const { graph, conditions, reach } = reading;
     const indexOf = (id: string) =>
       graph.nodes.findIndex((node) => node.node_id === id);
-    const doomed = new Set(
-      [...reach[operation.index]!].filter(
-        (index) =>
-          !reach.some((other, at) => at !== operation.index && other.has(index)),
-      ),
-    );
+    const parentIndex =
+      target.parent === null ? -1 : indexOf(target.parent.nodeId);
+    // 지우는 것은 이 조건만 읽던 노드다. 다른 조건이나 출력에 닿지 않는 노드가 읽는 것은 남긴다.
+    const kept = new Set<number>();
+    const keep = (index: number) => {
+      if (index < 0 || index === parentIndex || kept.has(index)) return;
+      kept.add(index);
+      const node: Record<string, unknown> = graph.nodes[index]!;
+      for (const { key } of slots.get(String(node.kind))?.inputs ?? [])
+        keep(indexOf(String(node[key])));
+    };
+    const own = reach[operation.index]!;
+    graph.nodes.forEach((_, index) => {
+      if (
+        !own.has(index) ||
+        reach.some((other, at) => at !== operation.index && other.has(index))
+      )
+        keep(index);
+    });
+    const doomed = new Set([...own].filter((index) => !kept.has(index)));
     if (target.parent === null) {
       emit(setNodeField(current, graphPointer, "output_node_id", ""));
     } else {
-      const parentIndex = indexOf(target.parent.nodeId);
       const parent = graph.nodes[parentIndex] as ProductNode;
       const sibling =
         target.parent.side === "left_node_id"
@@ -202,7 +215,9 @@ export const conditionTransaction = (
         const record: Record<string, unknown> = node;
         for (const { key } of slots.get(node.kind)?.inputs ?? [])
           if (record[key] === parent.node_id)
-            emit(setNodeField(current, `${nodesPointer}/${index}`, key, sibling));
+            emit(
+              setNodeField(current, `${nodesPointer}/${index}`, key, sibling),
+            );
       });
       doomed.add(parentIndex);
     }
@@ -212,11 +227,14 @@ export const conditionTransaction = (
   }
 
   const graph = factor.graph;
-  const existing = isRecord(graph) && Array.isArray(graph.nodes) ? graph.nodes : [];
-  if (existing.length > 0 && reading === null) return { error: "not-conditions" };
-  const taken = new Set(
-    existing.map((node) => (isRecord(node) ? String(node.node_id) : "")),
-  );
+  const taken = new Set(graphNodeIds(tree, factorPointer));
+  if (
+    reading === null &&
+    isRecord(graph) &&
+    Array.isArray(graph.nodes) &&
+    graph.nodes.length > 0
+  )
+    return { error: "not-conditions" };
   const claim = (base: string): string => {
     const id = firstFreeNodeId(taken, base);
     taken.add(id);
@@ -251,27 +269,35 @@ export const conditionTransaction = (
     output = product.node_id;
   }
   if (output === null) return { error: "not-found" };
-  if (!isRecord(graph)) {
+  // 값 없이 적힌 키(`graph:` · `nodes:` · `output_node_id:`)는 그 키를 채우는 연산으로 낸다 — 이미 있는 키를 다시
+  // 넣거나 빈 값을 스칼라로 바꾸는 연산은 원문 계획이 받지 않는다.
+  if (graph === undefined) {
     emit({
       kind: "insert-key",
       parentPointer: factorPointer,
       key: "graph",
       value: { nodes: added, output_node_id: output },
     });
-  } else {
-    if (Array.isArray(graph.nodes))
-      for (const value of added)
-        emit({ kind: "insert-item", parentPointer: nodesPointer, value });
-    else
-      emit({
-        kind: "insert-key",
-        parentPointer: graphPointer,
-        key: "nodes",
-        value: added,
-      });
-    if (graph.output_node_id !== output)
-      emit(setNodeField(current, graphPointer, "output_node_id", output));
+    return finish(template.condition_node_ids.length);
   }
+  if (!isRecord(graph) && graph !== null) return { error: "not-found" };
+  const nodes = isRecord(graph) ? graph.nodes : undefined;
+  if (nodes === undefined)
+    emit({
+      kind: "insert-key",
+      parentPointer: graphPointer,
+      key: "nodes",
+      value: added,
+    });
+  else if (nodes === null || Array.isArray(nodes))
+    for (const value of added)
+      emit({ kind: "insert-item", parentPointer: nodesPointer, value });
+  else return { error: "not-found" };
+  const written = isRecord(graph) ? graph.output_node_id : undefined;
+  if (written === null)
+    emit({ kind: "remove", pointer: `${graphPointer}/output_node_id` });
+  if (written !== output)
+    emit(setNodeField(current, graphPointer, "output_node_id", output));
   return finish(
     (reading?.conditions.length ?? 0) + template.condition_node_ids.length,
   );

@@ -138,13 +138,13 @@ describe("화면 어휘 커버리지", () => {
   it("조건 틀의 이름과 설명이 전부 번역되어 있다", () => {
     const { templates } = JSON.parse(
       readBackendFixture("strategy_documents/condition-templates.json"),
-    ) as { templates: { template_id: string; name_key: string }[] };
+    ) as { templates: { template_id: string; description_key: string }[] };
     expect(templates.length).toBeGreaterThan(0);
 
     const missing = templates.flatMap((template) =>
       [
-        tName(template.name_key) === null ? `${template.template_id} name` : null,
-        tDescription(template.name_key) === null
+        tName(template.description_key) === null ? `${template.template_id} name` : null,
+        tDescription(template.description_key) === null
           ? `${template.template_id} description`
           : null,
       ].filter((item): item is string => item !== null),

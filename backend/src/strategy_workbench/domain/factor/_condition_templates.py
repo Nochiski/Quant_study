@@ -29,11 +29,12 @@ _MARKET_CAP = "price.market_cap"
 class ConditionTemplate:
     """조건 틀 하나. `condition_node_ids` 는 이 틀이 내는 1 · 0 조건 노드다(틀 안의 순서).
 
-    `name_key` 는 i18n 키 stem 이다 — `<stem>` 은 이름, `<stem>.description` 은 한 줄 설명.
+    `description_key` 는 i18n 키 stem 이다 — `<stem>` 은 이름, `<stem>.description` 은 한 줄 설명
+    (연산자 정의의 `description_key` 와 같은 약속).
     """
 
     template_id: str
-    name_key: str
+    description_key: str
     nodes: tuple[ExpressionNode, ...]
     condition_node_ids: tuple[str, ...]
 
@@ -57,7 +58,7 @@ def _template(
 ) -> ConditionTemplate:
     return ConditionTemplate(
         template_id=template_id,
-        name_key=f"condition.template.{template_id}",
+        description_key=f"condition.template.{template_id}",
         nodes=nodes,
         condition_node_ids=condition_node_ids,
     )

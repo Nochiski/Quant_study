@@ -10,7 +10,11 @@ import type { JsonSchema } from "./schema-navigator";
 import { NO_FOCUS } from "./use-field-editing";
 import type { SourceTransactions } from "./use-source-transactions";
 
-type Failure = { tree: unknown; factorPointer: string; reason: ConditionFailure };
+type Failure = {
+  tree: unknown;
+  factorPointer: string;
+  reason: ConditionFailure;
+};
 
 /**
  * 조건 목록 편집을 원문에 반영한다. 실패 사유는 그 문서(tree)에서만 보인다 — 문서가 바뀌면 옛 사유가

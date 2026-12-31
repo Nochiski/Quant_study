@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ConditionTemplate } from "../../../shared/api";
+import { productConditions } from "../../../entities/strategy";
+import type { ConditionTemplate, FactorGraph } from "../../../shared/api";
 import { parseSource, valueAtPointer } from "../../../shared/lib/yaml12";
 import { readBackendFixture } from "../../../shared/testing/backend-fixtures";
 import {
@@ -53,6 +54,25 @@ const apply = (source: string, operation: ConditionOperation): string => {
 };
 const add = (source: string, id: string) =>
   apply(source, { kind: "add", template: template(id) });
+
+describe("productConditions", () => {
+  const { cases } = JSON.parse(
+    readBackendFixture("strategy_documents/condition-decomposition.json"),
+  ) as {
+    cases: { name: string; graph: FactorGraph; predicate_node_ids: string[] }[];
+  };
+
+  it.each(cases.map((item) => [item.name, item] as const))(
+    "backend 조건 분해와 같은 답을 낸다: %s",
+    (_name, item) => {
+      expect(
+        productConditions(item.graph).map(
+          (condition) => condition.predicateNodeId,
+        ),
+      ).toEqual(item.predicate_node_ids);
+    },
+  );
+});
 
 describe("조건 목록", () => {
   it.each(templates.map((item) => [item.template_id]))(
@@ -180,5 +200,44 @@ describe("조건 목록", () => {
     );
 
     expect(conditionsOf(mixed)).toBeNull();
+  });
+
+  it.each([
+    ["graph 키가 없는 팩터", "  - factor_id: entry\n"],
+    ["graph 가 값 없이 적힌 팩터", "  - factor_id: entry\n    graph:\n"],
+    [
+      "nodes 가 값 없이 적힌 팩터",
+      '  - factor_id: entry\n    graph:\n      nodes:\n      output_node_id: ""\n',
+    ],
+    [
+      "output_node_id 가 값 없이 적힌 팩터",
+      "  - factor_id: entry\n    graph:\n      nodes: []\n      output_node_id:\n",
+    ],
+    ["output_node_id 가 없는 팩터", "  - factor_id: entry\n    graph:\n      nodes: []\n"],
+  ])("%s 도 조건으로 시작한다", (_name, factorSource) => {
+    const source = `schema_version: "1.2"\ntitle: "조건"\nfactors:\n${factorSource}portfolio:\n  selection_count: 7\n`;
+    const added = add(source, "moving_average_alignment");
+
+    expect(conditionsOf(added)).toHaveLength(2);
+    expect(graphOf(added).output_node_id).toBe("all");
+    expect(added).toContain("selection_count: 7");
+  });
+
+  it("출력에 닿지 않는 노드가 읽는 노드는 조건을 지워도 남긴다", () => {
+    const two = add(add(blank, "moving_average_order"), "value_threshold");
+    const withOrphan = two.replace(
+      "      output_node_id: all",
+      "        - { kind: time_series, node_id: orphan, operator: mean, input_node_id: fast, window: 3 }\n      output_node_id: all",
+    );
+    expect(ids(withOrphan)).toContain("orphan");
+
+    const removed = apply(withOrphan, { kind: "remove", index: 0 });
+
+    expect(ids(removed)).toEqual(
+      expect.arrayContaining(["orphan", "fast", "close"]),
+    );
+    expect(ids(removed)).not.toContain("slow");
+    expect(ids(removed)).not.toContain("order_ok");
+    expect(graphOf(removed).output_node_id).toBe("value_ok");
   });
 });

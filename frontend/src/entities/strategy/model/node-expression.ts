@@ -1,5 +1,10 @@
 import type { FactorGraph } from "../../../shared/api";
-import { t, tFill } from "../../../shared/config";
+import {
+  t,
+  tFill,
+  tOptional,
+  type MessageKey,
+} from "../../../shared/config";
 
 type GraphNode = FactorGraph["nodes"][number];
 
@@ -30,20 +35,18 @@ const indicatorPredicate = (
     : null;
 };
 
-/** 「조건들의 곱」의 조건 하나. `parent` 는 이 조건을 곱으로 묶은 노드와 그 입력 칸이고, 조건 하나짜리 출력이면 null 이다. */
+/** 「조건들의 곱」의 조건 하나. `parent` 는 이 조건을 곱으로 묶은 노드와 그 입력 칸이고, 조건 하나짜리면 null 이다. */
 export type ProductCondition = {
   conditionNodeId: string;
   predicateNodeId: string;
   parent: { nodeId: string; side: "left_node_id" | "right_node_id" } | null;
 };
 
-/**
- * 출력이 1 · 0 조건 노드들의 곱이면 그 조건을 곱의 왼쪽부터 돌려준다. 곱에 조건이 아닌 항이 하나라도 있으면
- * 빈 배열이다. backend `product_condition_node_ids` 와 같은 판정이다 — 편집 중인 문서를 그 자리에서 읽어야
- * 하는 화면(조건 목록)이 쓴다.
- */
-export const productConditions = (graph: FactorGraph): ProductCondition[] => {
-  const nodes = new Map(graph.nodes.map((node) => [node.node_id, node]));
+/** `startId` 가 1 · 0 조건 노드이거나 그런 노드끼리의 곱이면 그 조건을 곱의 왼쪽부터, 아니면 빈 배열. */
+const conditionsUnder = (
+  nodes: ReadonlyMap<string, GraphNode>,
+  startId: string,
+): ProductCondition[] => {
   const found: ProductCondition[] = [];
   const visiting = new Set<string>();
   const collect = (id: string, parent: ProductCondition["parent"]): boolean => {
@@ -62,8 +65,20 @@ export const productConditions = (graph: FactorGraph): ProductCondition[] => {
     found.push({ conditionNodeId: id, predicateNodeId: predicate, parent });
     return true;
   };
-  return collect(graph.output_node_id, null) ? found : [];
+  return collect(startId, null) ? found : [];
 };
+
+/**
+ * 출력이 1 · 0 조건 노드들의 곱이면 그 조건을 곱의 왼쪽부터 돌려준다. 곱에 조건이 아닌 항이 하나라도 있으면
+ * 빈 배열이다. 정본은 backend `product_condition_node_ids`(`domain/factor/_conditions.py`)이고 이것은 편집 중인
+ * 문서를 그 자리에서 읽어야 하는 화면(조건 목록)이 쓰는 같은 판정이다 — 두 구현은 backend 가 내보낸 사례
+ * (`condition-decomposition.json`)를 각자 풀어 같은 답을 내야 한다.
+ */
+export const productConditions = (graph: FactorGraph): ProductCondition[] =>
+  conditionsUnder(
+    new Map(graph.nodes.map((node) => [node.node_id, node])),
+    graph.output_node_id,
+  );
 
 /**
  * 팩터 그래프의 한 노드를 사람이 읽는 식으로 푼다(「조정 종가의 5일 지수이동평균 > 조정 종가의 25일
@@ -87,18 +102,8 @@ export const readNodeExpression = (
     return text;
   };
 
-  /** 1 · 0 조건 노드이거나, 그런 노드끼리의 곱인가(깊이는 그래프 크기로 묶인다). */
-  const isCondition = (id: string, depth = 0): boolean => {
-    const node = nodes.get(id);
-    if (node === undefined || depth > nodes.size) return false;
-    if (node.kind === "conditional") return indicatorPredicate(node, nodes) !== null;
-    return (
-      node.kind === "binary" &&
-      node.operator === "multiply" &&
-      isCondition(node.left_node_id, depth + 1) &&
-      isCondition(node.right_node_id, depth + 1)
-    );
-  };
+  const isCondition = (id: string): boolean =>
+    conditionsUnder(nodes, id).length > 0;
 
   /** 사칙연산 · 비교의 항으로 들어가는 식. 같은 종류의 식이면 괄호로 묶는다. */
   const operand = (id: string): string => {
@@ -112,6 +117,16 @@ export const readNodeExpression = (
       : text;
   };
 
+  /**
+   * 연산자마다 틀이 하나씩 있다. 편집 중인 문서는 연산 칸이 비었거나 모르는 값일 수 있어, 틀이 없으면 노드
+   * 이름으로 물러난다.
+   */
+  const phrase = (
+    node: GraphNode,
+    key: MessageKey,
+    values: Readonly<Record<string, unknown>>,
+  ): string => (tOptional(key) === null ? node.node_id : tFill(key, values));
+
   const readOne = (node: GraphNode): string => {
     switch (node.kind) {
       case "field":
@@ -121,7 +136,7 @@ export const readNodeExpression = (
       case "parameter":
         return node.parameter_id;
       case "unary":
-        return tFill(`strategy.expression.unary.${node.operator}`, {
+        return phrase(node, `strategy.expression.unary.${node.operator}`, {
           input: operand(node.input_node_id),
           periods: node.periods ?? 1,
         });
@@ -129,12 +144,12 @@ export const readNodeExpression = (
         // 1 · 0 조건끼리의 곱은 「모두 참」이다 — 곱셈 기호 대신 「이고」로 읽는다.
         if (node.operator === "multiply" && isCondition(node.node_id))
           return joinConditions([read(node.left_node_id), read(node.right_node_id)]);
-        return tFill(`strategy.expression.binary.${node.operator}`, {
+        return phrase(node, `strategy.expression.binary.${node.operator}`, {
           left: operand(node.left_node_id),
           right: operand(node.right_node_id),
         });
       case "time_series": {
-        const text = tFill(`strategy.expression.time_series.${node.operator}`, {
+        const text = phrase(node, `strategy.expression.time_series.${node.operator}`, {
           input: operand(node.input_node_id),
           window: node.window,
         });
@@ -143,16 +158,16 @@ export const readNodeExpression = (
           : text;
       }
       case "cross_sectional":
-        return tFill(`strategy.expression.cross_sectional.${node.operator}`, {
+        return phrase(node, `strategy.expression.cross_sectional.${node.operator}`, {
           input: operand(node.input_node_id),
         });
       case "group":
-        return tFill(`strategy.expression.group.${node.operator}`, {
+        return phrase(node, `strategy.expression.group.${node.operator}`, {
           input: operand(node.input_node_id),
           group: names.field(node.group_field_id) ?? node.group_field_id,
         });
       case "comparison":
-        return tFill(`strategy.expression.comparison.${node.operator}`, {
+        return phrase(node, `strategy.expression.comparison.${node.operator}`, {
           left: operand(node.left_node_id),
           right: operand(node.right_node_id),
         });

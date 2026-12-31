@@ -87,7 +87,7 @@
 /* 조건 목록: 조건이 읽는 문장을 먼저, 그 조건이 읽는 노드의 설정 칸을 그 아래에 둔다. */
 .recipe__condition-text {
   margin-block: var(--space-2);
-  font-weight: 600;
+  font-weight: var(--font-weight-label);
   overflow-wrap: anywhere;
 }
 .recipe__condition-part h4 {

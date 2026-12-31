@@ -2279,10 +2279,10 @@ export const compileStrategyDocument = <ThrowOnError extends boolean = false>(
 /**
  * Condition Template Catalog
  *
- * 조건 블록에 넣을 수 있는 조건 틀 전부.
+ * 조건 목록에 넣을 수 있는 조건 틀 전부.
  *
  * 틀마다 미리 이어 둔 노드와, 그 가운데 「참이면 1 · 거짓이면 0」 조건 노드의 id 를 담는다.
- * 조건 블록이 보일 수 있는 틀 목록과 그 그래프 모양의 유일한 출처다. ETag 는 카탈로그 해시다.
+ * 조건 목록이 보일 수 있는 틀 목록과 그 그래프 모양의 유일한 출처다. ETag 는 카탈로그 해시다.
  */
 export const getConditionTemplateCatalog = <
   ThrowOnError extends boolean = false,

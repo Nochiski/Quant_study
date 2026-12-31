@@ -31,10 +31,10 @@ import { NO_FOCUS } from "../model/use-field-editing";
 import { useRevealSelection } from "../model/use-reveal-selection";
 import type { SourceTransactions } from "../model/use-source-transactions";
 import {
-  ConditionBlocks,
   ConditionFailureNote,
+  ConditionListView,
   ConditionTemplatePicker,
-} from "./condition-blocks";
+} from "./condition-list-view";
 import { FieldPicker } from "./field-picker";
 import { OperatorPalette } from "./operator-palette";
 import { FormFieldsEditor, type FormCatalogs } from "./strategy-form-panel";
@@ -181,8 +181,19 @@ export const RecipePanel = ({
     transactions,
     owner: OWNER,
     busy,
-    onApplied: () => onSelectPointer(graphPointer),
+    onApplied: () => {
+      focusConditions.current = true;
+      onSelectPointer(graphPointer);
+    },
   });
+  // 조건을 더하거나 지우면 누른 단추가 사라진다. 바뀐 문서가 그려진 뒤 초점을 조건 목록으로 옮긴다.
+  const conditionList = useRef<HTMLOListElement>(null);
+  const focusConditions = useRef(false);
+  useEffect(() => {
+    if (!focusConditions.current) return;
+    focusConditions.current = false;
+    conditionList.current?.focus();
+  }, [tree]);
   const header =
     factorSection === null ? null : (
       <fieldset disabled={busy} className="recipe__header">
@@ -439,7 +450,7 @@ export const RecipePanel = ({
       {conditions !== null ? (
         <>
           {header}
-          <ConditionBlocks
+          <ConditionListView
             tree={tree}
             factorPointer={factorPointer}
             conditions={conditions}
@@ -447,12 +458,9 @@ export const RecipePanel = ({
             busy={busy}
             failure={conditionEdit.failure}
             fieldLabel={(fieldId) => names.catalog("equity-field", fieldId)}
-            nodeName={(pointer) =>
-              entryOf(pointer)?.name ??
-              String(valueAtPointer(tree, `${pointer}/kind`).value)
-            }
             nodeFields={nodeFields}
             selectedPointer={selectedPointer}
+            listRef={conditionList}
             onSelectPointer={onSelectPointer}
             onCommit={conditionEdit.commit}
           />

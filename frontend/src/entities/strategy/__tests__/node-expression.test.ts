@@ -69,6 +69,20 @@ describe("readNodeExpression", () => {
     expect(readNodeExpression(graph, "nowhere", names)).toBe("nowhere");
   });
 
+  it("편집 중이라 연산 칸이 비었거나 모르는 값이면 그 노드 이름으로 물러난다", () => {
+    // reason: 저장 전 문서는 생성 타입이 허용하지 않는 값을 가질 수 있다.
+    const editing = {
+      output_node_id: "above",
+      nodes: [
+        ...graph.nodes.filter((node) => node.node_id !== "above"),
+        { kind: "comparison", node_id: "above", operator: "", left_node_id: "fast", right_node_id: "slow" },
+      ],
+    } as unknown as FactorGraph;
+
+    expect(readNodeExpression(editing, "above", names)).toBe("above");
+    expect(readNodeExpression(editing, "first", names)).toBe("above");
+  });
+
   it("조건 여럿은 「이고」로 잇는다", () => {
     expect(joinConditions(["A > B", "C ≥ 0"])).toBe("A > B 이고 C ≥ 0");
   });

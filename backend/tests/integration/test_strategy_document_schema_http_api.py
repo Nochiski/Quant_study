@@ -154,7 +154,7 @@ def test_condition_template_catalog_endpoint_serves_templates_with_their_conditi
         for template in body["templates"]
         if template["template_id"] == "moving_average_alignment"
     )
-    assert alignment["name_key"] == "condition.template.moving_average_alignment"
+    assert alignment["description_key"] == "condition.template.moving_average_alignment"
     assert alignment["condition_node_ids"] == ["short_ok", "mid_ok"]
     kinds = {node["node_id"]: node["kind"] for node in alignment["nodes"]}
     assert {kinds[node_id] for node_id in alignment["condition_node_ids"]} == {"conditional"}

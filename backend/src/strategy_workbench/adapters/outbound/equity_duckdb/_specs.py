@@ -494,6 +494,30 @@ _BASE_SOURCES: tuple[SourceSpec, ...] = (
         requires=(CONSENSUS_TABLE, CONSENSUS_MACRO),
         frequency=FieldFrequency.MONTHLY,
     ),
+    # FY2(N-119): 관측 달에서 12개월 뒤 이후로 끝나는 가장 가까운 회계기간. 1월에 FY1 이 넘어가도
+    # 20세션 전 FY2 가 지금 FY1 과 같은 결산기라 같은 결산기끼리 변화율을 낸다. 한 공개일에 여러
+    # 관측 달이 실리면(2026-09-01 의 지난 달 일괄 수집) 가장 늦은 관측 달을 먼저 고른다 - FY1 처럼
+    # 기간을 먼저 고르면 옛 관측 달의 기간(그 달의 FY2 가 지금의 FY1)이 뽑힌다.
+    SourceSpec(
+        name="consensus_eps_fy2",
+        dataset_id=CONSENSUS_TABLE,
+        relation=CONSENSUS_MACRO,
+        is_macro=True,
+        mode=SourceMode.LATEST,
+        axis=SourceAxis.TICKER,
+        key_column="ticker",
+        available_expr="available_date",
+        content_expr="obs_date",
+        reduce=Reduce.PICK,
+        row_filter=(
+            "metric = 'eps' AND target_period >= strftime(obs_month + INTERVAL 12 MONTH, '%Y%m')"
+        ),
+        pick_order="obs_month DESC, target_period ASC",
+        lag_sessions=1,
+        lag_basis=_CONSENSUS_LAG_BASIS,
+        requires=(CONSENSUS_TABLE, CONSENSUS_MACRO),
+        frequency=FieldFrequency.MONTHLY,
+    ),
     SourceSpec(
         name="consensus_revenue",
         dataset_id=CONSENSUS_TABLE,
@@ -1625,13 +1649,60 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         value_type=FieldValueType.AMOUNT,
         description=(
             "가장 가까운 다음 회계연도(FY1)의 EPS 컨센서스 평균(원)입니다. 12개월 선행 값이 "
-            "아닙니다."
+            "아닙니다. 결산월이 지나면 다음 해 추정치로 넘어가므로(12월 결산 회사는 1월) 시점 "
+            "간 변화를 잴 때는 consensus.forward_eps_period 가 같은지 함께 보세요."
         ),
         disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
         evidence=(
             "equity.duckdb v_consensus(as_of) ← consensus_daily(metric='eps'), 겹치는 달은 먼저 "
             "알 수 있던 한 행으로 접힌다"
         ),
+    ),
+    # 대상 결산기(N-119)는 같은 결산기의 추정치끼리 견주는 비교용이다. 화면에서 숨기는 길이 없어
+    # 목록에 보이고, 연월 숫자(202612)라 값 자체를 팩터로 쓰면 뜻이 없다는 것을 설명에 적는다.
+    FieldSpec(
+        field_id="consensus.forward_eps_period",
+        source="consensus_eps",
+        expr="CAST(target_period AS DOUBLE)",
+        label="선행 EPS 대상 결산기(FY1, 연월)",
+        unit="yyyymm",
+        value_type=FieldValueType.COUNT,
+        description=(
+            "선행 EPS(FY1)가 가리키는 결산기를 연월 숫자(예: 202612)로 냅니다. 두 시점의 선행 "
+            "EPS 가 같은 결산기인지 견주는 데 쓰고, 값 자체를 순위나 점수로 쓰면 뜻이 없습니다."
+        ),
+        disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
+        evidence="equity.duckdb v_consensus(as_of).target_period (metric='eps', FY1 행)",
+    ),
+    FieldSpec(
+        field_id="consensus.forward_eps_fy2",
+        source="consensus_eps_fy2",
+        expr="est_mean",
+        label="선행 EPS(FY2 컨센서스 평균)",
+        unit="KRW",
+        value_type=FieldValueType.AMOUNT,
+        description=(
+            "관측 달에서 12개월 뒤 이후로 끝나는 가장 가까운 회계연도(FY2)의 EPS 컨센서스 "
+            "평균(원)입니다. 12월 결산 회사는 FY1 다음 해 추정치이고, 1월에 FY1 이 넘어가면 "
+            "그 전 FY2 와 같은 결산기입니다. 새 관측 달에 FY2 추정치가 없으면 마지막 FY2 값을 "
+            "이어 쓰니, 결산기가 FY1 과 같거나 묵은 값일 수 있습니다."
+        ),
+        disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
+        evidence="equity.duckdb v_consensus(as_of).est_mean (metric='eps', FY2 행)",
+    ),
+    FieldSpec(
+        field_id="consensus.forward_eps_fy2_period",
+        source="consensus_eps_fy2",
+        expr="CAST(target_period AS DOUBLE)",
+        label="선행 EPS 대상 결산기(FY2, 연월)",
+        unit="yyyymm",
+        value_type=FieldValueType.COUNT,
+        description=(
+            "FY2 선행 EPS 가 가리키는 결산기를 연월 숫자(예: 202712)로 냅니다. 견주는 데만 "
+            "쓰고, 값 자체를 순위나 점수로 쓰면 뜻이 없습니다."
+        ),
+        disclosure_basis="WISE fetched_date(measured) / v3 collected_date(measured)",
+        evidence="equity.duckdb v_consensus(as_of).target_period (metric='eps', FY2 행)",
     ),
     # 스케일 변환은 소비자 몫이다(FIELD_MAP §2 S17 표). FY1 선택은 forward_eps 와 같다.
     FieldSpec(
@@ -1933,13 +2004,20 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec(
         field_id="event.insider_net_buy",
         source="insider",
-        expr="sum(qty_change_shr)",
+        # 한 보고서(rcept_no)에 보고자 여럿이 함께 실리면 DART 는 보고자마다 같은 변동을 준다 - 같은
+        # 주식이라 (보고서, 변동)을 한 번만 센다. 다른 보고서의 같은 수(임원 각자 받은 자사주 상여
+        # 등)는 저마다의 주식이라 더한다(N-115).
+        expr=(
+            "list_sum(list_transform(list_distinct(list({'r': rcept_no, 'c': qty_change_shr})), "
+            "lambda x: x.c))"
+        ),
         label="임원·주요주주 지분 증감(최근 보고, 주식수)",
         unit="shares",
         value_type=FieldValueType.COUNT,
         description=(
             "임원·주요주주 지분 증감(주, 최근 보고)입니다. 원천이 최근 2년치만 줘서 그 전 기간은 "
-            "비어 있습니다. 같은 날 여러 보고는 합하고 다음 보고 전까지 값이 이어집니다."
+            "비어 있습니다. 같은 날 여러 보고는 합하고 다음 보고 전까지 값이 이어집니다. "
+            "한 보고서에 보고자 여럿이 함께 실린 같은 주식은 한 번만 셉니다."
         ),
         disclosure_basis="DART 소유보고 접수일(rcept_dt)",
         evidence="holder_daily.qty_change_shr (src='elestock'), 법인→티커는 corp_ticker",

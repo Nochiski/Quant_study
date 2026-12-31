@@ -1,7 +1,7 @@
 /**
  * 정동민의 스토리 e2e — 백테스트 결과를 AI에게 쉬운 말로 풀어 달라고 한다(US-DM-08).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`다. 공급자는 backend 대본
+ * 공급자는 backend 대본
  * adapter다. 결과 세션은 서버가 `read_backtest_result` 도구만 주고, 대본은 그 도구 목록을 보고 결과 설명
  * 대본을 고른다(`_scenarios.py`의 `result_explanation`). 대본의 숫자는 도구가 돌려준 서버 요약에서
  * 읽으므로, 화면의 총수익률 값이 답에 그대로 나오면 "서버가 이 실행을 요약해 모델에게 줬다"를 확인한

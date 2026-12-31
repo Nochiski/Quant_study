@@ -1,7 +1,7 @@
 /**
  * 한상목의 스토리 e2e — 전략 하나의 버전·백테스트·원장을 세션 화면에서 한 흐름으로 본다(US-SM-17).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/sm.md`다. 버전과 실행은 API 로 쌓고,
+ * 버전과 실행은 API 로 쌓고,
  * 세션 화면이 그 실행을 돌린 버전 아래에 묶는지, 의도·원장·버전 지문을 보이는지 본다.
  */
 import { expect, test } from "@playwright/test";

@@ -3,7 +3,7 @@ name: unslop
 description: 글에서 AI 티가 나는 패턴을 걷어낸다 — 한국어 문서 · spec · PR · 커밋 · 응답의 번역투, 빈 수식어, 겹친 헤지, 서식 남용. 글을 다듬어 달라는 요청과 technical-writing 이 다루는 모든 글에 쓴다.
 disable-model-invocation: true
 metadata:
-  source: cursor/plugins@35a90942a7f0 pstack/skills/unslop (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어 글에 맞게 다시 썼다 — 영어 문법 규칙(관사 · -ing 구 · sentence case · 직선 따옴표 · 대시 금지 · 영어 AI 어휘)은 한국어 AI 문체 패턴으로 바꾸고, 언어와 무관한 규칙은 옮겼다. 표기 · 용어 · 번역투 목록은 이 저장소 정본(`docs/contributing/module-docs.md` · 루트 `GLOSSARY.md` · grill-me spec 절차)을 경로로 가리킨다
+  source: cursor/plugins@35a90942a7f0 pstack/skills/unslop (MIT — 고지는 THIRD-PARTY-NOTICES). 한국어 글에 맞게 다시 썼다 — 영어 문법 규칙(관사 · -ing 구 · sentence case · 직선 따옴표 · 대시 금지 · 영어 AI 어휘)은 한국어 AI 문체 패턴으로 바꾸고, 언어와 무관한 규칙은 옮겼다. 표기 · 용어 · 번역투 목록은 이 저장소 정본(`docs/contributing/module-docs.md` · 루트 `GLOSSARY.md`)을 경로로 가리킨다
 ---
 
 # Unslop
@@ -18,7 +18,7 @@ metadata:
 
 1. 번역투 피동 · 명사화를 쓰지 않는다. 「~되어진다」, 「~에 의해 수행된다」, 「검증을 수행한다」, 「리뷰를 진행했다」 대신 「검증한다」, 「리뷰했다」로 쓴다.
 2. 「~를 통해」, 「~에 대해」, 「~에 있어(서)」, 「~의 경우」, 「~함으로써」를 습관처럼 붙이지 않는다. 조사 하나로 되면 조사를 쓴다.
-3. 영어 개념어를 직역한 말을 쓰지 않는다. 원어나 구체 대상을 쓴다. 금지 목록은 grill-me spec 절차(`grill-me/references/spec.md`) 「작성 스타일」의 「번역투 금지」와 모듈 문서 규칙 6절의 「영어 직역 동사 지양」이 정본이다.
+3. 영어 개념어를 직역한 말을 쓰지 않는다. 원어나 구체 대상을 쓴다. 하류/상류 · 찢어진 쓰기 · 물질화 · 래치 · 배선 · 여정 같은 말이 그렇다. 동사는 모듈 문서 규칙 6절의 「영어 직역 동사 지양」이 정본이다.
 4. 빈 수식어를 쓰지 않는다: 다양한, 효율적인, 원활한, 강력한, 핵심적인, 획기적인, 최적의, 중요한 역할을 한다, 극대화, 시너지, 인사이트. 숫자나 동작으로 바꾼다.
 5. 「~의 역할을 한다」, 「~로 기능한다」, 「~를 담당한다」 대신 「~이다」, 「~한다」를 쓴다.
 6. 「단순히 X가 아니라 Y다」 꼴을 쓰지 않는다. Y만 쓴다.

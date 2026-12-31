@@ -49,7 +49,7 @@ dot -V   # graphviz 버전이 나오면 OK
 1. **대상 모듈 경로** — 필수. 저장소 루트 기준 실제 위치를 확인한다. 단일 노드(`backend/src/strategy_workbench/<layer>/<responsibility>/`), 실행 커널(`backend/src/backtest_engine/`), database 단계(`database/src/<stage>/`), 개발 도구(`tools/quant_study_dev/`), 또는 여러 노드를 묶은 "스택"(예: `http_api` 라우트 + `application/backtest_run` + `domain/backtest` + outbound adapter)
 2. **feature 이름** — 기본값: 경로 또는 도메인명. 산출물 경로 계산에 사용
 3. **포함할 하위 영역** — 기본 모두. 스킵하고 싶은 서브패키지가 있으면 명시
-4. **산출물 위치** — 기본은 저장소 루트 `.local/analysis/<feature>/` 다. `.local/specs/` 와 같이 git 에 넣지 않는다(`.gitignore` 가 `/.local/` 을 뺀다). 공유할 결론은 산출물을 커밋하지 말고 PR 본문 · 이슈 · spec 에 옮긴다
+4. **산출물 위치** — 기본은 저장소 루트 `.local/analysis/<feature>/` 다. git 에 넣지 않는다(`.gitignore` 가 `/.local/` 을 뺀다). 공유할 결론은 산출물을 커밋하지 말고 PR 본문 · 이슈에 옮긴다
 
 ## 워크플로우
 
@@ -235,7 +235,7 @@ xdg-open "<absolute path to index.html>"
 
 ## 실제 모델에서 작성
 
-과거 프로젝트의 전체 분석 산출물을 스킬 예제로 복사하지 않는다. 대상 코드·확정 spec·현재 문서에서 실제 모듈과 관계를 확인해 다이어그램을 만든다. 예제에 있던 클래스·관계·경로를 현재 구조처럼 재사용하지 않는다.
+과거 프로젝트의 전체 분석 산출물을 스킬 예제로 복사하지 않는다. 대상 코드·현재 문서에서 실제 모듈과 관계를 확인해 다이어그램을 만든다. 예제에 있던 클래스·관계·경로를 현재 구조처럼 재사용하지 않는다.
 
 이 스킬은 한 모듈의 의존성·클래스·호출 흐름을 Graphviz로 깊게 분석한다. PR 본문의 구조 다이어그램(이 PR이 바꾼 범위만, frontend · backend · database 경계를 나눈 Mermaid)과 데이터 ERD(`erDiagram`)를 대체하지 않는다 — 둘은 pr 의 PR 본문 형식 작성 기준을 따른다. 이 스킬의 분석 결과를 PR 구조 다이어그램의 근거로 쓸 수는 있다.
 

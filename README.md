@@ -11,7 +11,7 @@
 
 ## 바로 실행
 
-Python 3.11 이상, uv, Node.js 22.18 이상이 필요하다. 저장소 루트에서 처음 한 번 의존성을 설치한다.
+Python 3.11 이상, uv, Node.js 22.18(CI 와 같은 판 — Node 25 에서는 프론트 단위 테스트 일부가 환경 문제로 실패한다)이 필요하다. 저장소 루트에서 처음 한 번 의존성을 설치한다.
 아래 명령은 macOS·Linux·Windows에서 같다.
 
 ```sh
@@ -131,14 +131,14 @@ backend/
 └─ reference/               # 2026-08-17 설계·Zipline 관찰 아카이브
 frontend/                   # workbench UI: FSD app→pages→widgets→features→entities→shared
 docs/
-├─ AGENTS.md                # 문서 위치·spec 저장 규칙(새 spec·플랜은 커밋하지 않는 /.local/)
-├─ contributing/            # 리뷰 정책·유저 스토리 하네스 의무·모듈 문서 규칙
+├─ AGENTS.md                # 문서 위치·문서로 남기는 것·구현 전에 정하는 것
+├─ contributing/            # 리뷰 정책·모듈 문서 규칙
 ├─ development/             # Python·여러 앱 공통 개발 규칙
 ├─ manual/                  # 사용자 매뉴얼
 ├─ planning/                # 지금까지의 initiative 기획 패키지(WORKFLOW·PLAN)
-├─ product/user-stories/    # 페르소나·유저 스토리 하네스
+├─ product/                 # 제품 방향·페르소나
 └─ superpowers/             # 지난 설계 spec·ADR·로드맵, 구현 플랜, 스파이크 기록
-tools/quant_study_dev/      # 루트 개발 명령: `uv run dev`, `uv run server`, 스토리 검사·충돌 표식 검사
+tools/quant_study_dev/      # 루트 개발 명령: `uv run dev`, `uv run server`, 충돌 표식 검사
 database/                   # 원장 수집(KRX·키움·KIS·DART·WISE)·stage·equity 파이프라인 + 서버 SFTP 동기화(ledger_sync) — src·docs·tests 추적, data/·logs/ 는 git 제외
 workspace/         # 개인 작업 공간 workspace/<이름>/ — docs·src 추적, data/·logs/ 는 git 제외
 ```
@@ -162,7 +162,7 @@ Strategy Workbench의 처음 계획과 체크리스트는
 [Strategy Authoring Contract ADR](docs/superpowers/specs/2026-09-04-strategy-authoring-contract-adr.md)에 남아 있다.
 둘 다 지난 기록이다 — 지금 동작의 정본은 코드·테스트·규칙 문서다(`docs/AGENTS.md`).
 
-지금까지의 기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다. 새 initiative 의 spec·플랜 위치는 `docs/AGENTS.md`를 따른다.
+지금까지의 기획 패키지는 initiative마다 WORKFLOW(PR scope)와 PLAN(진행 상태의 단일 기준)을 둔다. 새 initiative 는 기획 패키지를 커밋하지 않는다(`docs/AGENTS.md`).
 
 | 기획 패키지                                                                           | 범위                                         | 상태                  |
 | ------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------- |
@@ -183,8 +183,8 @@ Strategy Workbench의 처음 계획과 체크리스트는
 제품과 사용자:
 
 - [사용자 매뉴얼](docs/manual/strategy-workbench/README.md): 화면을 따라가는 사용법
-- [유저 스토리 하네스](docs/product/user-stories/README.md): 페르소나 세 명의 스토리와 e2e 추적.
-  모든 개발의 기준선이다(`docs/contributing/user-story-harness.md`).
+- [제품 방향과 페르소나](docs/product/README.md): 누구를 위해 무엇을 만드는지. 사용자 동작의 수용 기준은
+  테스트가 소유한다(분담은 `frontend/docs/development/testing.md`).
 
 ## 설계 아티팩트 요약
 
@@ -390,6 +390,6 @@ GitHub Issue·PR의 제목, 본문, 댓글, 리뷰는 한글로 작성하며 세
 | `docs/development/`                    | Python·여러 앱 공통 규칙: code-style, python, error-messages, testing, strategy-workbench-sot, holdout-window |
 | `backend/docs/development/`            | 헥사고날 방향, facade, `DEPENDS_ON`, equity adapter 경계(package-boundary)              |
 | `frontend/docs/development/`           | FSD, API·상태 소유, React 밖 콜백 동기화, UI 품질, 프론트 테스트                         |
-| `docs/contributing/`                   | 리뷰 정책(PR base·머지 조건), 유저 스토리 하네스 의무, 모듈 문서 규칙                    |
-| `.agents/skills/`                      | 공용 에이전트 스킬: PR 본문 형식(`pr`), 결함 보고 4요소(`issue`), spec 인터뷰(`grill-me`), 리뷰(`pre-pr-review`·`review-code`) 등 |
-| `.local/` (커밋하지 않음)              | 진행 중 spec(`specs/`)·실행 플랜(`plans/`)                                              |
+| `docs/contributing/`                   | 리뷰 정책(PR base·머지 조건), 모듈 문서 규칙                                             |
+| `.agents/skills/`                      | 공용 에이전트 스킬: PR 본문 형식(`pr`), 결함 보고 4요소(`issue`), 구현 전 결정 묻기(`grill-me`), 리뷰(`pre-pr-review`·`review-code`) 등 |
+| `.local/` (커밋하지 않음)              | 작업 중 메모(선택적인 spec·실행 플랜)·스킬 산출물                                       |

@@ -31,7 +31,7 @@ metadata:
 - **레퍼런스: 찾아보는 사실.** 기술만 한다. 건조하고 빠짐없고 확실하게 쓴다. 설명하는 대상의 구조를 그대로 따른다.
 - **설명: 이해와 이유.** 주제 하나를 다룬다. 설계 결정 · 역사 · 제약 · 대안 같은 맥락을 준다. 의견은 여기서만 쓴다.
 
-이 저장소가 형식을 정한 문서는 그 형식이 우선한다. 모듈 README 는 모듈 문서 규칙(`docs/contributing/module-docs.md`)의 4절 모듈 `README.md`가 정한 하이브리드, spec 은 grill-me 의 `references/spec-template.md`, PR 본문은 pr 스킬의 본문 형식(`references/analysis-body.md`), 유저 스토리는 `docs/product/user-stories/`의 기존 형식을 따른다.
+이 저장소가 형식을 정한 문서는 그 형식이 우선한다. 모듈 README 는 모듈 문서 규칙(`docs/contributing/module-docs.md`)의 4절 모듈 `README.md`가 정한 하이브리드, PR 본문은 pr 스킬의 본문 형식(`references/analysis-body.md`)을 따른다.
 
 ## 읽는 사람에게 쓴다
 

@@ -1,8 +1,8 @@
 ---
 name: grill-me
-description: 계획 · 설계 · 기획을 사용자에게 끈질기게 물어 결정 트리의 모든 가지를 정한다 — 지금 물을 수 있는 질문을 라운드로 묶어 선택 UI 로 하나씩 추천 답과 함께 묻고, 사실은 직접 찾고 결정만 묻는다. 새 기능 · 공용 API · 저장 · 원장 스키마 변경이면 대상 영역 · 유저 스토리(US-DM · US-SM · US-CS) · e2e 기준선 · 데이터 흐름 · SoT · 퀀트 위험(look-ahead · 홀드아웃 · 실행 설정 위치)까지 물어 로컬 spec(.local/specs/, git 미추적)을 쓰고, 구현 전 spec 리뷰도 한다. 「grill me」 · 「따져 봐」 · 「계획 검증해 줘」 · 「spec 써줘」 · 「유저스토리 정리」 · 「기획 인터뷰」 · 「spec 리뷰」 요청, 구현 전에 정할 결정이 여럿 걸린 자리에 쓴다.
+description: 계획 · 설계 · 기획을 사용자에게 끈질기게 물어 결정 트리의 모든 가지를 정한다 — 지금 물을 수 있는 질문을 라운드로 묶어 선택 UI 로 하나씩 추천 답과 함께 묻고, 사실은 직접 찾고 결정만 묻는다. 새 기능 · 공용 API · 저장 · 원장 스키마 변경이면 사용자 흐름 · 수용 기준 · 데이터 흐름과 SoT · 퀀트 위험(look-ahead · 홀드아웃 · 실행 설정 위치) · 범위 제외까지 묻는다. 「grill me」 · 「따져 봐」 · 「계획 검증해 줘」 · 「기획 인터뷰」 · 「spec 써줘」 요청, 구현 전에 정할 결정이 여럿 걸린 자리에 쓴다.
 metadata:
-  source: mattpocock/skills@4ae2317ddb22 skills/productivity/grilling + grill-me (MIT — 고지는 THIRD-PARTY-NOTICES)를 한국어로 옮겨 하나로 합치고, michelo.studio 의 spec 절차(references)를 turbot 에 맞게 바꿨다 — 대상 뷰 대신 대상 영역(프론트 내비 탭 · backend 노드 · database), 뷰별 user-stories · erd 대신 `docs/product/user-stories/` 하네스와 PR 본문 Mermaid, 퀀트 위험 항목은 `docs/development/` 규칙을 가리킨다
+  source: mattpocock/skills@4ae2317ddb22 skills/productivity/grilling + grill-me (MIT — 고지는 THIRD-PARTY-NOTICES)를 한국어로 옮겨 하나로 합쳤다. michelo.studio 에서 가져온 spec 절차 · 템플릿은 2026-12 에 없애고, 이 저장소에서만 알 수 있는 질문(퀀트 위험 · 데이터 owner · 접점)만 본문에 남겼다
 ---
 
 # grill-me — 결정 트리를 끝까지 묻기
@@ -13,12 +13,11 @@ metadata:
 
 | 대상 | 묻는 것 | 남기는 곳 |
 |---|---|---|
-| 새 기능 · 공용 API · 저장 · 원장 스키마 변경 | [spec 절차](references/spec.md) 0~5절 — 대상 영역, 유저 스토리, e2e 기준선, 데이터 흐름 · SoT, 퀀트 위험, 설계 · 계약 | 로컬 spec `.local/specs/`(형식 [spec-template](references/spec-template.md)) · 구현 PR 에서 `docs/product/user-stories/` |
-| 구현 전 spec 리뷰 | — | spec 절차 8절 |
-| 그 밖의 결정(구조 개선 후보 · 도구 · CI · 작업 절차 · 계획) | 그 결정의 트리 | 그 작업의 spec 이 있으면 「핵심 설계 결정」, 없으면 PR 본문 「설계 결정」 |
+| 기능을 더하거나 바꾸는 변경 · 공용 API · 저장 · 원장 스키마 변경 | 아래 「새 기능이면 묻는 것」 | 수용 기준은 구현 PR 의 e2e · 테스트, 결정 · 대안 · 범위 제외는 PR 본문 「설계 결정」 |
+| 그 밖의 결정(구조 개선 후보 · 도구 · CI · 작업 절차 · 계획) | 그 결정의 트리 | PR 본문 「설계 결정」. PR 이 없는 결정은 어디에 남길지 묻는다 |
 | 대화 중 용어가 갈릴 때 | domain-modeling | 루트 `GLOSSARY.md` |
 
-정한 결정은 대화에만 두지 않는다. 결정 기록을 남길지는 domain-modeling 「결정 기록」의 세 조건으로 가른다.
+spec 문서는 쓰지 않아도 된다. 작업이 한 세션을 넘기거나 결정이 많아 잊을 만하면 저장소 루트 `.local/` 에 메모로 적어 둔다(git 미추적, 형식 없음). 사용자가 「spec 써줘」처럼 문서를 달라고 하면 인터뷰에서 정한 것을 그 메모로 정리해 보여 준다 — 커밋하지 않는다. 인터뷰에서 정한 결정 · 고르지 않은 대안 · 범위 제외는 모두 구현 PR 본문 「설계 결정」에 옮긴다. domain-modeling 「결정 기록」의 세 조건은 인터뷰 밖에서 결정을 기록하자고 먼저 제안할 때의 기준이다.
 
 ## 라운드
 
@@ -35,7 +34,7 @@ metadata:
 - **한 번에 내는 수:** 도구가 한 번에 받는 수(`AskUserQuestion` 은 4개)를 넘는 라운드는 여러 번에 나눠 이어서 낸다. 라운드 첫 칸 앞에 「이번 라운드 N개 중 1~4」처럼 진행을 알린다.
 - **질문 UI 도구가 없으면:** 대화 글로 묻되 질문마다 번호와 추천 답을 달아, 「Q3 만 B, 나머지 추천」처럼 답할 수 있게 한다.
 
-이미 정해진 결정(spec · 용어집 · `database/docs/DECISIONS.md` 의 확정 항목 · 이번 대화에서 사용자가 답한 것)과 이미 있는 규칙(맞춤법 · `docs/contributing/module-docs.md` 의 한글 표기 · `docs/development/` 규칙 등)으로 정해지는 것은 묻지 않는다.
+이미 정해진 결정(용어집 · `database/docs/DECISIONS.md` 의 확정 항목 · 이번 대화에서 사용자가 답한 것 · 앞 세션이 남긴 `.local/` 메모)과 이미 있는 규칙(맞춤법 · `docs/contributing/module-docs.md` 의 한글 표기 · `docs/development/` 규칙 등)으로 정해지는 것은 묻지 않는다.
 
 ## 사실은 직접 찾고, 결정은 묻는다
 
@@ -43,4 +42,24 @@ metadata:
 
 ## 끝
 
-프런티어가 비면 끝이다 — 트리의 모든 가지를 보고, 말없이 가정한 것이 남지 않았을 때. 사용자가 공유된 이해에 이르렀다고 확인하기 전에는 그 결과로 행동하지 않는다. spec 을 쓰는 인터뷰는 spec 절차 「완료 조건」도 채운다.
+프런티어가 비면 끝이다 — 트리의 모든 가지를 보고, 말없이 가정한 것이 남지 않았을 때. 끝나면 정한 것(수용 기준 · 결정과 고르지 않은 대안 · 범위 제외 · 묻지 않고 정한 것)을 한 번에 요약해 보여 주고, 사용자가 공유된 이해에 이르렀다고 확인하기 전에는 그 결과로 행동하지 않는다. 물은 것이 하나도 없으면(코드와 요청에서 다 채워졌으면) 확인을 기다리지 않고 `docs/AGENTS.md` 「구현 전에 정하는 것」대로 채운 것을 알리고 진행한다.
+
+## 새 기능이면 묻는 것
+
+기능을 더하거나 바꾸는 변경 · 공용 API · 저장 · 원장 스키마 변경은 아래가 정해져야 끝이다(작은 변경이면 대부분 코드와 요청에서 바로 채워진다). 먼저 대상 영역의 코드와 규칙 문서(`docs/development/` · `<앱>/docs/development/`)를 읽어 사실을 채우고, 남은 결정만 묻는다. 코드 · 이슈에서 읽은 지금 흐름은 질문 재료다 — 그것으로 낸 추천 답은 짐작이라고 밝히고, 사용자가 받거나 고친 답만 요구사항으로 쓴다. 지난 spec · 기획(`docs/superpowers/**` · `docs/planning/**`)은 그때의 기록이라 현재 정본으로 인용하지 않는다.
+
+1. **누가, 무엇이 막혀서, 끝나면 무엇을 손에 쥐나** — 페르소나(`docs/product/personas.md`)와 제품 방향(`docs/product/README.md`)에 비춘다. 방향과 어긋나는 요청이면 묻기 전에 그 어긋남을 드러낸다.
+2. **정상 · 실패 · 취소 때 화면에서 무엇을 보나**(그 기능에 있는 흐름만) — 이것이 수용 기준이고, 구현 PR 에서 e2e 의 제목과 단언이 된다(`frontend/docs/development/testing.md`). 화면이 없는 backend · database 변경도 그 결과를 보는 사용자 흐름(백테스트 결과 · 실험 · 홈 시장 화면 · 모의 운용 보고)이 있으면 그 흐름으로 적고, 없으면 그 계약을 지키는 backend · database 테스트가 수용 기준이다(`docs/development/testing.md`). 사용자에게 보이는 문장은 `docs/development/error-messages.md` 를 따른다.
+3. **데이터** — 무엇을 만들고 고치고 지우나, 지우면 무엇이 같이 사라지나, owner 모듈은 어디인가, 파생 · 캐시는 누가 갱신하나. 기존 owner 를 코드에서 먼저 찾고 새 사본 · 우회 경로를 만들지 않는다(`docs/development/strategy-workbench-sot.md`, `backend/docs/development/package-boundary.md`, `frontend/docs/development/api-state.md`). owner 를 정하지 못하면 그 한계를 사용자에게 말한다.
+4. **퀀트 위험** — 아래 표에서 해당하는 것만 고르고, 고른 것마다 수용 기준으로 잇는다.
+5. **다른 기능과의 접점** — 이 기능이 쓰는 다른 유스케이스의 port · facade, 다른 FSD slice 의 `index.ts` 가 이미 있는가. 다른 영역을 거치는 사용자 시나리오 하나를 처음부터 끝까지 따라가 빠진 접점을 찾는다. 다른 기능의 공용 API 는 그 기능까지 함께 정하지 않고 바꾸지 않는다.
+6. **범위 제외** — 이번에 하지 않는 것. 범위 제외로 정한 것은 구현하지 않는다.
+
+| 위험 | 정본 | 정할 것 |
+|---|---|---|
+| look-ahead · 날짜 off-by-one · 생존 편향(당시 유니버스) · 결측을 0 으로 채우기 | `docs/development/testing.md` 「어떻게 쓰나」, `backend/docs/development/package-boundary.md` 「Equity adapter」 | 신호가 어느 시각 값까지 읽는지, 공개일 · 랙을 어디서 지키는지 |
+| 홀드아웃 · 사전등록 | `docs/development/holdout-window.md` | 결과를 탐색으로 기록하는지, 앱에 날짜 관문을 다시 넣지 않는지, 실험이 홀드아웃을 쓰면 사전등록할 구간 · 판정 기준 · 여는 횟수 |
+| 실행 설정이 전략 언어 밖에 있는가 · 비용 누락 | `docs/product/README.md` 제품 방향, `backend/tests/architecture/test_run_environment_ownership.py` | 유니버스 · 기간 · 수수료 · 세금 · 슬리피지를 실행 설정(`RunEnvironment`)이 소유하는지, 성과 수치가 비용을 뺀 값인지 |
+| 시도 수 · 실패 trial 보존 | `docs/development/strategy-workbench-sot.md` 「금지」 | 실패 · pruned 시도를 결과에서 지우지 않는지, 캐시 · 지문 키에 무엇이 들어가는지 |
+| database 기본값 · 임계 | `database/docs/DECISIONS.md` | 인용하는 결정 ID 와 그 상태(확정 · 미확정 · 대체 · 폐기), 미확정이면 사용자 답 |
+

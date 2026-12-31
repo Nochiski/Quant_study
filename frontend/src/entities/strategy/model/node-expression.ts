@@ -188,6 +188,9 @@ export const readNodeExpression = (
           input: operand(node.input_node_id),
           value: node.fill_value,
         });
+      default:
+        node satisfies never;
+        return undefined;
     }
   };
 

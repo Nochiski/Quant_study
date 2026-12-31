@@ -39,6 +39,7 @@
 }
 
 .outside-research__scroll {
+  position: relative;
   overflow-x: auto;
 }
 

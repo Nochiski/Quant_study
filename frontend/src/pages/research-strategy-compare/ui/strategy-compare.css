@@ -30,6 +30,7 @@
 }
 
 .strategy-compare__scroll {
+  position: relative;
   overflow-x: auto;
 }
 

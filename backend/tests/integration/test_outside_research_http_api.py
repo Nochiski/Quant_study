@@ -100,6 +100,7 @@ def test_codes_and_formatted_numbers_keep_their_text_and_still_sort_as_numbers(
         "005930,0.60,1000,5_20\n"
         "000660,nan,20,10_60\n"
         "035420,9e-1,300,5_60\n"
+        "051910,10,5,1_1\n"
     )
     file = _import(client, base, "codes.csv", content)
     rows = f"{base}/{file['file_id']}/rows"
@@ -114,10 +115,12 @@ def test_codes_and_formatted_numbers_keep_their_text_and_still_sort_as_numbers(
         ["005930", "0.60", "1000", "5_20"],
         ["000660", "nan", "20", "10_60"],
         ["035420", "9e-1", "300", "5_60"],
+        ["051910", "10", "5", "1_1"],
     ]
-    # 글자로 견주면 1000 < 20 < 300, 9e-1 < 0.60 순이 된다. 결측 표기는 글자 그대로 보이되 맨 뒤다.
-    assert [row[2] for row in by_turnover] == ["20", "300", "1000"]
-    assert [row[1] for row in by_return] == ["9e-1", "0.60", "nan"]
+    # 글자로 견주면 오름차순이 1000 · 20 · 300 · 5, 내림차순이 nan · 9e-1 · 10 · 0.60 이 된다.
+    # 결측 표기는 글자 그대로 보이되 어느 방향이든 맨 뒤다.
+    assert [row[2] for row in by_turnover] == ["5", "20", "300", "1000"]
+    assert [row[1] for row in by_return] == ["10", "9e-1", "0.60", "nan"]
 
 
 def test_curves_come_back_as_imported_with_gaps_left_empty(client: TestClient, base: str) -> None:

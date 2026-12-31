@@ -9,7 +9,6 @@ import {
   ratioPercentMagnitude,
   requestRejectionMessage,
   runComparisonQuery,
-  runDataSourceName,
   signedRatioPercent,
   type BacktestRunSummary,
 } from "../../../entities/backtest";
@@ -29,9 +28,12 @@ import { Badge, FailureNotice, SignedValue } from "../../../shared/ui";
 import "../../../shared/ui/data-list.css";
 import {
   comparisonGroups,
+  groupCaption,
+  groupDataNames,
   groupRuns,
   parseVersions,
   type ComparisonGroup,
+  type GroupPosition,
 } from "../model/compare-versions";
 import "./strategy-compare.css";
 
@@ -51,23 +53,6 @@ const ChangesAgainstBase = ({
   target: number;
   names: ExpressionNames;
 }) => <ChangeList changes={useRevisionChanges(strategyId, base, target, names)} />;
-
-/** 묶음의 이름. 묶음이 둘 이상이면 번호를 붙여, 기간 · 유니버스가 같은 묶음끼리도 표와 차트에서 짝을 찾는다. */
-const groupCaption = (group: ComparisonGroup, position: GroupPosition) => {
-  const caption =
-    group.conditions === null
-      ? t("history.compare.groupUnknown")
-      : tFill("history.compare.group", {
-          start: group.conditions.start,
-          end: group.conditions.end,
-          universe: group.conditions.universe_id,
-        });
-  return position.total > 1
-    ? tFill("history.compare.groupNumbered", { number: position.index + 1, caption })
-    : caption;
-};
-
-type GroupPosition = { index: number; total: number };
 
 const groupKey = (group: ComparisonGroup) =>
   group.conditions?.comparison_key ?? [...group.runs.values()][0]?.run.run_id;
@@ -193,9 +178,7 @@ const GroupCurves = ({
     <LineChart
       title={tFill("history.compare.groupWithData", {
         caption: groupCaption(group, position),
-        data: runDataSourceName(
-          [...group.runs.values()].find((summary) => summary.data != null)?.data ?? null,
-        ),
+        data: groupDataNames(group, versions).join(" · "),
       })}
       series={series}
       summary={tFill("history.compare.curvesSummary", { count: series.length })}

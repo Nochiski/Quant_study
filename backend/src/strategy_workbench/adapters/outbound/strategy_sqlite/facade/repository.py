@@ -10,9 +10,13 @@ from strategy_workbench.adapters.outbound.strategy_sqlite._factor_library_reposi
 from strategy_workbench.adapters.outbound.strategy_sqlite._repository import (
     SQLiteStrategyRepository,
 )
+from strategy_workbench.adapters.outbound.strategy_sqlite._research_note_repository import (
+    SQLiteResearchNoteRepository,
+)
 
 __all__ = [
     "SQLiteFactorLibraryRepository",
+    "SQLiteResearchNoteRepository",
     "SQLiteStrategyDraftRepository",
     "SQLiteStrategyRepository",
     "StrategyRepositoryStorageError",

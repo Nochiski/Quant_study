@@ -96,6 +96,7 @@ from ._models import (
     PortfolioPreview,
     PortfolioPreviewRequest,
     PortfolioStartingHolding,
+    evenly_spaced,
 )
 from .ports.outgoing.engine_portfolio import EnginePortfolioPort
 from .ports.outgoing.raw_observations import (
@@ -423,6 +424,7 @@ class PortfolioDesignService:
         _reject_sessions_outside_run_range(raw, environment, checkpoint=checkpoint)
         schedule = compile_rebalance_schedule(spec, raw.sessions, checkpoint=checkpoint)
         pipeline_options = _resolve_default_trace_date(pipeline_options, schedule)
+        pipeline_options = _resolve_series_signal_sample(pipeline_options, schedule)
         _validate_loaded_trace_scope(
             pipeline_options,
             raw,
@@ -477,14 +479,20 @@ class PortfolioDesignService:
                 )
 
             trace = None
+            # 기준일 추적이면 그 범위, 기간 계열이면 그 팩터의 범위. 둘 다 아니면 값만 낸다.
+            selection = (
+                pipeline_options.trace_selection
+                if factor.factor_id == pipeline_options.trace_factor_id
+                else pipeline_options.series_selections.get(factor.factor_id)
+            )
             try:
-                if factor.factor_id == pipeline_options.trace_factor_id:
+                if selection is not None:
                     evaluation, trace = evaluate_factor_graph_with_trace(
                         factor.graph,
                         observations=factor_observations,
                         missing=environment.missing,
                         parameters=parameters,
-                        selection=pipeline_options.trace_selection,
+                        selection=selection,
                         checkpoint=checkpoint,
                         progress=report_factor,
                     )
@@ -630,6 +638,7 @@ class PortfolioDesignService:
         trace_requested = (
             pipeline_options.trace_selection is not None
             or pipeline_options.construction_trace_selection is not None
+            or bool(pipeline_options.series_selections)
         )
         if trace_requested and not isinstance(
             self._observation_source, CancellableRawObservationPort
@@ -732,23 +741,23 @@ def _required_field_ids(
 def _validate_trace_selection(
     options: PortfolioPipelineOptions, plans: dict[str, FactorExecutionPlan]
 ) -> None:
-    factor_id = options.trace_factor_id
-    selection = options.trace_selection
-    if factor_id is None or selection is None:
-        return
-    plan = plans.get(factor_id)
-    if plan is None:
-        raise InvalidPortfolioTraceSelectionError(
-            "trace references an unknown factor before observation loading — "
-            f"factor_id={factor_id!r} available={sorted(plans)!r}"
-        )
-    reachable = {step.node_id for step in plan.steps}
-    unknown = set(selection.node_ids or ()) - reachable
-    if unknown:
-        raise InvalidPortfolioTraceSelectionError(
-            "trace references unknown or unreachable nodes before observation loading — "
-            f"factor_id={factor_id!r} node_ids={sorted(unknown)!r}"
-        )
+    selections = dict(options.series_selections)
+    if options.trace_factor_id is not None and options.trace_selection is not None:
+        selections[options.trace_factor_id] = options.trace_selection
+    for factor_id, selection in selections.items():
+        plan = plans.get(factor_id)
+        if plan is None:
+            raise InvalidPortfolioTraceSelectionError(
+                "trace references an unknown factor before observation loading — "
+                f"factor_id={factor_id!r} available={sorted(plans)!r}"
+            )
+        reachable = {step.node_id for step in plan.steps}
+        unknown = set(selection.node_ids or ()) - reachable
+        if unknown:
+            raise InvalidPortfolioTraceSelectionError(
+                "trace references unknown or unreachable nodes before observation loading — "
+                f"factor_id={factor_id!r} node_ids={sorted(unknown)!r}"
+            )
 
 
 def _reject_filling_missing_policy_with_exit_rules(
@@ -800,6 +809,25 @@ def _resolve_default_trace_date(
         options,
         trace_selection=replace(factor, as_of=(resolved,)),
         construction_trace_selection=replace(construction, as_of=resolved),
+    )
+
+
+def _resolve_series_signal_sample(
+    options: PortfolioPipelineOptions,
+    schedule: PortfolioRebalanceSchedule,
+) -> PortfolioPipelineOptions:
+    """기간 계열의 날짜를 컴파일러가 소유한 신호일 가운데 고르게 뽑은 표본으로 좁힌다."""
+    if options.series_signal_sample is None or not options.series_selections:
+        return options
+    sample = evenly_spaced(
+        [signal for signal, _ in schedule.pairs], options.series_signal_sample
+    )
+    return replace(
+        options,
+        series_selections={
+            factor_id: replace(selection, as_of=sample)
+            for factor_id, selection in options.series_selections.items()
+        },
     )
 
 

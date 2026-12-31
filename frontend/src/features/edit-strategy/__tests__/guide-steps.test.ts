@@ -69,8 +69,8 @@ const RULES = [
 describe("guideStepStatuses", () => {
   it("빈 이름은 필수 미충족이고, 그 칸의 오류 진단은 이름 단계 오류로 센다", () => {
     const empty = statuses('schema_version: "1.2"\ntitle: ""\n', [error("/title")]);
-    expect(empty.document).toEqual({ errors: 1, filled: false, required: "missing" });
-    expect(statuses(NAMED).document).toEqual({ errors: 0, filled: true, required: "met" });
+    expect(empty.document).toEqual({ errors: 1, unfilledErrors: 1, filled: false, required: "missing" });
+    expect(statuses(NAMED).document).toEqual({ errors: 0, unfilledErrors: 0, filled: true, required: "met" });
   });
 
   it("어느 칸에도 붙지 않은 문서 전체 진단은 이름 단계(루트 섹션)가 센다(가이드 리뷰 1·SoT F1)", () => {
@@ -88,9 +88,9 @@ describe("guideStepStatuses", () => {
 
   it("거르기 규칙 항목이 있으면 유니버스 단계를 채운 것이고, 항목 칸의 오류는 그 단계로 모인다", () => {
     const result = statuses(RULES, [error("/eligibility/rules/1/field_id")]);
-    expect(result.eligibility).toMatchObject({ errors: 1, filled: true });
-    expect(result.document).toMatchObject({ errors: 0, filled: true });
-    expect(result.portfolio).toMatchObject({ errors: 0, filled: false });
+    expect(result.eligibility).toMatchObject({ errors: 1, unfilledErrors: 0, filled: true });
+    expect(result.document).toMatchObject({ errors: 0, unfilledErrors: 0, filled: true });
+    expect(result.portfolio).toMatchObject({ errors: 0, unfilledErrors: 0, filled: false });
   });
 
   it("const 칸(schema_version)과 단계 밖 섹션(parameters) 진단은 문서 머리 단계가 센다(가이드 재리뷰 5)", () => {
@@ -119,21 +119,29 @@ describe("guideStepState", () => {
 
   it("오류가 있으면 방문했어도 오류다", () => {
     expect(
-      guideStepState(stage, { errors: 1, filled: true, required: "none" }, true),
+      guideStepState(stage, { errors: 1, unfilledErrors: 0, filled: true, required: "none" }, true),
     ).toBe("error");
+  });
+
+  it("지나가지 않은 단계의 빈 필수 칸 오류는 세지 않고, 지나가면 센다", () => {
+    const empty = { errors: 1, unfilledErrors: 1, filled: false, required: "missing" } as const;
+    expect(guideStepState(document, empty, false)).toBe("todo");
+    expect(guideStepState(document, empty, true)).toBe("error");
+    // 빈 칸 말고 다른 오류가 함께 있으면 지나가지 않아도 오류다.
+    expect(guideStepState(document, { ...empty, errors: 2 }, false)).toBe("error");
   });
 
   it("기본값 없는 필수 칸이 비면 미작성이고, 다 채우면 지나가지 않아도 완료다(가이드 리뷰 5)", () => {
     expect(
-      guideStepState(document, { errors: 0, filled: false, required: "missing" }, true),
+      guideStepState(document, { errors: 0, unfilledErrors: 0, filled: false, required: "missing" }, true),
     ).toBe("todo");
     expect(
-      guideStepState(document, { errors: 0, filled: true, required: "met" }, false),
+      guideStepState(document, { errors: 0, unfilledErrors: 0, filled: true, required: "met" }, false),
     ).toBe("done");
   });
 
   it("필수 칸이 없는 단계는 값을 쓰지 않아도 한 번 지나가면 기본값을 받아들인 완료다(가이드 리뷰 5)", () => {
-    const untouched = { errors: 0, filled: false, required: "none" } as const;
+    const untouched = { errors: 0, unfilledErrors: 0, filled: false, required: "none" } as const;
     expect(guideStepState(stage, untouched, false)).toBe("todo");
     expect(guideStepState(stage, untouched, true)).toBe("done");
   });
@@ -142,7 +150,7 @@ describe("guideStepState", () => {
     expect(
       guideStepState(
         { kind: "review", id: "review" },
-        { errors: 0, filled: false, required: "none" },
+        { errors: 0, unfilledErrors: 0, filled: false, required: "none" },
         true,
       ),
     ).toBe("todo");

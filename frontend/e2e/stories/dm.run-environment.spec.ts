@@ -47,10 +47,10 @@ const runAndReadPeriod = async (page: Page): Promise<string> => {
     { timeout: 120_000 },
   );
   const drawer = page.getByRole("group", {
-    name: "Manifest · 데이터 경고 · 재현성 정보",
+    name: "실행 기록 · 데이터 경고 · 재현성 정보",
   });
   await expect(drawer).toBeVisible({ timeout: 120_000 });
-  await drawer.getByText("Manifest · 데이터 경고 · 재현성 정보").click();
+  await drawer.getByText("실행 기록 · 데이터 경고 · 재현성 정보").click();
   await expect(recordedRow(page, "시작일")).toBeVisible();
   return new URL(page.url()).pathname.split("/").at(-1)!;
 };

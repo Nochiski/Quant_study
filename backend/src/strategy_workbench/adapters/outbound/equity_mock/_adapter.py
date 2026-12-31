@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 from strategy_workbench.application.backtest_run.facade.ports import (
+    MOCK_DATA_WARNING_CODE,
     BacktestDataQuery,
     BacktestDataset,
     BacktestDataUnavailableError,
@@ -463,7 +464,7 @@ class MockEquityDataAdapter:
             benchmark_security_id=query.benchmark_security_id,
             warnings=(
                 DataWarning(
-                    code="equity.mock_data",
+                    code=MOCK_DATA_WARNING_CODE,
                     message=(
                         "결정적으로 생성한 mock OHLCV로 실행했다. 실제 연구에는 실데이터 "
                         "어댑터로 바꿔야 한다."

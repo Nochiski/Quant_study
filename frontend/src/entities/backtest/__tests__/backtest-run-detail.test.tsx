@@ -81,16 +81,16 @@ describe("run 상세의 실행 설정", () => {
   it("결과 둘러보기에서 접힌 재현성 정보를 열고 키보드로 원본 표를 읽는다", async () => {
     render(<BacktestRunDetail result={result()} environmentFields={FIELDS} />);
     const navigation = screen.getByRole("navigation", { name: "결과 둘러보기" });
-    const drawer = screen.getByRole("group", { name: "Manifest · 데이터 경고 · 재현성 정보" });
+    const drawer = screen.getByRole("group", { name: "실행 기록 · 데이터 경고 · 재현성 정보" });
     expect(within(drawer).getByText("100,000,000")).not.toBeVisible();
-    const manifest = within(navigation).getByRole("link", { name: "Manifest · 데이터 경고 · 재현성 정보" });
+    const manifest = within(navigation).getByRole("link", { name: "실행 기록 · 데이터 경고 · 재현성 정보" });
     manifest.focus();
     await userEvent.setup().keyboard("{Enter}");
     expect(within(drawer).getByText("100,000,000")).toBeVisible();
-    const metrics = screen.getByRole("region", { name: "Raw metric table" });
+    const metrics = screen.getByRole("region", { name: "전체 지표 표" });
     metrics.focus();
     expect(metrics).toHaveFocus();
-    expect(within(metrics).getByRole("table", { name: "Raw metric table" })).toBeVisible();
+    expect(within(metrics).getByRole("table", { name: "전체 지표 표" })).toBeVisible();
   });
 
   it("실행 상세에서 주문 상태 원본과 구조화된 유동성 사유를 보여 준다", async () => {
@@ -118,18 +118,21 @@ describe("run 상세의 실행 설정", () => {
         }}
         environmentFields={FIELDS}
         universeName={(id) => `KRX 보통주 (${id})`}
+        practiceData
       />,
     );
     const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));
     expect(
       brief.getAllByRole("term").map((term) => term.textContent),
-    ).toEqual(["시작일", "종료일", "유니버스", "수수료 (bp)", "슬리피지 (bp)"]);
+    ).toEqual(["시작일", "종료일", "유니버스", "수수료 (bp)", "슬리피지 (bp)", "데이터"]);
+    const values = brief.getAllByRole("definition");
     expect(
-      brief.getAllByRole("definition").map((value) => value.textContent),
+      values.slice(0, 5).map((value) => value.textContent),
     ).toEqual(["2023-01-02", "2026-04-30", "KRX 보통주 (krx.common-stock)", "7bp", "미적용"]);
+    expect(values[5]).toHaveTextContent("연습용 데이터");
 
     const drawer = screen.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     expect(within(drawer).getByText("서버 문장")).not.toBeVisible();
     await userEvent
@@ -144,16 +147,50 @@ describe("run 상세의 실행 설정", () => {
     expect(screen.queryByRole("link", { name: /데이터 경고 \d+건/u })).toBeNull();
   });
 
+  const withFullSamples = (sampleCount: number): BacktestResult => {
+    const base = result();
+    return {
+      ...base,
+      metrics: [
+        { metric_id: "total_return", value: 0.01, scope: "out_of_sample", sample_count: 40 },
+        { metric_id: "total_return", value: 0.1, scope: "full", sample_count: sampleCount },
+      ],
+    };
+  };
+
+  it.each([
+    [251, "251세션", true],
+    [252, "252세션", false],
+    [1476, "1,476세션", false],
+  ])(
+    "전체 구간 표본 %i세션을 머리말에 보이고 1년(252세션) 미만에만 표본 적음을 붙인다",
+    (sampleCount, text, small) => {
+      render(<BacktestRunDetail result={withFullSamples(sampleCount)} />);
+      const brief = within(screen.getByRole("group", { name: "실행 설정 요약" }));
+      expect(brief.getByRole("term")).toHaveTextContent("세션 수");
+      expect(brief.getByRole("definition")).toHaveTextContent(text);
+      const badge = brief.queryByText("표본 적음");
+      if (small) {
+        expect(badge).toHaveAccessibleDescription(
+          "1년(252세션)이 안 돼 연 환산 지표가 불안정합니다",
+        );
+      } else {
+        expect(badge).toBeNull();
+      }
+      expect(brief.queryByText("연습용 데이터")).toBeNull();
+    },
+  );
+
   it("manifest 의 실행 설정을 스키마 칸 순서·이름·단위·값 이름으로 보이고 environment hash 를 보인다", async () => {
     const recorded = result();
     recorded.manifest.run_spec = { ...recorded.manifest.run_spec, core: "python", initial_cash: 765_432_100, annualization_days: 260 };
     render(<BacktestRunDetail result={recorded} environmentFields={FIELDS} />);
     const user = userEvent.setup();
     const drawer = screen.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     await user.click(
-      within(drawer).getByText("Manifest · 데이터 경고 · 재현성 정보"),
+      within(drawer).getByText("실행 기록 · 데이터 경고 · 재현성 정보"),
     );
 
     const row = (label: string) =>
@@ -166,7 +203,7 @@ describe("run 상세의 실행 설정", () => {
       .getAllByRole("term")
       .map((term) => term.textContent);
     expect(labels).toEqual([...FIELDS.map(runEnvironmentLabel), "실행 설정 hash"]);
-    expect(row("Core")).toHaveTextContent("PYTHON");
+    expect(row("실행 코어")).toHaveTextContent("PYTHON");
     expect(row("초기 자본 (KRW)")).toHaveTextContent("765,432,100");
     expect(row("연환산 거래일")).toHaveTextContent("260");
     expect(row("시장")).toHaveTextContent("한국거래소(KRX)");
@@ -212,10 +249,10 @@ describe("run 상세의 실행 설정", () => {
     render(<BacktestRunDetail result={result()} environmentFields={null} />);
     const user = userEvent.setup();
     const drawer = screen.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     await user.click(
-      within(drawer).getByText("Manifest · 데이터 경고 · 재현성 정보"),
+      within(drawer).getByText("실행 기록 · 데이터 경고 · 재현성 정보"),
     );
     const row = within(drawer)
       .getByText("missing", { exact: true })
@@ -243,10 +280,10 @@ describe("run 상세의 실행 설정", () => {
     );
     const user = userEvent.setup();
     const drawer = screen.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     await user.click(
-      within(drawer).getByText("Manifest · 데이터 경고 · 재현성 정보"),
+      within(drawer).getByText("실행 기록 · 데이터 경고 · 재현성 정보"),
     );
     const group = within(drawer).getByRole("group", { name: "실행 설정" });
     const labels = within(group)
@@ -299,10 +336,10 @@ describe("run 상세의 데이터 경고", () => {
     );
     const user = userEvent.setup();
     const drawer = screen.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     await user.click(
-      within(drawer).getByText("Manifest · 데이터 경고 · 재현성 정보"),
+      within(drawer).getByText("실행 기록 · 데이터 경고 · 재현성 정보"),
     );
     const warning = within(drawer).getByText("서버 문장").closest("p")!;
     expect(warning.querySelector("strong")?.textContent).not.toBe(code);
@@ -338,10 +375,10 @@ describe("run 상세의 데이터 경고", () => {
     );
     const user = userEvent.setup();
     const drawer = screen.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     await user.click(
-      within(drawer).getByText("Manifest · 데이터 경고 · 재현성 정보"),
+      within(drawer).getByText("실행 기록 · 데이터 경고 · 재현성 정보"),
     );
 
     const sector = within(drawer)
@@ -410,7 +447,7 @@ describe("사용 불가 지표의 이유", () => {
     expect(row).not.toHaveTextContent("benchmark not available");
 
     const drawer = screen.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     expect(drawer).not.toHaveAttribute("open");
     const link = within(row).getByRole("link", {

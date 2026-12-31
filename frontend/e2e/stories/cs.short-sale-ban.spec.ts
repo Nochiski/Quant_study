@@ -150,10 +150,10 @@ test(
 
     await page.goto(`/research/backtests/${runId}`);
     const manifest = page.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     await manifest
-      .getByText("Manifest · 데이터 경고 · 재현성 정보", { exact: true })
+      .getByText("실행 기록 · 데이터 경고 · 재현성 정보", { exact: true })
       .click();
     await expect(
       manifest.getByText("공매도 금지 기간의 숏을 제한했습니다"),

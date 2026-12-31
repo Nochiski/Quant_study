@@ -320,3 +320,30 @@
 .pipeline__field select.ui-select:not([multiple]):not([size]) {
   padding-inline-end: var(--space-6);
 }
+
+/* 팩터가 계산하는 식(접힘). 이름과 식을 한 줄씩. */
+.pipeline__expressions {
+  flex-basis: 100%;
+  font-size: var(--text-size-small);
+}
+
+.pipeline__expressions dl {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+}
+
+.pipeline__expressions dl > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 12rem) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.pipeline__expressions dt {
+  color: var(--text-muted);
+}
+
+.pipeline__expressions dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

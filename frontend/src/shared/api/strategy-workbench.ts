@@ -73,6 +73,12 @@ import {
   startBacktest,
   streamExperimentEvents,
   traceStrategy as postStrategyTrace,
+  traceSecuritySeries,
+  traceSelectionFunnel,
+  explainStrategy,
+  getResearchNote,
+  updateResearchNote,
+  setRevisionVerdict,
   upgradeStrategyDocument,
   createChartLine,
   deleteChartLine,
@@ -243,6 +249,40 @@ export type {
   TrendDirection,
   WindowSource,
   ZoneSide,
+} from "./generated/types.gen";
+
+// 연구 흐름(연구 기록 · 조건 분해 · 대표 종목 확인 · 선정 통과 수)의 타입(생성 SDK 그대로).
+import type {
+  ResearchNoteBody,
+  ResearchNoteUpdateRequest,
+  RevisionVerdict,
+  SecuritySeriesBody,
+  SecuritySeriesView,
+  SelectionFunnelBody,
+  SelectionFunnelResponse,
+  StrategyExplanation,
+} from "./generated/types.gen";
+
+export type {
+  ConditionPassAverage,
+  FactorCondition,
+  FactorConditions,
+  ResearchNoteBody,
+  ResearchNoteUpdateRequest,
+  ReturnConcentration,
+  RevisionVerdict,
+  RevisionVerdictBody,
+  RunConditions,
+  RunDataSummary,
+  SecuritySeriesBody,
+  SecuritySeriesDecision,
+  SecuritySeriesLine,
+  SecuritySeriesPoint,
+  SecuritySeriesView,
+  SelectionFunnelAverage,
+  SelectionFunnelBody,
+  SelectionFunnelResponse,
+  StrategyExplanation,
 } from "./generated/types.gen";
 
 // 홈 시장 블록·DB 새로고침 응답의 부품 타입(생성 SDK 그대로).
@@ -1019,6 +1059,72 @@ export const strategyWorkbenchApi = {
   ): Promise<StrategyTraceResponse> {
     const response = await postStrategyTrace({ body: request, signal });
     return unwrap(response, "traceStrategy");
+  },
+
+  /** 한 종목의 가격 · 가격 눈금 지표선과 신호일별 판정(대표 종목으로 확인). */
+  async traceSecuritySeries(
+    request: SecuritySeriesBody,
+    signal?: AbortSignal,
+  ): Promise<SecuritySeriesView> {
+    return unwrap(
+      await traceSecuritySeries({ body: request, signal }),
+      "traceSecuritySeries",
+    );
+  },
+
+  /** 단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균(선정 미리보기). */
+  async traceSelectionFunnel(
+    request: SelectionFunnelBody,
+    signal?: AbortSignal,
+  ): Promise<SelectionFunnelResponse> {
+    return unwrap(
+      await traceSelectionFunnel({ body: request, signal }),
+      "traceSelectionFunnel",
+    );
+  },
+
+  /** 전략 설명. 팩터마다 조건 분해(`factor_conditions`)를 함께 싣는다. */
+  async explainStrategy(
+    spec: StrategySpec,
+    signal?: AbortSignal,
+  ): Promise<StrategyExplanation> {
+    return unwrap(await explainStrategy({ body: spec, signal }), "explainStrategy");
+  },
+
+  async getResearchNote(
+    strategyId: string,
+    signal?: AbortSignal,
+  ): Promise<ResearchNoteBody> {
+    return unwrap(
+      await getResearchNote({ path: { strategy_id: strategyId }, signal }),
+      "getResearchNote",
+    );
+  },
+
+  /** 결론과 앱 밖 탐색 횟수를 통째로 바꾼다. 비우려면 null 을 보낸다. */
+  async updateResearchNote(
+    strategyId: string,
+    request: ResearchNoteUpdateRequest,
+  ): Promise<ResearchNoteBody> {
+    return unwrap(
+      await updateResearchNote({ path: { strategy_id: strategyId }, body: request }),
+      "updateResearchNote",
+    );
+  },
+
+  /** 버전 판정을 정한다. null 이면 판정을 지운다. */
+  async setRevisionVerdict(
+    strategyId: string,
+    revision: number,
+    verdict: RevisionVerdict | null,
+  ): Promise<ResearchNoteBody> {
+    return unwrap(
+      await setRevisionVerdict({
+        path: { strategy_id: strategyId, revision },
+        body: { verdict },
+      }),
+      "setRevisionVerdict",
+    );
   },
 
   async getEquityCatalog(

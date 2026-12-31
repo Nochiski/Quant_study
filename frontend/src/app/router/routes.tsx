@@ -109,6 +109,14 @@ const StrategySessionPage = lazyRouteComponent(
   () => import("../../pages/research-strategies"),
   "StrategySessionPage",
 );
+const StrategyComparePage = lazyRouteComponent(
+  () => import("../../pages/research-strategy-compare"),
+  "StrategyComparePage",
+);
+const StrategyCheckPage = lazyRouteComponent(
+  () => import("../../pages/research-strategy-check"),
+  "StrategyCheckPage",
+);
 const BacktestsPage = lazyRouteComponent(
   () => import("../../pages/research-backtests"),
   "BacktestsPage",
@@ -153,6 +161,32 @@ const strategyHistorySearch = (
   search: Record<string, unknown>,
 ): { offset?: number } => ({
   offset: offsetOf(search.offset),
+});
+
+const revisionOf = (value: unknown): number | undefined => {
+  const revision = Number(value);
+  return Number.isInteger(revision) && revision > 0 ? revision : undefined;
+};
+
+/** 나란히 비교할 버전 목록(`1,2,3`). 뜻은 화면이 읽는다 — 여기서는 글자만 통과시킨다. */
+const strategyCompareSearch = (
+  search: Record<string, unknown>,
+): { versions?: string } => ({
+  versions:
+    typeof search.versions === "string" || typeof search.versions === "number"
+      ? String(search.versions)
+      : undefined,
+});
+
+const strategyCheckSearch = (
+  search: Record<string, unknown>,
+): { base?: number; target?: number; security?: string } => ({
+  base: revisionOf(search.base),
+  target: revisionOf(search.target),
+  security:
+    typeof search.security === "string" && search.security.trim() !== ""
+      ? search.security.trim()
+      : undefined,
 });
 
 const backtestHistorySearch = (
@@ -252,6 +286,20 @@ const strategySessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/research/strategies/$strategyId",
   component: StrategySessionPage,
+});
+
+const strategyCompareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/research/strategies/$strategyId/compare",
+  validateSearch: strategyCompareSearch,
+  component: StrategyComparePage,
+});
+
+const strategyCheckRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/research/strategies/$strategyId/check",
+  validateSearch: strategyCheckSearch,
+  component: StrategyCheckPage,
 });
 
 const strategyRevisionRoute = createRoute({
@@ -368,6 +416,8 @@ const routeTree = rootRoute.addChildren([
   strategiesRoute,
   newStrategyRoute,
   strategySessionRoute,
+  strategyCompareRoute,
+  strategyCheckRoute,
   strategyRevisionRoute,
   backtestsRoute,
   backtestRunRoute,

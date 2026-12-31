@@ -60,12 +60,12 @@ const runValidationStory = async (page: Page, testInfo: TestInfo, viewport: { wi
       await expect(card).toContainText("처음 완료된 실행에서 정합니다.");
       await expect(card).toContainText("기록되지 않은 시도를 모두 보정했다고 볼 수 없습니다.");
       const navigation = page.getByRole("navigation", { name: "결과 둘러보기" });
-      await navigation.getByRole("link", { name: "Raw metric table", exact: true }).click();
-      await expect(page.getByRole("region", { name: "Raw metric table", exact: true }).getByRole("table")).toBeVisible();
+      await navigation.getByRole("link", { name: "전체 지표 표", exact: true }).click();
+      await expect(page.getByRole("region", { name: "전체 지표 표", exact: true }).getByRole("table")).toBeVisible();
       await navigation.getByRole("link", { name: "초기자본 기준 계좌 요약", exact: true }).click();
       await expect(page.getByRole("region", { name: "초기자본 기준 계좌 요약", exact: true })).toContainText("초기자본 (시작조건)");
-      await navigation.getByRole("link", { name: "Manifest · 데이터 경고 · 재현성 정보", exact: true }).click();
-      const manifestFingerprint = page.getByRole("group", { name: "Manifest · 데이터 경고 · 재현성 정보", exact: true }).getByTitle(report.run_fingerprint, { exact: true });
+      await navigation.getByRole("link", { name: "실행 기록 · 데이터 경고 · 재현성 정보", exact: true }).click();
+      const manifestFingerprint = page.getByRole("group", { name: "실행 기록 · 데이터 경고 · 재현성 정보", exact: true }).getByTitle(report.run_fingerprint, { exact: true });
       await expect(manifestFingerprint).toBeVisible();
       await expect(manifestFingerprint).toHaveText(`${report.run_fingerprint.slice(0, 16)}…`);
       await navigation.getByRole("link", { name: "운일까, 튼튼할까", exact: true }).click();

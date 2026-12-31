@@ -40,6 +40,7 @@ from ._construction_trace import (
     PortfolioConstructionTrace,
     PortfolioFrameSummary,
     PortfolioTraceSelection,
+    SelectionFunnel,
     TargetTapeTraceResult,
 )
 from ._holding_book import (
@@ -89,6 +90,15 @@ _BLOCKING_EXCLUSIONS: frozenset[ExclusionReason] = frozenset(
         ExclusionReason.LIQUIDITY_FAILED,
     }
 )
+
+# 팩터 값을 보기 전에 후보를 빼는 사유(거르기 규칙 · 순위 컷 · 국면 · 유동성). 선정 깔때기의
+# 「거르기 통과」 단계다. 목록을 다시 적지 않고 차단 사유에서 유니버스 · 팩터 값 · 점수 하한 단계를
+# 뺀다 — 차단 사유가 늘면 거르기 단계가 받아, 뒤 단계가 앞 단계의 부분집합으로 남는다.
+_FILTER_EXCLUSIONS: frozenset[ExclusionReason] = _BLOCKING_EXCLUSIONS - {
+    ExclusionReason.NOT_IN_UNIVERSE,
+    ExclusionReason.MISSING_FACTOR,
+    ExclusionReason.SCORE_THRESHOLD,
+}
 
 # 값이 없어 순위에 들지 못한 사유 — 프레임 요약의 "결측 제외"(lang2 P4-03). 규칙 위반·순위 컷과
 # 달리 데이터가 고르지 못하게 한 종목이다. `MISSING_RISK` 는 선정 뒤 비중 단계의 일이라 넣지 않는다.
@@ -965,6 +975,32 @@ def _frame_summary(
         missing=sum(
             not _MISSING_VALUE_EXCLUSIONS.isdisjoint(item.exclusion_reasons) for item in members
         ),
+    )
+
+
+def selection_funnel(candidates: tuple[CandidateDecision, ...]) -> SelectionFunnel:
+    """프레임 후보의 최종 사유로 단계별 통과 수를 센다. 판정을 다시 하지 않고 사유를 읽는다."""
+    members = [
+        set(item.exclusion_reasons)
+        for item in candidates
+        if ExclusionReason.NOT_IN_UNIVERSE not in item.exclusion_reasons
+    ]
+    filtered = [reasons for reasons in members if _FILTER_EXCLUSIONS.isdisjoint(reasons)]
+    scored = [reasons for reasons in filtered if ExclusionReason.MISSING_FACTOR not in reasons]
+    return SelectionFunnel(
+        universe=len(members),
+        filtered=len(filtered),
+        scored=len(scored),
+        above_threshold=sum(ExclusionReason.SCORE_THRESHOLD not in reasons for reasons in scored),
+        selected=sum(item.selected for item in candidates),
+    )
+
+
+def passed_filters(candidate: CandidateDecision) -> bool:
+    """유니버스 안에서 거르기 단계를 지난 후보인가(`SelectionFunnel.filtered` 와 같은 술어)."""
+    reasons = candidate.exclusion_reasons
+    return ExclusionReason.NOT_IN_UNIVERSE not in reasons and _FILTER_EXCLUSIONS.isdisjoint(
+        reasons
     )
 
 

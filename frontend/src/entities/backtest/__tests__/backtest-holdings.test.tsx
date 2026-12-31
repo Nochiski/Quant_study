@@ -22,6 +22,14 @@ const overview: HoldingsOverview = {
   last_session: "2024-03-29",
   fill_count: 3,
   final_holding_count: 1,
+  concentration: {
+    status: "no_positions",
+    account_return: null,
+    top_security: null,
+    top_contribution: null,
+    return_without_top: null,
+    flagged: false,
+  },
   trade_sessions: [
     { session: "2024-01-02", holding_count: 2, opened_count: 2, closed_count: 0, fill_count: 2 },
     { session: "2024-02-01", holding_count: 1, opened_count: 0, closed_count: 1, fill_count: 1 },

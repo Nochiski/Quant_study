@@ -31,6 +31,7 @@ export {
   trialStatusTone,
   walkForwardGapLabel,
 } from "./model/experiment-status";
+export { experimentKindLabel } from "./model/experiment-kind";
 export type {
   Experiment,
   ExperimentAuditEvent,

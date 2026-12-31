@@ -58,6 +58,7 @@ from strategy_workbench.adapters.outbound.run_worker_process.facade.worker impor
 from strategy_workbench.adapters.outbound.secrets_local.facade.env_store import CredentialsEnvFile
 from strategy_workbench.adapters.outbound.strategy_sqlite.facade.repository import (
     SQLiteFactorLibraryRepository,
+    SQLiteResearchNoteRepository,
     SQLiteStrategyDraftRepository,
     SQLiteStrategyRepository,
 )
@@ -132,7 +133,10 @@ from strategy_workbench.application.strategy_authoring.facade.ports import (
     FieldCatalogPort,
     SourceFormat,
 )
-from strategy_workbench.application.strategy_design.facade.design import StrategyDesignService
+from strategy_workbench.application.strategy_design.facade.design import (
+    ResearchNoteService,
+    StrategyDesignService,
+)
 from strategy_workbench.application.strategy_design.facade.ports import StrategyRepositoryPort
 from strategy_workbench.domain.analytics.facade.metrics import (
     MetricRegistry,
@@ -173,6 +177,7 @@ class BackendContainer:
     experiments: ExperimentRunService
     continuous_accounts: ContinuousAccountService
     factor_library: FactorLibraryService
+    research_notes: ResearchNoteService
     broker_connections: BrokerConnectionService
     market_overview: MarketOverviewService
     stock_chart: StockChartService
@@ -357,6 +362,11 @@ def build_container(
         continuous_accounts=continuous_accounts,
         # 사용자 팩터 라이브러리는 전략 저장소 파일에 둔다. 전략 리비전과 수명·백업이 같다
         # (US-CS-08).
+        research_notes=ResearchNoteService(
+            SQLiteResearchNoteRepository(strategy_repository_path),
+            strategy_repository,
+            now=lambda: datetime.now(UTC),
+        ),
         factor_library=FactorLibraryService(
             SQLiteFactorLibraryRepository(strategy_repository_path),
             _AuthoringLibraryCompiler(strategy_authoring),

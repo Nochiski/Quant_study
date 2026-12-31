@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from enum import StrEnum
 from typing import ClassVar, TypeAlias
 
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
@@ -13,6 +14,7 @@ from strategy_workbench.domain.factor.facade.expression import MissingPolicy
 from strategy_workbench.domain.factor.facade.trace import TraceValueStatus
 from strategy_workbench.domain.portfolio.facade.construction import (
     CandidateDecision,
+    ExclusionReason,
     PortfolioCandidateTrace,
     PortfolioFrameSummary,
     TargetPosition,
@@ -195,3 +197,143 @@ class StrategyTraceResponse:
             )
         },
     )
+
+
+class SecuritySeriesChange(StrEnum):
+    """신호일에 이 종목의 보유가 어떻게 바뀌나. 체결은 그 프레임의 `execution_on` 이다."""
+
+    ENTRY = "entry"
+    EXIT = "exit"
+
+
+@dataclass(frozen=True)
+class SecuritySeriesRequest:
+    """한 종목을 실행 기간 전체로 따라가는 조회(대표 종목으로 확인).
+
+    `line_field_ids` 는 선으로 낼 필드다 — 그 필드의 수준을 따라가는 시계열 노드(지수이동평균 등)만
+    선이 된다. 어느 필드가 차트 눈금에 맞는지는 호출자가 정한다.
+    """
+
+    strategy_source: StrategySource
+    security_id: str
+    line_field_ids: tuple[str, ...] = ()
+    environment: RunEnvironment | None = None
+    parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
+
+    MAX_LINES: ClassVar[int] = 6
+
+    def __post_init__(self) -> None:
+        if not self.security_id.strip():
+            raise ValueError("series security_id must not be blank")
+
+
+@dataclass(frozen=True)
+class SecuritySeriesPoint:
+    as_of: date
+    value: float | None
+
+
+@dataclass(frozen=True)
+class SecuritySeriesLine:
+    """한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.
+
+    `signature` 는 노드 이름과 무관한 식의 모양이다(`LevelSeriesNode.signature`). 두 버전의 선이
+    같은 식인지는 이 값으로 가린다 — 연산 · 기간이 같아도 시차(`lag`)나 입력 사슬이 다르면 다른
+    선이다.
+    """
+
+    factor_id: str
+    node_id: str
+    operator: str
+    window: int
+    lag: int
+    field_id: str
+    signature: str
+    points: tuple[SecuritySeriesPoint, ...]
+
+
+@dataclass(frozen=True)
+class SecuritySeriesDecision:
+    """한 신호일의 실행 계획이 이 종목에 내린 판정.
+
+    `held` 는 이 프레임의 목표에 이 종목이 있는가다(보유 유지 모드에서는 진입 대기 · 보유).
+    `eligible` · `selected` · `rank` 는 그날 이 종목의 관측 행이 없으면 None 이다.
+    """
+
+    signal_as_of: date
+    execution_on: date
+    held: bool
+    change: SecuritySeriesChange | None
+    eligible: bool | None
+    selected: bool | None
+    rank: int | None
+    exclusion_reasons: tuple[ExclusionReason, ...]
+
+
+@dataclass(frozen=True)
+class SecuritySeriesResponse:
+    security: SecurityRef
+    strategy: StrategyProvenance
+    data_snapshot_id: str
+    target_tape_hash: str
+    parameter_values: Mapping[str, ParameterValue]
+    # 선이 따라가는 필드와 그 필드의 날짜별 값(가격). 선이 없으면 None · 빈 튜플이다.
+    price_field_id: str | None
+    prices: tuple[SecuritySeriesPoint, ...]
+    lines: tuple[SecuritySeriesLine, ...]
+    decisions: tuple[SecuritySeriesDecision, ...]
+
+
+@dataclass(frozen=True)
+class SelectionFunnelRequest:
+    """조건을 지날 때마다 남는 종목 수를 묻는다(선정 미리보기)."""
+
+    strategy_source: StrategySource
+    environment: RunEnvironment | None = None
+    parameter_values: Mapping[str, ParameterValue] = field(default_factory=dict)
+
+    # 단계별 평균을 낼 프레임 수와, 그중 조건별 통과 수를 읽을 프레임 수. 조건은 유니버스 전체의
+    # 노드 값을 읽어 행이 많으므로 더 적게 뽑는다.
+    FRAME_SAMPLE: ClassVar[int] = 60
+    CONDITION_FRAME_SAMPLE: ClassVar[int] = 12
+    MAX_CONDITION_ROWS: ClassVar[int] = 400_000
+
+
+@dataclass(frozen=True)
+class SelectionFunnelAverage:
+    """표본 프레임에 걸친 하루 평균 종목 수. 칸의 뜻은 `SelectionFunnel` 과 같다."""
+
+    universe: float
+    filtered: float
+    scored: float
+    above_threshold: float
+    selected: float
+
+
+@dataclass(frozen=True)
+class ConditionPassAverage:
+    """거르기를 지난 종목 가운데 이 조건까지 차례로 모두 참인 종목의 하루 평균 수."""
+
+    node_id: str
+    passed: float
+
+
+@dataclass(frozen=True)
+class SelectionFunnelResponse:
+    strategy: StrategyProvenance
+    data_snapshot_id: str
+    target_tape_hash: str
+    frame_count: int
+    sampled_frames: int
+    stages: SelectionFunnelAverage | None
+    # 청산 규칙 구역이 켜진 전략이면 `stages.selected` 는 그날 뽑은 수가 아니라 장부(진입 대기 +
+    # 보유)의 종목 수다 — 앞 단계보다 클 수 있다.
+    holds_positions: bool
+    # 합성에 드는 팩터가 하나이고 그 출력이 조건들의 곱일 때만 싣는다. 아니면 None 이다.
+    condition_factor_id: str | None
+    condition_sampled_frames: int
+    # 조건을 보기 전의 수: 조건을 읽은 같은 표본 프레임에서 거르기를 지난 종목의 하루 평균.
+    # 단계 표와 표본이 달라(`sampled_frames` 대 `condition_sampled_frames`) 조건 표의 출발점을
+    # 따로 싣는다.
+    condition_base: float | None
+    conditions: tuple[ConditionPassAverage, ...]

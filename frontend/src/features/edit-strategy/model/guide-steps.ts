@@ -101,6 +101,8 @@ export const guideSteps = (pipeline: PipelineProjection | null): GuideStep[] => 
  */
 export type GuideStepStatus = {
   errors: number;
+  /** `errors` 가운데 아직 값을 적지 않은 필수 칸에 붙은 것. 지나가지 않은 단계에서는 오류로 세지 않는다. */
+  unfilledErrors: number;
   filled: boolean;
   required: "none" | "met" | "missing";
 };
@@ -111,7 +113,7 @@ export type GuideStepState = "error" | "done" | "todo";
 const holdsValue = (field: FormField): boolean =>
   field.written && field.value !== "" && field.value !== null;
 
-const EMPTY: GuideStepStatus = { errors: 0, filled: false, required: "none" };
+const EMPTY: GuideStepStatus = { errors: 0, unfilledErrors: 0, filled: false, required: "none" };
 
 const fieldsStatus = (
   fields: readonly FormField[],
@@ -121,6 +123,7 @@ const fieldsStatus = (
   const required = fields.filter((field) => requiresValue(field, sectionOf(field)));
   return {
     errors: errorsOf(sectionDiagnostics).length + fieldErrors(fields).length,
+    unfilledErrors: fieldErrors(required.filter((field) => !holdsValue(field))).length,
     filled: fields.some(holdsValue),
     required:
       required.length === 0 ? "none" : required.every(holdsValue) ? "met" : "missing",
@@ -129,6 +132,7 @@ const fieldsStatus = (
 
 const combine = (parts: readonly GuideStepStatus[]): GuideStepStatus => ({
   errors: parts.reduce((sum, part) => sum + part.errors, 0),
+  unfilledErrors: parts.reduce((sum, part) => sum + part.unfilledErrors, 0),
   filled: parts.some((part) => part.filled),
   required: parts.some((part) => part.required === "missing")
     ? "missing"
@@ -188,6 +192,7 @@ export const guideStepStatuses = (
       ),
       ...lists.map((list) => ({
         errors: listErrors(list).length,
+        unfilledErrors: 0,
         filled: list.items.length > 0,
         required: "none" as const,
       })),
@@ -195,7 +200,9 @@ export const guideStepStatuses = (
   });
 
 /**
- * 단계 목록 표시. 오류(backend 진단)가 먼저다. 오류가 없을 때, 필수 칸이 있는 단계는 그 칸을 모두 채워야 완료이고,
+ * 단계 목록 표시. 오류(backend 진단)가 먼저다. 다만 아직 지나가지 않은 단계에서 값을 적지 않은 필수 칸의 오류는
+ * 세지 않는다 — 처음 연 화면의 빈 필수 칸이 「오류 N」으로 보이지 않게 한다(저장 · 실행은 진단이 그대로 막는다).
+ * 오류로 세지 않을 때, 필수 칸이 있는 단계는 그 칸을 모두 채워야 완료이고,
  * 필수 칸이 없는 단계는 값을 썼거나 사용자가 한 번 지나갔으면(기본값을 받아들였다) 완료다. 의미 규칙(어떤 값이
  * 맞는가)은 다시 판정하지 않는다 — 그것은 backend 진단의 몫이다. 확인 단계는 고를 칸이 없어 늘 미작성이다.
  */
@@ -204,7 +211,7 @@ export const guideStepState = (
   status: GuideStepStatus,
   visited: boolean,
 ): GuideStepState => {
-  if (status.errors > 0) return "error";
+  if (status.errors - (visited ? 0 : status.unfilledErrors) > 0) return "error";
   if (step.kind === "review") return "todo";
   if (status.required === "missing") return "todo";
   if (status.required === "met") return "done";

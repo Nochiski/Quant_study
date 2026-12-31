@@ -1,0 +1,45 @@
+/* 대표 종목으로 확인: 고르기 줄 · 차트 · 버전별 보유 구간 표. */
+.strategy-check {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.strategy-check__header {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.strategy-check h1,
+.strategy-check h3 {
+  margin: 0;
+}
+
+.strategy-check h3 {
+  font-size: var(--text-size-section-title);
+}
+
+.strategy-check__hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-size-small);
+}
+
+.strategy-check__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.strategy-check__tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.strategy-check__table {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-x: auto;
+}

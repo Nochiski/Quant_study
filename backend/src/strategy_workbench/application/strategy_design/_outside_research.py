@@ -51,7 +51,6 @@ OutsideResearchRejection = Literal[
 OutsideResearchCell = str | float | None
 """표의 한 칸. 숫자 열은 숫자, 그 밖의 열은 글자 그대로이고 빈 칸은 None 이다."""
 
-# 숫자가 없다는 표시로 쓰이는 글자. 숫자 열 판정과 값 읽기에서 빈 칸으로 본다.
 _MISSING = frozenset({"", "nan", "NaN", "NA", "null", "None"})
 
 
@@ -240,7 +239,11 @@ class _Table:
 
 
 def _parse(content: str, *, context: str) -> _Table:
-    """CSV 원문을 머리 줄과 값 줄로 읽고 숫자 열 · 종류를 판정한다."""
+    """CSV 원문을 머리 줄과 값 줄로 읽고 숫자 열 · 종류를 판정한다.
+
+    빈 줄은 건너뛴다. 이름 없는 머리 칸(색인을 함께 쓴 표의 첫 칸)은 자리 번호(`#1`)로 부른다.
+    `_MISSING` 의 글자는 숫자가 없다는 표시라 빈 칸으로 본다.
+    """
     reader = csv.reader(io.StringIO(content.removeprefix("﻿"), newline=""))
     lines = [line for line in reader if any(cell.strip() for cell in line)]
     if len(lines) < 2:
@@ -261,7 +264,6 @@ def _parse(content: str, *, context: str) -> _Table:
             f"{context} rows={len(body)} max_rows={OUTSIDE_FILE_MAX_ROWS}",
             reason="too_many_rows",
         )
-    # 이름 없는 머리 칸(색인을 함께 쓴 표의 첫 칸)은 자리 번호로 부른다.
     names = [cell.strip() or f"#{position}" for position, cell in enumerate(header, start=1)]
     if len(set(names)) != len(names):
         raise InvalidOutsideResearchError(

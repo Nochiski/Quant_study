@@ -69,8 +69,10 @@ def test_v2_file_migrates_and_versions_round_trip(tmp_path: Path) -> None:
     assert [version.version for version in appended.versions] == [1, 2]
     assert SQLiteFactorLibraryRepository(path).get("lib-1") == appended
     with sqlite3.connect(path) as connection:
-        # 판 2 파일은 지금 판(연구 기록 표가 더해진 4)까지 한 번에 올라간다.
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
+        # 판 2 파일은 지금 판까지 한 번에 올라간다.
+        assert (
+            connection.execute("PRAGMA user_version").fetchone()[0] == sqlite_schema.SCHEMA_VERSION
+        )
 
 
 def test_version_rows_cannot_be_rewritten_or_deleted(tmp_path: Path) -> None:

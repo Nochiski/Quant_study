@@ -529,7 +529,6 @@ def create_app(
         """전략마다 가장 최근 run 한 행 — 전략 목록 한 쪽이 행마다 목록을 묻지 않게 한다."""
         return backtest_runs.latest_runs(strategy_id, kind=kind)
 
-    # 이것도 `/backtests/{run_id}` 보다 먼저 등록한다.
     @app.get(
         "/api/v1/backtests/comparison",
         operation_id="compareBacktests",

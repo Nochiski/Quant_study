@@ -47,6 +47,7 @@ const cellText = (value: string | number | null) =>
 
 type ImportFailure = { name: string; error: unknown };
 
+/** 결과 표의 한 쪽. 숫자 열은 처음 누르면 큰 값부터, 글자 열은 가나다순부터 가린다. */
 const RowsView = ({ strategyId, file }: { strategyId: string; file: OutsideResearchFileBody }) => {
   const [page, setPage] = useState<OutsideRowsPage>({
     offset: 0,
@@ -58,7 +59,6 @@ const RowsView = ({ strategyId, file }: { strategyId: string; file: OutsideResea
     setPage((current) => ({
       offset: 0,
       sortBy: column.name,
-      // 숫자 열은 큰 값부터, 글자 열은 가나다순부터 보인다. 같은 열을 다시 누르면 방향을 뒤집는다.
       descending: current.sortBy === column.name ? !current.descending : column.numeric,
     }));
   const total = file.row_count;
@@ -149,6 +149,7 @@ const RowsView = ({ strategyId, file }: { strategyId: string; file: OutsideResea
   );
 };
 
+/** 곡선 파일(첫 열이 날짜)에서 고른 열을 겹친다. 선 색은 파일의 열 순서를 따라 고른 순서와 무관하다. */
 const CurvesView = ({
   strategyId,
   file,
@@ -157,7 +158,6 @@ const CurvesView = ({
   file: OutsideResearchFileBody;
 }) => {
   const groupId = useId();
-  // 첫 열은 날짜다. 나머지 열이 곡선이다.
   const available = file.columns.slice(1).map((column) => column.name);
   const [picked, setPicked] = useState<string[]>(() => available.slice(0, DEFAULT_CURVES));
   const curves = useOutsideResearchCurves(strategyId, file.file_id, picked);
@@ -165,8 +165,7 @@ const CurvesView = ({
     setPicked((current) =>
       current.includes(name)
         ? current.filter((item) => item !== name)
-        : // 파일의 열 순서를 지킨다 — 고른 순서에 따라 선 색이 바뀌지 않는다.
-          available.filter((item) => item === name || current.includes(item)),
+        : available.filter((item) => item === name || current.includes(item)),
     );
   return (
     <>
@@ -226,10 +225,8 @@ export const OutsideResearchPage = () => {
 
   const importFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const chosen = [...(event.target.files ?? [])];
-    // 같은 파일을 다시 고를 수 있게 비운다.
     event.target.value = "";
     const failed: ImportFailure[] = [];
-    // 가져온 순서가 목록 순서라 하나씩 차례로 보낸다.
     for (const file of chosen) {
       try {
         const imported = await importFile.mutateAsync(file);

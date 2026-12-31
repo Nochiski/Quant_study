@@ -1219,7 +1219,6 @@ class BacktestRunService:
                 session_sharpe=committed.session_sharpe,
                 metric_registry_version=committed.metric_registry_version,
                 headline=committed.headline,
-                # 이름표는 계산(워커)이 아니라 이 서비스의 설정이라 완료 기록 때 붙인다.
                 data=(
                     committed.data
                     if committed.data is None or self._data_label is None

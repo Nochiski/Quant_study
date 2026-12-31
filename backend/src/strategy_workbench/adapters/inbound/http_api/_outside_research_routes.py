@@ -60,7 +60,6 @@ _REJECTION_CODE: dict[OutsideResearchRejection, OutsideResearchErrorCode] = {
     "column_unknown": "strategy.outside_research.column_unknown",
     "not_curves": "strategy.outside_research.not_curves",
 }
-# 유스케이스의 거절 사유가 늘면 코드 표가 따라와야 한다.
 assert set(_REJECTION_CODE) == set(get_args(OutsideResearchRejection))
 
 _T = TypeVar("_T")

@@ -183,6 +183,7 @@ _RATE_CODES = frozenset({"1700", "1701", "1702"})
 _NODATA_CODES = frozenset({"1901", "1902", "1903"})       # 종목정보 없음 — 폐지종목 등, 정상
 _TOKEN_CODES = frozenset({"8005", "8001"})
 _CODE_RE = re.compile(r"\[(\d{4})[:\]]")
+_DATE_RE = re.compile(r"\d{8}")
 
 
 # ── 결과 값 타입 (python.md: 성공/실패는 위치형 튜플이 아니라 Result) ──────────────
@@ -217,13 +218,15 @@ class CallRecord:
 
 
 def call_record(spec: TrSpec, ticker: str, req_end: str, stamp: str, out: CallOutcome) -> CallRecord:
-    """콜 하나의 결과를 기록 한 줄로. 토큰 실패는 실행 전체가 멈추므로 여기 오지 않는다."""
+    """콜 하나의 결과를 기록 한 줄로. 토큰 실패는 실행 전체가 멈추므로 여기 오지 않는다.
+
+    날짜 8자리 줄만 센다 - ka10014 는 창이 꽉 찬 종목의 답 끝에 `dt` 가 'A'+종목코드인 합계 줄을 붙인다."""
+    dts = sorted(str(r["dt"]) for r in out.rows if _DATE_RE.fullmatch(str(r.get("dt"))))
     if out.status is CallStatus.OK:
-        status = "ok" if out.rows else "empty"
+        status = "ok" if dts else "empty"
     else:
         status = out.status.value
-    dts = sorted(str(r["dt"]) for r in out.rows if r.get("dt") is not None)
-    return CallRecord(spec.api_id, ticker, req_end, stamp, status, len(out.rows),
+    return CallRecord(spec.api_id, ticker, req_end, stamp, status, len(dts),
                       dts[0] if dts else None, dts[-1] if dts else None, out.code)
 
 

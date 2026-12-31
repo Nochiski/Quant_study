@@ -2,6 +2,7 @@ import type { RunConditions, RunDataSummary } from "../../../shared/api";
 import { t, tFill } from "../../../shared/config";
 import { Badge, Tooltip } from "../../../shared/ui";
 import { isSmallSample, MIN_SESSIONS_FOR_ANNUALIZED_METRICS } from "../model/result-caveats";
+import { runDataSourceName } from "../model/run-data-source";
 import "./run-data-brief.css";
 
 type RunDataBriefProps = {
@@ -16,26 +17,27 @@ type RunDataBriefProps = {
  * 옛 실행). 무엇인지는 backend 요약이 정하고 여기서는 고르기만 한다. 목록 한 줄과 결과 화면이 함께 쓴다.
  */
 export const RunDataSource = ({ data }: { data: RunDataSummary | null }) => {
+  const name = runDataSourceName(data);
   if (data === null)
     return (
       <Tooltip content={t("backtest.data.source.unknown.description")}>
         <Badge className="run-data-brief__unknown" tabIndex={0}>
-          {t("backtest.data.source.unknown")}
+          {name}
         </Badge>
       </Tooltip>
     );
-  if (data.practice_data) return <Badge tone="warn">{t("chart.practice.badge")}</Badge>;
+  if (data.practice_data) return <Badge tone="warn">{name}</Badge>;
   if (data.label != null)
     return (
       <Tooltip content={t("backtest.data.source.label.description")}>
         <Badge tone="warn" tabIndex={0}>
-          {data.label}
+          {name}
         </Badge>
       </Tooltip>
     );
   return (
     <Tooltip content={t("backtest.data.source.real.description")}>
-      <Badge tabIndex={0}>{t("backtest.data.source.real")}</Badge>
+      <Badge tabIndex={0}>{name}</Badge>
     </Tooltip>
   );
 };

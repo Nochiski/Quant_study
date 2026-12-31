@@ -52,10 +52,14 @@ OutsideResearchRejection = Literal[
 
 OutsideResearchCell = str | None
 """표의 한 칸. 가져온 글자 그대로(앞뒤 공백만 뗀다)이고 빈 칸은 None 이다. 숫자 열의 칸도 글자다 —
-`005930` 이나 `0.60` 을 숫자로 바꿔 적으면 원문과 달라진다."""
+`005930` 이나 `0.60` 을 숫자로 바꿔 적으면 원문과 달라진다. `nan` · `NA` 같은 결측 표기도 글자
+그대로 보이고, 값이 없는 칸으로 치는 것은 숫자 열 판정과 가릴 때뿐이다."""
 
 _MISSING = frozenset({"", "nan", "NaN", "NA", "null", "None"})
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# 숫자로 읽는 글자: 평범한 십진 · 지수 표기만. `float()` 가 받는 밑줄(`5_20`) · 전각 숫자 · `inf` 는
+# 이름이나 코드일 수 있어 숫자로 보지 않는다.
+_PLAIN_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?", re.ASCII)
 
 
 class InvalidOutsideResearchError(ValueError):
@@ -248,7 +252,7 @@ def _parse(content: str, *, context: str) -> _Table:
     """CSV 원문을 머리 줄과 값 줄로 읽고 숫자 열 · 종류를 판정한다.
 
     빈 줄은 건너뛴다. 이름 없는 머리 칸(색인을 함께 쓴 표의 첫 칸)은 자리 번호(`#1`)로 부른다.
-    `_MISSING` 의 글자는 숫자가 없다는 표시라 빈 칸으로 본다.
+    `_MISSING` 의 글자는 숫자가 없다는 표시라, 숫자 열을 판정하고 가릴 때 값이 없는 칸으로 본다.
     """
     reader = csv.reader(io.StringIO(content.removeprefix("\ufeff"), newline=""))
     try:
@@ -304,10 +308,9 @@ def _is_numeric(cells: Sequence[str]) -> bool:
 
 
 def _finite(text: str) -> float | None:
-    try:
-        value = float(text)
-    except ValueError:
+    if _PLAIN_NUMBER.fullmatch(text) is None:
         return None
+    value = float(text)
     return value if math.isfinite(value) else None
 
 

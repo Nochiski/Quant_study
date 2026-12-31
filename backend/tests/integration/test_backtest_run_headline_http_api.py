@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -121,8 +122,10 @@ def test_a_run_that_completes_between_the_read_and_the_overlay_is_not_shown_half
     runs = app.state.container.backtest_runs
     repository = runs._repository  # pyright: ignore[reportPrivateUsage]  # reason: 읽기와 덮기 사이를 벌린다
 
-    def read_then_finish(read, run_id: str):
-        def reading(*args, **kwargs):
+    # mock: 저장소 읽기와 메모리 상태 덮기 사이에 완료가 끼어드는 순서는 실제 저장소로 만들 수
+    # 없어, 읽기가 값을 돌려주기 직전에 실행이 끝나도록 읽기 한 번만 감싼다.
+    def read_then_finish(read: Callable[..., Any], run_id: str) -> Callable[..., Any]:
+        def reading(*args: Any, **kwargs: Any) -> Any:
             stored = read(*args, **kwargs)
             assert wait_for_terminal_state(client, run_id)["status"] == "completed"
             return stored

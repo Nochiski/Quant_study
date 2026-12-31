@@ -41,7 +41,6 @@ RESEARCH_DB_PATH_ENV = "STRATEGY_WORKBENCH_RESEARCH_DB_PATH"
 CONTINUOUS_DB_PATH_ENV = "STRATEGY_WORKBENCH_CONTINUOUS_DB_PATH"
 EQUITY_ADAPTER_ENV = "STRATEGY_WORKBENCH_EQUITY_ADAPTER"
 EQUITY_ROOT_ENV = "STRATEGY_WORKBENCH_EQUITY_ROOT"
-# 데이터 이름표. 받은 원장이 아닌 데이터(대용 점수를 넣은 연구용 원장 등)로 띄울 때 적는 한 줄이다.
 EQUITY_LABEL_ENV = "STRATEGY_WORKBENCH_EQUITY_LABEL"
 ALLOWED_ORIGINS_ENV = "STRATEGY_WORKBENCH_ALLOWED_ORIGINS"
 RUN_SLOTS_ENV = "STRATEGY_WORKBENCH_RUN_SLOTS"
@@ -152,7 +151,8 @@ def runtime_equity_selection() -> tuple[str, Path | None]:
 
 
 def runtime_equity_label() -> str | None:
-    """데이터 이름표. 없거나 공백뿐이면 None 이다. 길이 상한의 owner 는 실행 유스케이스다."""
+    """데이터 이름표 — 받은 원장이 아닌 데이터(대용 점수를 넣은 연구용 원장 등)로 띄울 때 적는 한
+    줄. 없거나 공백뿐이면 None 이다. 길이 상한의 owner 는 실행 유스케이스다."""
     label = os.environ.get(EQUITY_LABEL_ENV, "").strip() or None
     if label is not None and len(label) > DATA_LABEL_MAX_LENGTH:
         raise ValueError(

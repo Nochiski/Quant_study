@@ -6,10 +6,11 @@ import {
   LineChart,
   RunDataBrief,
   backtestHistoryQuery,
-  percentMagnitude,
+  ratioPercentMagnitude,
   requestRejectionMessage,
   runComparisonQuery,
-  signedPercent,
+  runDataSourceName,
+  signedRatioPercent,
   type BacktestRunSummary,
 } from "../../../entities/backtest";
 import { useFieldNames } from "../../../entities/dataset";
@@ -51,14 +52,22 @@ const ChangesAgainstBase = ({
   names: ExpressionNames;
 }) => <ChangeList changes={useRevisionChanges(strategyId, base, target, names)} />;
 
-const groupCaption = (group: ComparisonGroup) =>
-  group.conditions === null
-    ? t("history.compare.groupUnknown")
-    : tFill("history.compare.group", {
-        start: group.conditions.start,
-        end: group.conditions.end,
-        universe: group.conditions.universe_id,
-      });
+/** 묶음의 이름. 묶음이 둘 이상이면 번호를 붙여, 기간 · 유니버스가 같은 묶음끼리도 표와 차트에서 짝을 찾는다. */
+const groupCaption = (group: ComparisonGroup, position: GroupPosition) => {
+  const caption =
+    group.conditions === null
+      ? t("history.compare.groupUnknown")
+      : tFill("history.compare.group", {
+          start: group.conditions.start,
+          end: group.conditions.end,
+          universe: group.conditions.universe_id,
+        });
+  return position.total > 1
+    ? tFill("history.compare.groupNumbered", { number: position.index + 1, caption })
+    : caption;
+};
+
+type GroupPosition = { index: number; total: number };
 
 const groupKey = (group: ComparisonGroup) =>
   group.conditions?.comparison_key ?? [...group.runs.values()][0]?.run.run_id;
@@ -73,9 +82,11 @@ const useGroupComparison = (group: ComparisonGroup, versions: readonly number[])
 const GroupRows = ({
   group,
   versions,
+  position,
 }: {
   group: ComparisonGroup;
   versions: readonly number[];
+  position: GroupPosition;
 }) => {
   const comparison = useGroupComparison(group, versions);
   const gaps = new Map(
@@ -92,7 +103,7 @@ const GroupRows = ({
     <tbody>
       <tr className="strategy-compare__group">
         <th colSpan={versions.length + 1} scope="rowgroup">
-          {groupCaption(group)}
+          {groupCaption(group, position)}
         </th>
       </tr>
       <tr>
@@ -109,7 +120,7 @@ const GroupRows = ({
           ) : (
             <SignedValue
               value={summary.headline.total_return}
-              magnitude={percentMagnitude(summary.headline.total_return)}
+              magnitude={ratioPercentMagnitude(summary.headline.total_return)}
             />
           ),
         )}
@@ -118,7 +129,7 @@ const GroupRows = ({
         <th scope="row">{t("history.compare.vsBase")}</th>
         {cells((summary) => {
           const gap = gaps.get(summary.run.run_id);
-          return gap == null ? "—" : `${signedPercent(gap)}p`;
+          return gap == null ? "—" : `${signedRatioPercent(gap)}p`;
         })}
       </tr>
       <tr>
@@ -135,7 +146,7 @@ const GroupRows = ({
           ) : (
             <SignedValue
               value={summary.headline.max_drawdown}
-              magnitude={percentMagnitude(summary.headline.max_drawdown)}
+              magnitude={ratioPercentMagnitude(summary.headline.max_drawdown)}
             />
           ),
         )}
@@ -156,9 +167,11 @@ const GroupRows = ({
 const GroupCurves = ({
   group,
   versions,
+  position,
 }: {
   group: ComparisonGroup;
   versions: readonly number[];
+  position: GroupPosition;
 }) => {
   const comparison = useGroupComparison(group, versions);
   if (comparison.isError)
@@ -178,10 +191,15 @@ const GroupCurves = ({
   });
   return (
     <LineChart
-      title={groupCaption(group)}
+      title={tFill("history.compare.groupWithData", {
+        caption: groupCaption(group, position),
+        data: runDataSourceName(
+          [...group.runs.values()].find((summary) => summary.data != null)?.data ?? null,
+        ),
+      })}
       series={series}
       summary={tFill("history.compare.curvesSummary", { count: series.length })}
-      formatValue={signedPercent}
+      formatValue={signedRatioPercent}
     />
   );
 };
@@ -304,8 +322,13 @@ export const StrategyComparePage = () => {
                 ))}
               </tr>
             </tbody>
-            {groups.map((group) => (
-              <GroupRows key={groupKey(group)} group={group} versions={versions} />
+            {groups.map((group, index) => (
+              <GroupRows
+                key={groupKey(group)}
+                group={group}
+                versions={versions}
+                position={{ index, total: groups.length }}
+              />
             ))}
             <tbody>
               <tr>
@@ -349,7 +372,12 @@ export const StrategyComparePage = () => {
         ) : (
           <div className="strategy-compare__charts">
             {overlaid.map((group) => (
-              <GroupCurves key={groupKey(group)} group={group} versions={versions} />
+              <GroupCurves
+                key={groupKey(group)}
+                group={group}
+                versions={versions}
+                position={{ index: groups.indexOf(group), total: groups.length }}
+              />
             ))}
           </div>
         )}

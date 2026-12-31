@@ -95,7 +95,12 @@ def test_codes_and_formatted_numbers_keep_their_text_and_still_sort_as_numbers(
     client: TestClient, base: str
 ) -> None:
     """종목코드처럼 숫자로 읽히는 글자를 숫자로 바꿔 적지 않는다. 가릴 때만 숫자로 견준다."""
-    content = "종목코드,수익률,거래대금\n005930,0.60,1_000\n000660,0.10,20\n035420,9e-1,300\n"
+    content = (
+        "종목코드,수익률,거래대금,조합\n"
+        "005930,0.60,1000,5_20\n"
+        "000660,nan,20,10_60\n"
+        "035420,9e-1,300,5_60\n"
+    )
     file = _import(client, base, "codes.csv", content)
     rows = f"{base}/{file['file_id']}/rows"
 
@@ -103,15 +108,16 @@ def test_codes_and_formatted_numbers_keep_their_text_and_still_sort_as_numbers(
     by_turnover = client.get(rows, params={"sort_by": "거래대금"}).json()["rows"]
     by_return = client.get(rows, params={"sort_by": "수익률", "descending": True}).json()["rows"]
 
-    assert [column["numeric"] for column in file["columns"]] == [True, True, True]
+    # 밑줄이 든 조합 이름은 `float()` 로는 읽히지만 숫자가 아니다.
+    assert [column["numeric"] for column in file["columns"]] == [True, True, True, False]
     assert in_file_order == [
-        ["005930", "0.60", "1_000"],
-        ["000660", "0.10", "20"],
-        ["035420", "9e-1", "300"],
+        ["005930", "0.60", "1000", "5_20"],
+        ["000660", "nan", "20", "10_60"],
+        ["035420", "9e-1", "300", "5_60"],
     ]
-    # 글자로 견주면 1_000 < 20 < 300, 9e-1 < 0.10 순이 된다.
-    assert [row[2] for row in by_turnover] == ["20", "300", "1_000"]
-    assert [row[1] for row in by_return] == ["9e-1", "0.60", "0.10"]
+    # 글자로 견주면 1000 < 20 < 300, 9e-1 < 0.60 순이 된다. 결측 표기는 글자 그대로 보이되 맨 뒤다.
+    assert [row[2] for row in by_turnover] == ["20", "300", "1000"]
+    assert [row[1] for row in by_return] == ["9e-1", "0.60", "nan"]
 
 
 def test_curves_come_back_as_imported_with_gaps_left_empty(client: TestClient, base: str) -> None:

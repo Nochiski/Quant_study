@@ -3,7 +3,7 @@ import { useMemo } from "react";
 
 import {
   backtestHistoryQuery,
-  signedPercent,
+  signedRatioPercent,
   useBacktestHoldings,
   type BacktestRunSummary,
 } from "../../../entities/backtest";
@@ -18,7 +18,7 @@ import "./result-context.css";
 const BACKTEST_LIMIT = 200;
 
 const percent = (value: number | null | undefined): string =>
-  value == null ? "—" : signedPercent(value);
+  value == null ? "—" : signedRatioPercent(value);
 
 type ResultContextProps = {
   strategyId: string;

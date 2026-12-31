@@ -2178,10 +2178,13 @@ const ko = {
   "history.outside.error.strategy.outside_research.not_curves": "자산 곡선 파일이 아니에요.",
   "backtest.error.backtest.comparison.not_comparable": "실행 설정이나 데이터 종류가 다른 실행은 한 차트에 겹치지 않아요.",
   "history.outside.error.strategy.outside_research.malformed":
-    "CSV 로 읽을 수 없어요. 닫히지 않은 따옴표가 있는지 확인하세요.",
+    "CSV 로 읽을 수 없어요. 닫히지 않은 따옴표나 지나치게 긴 칸이 있는지 확인하세요.",
   "history.outside.countLoadError": "세션에 적힌 횟수를 읽지 못했어요. 화면을 다시 열어 주세요.",
   "history.compare.data": "데이터",
   "history.compare.unknown": "읽지 못함",
+  "history.compare.groupNumbered": "묶음 {number} · {caption}",
+  "history.compare.groupWithData": "{caption} · {data}",
+  "history.outside.actions": "동작",
   "strategy.stage.eligibility": "유니버스",
   "strategy.stage.eligibility.description": "어떤 종목을 후보로 둘지 정합니다.",
   "strategy.stage.signal": "알파 팩터",
@@ -6150,11 +6153,14 @@ export const messages = {
     "backtest.error.backtest.comparison.not_comparable":
       "Runs with different settings or kinds of data are not overlaid on one chart.",
     "history.outside.error.strategy.outside_research.malformed":
-      "The file could not be read as CSV. Check for an unclosed quote.",
+      "The file could not be read as CSV. Check for an unclosed quote or an overly long cell.",
     "history.outside.countLoadError":
       "The count noted on the session could not be loaded. Reopen this screen.",
     "history.compare.data": "Data",
     "history.compare.unknown": "Not loaded",
+    "history.compare.groupNumbered": "Group {number} · {caption}",
+    "history.compare.groupWithData": "{caption} · {data}",
+    "history.outside.actions": "Actions",
     "strategy.stage.eligibility": "Universe",
     "strategy.stage.eligibility.description": "Which stocks are candidates.",
     "strategy.stage.signal": "Alpha",

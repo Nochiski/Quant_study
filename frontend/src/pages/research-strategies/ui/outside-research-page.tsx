@@ -251,14 +251,14 @@ export const OutsideResearchPage = () => {
   const [confirming, setConfirming] = useState<string | null>(null);
   const filesHeading = useRef<HTMLHeadingElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
-  const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
+  const [deleteButtons] = useState(() => new Map<string, HTMLButtonElement>());
   const askDelete = (fileId: string) => {
     flushSync(() => setConfirming(fileId));
     confirmButton.current?.focus();
   };
   const cancelDelete = (fileId: string) => {
     flushSync(() => setConfirming(null));
-    deleteButtons.current.get(fileId)?.focus();
+    deleteButtons.get(fileId)?.focus();
   };
   const confirmDelete = (fileId: string) => {
     flushSync(() => setConfirming(null));
@@ -324,7 +324,11 @@ export const OutsideResearchPage = () => {
             reason={failureReason(failure.error)}
           />
         ))}
-        {remove.isError ? <p role="alert">{t("history.outside.deleteFailed")}</p> : null}
+        {remove.isError ? (
+          <p role="alert">
+            {outsideResearchErrorMessage(remove.error, "history.outside.deleteFailed")}
+          </p>
+        ) : null}
         {listing.isPending ? (
           <p role="status">{t("page.loading")}</p>
         ) : listing.isError ? (
@@ -342,7 +346,9 @@ export const OutsideResearchPage = () => {
                     {t("history.outside.rows")}
                   </th>
                   <th scope="col">{t("history.outside.importedAt")}</th>
-                  <td />
+                  <th scope="col">
+                    <span className="sr-only">{t("history.outside.actions")}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -394,8 +400,8 @@ export const OutsideResearchPage = () => {
                       ) : (
                         <Button
                           ref={(node) => {
-                            if (node === null) deleteButtons.current.delete(file.file_id);
-                            else deleteButtons.current.set(file.file_id, node);
+                            if (node === null) deleteButtons.delete(file.file_id);
+                            else deleteButtons.set(file.file_id, node);
                           }}
                           tone="ghost"
                           size="small"

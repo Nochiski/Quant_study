@@ -1,7 +1,7 @@
 import type { RunHeadline as RunHeadlineValues } from "../../../shared/api";
 import { t } from "../../../shared/config";
 import { SignedValue } from "../../../shared/ui";
-import { percentMagnitude } from "../model/metric-format";
+import { ratioPercentMagnitude } from "../model/metric-format";
 import "../../../shared/ui/data-list.css";
 
 /**
@@ -31,7 +31,7 @@ export const RunHeadline = ({
         <dt>{t("history.backtests.totalReturn")}</dt>
         <dd>
           {headline.total_return == null ? "—" : (
-            <SignedValue value={headline.total_return} magnitude={percentMagnitude(headline.total_return)} />
+            <SignedValue value={headline.total_return} magnitude={ratioPercentMagnitude(headline.total_return)} />
           )}
         </dd>
       </div>
@@ -43,7 +43,7 @@ export const RunHeadline = ({
         <dt>{t("history.backtests.maxDrawdown")}</dt>
         <dd>
           {headline.max_drawdown == null ? "—" : (
-            <SignedValue value={headline.max_drawdown} magnitude={percentMagnitude(headline.max_drawdown)} />
+            <SignedValue value={headline.max_drawdown} magnitude={ratioPercentMagnitude(headline.max_drawdown)} />
           )}
         </dd>
       </div>

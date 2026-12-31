@@ -7,7 +7,7 @@ export {
   backtestStartRejectionMessage,
   requestRejectionMessage,
 } from "./model/backtest-error";
-export { percentMagnitude, signedPercent } from "./model/metric-format";
+export { ratioPercentMagnitude, signedRatioPercent } from "./model/metric-format";
 export { BacktestRunDetail } from "./ui/backtest-run-detail";
 export { CHART_SERIES_COLORS } from "./model/chart-series-colors";
 export { LineChart, type ChartSeries } from "./ui/line-chart";
@@ -35,4 +35,5 @@ export { RunParameterSelection } from "./ui/run-parameter-selection";
 export { BacktestFactorRegression } from "./ui/backtest-factor-regression";
 export { RunHeadline } from "./ui/run-headline";
 export { RunDataBrief, RunDataSource } from "./ui/run-data-brief";
+export { runDataSourceName } from "./model/run-data-source";
 export { useBacktestHoldings } from "./model/backtest-queries";

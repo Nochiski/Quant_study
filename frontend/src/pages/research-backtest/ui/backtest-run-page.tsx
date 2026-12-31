@@ -275,7 +275,11 @@ export const BacktestRunPage = () => {
             }
             environmentFields={environmentFields}
             universeName={(id) => universeDisplayName(universes, id)}
-            data={summary.data === undefined ? undefined : (summary.data.data ?? null)}
+            data={
+              summary.data === undefined || summary.isPlaceholderData
+                ? undefined
+                : (summary.data.data ?? null)
+            }
           />
         ) : null}
       </div>

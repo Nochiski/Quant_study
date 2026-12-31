@@ -1,5 +1,6 @@
 from strategy_workbench.application.backtest_run._scheduler import RunLaneControls
 from strategy_workbench.application.backtest_run._service import (
+    DATA_LABEL_MAX_LENGTH,
     DEFAULT_RUN_SLOTS,
     MAX_COMPARED_RUNS,
     BacktestParameterValueError,
@@ -66,6 +67,7 @@ __all__ = [
     "SecurityTradesReport",
     "SessionHoldingsReport",
     "RunLaneControls",
+    "DATA_LABEL_MAX_LENGTH",
     "DEFAULT_RUN_SLOTS",
     "MAX_COMPARED_RUNS",
     "BacktestParameterValueError",

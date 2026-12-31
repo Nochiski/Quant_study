@@ -50,7 +50,6 @@ def test_curves_end_at_the_headline_return_and_the_gap_is_their_difference(
 ) -> None:
     client = _client(tmp_path)
     base = _completed_run(client, "a")
-    # 같은 실행 설정에서 비용만 다른 요청은 다른 조건이라, 같은 조건의 두 번째 실행을 따로 만든다.
     other = _completed_run(client, "b")
 
     response = client.get(
@@ -93,6 +92,19 @@ def test_runs_with_different_settings_are_refused_and_unknown_runs_are_not_found
     # 한 실행만 보는 것은 견줌이 아니라 곡선 조회다.
     assert alone.status_code == 200
     assert [run["total_return_vs_base"] for run in alone.json()["runs"]] == [None]
+
+
+def test_the_base_counts_toward_the_run_limit(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    base = _completed_run(client, "a")
+    others = [f"run-{number}" for number in range(8)]
+
+    over = client.get(
+        "/api/v1/backtests/comparison", params={"run_id": others, "base_run_id": base}
+    )
+
+    assert over.status_code == 422
+    assert over.json()["detail"]["code"] == "backtest.comparison.not_comparable"
 
 
 def test_the_configured_data_label_is_recorded_on_finished_runs(tmp_path: Path) -> None:

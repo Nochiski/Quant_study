@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type ChangeEvent } from "react";
 
-import { LineChart } from "../../../entities/backtest";
+import { CHART_SERIES_COLORS, LineChart } from "../../../entities/backtest";
 import { strategyLatestQuery } from "../../../entities/strategy";
 import {
   failureReason,
@@ -14,7 +14,6 @@ import { Link, useParams } from "../../../shared/lib/router";
 import { Badge, Button, FailureNotice } from "../../../shared/ui";
 import "../../../shared/ui/data-list.css";
 import {
-  OUTSIDE_CURVES_MAX,
   OUTSIDE_ROWS_PAGE_SIZE,
   outsideResearchErrorMessage,
   useOutsideResearch,
@@ -26,24 +25,14 @@ import { useResearchNote } from "../model/use-research-note";
 import "./outside-research.css";
 
 const ROUTE = "/research/strategies/$strategyId/outside";
-const SERIES_COLORS = [
-  "var(--chart-series-1)",
-  "var(--chart-series-2)",
-  "var(--chart-series-3)",
-  "var(--chart-series-4)",
-  "var(--chart-series-5)",
-  "var(--chart-series-6)",
-];
+/** 한 번에 겹치는 곡선 수: 선마다 다른 색을 쓸 수 있는 만큼이다(backend 가 받는 수보다 적다). */
+const CURVES_MAX = CHART_SERIES_COLORS.length;
 /** 곡선 파일을 처음 열 때 겹쳐 두는 열 수. */
 const DEFAULT_CURVES = 4;
 
 const count = (value: number) => value.toLocaleString("ko-KR");
-const cellText = (value: string | number | null) =>
-  value === null
-    ? "—"
-    : typeof value === "number"
-      ? value.toLocaleString(undefined, { maximumFractionDigits: 4 })
-      : value;
+/** 칸은 가져온 값 그대로 적는다 — 자릿수를 줄이거나 천 단위로 끊지 않는다. */
+const cellText = (value: string | number | null) => (value === null ? "—" : String(value));
 
 type ImportFailure = { name: string; error: unknown };
 
@@ -64,7 +53,10 @@ const RowsView = ({ strategyId, file }: { strategyId: string; file: OutsideResea
   const total = file.row_count;
   const from = total === 0 ? 0 : page.offset + 1;
   const to = Math.min(page.offset + OUTSIDE_ROWS_PAGE_SIZE, total);
-  if (rows.isError) return <p role="alert">{t("history.outside.rowsError")}</p>;
+  if (rows.isError)
+    return (
+      <p role="alert">{outsideResearchErrorMessage(rows.error, "history.outside.rowsError")}</p>
+    );
   return (
     <>
       <div className="outside-research__scroll">
@@ -149,7 +141,10 @@ const RowsView = ({ strategyId, file }: { strategyId: string; file: OutsideResea
   );
 };
 
-/** 곡선 파일(첫 열이 날짜)에서 고른 열을 겹친다. 선 색은 파일의 열 순서를 따라 고른 순서와 무관하다. */
+/**
+ * 곡선 파일(첫 열이 날짜)에서 고른 열을 겹친다. 고른 열은 파일의 열 순서로 두어 고른 순서가 선 색을 바꾸지
+ * 않는다. 조회는 앞서 읽은 곡선을 쥐고 있으므로(열을 모두 꺼도) 지금 고른 열만 그린다.
+ */
 const CurvesView = ({
   strategyId,
   file,
@@ -161,6 +156,7 @@ const CurvesView = ({
   const available = file.columns.slice(1).map((column) => column.name);
   const [picked, setPicked] = useState<string[]>(() => available.slice(0, DEFAULT_CURVES));
   const curves = useOutsideResearchCurves(strategyId, file.file_id, picked);
+  const series = (curves.data?.series ?? []).filter((item) => picked.includes(item.name));
   const toggle = (name: string) =>
     setPicked((current) =>
       current.includes(name)
@@ -170,7 +166,7 @@ const CurvesView = ({
   return (
     <>
       <fieldset className="outside-research__pick" aria-describedby={`${groupId}-hint`}>
-        <legend>{tFill("history.outside.curvesPick", { max: OUTSIDE_CURVES_MAX })}</legend>
+        <legend>{tFill("history.outside.curvesPick", { max: CURVES_MAX })}</legend>
         {available.map((name) => {
           const checked = picked.includes(name);
           return (
@@ -178,7 +174,7 @@ const CurvesView = ({
               <input
                 type="checkbox"
                 checked={checked}
-                disabled={!checked && picked.length >= OUTSIDE_CURVES_MAX}
+                disabled={!checked && picked.length >= CURVES_MAX}
                 onChange={() => toggle(name)}
               />
               {name}
@@ -190,20 +186,58 @@ const CurvesView = ({
         {t("history.outside.curvesHint")}
       </p>
       {curves.isError ? (
-        <p role="alert">{t("history.outside.curvesError")}</p>
+        <p role="alert">
+          {outsideResearchErrorMessage(curves.error, "history.outside.curvesError")}
+        </p>
       ) : (
         <LineChart
           title={file.name}
-          series={(curves.data?.series ?? []).map((item) => ({
+          series={series.map((item, index) => ({
             label: item.name,
-            color: SERIES_COLORS[available.indexOf(item.name) % SERIES_COLORS.length]!,
+            color: CHART_SERIES_COLORS[index % CHART_SERIES_COLORS.length]!,
             values: item.values,
           }))}
-          summary={tFill("history.outside.curvesSummary", {
-            count: curves.data?.series.length ?? 0,
-          })}
+          summary={tFill("history.outside.curvesSummary", { count: series.length })}
         />
       )}
+    </>
+  );
+};
+
+type NotedCountProps = {
+  tableRows: number;
+  note: { status: "loading" } | { status: "failed" } | { status: "loaded"; outsideTrials: number | null };
+  saving: boolean;
+  onApply: (outsideTrials: number) => void;
+};
+
+/**
+ * 세션에 적힌 앱 밖 탐색 횟수와 「줄 수 합을 횟수로 적기」. 연구 기록을 읽은 뒤에만 적을 수 있다 — 횟수 저장은
+ * 결론과 함께 통째로 바꿔 적으므로, 읽지 못한 채 적으면 적어 둔 결론이 지워진다.
+ */
+export const NotedCount = ({ tableRows, note, saving, onApply }: NotedCountProps) => {
+  if (note.status === "loading") return <p role="status">{t("page.loading")}</p>;
+  if (note.status === "failed") return <p role="alert">{t("history.outside.countLoadError")}</p>;
+  const noted = note.outsideTrials;
+  return (
+    <>
+      <p>
+        {tFill("history.outside.countNoted", {
+          count: noted === null ? t("history.outside.countNone") : count(noted),
+        })}
+      </p>
+      {tableRows > 0 && tableRows !== noted ? (
+        <div>
+          <Button
+            tone="secondary"
+            size="small"
+            disabled={saving}
+            onClick={() => onApply(tableRows)}
+          >
+            {tFill("history.outside.countApply", { count: count(tableRows) })}
+          </Button>
+        </div>
+      ) : null}
     </>
   );
 };
@@ -221,7 +255,6 @@ export const OutsideResearchPage = () => {
   const files = listing.data?.files ?? [];
   const viewing = files.find((file) => file.file_id === selected) ?? files[0];
   const tableRows = listing.data?.table_rows ?? 0;
-  const noted = research.note.data?.outside_trials ?? null;
 
   const importFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const chosen = [...(event.target.files ?? [])];
@@ -356,23 +389,16 @@ export const OutsideResearchPage = () => {
       <section aria-labelledby="outside-research-count">
         <h2 id="outside-research-count">{t("history.outside.count")}</h2>
         <p>{tFill("history.outside.countRows", { count: count(tableRows) })}</p>
-        <p>
-          {tFill("history.outside.countNoted", {
-            count: noted === null ? t("history.outside.countNone") : count(noted),
-          })}
-        </p>
-        {tableRows > 0 && tableRows !== noted ? (
-          <div>
-            <Button
-              tone="secondary"
-              size="small"
-              disabled={research.update.isPending || research.note.isPending}
-              onClick={() => research.update.mutate({ outside_trials: tableRows })}
-            >
-              {tFill("history.outside.countApply", { count: count(tableRows) })}
-            </Button>
-          </div>
-        ) : null}
+        <NotedCount
+          tableRows={tableRows}
+          note={
+            research.note.isSuccess
+              ? { status: "loaded", outsideTrials: research.note.data.outside_trials ?? null }
+              : { status: research.note.isPending ? "loading" : "failed" }
+          }
+          saving={research.update.isPending}
+          onApply={(outside_trials) => research.update.mutate({ outside_trials })}
+        />
         {research.update.isError ? <p role="alert">{t("history.outside.countError")}</p> : null}
         <p className="outside-research__hint">{t("history.outside.countHint")}</p>
       </section>

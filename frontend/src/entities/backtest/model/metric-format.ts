@@ -1,6 +1,10 @@
 import type { MetricDefinition, MetricValue } from "../../../shared/api";
 import { t } from "../../../shared/config";
 
+/** 머리 지표(총수익률 · 최대 낙폭 · 그 차)의 크기 표기. 부호와 색은 쓰는 쪽(`SignedValue`)이 붙인다. */
+export const percentMagnitude = (value: number): string =>
+  `${(Math.abs(value) * 100).toFixed(2)}%`;
+
 /** registry 단위·자릿수대로 값을 적는다. 값은 서버가 계산한 그대로다. */
 export const formatMetric = (
   metric: MetricValue,

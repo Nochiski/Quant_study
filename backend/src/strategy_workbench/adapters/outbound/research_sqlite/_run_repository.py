@@ -468,6 +468,7 @@ def _summary(row: sqlite3.Row) -> BacktestRunSummary:
                     environment,
                     decode_parameter_values(row["parameter_values_json"], run_id=run.run_id),
                     row["data_label"],
+                    bool(row["data_practice"]),
                 )
             ),
             data=(

@@ -7,7 +7,9 @@ export {
   backtestStartRejectionMessage,
   requestRejectionMessage,
 } from "./model/backtest-error";
+export { percentMagnitude } from "./model/metric-format";
 export { BacktestRunDetail } from "./ui/backtest-run-detail";
+export { CHART_SERIES_COLORS } from "./model/chart-series-colors";
 export { LineChart, type ChartSeries } from "./ui/line-chart";
 export {
   BacktestResultFailure,

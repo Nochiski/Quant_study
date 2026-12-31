@@ -8,6 +8,22 @@ export type ChartSeries = {
   values: Array<number | null>;
 };
 
+/**
+ * 모든 선의 값 범위. 값이 수십만 개인 곡선(앱 밖 연구의 큰 파일)도 받으므로 `Math.min(...values)` 처럼 인자로
+ * 펼치지 않고 한 번 훑는다. 값이 하나도 없으면 null 이다.
+ */
+const valueRange = (series: readonly ChartSeries[]): { minimum: number; maximum: number } | null => {
+  let minimum = Number.POSITIVE_INFINITY;
+  let maximum = Number.NEGATIVE_INFINITY;
+  for (const item of series)
+    for (const value of item.values) {
+      if (value === null) continue;
+      if (value < minimum) minimum = value;
+      if (value > maximum) maximum = value;
+    }
+  return minimum > maximum ? null : { minimum, maximum };
+};
+
 const chartPath = (
   values: Array<number | null>,
   minimum: number,
@@ -47,10 +63,8 @@ export const LineChart = ({
   /** 아래 눈금(가장 낮은 값 · 가장 높은 값)의 표기. 값의 단위를 아는 쪽이 준다. */
   formatValue?: (value: number) => string;
 }) => {
-  const finite = series.flatMap((item) =>
-    item.values.filter((value): value is number => value !== null),
-  );
-  if (finite.length === 0) {
+  const range = valueRange(series);
+  if (range === null) {
     return (
       <section className="result-chart">
         <header>
@@ -60,8 +74,7 @@ export const LineChart = ({
       </section>
     );
   }
-  const minimum = Math.min(...finite);
-  const maximum = Math.max(...finite);
+  const { minimum, maximum } = range;
   const span = Math.max(maximum - minimum, Math.abs(maximum) * 0.01, 1e-9);
 
   return (

@@ -1,22 +1,25 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiRequestError, strategyWorkbenchApi } from "../../../shared/api";
-import { t, tOptional } from "../../../shared/config";
+import { t, tOptional, type MessageKey } from "../../../shared/config";
 
 export const OUTSIDE_ROWS_PAGE_SIZE = 50;
-/** 한 번에 겹쳐 보는 곡선 수. backend 가 받는 상한과 같고, 넘으면 backend 가 거절한다. */
-export const OUTSIDE_CURVES_MAX = 8;
-
 const outsideResearchKey = (strategyId: string) =>
   ["strategy", strategyId, "outside-research"] as const;
 
 export type OutsideRowsPage = { offset: number; sortBy: string | null; descending: boolean };
 
-/** 가져오기 거절의 번역 문장(`history.outside.error.<code>`). 코드가 없거나 번역이 없으면 일반 문장이다. */
-export const outsideResearchErrorMessage = (error: unknown): string =>
+/**
+ * 앱 밖 연구 요청 거절의 번역 문장(`history.outside.error.<code>`). 코드가 없거나 번역이 없으면 `fallback`
+ * 문구다.
+ */
+export const outsideResearchErrorMessage = (
+  error: unknown,
+  fallback: MessageKey = "history.outside.error.general",
+): string =>
   (error instanceof ApiRequestError && error.code
     ? tOptional(`history.outside.error.${error.code}`)
-    : null) ?? t("history.outside.error.general");
+    : null) ?? t(fallback);
 
 /** 전략에 붙인 앱 밖 연구 파일의 목록 · 가져오기 · 지우기. 표 모양과 크기 판정은 backend 가 한다. */
 export const useOutsideResearch = (strategyId: string) => {

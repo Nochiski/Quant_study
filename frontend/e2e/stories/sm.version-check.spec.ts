@@ -154,10 +154,12 @@ test(
     const runs = table.getByRole("row", { name: /^실행/u }).getByRole("link");
     await expect(runs.nth(0)).toHaveAttribute("href", `/research/backtests/${runIds[0]}`);
     await expect(runs.nth(1)).toHaveAttribute("href", `/research/backtests/${runIds[1]}`);
-    // 묶음 머리에 그 실행들의 세션 수와 데이터 출처가 붙는다.
-    const group = table.getByRole("row", { name: /^실행 조건/u });
-    await expect(group).toContainText(/\d+세션/u);
-    await expect(group).toContainText("연습용 데이터");
+    // 버전마다 그 실행의 세션 수와 데이터 출처가 따로 붙는다 — 묶음 안에서도 출처는 실행의 것이다.
+    await expect(table.getByRole("row", { name: /^실행 조건/u })).toBeVisible();
+    await expect(table.getByRole("row", { name: /^데이터/u }).getByRole("cell")).toHaveText([
+      /\d+세션.*연습용 데이터/u,
+      /\d+세션.*연습용 데이터/u,
+    ]);
     await expect(table.getByRole("row", { name: /^판정/u }).getByRole("cell")).toHaveText([
       /판정 없음$/u,
       /후보$/u,

@@ -8,7 +8,10 @@ from strategy_workbench.adapters.inbound.http_api.facade.api import create_app
 from strategy_workbench.adapters.outbound.ledger_sync_process.facade.process import (
     discover_ledger_sync,
 )
-from strategy_workbench.application.backtest_run.facade.runs import DEFAULT_RUN_SLOTS
+from strategy_workbench.application.backtest_run.facade.runs import (
+    DATA_LABEL_MAX_LENGTH,
+    DEFAULT_RUN_SLOTS,
+)
 from strategy_workbench.application.ledger_refresh.facade.refresh import (
     LedgerRefreshService,
     UnavailableReason,
@@ -149,8 +152,14 @@ def runtime_equity_selection() -> tuple[str, Path | None]:
 
 
 def runtime_equity_label() -> str | None:
-    """데이터 이름표. 없거나 공백뿐이면 None 이다. 길이 판정은 실행 유스케이스가 한다."""
-    return os.environ.get(EQUITY_LABEL_ENV, "").strip() or None
+    """데이터 이름표. 없거나 공백뿐이면 None 이다. 길이 상한의 owner 는 실행 유스케이스다."""
+    label = os.environ.get(EQUITY_LABEL_ENV, "").strip() or None
+    if label is not None and len(label) > DATA_LABEL_MAX_LENGTH:
+        raise ValueError(
+            "data label env var is too long — "
+            f"{EQUITY_LABEL_ENV} length={len(label)} max_length={DATA_LABEL_MAX_LENGTH}"
+        )
+    return label
 
 
 def runtime_allowed_origins() -> tuple[str, ...]:

@@ -7,7 +7,6 @@
   font-size: var(--text-size-small);
 }
 
-/* 요약 없이 끝난 실행: 채워진 배지와 구분되게 점선 테두리로 둔다. */
 .ui-badge.run-data-brief__unknown {
   border-style: dashed;
   border-color: var(--border-control);

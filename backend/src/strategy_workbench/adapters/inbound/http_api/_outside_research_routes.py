@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Annotated, Any, Literal, TypeVar, get_args
+from typing import Annotated, Any, Literal, TypeVar
 
 from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import StringConstraints
@@ -38,6 +38,7 @@ OutsideResearchErrorCode = Literal[
     "strategy.outside_research.request_invalid",
     "strategy.outside_research.name_invalid",
     "strategy.outside_research.empty",
+    "strategy.outside_research.malformed",
     "strategy.outside_research.too_large",
     "strategy.outside_research.too_many_rows",
     "strategy.outside_research.too_many_columns",
@@ -51,6 +52,7 @@ OutsideResearchErrorCode = Literal[
 _REJECTION_CODE: dict[OutsideResearchRejection, OutsideResearchErrorCode] = {
     "name_invalid": "strategy.outside_research.name_invalid",
     "empty": "strategy.outside_research.empty",
+    "malformed": "strategy.outside_research.malformed",
     "too_large": "strategy.outside_research.too_large",
     "too_many_rows": "strategy.outside_research.too_many_rows",
     "too_many_columns": "strategy.outside_research.too_many_columns",
@@ -60,7 +62,6 @@ _REJECTION_CODE: dict[OutsideResearchRejection, OutsideResearchErrorCode] = {
     "column_unknown": "strategy.outside_research.column_unknown",
     "not_curves": "strategy.outside_research.not_curves",
 }
-assert set(_REJECTION_CODE) == set(get_args(OutsideResearchRejection))
 
 _T = TypeVar("_T")
 

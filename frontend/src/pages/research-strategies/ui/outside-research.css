@@ -28,7 +28,6 @@
   gap: var(--space-3);
 }
 
-/* 숨긴 파일 입력에 초점이 가면 그 입력의 단추(label)에 초점 테를 보인다. */
 .outside-research__bar input:focus-visible + label {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

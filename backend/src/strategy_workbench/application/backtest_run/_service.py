@@ -778,19 +778,31 @@ class BacktestRunService:
     def compare_runs(
         self, run_ids: Sequence[str], *, base_run_id: str | None = None
     ) -> RunComparison:
-        """완료 run 여럿의 누적 수익률 곡선과 기준 대비 총수익률 차. 순서는 `run_ids` 그대로이고,
-        기준 실행이 목록에 없으면 맨 앞에 넣는다.
+        """완료 run 여럿의 누적 수익률 곡선과 기준 대비 총수익률 차. 기준 실행이 맨 앞이고 나머지는
+        `run_ids` 순서다(겹친 id 는 한 번).
 
         견줄 수 있는 실행만 받는다 — 견줌 키(`RunConditions.comparison_key`)가 모두 같아야 한다.
         조건 요약이 없는 옛 실행은 무엇과도 견줄 수 없다. 총수익률은 목록 머리 지표와 같은 값이다.
 
         Raises:
             BacktestRunNotFoundError: 없는 run 이 있을 때.
-            RunsNotComparableError: 견줌 키가 다르거나 없는 실행이 섞였을 때.
             BacktestResultNotReadyError: 끝나지 않은 run 이 있을 때.
+            RunsNotComparableError: 견줌 키가 다르거나 없는 실행이 섞였거나, 기준을 합쳐
+                `MAX_COMPARED_RUNS` 개를 넘을 때.
         """
         ordered = tuple(dict.fromkeys((*(() if base_run_id is None else (base_run_id,)), *run_ids)))
+        if len(ordered) > MAX_COMPARED_RUNS:
+            raise RunsNotComparableError(
+                "too many runs to compare — "
+                f"runs={len(ordered)} max_runs={MAX_COMPARED_RUNS} base_run_id={base_run_id}"
+            )
         summaries = [self.summary(run_id) for run_id in ordered]
+        for summary in summaries:
+            if summary.run.status is not RunStatus.COMPLETED:
+                raise BacktestResultNotReadyError(
+                    "backtest result is not ready: "
+                    f"run_id={summary.run.run_id} status={summary.run.status}"
+                )
         keys = {
             None if summary.conditions is None else summary.conditions.comparison_key
             for summary in summaries

@@ -6183,6 +6183,7 @@ export type OutsideResearchErrorDetail = {
     | "strategy.outside_research.request_invalid"
     | "strategy.outside_research.name_invalid"
     | "strategy.outside_research.empty"
+    | "strategy.outside_research.malformed"
     | "strategy.outside_research.too_large"
     | "strategy.outside_research.too_many_rows"
     | "strategy.outside_research.too_many_columns"
@@ -8013,7 +8014,7 @@ export type RunComparison = {
  *
  * `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를
  * 견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정 · 요청 파라미터 값 · 데이터
- * 이름표).
+ * 이름표 · 연습용 여부).
  */
 export type RunConditions = {
   /**

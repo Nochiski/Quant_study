@@ -9,8 +9,9 @@ from __future__ import annotations
 import csv
 import io
 import math
+import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
@@ -38,6 +39,7 @@ OUTSIDE_CURVES_MAX = 8
 OutsideResearchRejection = Literal[
     "name_invalid",
     "empty",
+    "malformed",
     "too_large",
     "too_many_rows",
     "too_many_columns",
@@ -52,6 +54,7 @@ OutsideResearchCell = str | float | None
 """표의 한 칸. 숫자 열은 숫자, 그 밖의 열은 글자 그대로이고 빈 칸은 None 이다."""
 
 _MISSING = frozenset({"", "nan", "NaN", "NA", "null", "None"})
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 class InvalidOutsideResearchError(ValueError):
@@ -179,8 +182,9 @@ class OutsideResearchService:
             OutsideResearchFileNotFoundError: 그 전략에 그런 파일이 없을 때.
             InvalidOutsideResearchError: `sort_by` 가 그 파일에 없는 열일 때.
         """
-        file, content = self._files.content(strategy_id, file_id)
+        stored, content = self._files.content(strategy_id, file_id)
         table = _parse(content, context=f"strategy_id={strategy_id} file_id={file_id}")
+        file = _as_parsed(stored, table)
         rows = [
             tuple(_cell(value, column) for value, column in zip(row, table.columns, strict=True))
             for row in table.rows
@@ -194,31 +198,30 @@ class OutsideResearchService:
     def curves(
         self, strategy_id: str, file_id: str, columns: Sequence[str]
     ) -> OutsideResearchCurves:
-        """곡선 파일에서 고른 열의 값. 가져온 값 그대로이고 기준을 다시 맞추지 않는다.
+        """곡선 파일에서 고른 열의 값. 가져온 값 그대로이고 기준을 다시 맞추지 않는다. 파일의 줄
+        순서와 무관하게 날짜순으로 낸다.
 
         Raises:
             OutsideResearchFileNotFoundError: 그 전략에 그런 파일이 없을 때.
             InvalidOutsideResearchError: 곡선 파일이 아니거나 없는 열을 골랐을 때.
         """
-        file, content = self._files.content(strategy_id, file_id)
+        stored, content = self._files.content(strategy_id, file_id)
+        table = _parse(content, context=f"strategy_id={strategy_id} file_id={file_id}")
+        file = _as_parsed(stored, table)
         if file.kind is not OutsideResearchKind.CURVES:
             raise InvalidOutsideResearchError(
                 "outside research file is not a curve file — "
                 f"strategy_id={strategy_id} file_id={file_id} kind={file.kind.value}",
                 reason="not_curves",
             )
-        table = _parse(content, context=f"strategy_id={strategy_id} file_id={file_id}")
+        indexes = {name: _column_index(table.columns, name, file) for name in columns}
+        rows = sorted(table.rows, key=lambda row: row[0].strip())
         return OutsideResearchCurves(
             file=file,
-            sessions=tuple(date.fromisoformat(row[0].strip()) for row in table.rows),
+            sessions=tuple(date.fromisoformat(row[0].strip()) for row in rows),
             series=tuple(
-                OutsideResearchSeries(
-                    name=name,
-                    values=tuple(
-                        _number(row[_column_index(table.columns, name, file)]) for row in table.rows
-                    ),
-                )
-                for name in dict.fromkeys(columns)
+                OutsideResearchSeries(name=name, values=tuple(_number(row[index]) for row in rows))
+                for name, index in indexes.items()
             ),
         )
 
@@ -244,8 +247,15 @@ def _parse(content: str, *, context: str) -> _Table:
     빈 줄은 건너뛴다. 이름 없는 머리 칸(색인을 함께 쓴 표의 첫 칸)은 자리 번호(`#1`)로 부른다.
     `_MISSING` 의 글자는 숫자가 없다는 표시라 빈 칸으로 본다.
     """
-    reader = csv.reader(io.StringIO(content.removeprefix("﻿"), newline=""))
-    lines = [line for line in reader if any(cell.strip() for cell in line)]
+    reader = csv.reader(io.StringIO(content.removeprefix("\ufeff"), newline=""))
+    try:
+        lines = [line for line in reader if any(cell.strip() for cell in line)]
+    except csv.Error as error:
+        raise InvalidOutsideResearchError(
+            f"outside research file is not readable as CSV — {context} line={reader.line_num}: "
+            f"{error}",
+            reason="malformed",
+        ) from error
     if len(lines) < 2:
         raise InvalidOutsideResearchError(
             f"outside research file has no data rows — {context} lines={len(lines)}",
@@ -324,15 +334,25 @@ def _sorted(
 def _kind(
     columns: tuple[OutsideResearchColumn, ...], rows: tuple[tuple[str, ...], ...]
 ) -> OutsideResearchKind:
-    """첫 열이 모두 날짜(YYYY-MM-DD)이고 나머지 열이 모두 숫자면 곡선, 아니면 결과 표다."""
+    """첫 열이 모두 서로 다른 날짜(YYYY-MM-DD)이고 나머지 열이 모두 숫자면 곡선, 아니면 결과
+    표다. 같은 날짜가 두 번 나오는 표는 한 날짜에 값이 하나인 곡선이 아니다."""
     if len(columns) < 2 or not all(column.numeric for column in columns[1:]):
         return OutsideResearchKind.TABLE
+    dates = [row[0].strip() for row in rows]
+    if len(set(dates)) != len(dates) or not all(_ISO_DATE.fullmatch(text) for text in dates):
+        return OutsideResearchKind.TABLE
     try:
-        for row in rows:
-            date.fromisoformat(row[0].strip())
+        for text in dates:
+            date.fromisoformat(text)
     except ValueError:
         return OutsideResearchKind.TABLE
     return OutsideResearchKind.CURVES
+
+
+def _as_parsed(stored: OutsideResearchFile, table: _Table) -> OutsideResearchFile:
+    """저장해 둔 요약을 지금 원문에서 판정한 모양으로 바꾼다. 줄 · 곡선 조회의 응답이 칸을 읽은
+    것과 같은 판정을 싣는다."""
+    return replace(stored, kind=table.kind, row_count=len(table.rows), columns=table.columns)
 
 
 def _column_index(

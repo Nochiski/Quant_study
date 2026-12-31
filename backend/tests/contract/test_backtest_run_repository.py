@@ -474,6 +474,25 @@ def test_a_data_label_is_stored_with_the_summary_and_separates_the_comparison_ke
     assert first.conditions.environment_hash == second.conditions.environment_hash
 
 
+def test_practice_data_runs_are_not_compared_with_ledger_runs(tmp_path: Path) -> None:
+    """두 어댑터가 같은 유니버스 id 를 쓰므로, 같은 실행 설정이어도 연습용 데이터 실행은 받은
+    원장 실행과 다른 키다. 받은 원장 실행의 키는 데이터 칸이 생기기 전과 같다."""
+    path = tmp_path / "research.sqlite3"
+    repository = SQLiteBacktestRunRepository(path)
+    for run_id in ("run-1", "run-2"):
+        _add(repository, _summary(run_id), _REQUESTS["saved_revision"], **_NO_LINEAGE)
+    values = _REQUESTS["saved_revision"].parameter_values
+
+    _complete(repository, "run-1", data=RunDataSummary(sessions=120, practice_data=True))
+    _complete(repository, "run-2", data=RunDataSummary(sessions=120, practice_data=False))
+
+    practice, ledger = repository.get("run-1").conditions, repository.get("run-2").conditions
+    assert practice == run_conditions(_ENVIRONMENT, values, None, True)
+    assert ledger == run_conditions(_ENVIRONMENT, values)
+    assert practice is not None and ledger is not None
+    assert practice.comparison_key != ledger.comparison_key
+
+
 def test_the_data_summary_is_written_once_with_the_completion(tmp_path: Path) -> None:
     path = tmp_path / "research.sqlite3"
     repository = SQLiteBacktestRunRepository(path)

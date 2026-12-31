@@ -127,6 +127,21 @@ def test_the_run_memory_reserve_is_estimated_unless_a_positive_number_of_gb_is_s
         _http.runtime_run_memory_reserve_gb()
 
 
+def test_the_data_label_is_unset_unless_the_environment_names_one_that_fits_a_badge(
+    monkeypatch,
+) -> None:
+    monkeypatch.delenv(_http.EQUITY_LABEL_ENV, raising=False)
+    assert _http.runtime_equity_label() is None
+    monkeypatch.setenv(_http.EQUITY_LABEL_ENV, "   ")
+    assert _http.runtime_equity_label() is None
+    monkeypatch.setenv(_http.EQUITY_LABEL_ENV, " 대용 점수 ")
+    assert _http.runtime_equity_label() == "대용 점수"
+
+    monkeypatch.setenv(_http.EQUITY_LABEL_ENV, "가" * 41)
+    with pytest.raises(ValueError, match=_http.EQUITY_LABEL_ENV):
+        _http.runtime_equity_label()
+
+
 def test_run_isolation_comes_from_the_environment_and_unknown_values_stop_the_build(
     monkeypatch, tmp_path: Path
 ) -> None:

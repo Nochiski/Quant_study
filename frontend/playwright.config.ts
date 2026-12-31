@@ -178,6 +178,7 @@ export default defineConfig({
         STRATEGY_WORKBENCH_ALLOWED_ORIGINS: preview,
         STRATEGY_WORKBENCH_EQUITY_ADAPTER: realEquity ? "duckdb" : "mock",
         STRATEGY_WORKBENCH_EQUITY_ROOT: realEquityRoot,
+        STRATEGY_WORKBENCH_EQUITY_LABEL: "",
         STRATEGY_WORKBENCH_E2E_IDEAS_PREFIX: IDEAS_API_PREFIX,
         STRATEGY_WORKBENCH_ASSISTANT_DB_PATH: runtimeAssistantDatabase,
         STRATEGY_WORKBENCH_ASSISTANT_SECRETS_PATH: runtimeAssistantSecrets,

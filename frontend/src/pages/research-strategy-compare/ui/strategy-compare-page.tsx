@@ -2,9 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, type ReactNode } from "react";
 
 import {
+  CHART_SERIES_COLORS,
   LineChart,
   RunDataBrief,
   backtestHistoryQuery,
+  percentMagnitude,
   requestRejectionMessage,
   runComparisonQuery,
   type BacktestRunSummary,
@@ -34,16 +36,10 @@ import "./strategy-compare.css";
 const ROUTE = "/research/strategies/$strategyId/compare";
 const BACKTEST_LIMIT = 200;
 const REVISION_LIMIT = 500;
-const SERIES_COLORS = [
-  "var(--chart-series-1)",
-  "var(--chart-series-2)",
-  "var(--chart-series-3)",
-  "var(--chart-series-4)",
-];
+const seriesColor = (index: number) => CHART_SERIES_COLORS[index % CHART_SERIES_COLORS.length]!;
 
-const percent = (value: number) => `${(Math.abs(value) * 100).toFixed(2)}%`;
 const signedPercent = (value: number) =>
-  `${value > 0 ? "+" : value < 0 ? "−" : ""}${percent(value)}`;
+  `${value > 0 ? "+" : value < 0 ? "−" : ""}${percentMagnitude(value)}`;
 
 const ChangesAgainstBase = ({
   strategyId,
@@ -87,7 +83,6 @@ const GroupRows = ({
   const gaps = new Map(
     (comparison.data?.runs ?? []).map((run) => [run.run_id, run.total_return_vs_base]),
   );
-  const sample = [...group.runs.values()][0];
   const cells = (render: (summary: BacktestRunSummary) => ReactNode) =>
     versions.map((revision) => {
       const summary = group.runs.get(revision);
@@ -99,9 +94,14 @@ const GroupRows = ({
     <tbody>
       <tr className="strategy-compare__group">
         <th colSpan={versions.length + 1} scope="rowgroup">
-          <span>{groupCaption(group)}</span>
-          <RunDataBrief conditions={null} data={sample?.data} completed />
+          {groupCaption(group)}
         </th>
+      </tr>
+      <tr>
+        <th scope="row">{t("history.compare.data")}</th>
+        {cells((summary) => (
+          <RunDataBrief conditions={null} data={summary.data} completed />
+        ))}
       </tr>
       <tr>
         <th scope="row">{t("history.backtests.totalReturn")}</th>
@@ -111,7 +111,7 @@ const GroupRows = ({
           ) : (
             <SignedValue
               value={summary.headline.total_return}
-              magnitude={percent(summary.headline.total_return)}
+              magnitude={percentMagnitude(summary.headline.total_return)}
             />
           ),
         )}
@@ -137,7 +137,7 @@ const GroupRows = ({
           ) : (
             <SignedValue
               value={summary.headline.max_drawdown}
-              magnitude={percent(summary.headline.max_drawdown)}
+              magnitude={percentMagnitude(summary.headline.max_drawdown)}
             />
           ),
         )}
@@ -176,7 +176,7 @@ const GroupCurves = ({
     const values = curves.get(group.runs.get(revision)?.run.run_id ?? "");
     return values === undefined
       ? []
-      : [{ label: `v${revision}`, color: SERIES_COLORS[index % SERIES_COLORS.length]!, values }];
+      : [{ label: `v${revision}`, color: seriesColor(index), values }];
   });
   return (
     <LineChart
@@ -270,7 +270,7 @@ export const StrategyComparePage = () => {
                   <th key={revision} scope="col">
                     <span
                       className="strategy-compare__swatch"
-                      style={{ background: SERIES_COLORS[index % SERIES_COLORS.length] }}
+                      style={{ background: seriesColor(index) }}
                       aria-hidden="true"
                     />
                     v{revision}
@@ -282,7 +282,13 @@ export const StrategyComparePage = () => {
               <tr>
                 <th scope="row">{t("history.compare.note")}</th>
                 {versions.map((revision) => (
-                  <td key={revision}>{changeNotes.get(revision) || t("history.session.noNote")}</td>
+                  <td key={revision}>
+                    {revisions.isPending
+                      ? t("page.loading")
+                      : revisions.isError
+                        ? t("history.compare.unknown")
+                        : changeNotes.get(revision) || t("history.session.noNote")}
+                  </td>
                 ))}
               </tr>
               <tr>
@@ -310,11 +316,17 @@ export const StrategyComparePage = () => {
                   const verdict = verdicts.get(revision);
                   return (
                     <td key={revision}>
-                      <Badge tone={verdict === undefined ? "neutral" : "info"}>
-                        {verdict === undefined
-                          ? t("history.session.verdict.none")
-                          : t(`history.session.verdict.${verdict}`)}
-                      </Badge>
+                      {note.isPending ? (
+                        t("page.loading")
+                      ) : note.isError ? (
+                        t("history.compare.unknown")
+                      ) : (
+                        <Badge tone={verdict === undefined ? "neutral" : "info"}>
+                          {verdict === undefined
+                            ? t("history.session.verdict.none")
+                            : t(`history.session.verdict.${verdict}`)}
+                        </Badge>
+                      )}
                     </td>
                   );
                 })}

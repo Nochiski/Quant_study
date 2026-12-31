@@ -33,7 +33,6 @@
   overflow-x: auto;
 }
 
-/* 버전 열의 폭을 같게 둔다 — 내용 길이에 따라 열이 좁아져 버전끼리 견주기 어려워지지 않게. */
 .strategy-compare .strategy-compare__table {
   width: 100%;
   min-width: 40rem;
@@ -56,10 +55,6 @@
 
 .strategy-compare__group th {
   background: var(--surface-subtle);
-}
-
-.strategy-compare__group th > * {
-  margin-right: var(--space-3);
 }
 
 .strategy-compare__swatch {

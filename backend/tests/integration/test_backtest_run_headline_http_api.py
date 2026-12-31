@@ -97,8 +97,10 @@ def test_list_rows_carry_the_conditions_and_data_the_result_screen_shows(tmp_pat
         **_ENVIRONMENT,
         "environment_hash": result["manifest"]["environment_hash"],
     }
-    # 조건은 요청에서 읽어 결과가 나오기 전에도 같다.
-    assert accepted["conditions"] == {**item["conditions"], "comparison_key": comparison_key}
+    # 기간 · 유니버스 · 환경 해시는 요청에서 읽어 결과가 나오기 전에도 같다. 견줌 키는 어떤 데이터로
+    # 돌았는지(연습용 · 이름표)가 완료 때 정해지므로 완료 뒤의 값을 쓴다.
+    assert accepted["conditions"].pop("comparison_key") != comparison_key
+    assert accepted["conditions"] == item["conditions"]
     full_samples = {
         metric["sample_count"] for metric in result["metrics"] if metric["scope"] == "full"
     }

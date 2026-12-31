@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from fastapi.testclient import TestClient
 
+from strategy_workbench.adapters.inbound.http_api._outside_research_routes import _REJECTION_CODE
+from strategy_workbench.application.strategy_design.facade.design import OutsideResearchRejection
 from strategy_workbench.bootstrap.facade.http import build_http_app
 
 SOURCE = (
@@ -18,7 +21,7 @@ SOURCE = (
 
 # 색인을 함께 쓴 결과 표: 첫 머리 칸이 비어 있고, 빈 칸과 따옴표 안 쉼표가 있다.
 TABLE = (
-    "﻿,매도 조건,수익률,승률,메모\n"
+    "\ufeff,매도 조건,수익률,승률,메모\n"
     '0,"정배열 깨짐, 익절 5%",-0.066,0.60,\n'
     "1,40세션 보유,-0.0863,,짧다\n"
     "2,원안,-0.2261,0.17,\n"
@@ -120,6 +123,8 @@ def test_curves_come_back_as_imported_with_gaps_left_empty(client: TestClient, b
             "strategy.outside_research.too_many_columns",
         ),
         ("a.csv", "a\n" + "1" * 8_000_000, "strategy.outside_research.too_large"),
+        # 닫히지 않은 따옴표 뒤가 csv 모듈의 한 칸 상한을 넘으면 읽기 자체가 실패한다.
+        ("a.csv", 'a,b\n1,"oops\n' + "2,3\n" * 60_000, "strategy.outside_research.malformed"),
     ],
 )
 def test_a_file_that_breaks_a_rule_is_refused_and_not_stored(
@@ -130,6 +135,36 @@ def test_a_file_that_breaks_a_rule_is_refused_and_not_stored(
     assert refused.status_code == 422
     assert refused.json()["detail"]["code"] == code
     assert client.get(base).json()["files"] == []
+
+
+def test_every_rejection_reason_has_an_error_code() -> None:
+    assert set(_REJECTION_CODE) == set(get_args(OutsideResearchRejection))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "date,원안\n2026-09-01,1.0\n2026-09-01,0.98\n",
+        "date,원안\n2026-9-1,1.0\n2026-9-2,0.98\n",
+        "date,원안\n20260901,1.0\n20260902,0.98\n",
+    ],
+)
+def test_a_first_column_that_is_not_one_plain_date_per_row_is_a_result_table(
+    client: TestClient, base: str, content: str
+) -> None:
+    assert _import(client, base, "a.csv", content)["kind"] == "table"
+
+
+def test_curves_are_read_in_date_order_whatever_the_file_order(
+    client: TestClient, base: str
+) -> None:
+    newest_first = "date,원안\n2026-09-03,0.95\n2026-09-01,1.0\n2026-09-02,0.98\n"
+    file_id = _import(client, base, "curves.csv", newest_first)["file_id"]
+
+    curves = client.get(f"{base}/{file_id}/curves", params={"column": ["원안"]}).json()
+
+    assert curves["sessions"] == ["2026-09-01", "2026-09-02", "2026-09-03"]
+    assert curves["series"] == [{"name": "원안", "values": [1.0, 0.98, 0.95]}]
 
 
 def test_the_file_count_is_capped_and_a_deleted_file_frees_its_slot(

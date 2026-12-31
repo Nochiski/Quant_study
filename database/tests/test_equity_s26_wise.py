@@ -128,6 +128,8 @@ def test_field_ids_match_the_workbench_names() -> None:
     assert ids == [
         "wise.consensus_op", "wise.consensus_op_1w_ago", "wise.consensus_op_1m_ago", "wise.consensus_op_3m_ago",
         "wise.consensus_ni", "wise.consensus_ni_1w_ago", "wise.consensus_ni_1m_ago", "wise.consensus_ni_3m_ago",
+        *(f"wise.consensus_{m}{s}" for m in ("revenue", "eps", "bps", "roe", "per", "pbr", "recommendation")
+          for s in ("", "_1w_ago", "_1m_ago", "_3m_ago")),
         "wise.fy0_op_estimate", "wise.fy0_ni_estimate", "wise.per", "wise.pbr", "wise.dividend_yield"]
     assert all(p.recommended_lag_sessions == 1 for p in
                (*rules_s26.FIELDS_MATRIX, *rules_s26.FIELDS_ANNUAL, *rules_s26.FIELDS_RATIO))

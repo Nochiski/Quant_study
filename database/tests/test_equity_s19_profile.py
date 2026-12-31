@@ -81,9 +81,9 @@ CHAIN: tuple[str, ...] = (
 # 레지스트리 가격 변화 팩터의 입력으로 삼았다) → field_map +1 · internal −1 · 어휘 +1.
 # Q-4 병합(e1.27.0): 두 변경의 합 — 84 = field_map 36 + internal 48, 어휘 46.
 # 2026-10-22 S26: WISE 13(내부 스코프) + `flow.private_fund_net_buy`(내부 스코프 1) → 98.
-N_FIELDS = 98                    # 선언 행수 — 코드가 정본이라 서버에서도 같다
+N_FIELDS = 146                   # 선언 행수 - 코드가 정본이라 서버에서도 같다
 N_FIELD_MAP_SCOPE = 36           # FIELD_MAP §2 어휘 중 프로파일 행을 갖는 것
-N_INTERNAL_SCOPE = 62            # equity 내부 스코프(fin_std 계정·4B·유니버스·WISE …)
+N_INTERNAL_SCOPE = 110           # equity 내부 스코프(fin_std 계정·4B·유니버스·WISE …)
 N_FIELD_MAP_VOCAB = 46           # FIELD_MAP §2 표의 field_id 수 (check_field_map.py 와 같은 축)
                                  # 2026-09-07: `flow.foreign_limit_exhaustion` 신설(F08 재료)
 PROFILE_GATES = ["EG0", "EG7", "EG1", "EG2", "EG13", "EG3", "EG2_dataset_profile", "EG9", "EG4",
@@ -429,6 +429,8 @@ ROW_FILTERED_FIELDS: dict[str, tuple[str, int, int, float, str, str]] = {
     # field_id: (coverage_basis, n_observed, n_denominator, 커버율 %, coverage_from, coverage_to)
     "event.buyback_amount": ("table_rows", 40, 41, 97.560976, "2015-01-23", "2026-08-19"),
     "event.capital_raise_amount": ("table_rows", 1, 1, 100.0, "2023-07-18", "2023-07-18"),
+    # N-104 원본 공시만(`NOT is_correction`) - 절단본 disclosure_version 원본 528행 전부 지연일이 있다.
+    "event.disclosure_delay_days": ("table_rows", 528, 528, 100.0, "2010-02-16", "2026-08-31"),
     "event.insider_net_buy": ("table_rows", 4197, 4197, 100.0, "2024-08-26", "2026-08-26"),
     "event.insider_stake_change": ("table_rows", 4197, 4197, 100.0, "2024-08-26", "2026-08-26"),
     "event.major_holder_stake": ("table_rows", 132, 132, 100.0, "2024-09-09", "2026-08-25"),
@@ -441,16 +443,21 @@ ROW_FILTERED_FIELDS: dict[str, tuple[str, int, int, float, str, str]] = {
     "consensus.forward_ni": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-08-04"),
     "consensus.forward_op": ("grid_security", 5, 15, 33.333333, "2026-04-03", "2026-08-04"),
     "consensus.forward_sales": ("grid_security", 4, 15, 26.666667, "2026-04-03", "2026-09-02"),
-    # S26 WISE 13필드(e1.30.0) — 격자 축이라 #592 가 분모를 바꾸지 않는다. 절단본 WISE 매트릭스·
+    # S26 WISE 13필드(e1.30.0) · N-104 매트릭스 계정 6개(e1.42.0) - 격자 축이라 #592 가 분모를 바꾸지 않는다. 절단본 WISE 매트릭스·
     # 연간·재무비율은 15종목 중 5종목, 관측 창 2026-09-01~09-02 다.
     **{
         field_id: ("grid_security", 5, 15, 33.333333, "2026-09-01", "2026-09-02")
         for field_id in (
-            *(f"wise.consensus_{metric}{suffix}" for metric in ("op", "ni")
+            *(f"wise.consensus_{metric}{suffix}"
+              for metric in ("op", "ni", "eps", "bps", "roe", "per", "pbr", "recommendation")
               for suffix in ("", "_1w_ago", "_1m_ago", "_3m_ago")),
             "wise.fy0_op_estimate", "wise.fy0_ni_estimate",
             "wise.per", "wise.pbr", "wise.dividend_yield")
     },
+    # N-104 WISE 매트릭스 나머지 계정(e1.42.0) - 같은 창, 매출액은 절단본 5종목 중 4종목만 값이 있다.
+    **{f"wise.consensus_revenue{suffix}": ("grid_security", 4, 15, 26.666667, "2026-09-01",
+                                             "2026-09-02")
+       for suffix in ("", "_1w_ago", "_1m_ago", "_3m_ago")},
 }
 
 

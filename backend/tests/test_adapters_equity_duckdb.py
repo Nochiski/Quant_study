@@ -112,6 +112,7 @@ from tests.equity_fixture import (
     WB_INCONSISTENT,
     WB_LATE_FACTOR,
     WB_MACRO_ROWS,
+    WB_N104_FIELDS,
     WB_PROFILE_LAG_THREE,
     WB_PROFILE_LAG_ZERO,
     WB_PROFILE_ROWS,
@@ -180,6 +181,8 @@ ALL_FIELDS = (
     "event.insider_net_buy",
     *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
+    # N-104 - 시장 지수 필드는 지수 표를 더한 루트에서만 선다(test_adapters_equity_duckdb_n104)
+    *WB_N104_FIELDS,
 )
 
 # 경고 문장이 한글로 완성됐는지 보는 표지. 문장은 경고를 만드는 `equity_duckdb/_adapter.py`가
@@ -473,7 +476,9 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     assert profiles["price.close"].coverage.starts_on == WB_SESSIONS[0]
     # 설명은 선언표 문장 그대로 소비자에게 간다 — 판정 접두를 붙이지 않는다(#373).
     assert {f: p.description for f, p in profiles.items()} == {
-        spec.field_id: spec.description for spec in FIELD_SPECS
+        spec.field_id: spec.description
+        for spec in FIELD_SPECS
+        if spec.field_id in {*ALL_FIELDS, *MACRO_FIELDS}
     }
 
 
@@ -499,7 +504,7 @@ def test_every_field_falls_in_one_plain_named_group(adapter: EquityDuckdbAdapter
     계열은 앞머리 하나라 계열 선언으로 여섯 묶음에 나눈다(N-111)."""
     groups = {p.field_id: p.group for p in adapter.list_fields()}
     assert set(groups.values()) == {
-        "가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건",
+        "가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건", "종목 상태",
         *(
             f"매크로 · {name}"
             for name in ("금리", "환율", "해외 지수", "원자재", "파생", "물가와 경기")
@@ -706,6 +711,13 @@ def test_declarations_their_query_does_not_read_are_rejected() -> None:
     with pytest.raises(ValueError, match=re.escape(f"fields=['{gridded.field_id}']")):
         _reject_unread_declarations(
             SOURCE_SPECS, (*FIELD_SPECS, replace(gridded, available_expr="available_date"))
+        )
+    # 가린 원천과 같은 뷰를 읽는 원천을 더 두면 필드 하나 규칙을 우회한다(N-104 리뷰)
+    masked = next(spec for spec in SOURCE_SPECS if spec.masked_expr is not None)
+    twin = replace(masked, name=f"{masked.name}_twin")
+    with pytest.raises(ValueError, match="needs its own relation"):
+        _reject_unread_declarations(
+            (*SOURCE_SPECS, twin), (*FIELD_SPECS, replace(FIELD_SPECS[0], source=twin.name))
         )
     plain = next(spec for spec in SOURCE_SPECS if spec.kind_expr is None)
     with pytest.raises(ValueError, match=re.escape(f"sources=['{plain.name}']")):

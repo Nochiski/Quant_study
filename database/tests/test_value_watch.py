@@ -29,7 +29,7 @@ def _ymd(d: dt.date) -> str:
 
 @pytest.fixture(scope="module")
 def ledger(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return fx.build_workbench_root(tmp_path_factory.mktemp("ledger"))
+    return fx.build_workbench_root(tmp_path_factory.mktemp("ledger"), market_index=True)
 
 
 @pytest.fixture(scope="module")

@@ -464,6 +464,13 @@ _V3_MIRROR_NOTE = (
     "`kael-system-v3/quant.db.consensus_revision_daily` 는 09-04 까지 계속 쌓인다. 미러를 재개하면 "
     "소급 복구되지만 운영 변경이라 사람 승인이 필요하다.")
 
+# N-104 - 영업이익 · 순이익은 2026-09 부터 WISE 매트릭스로 잇는다(주인 승인 2026-12-22).
+_WISE_CONTINUE = (
+    "**2026-09 부터 WISE 로 잇는다(N-104)** - 소비는 카탈로그 뷰 v_consensus_profit(as_of) 이고, "
+    "v3 행 뒤에 consensus_matrix(c1050001, lookback='current', fy_rank = 1)를 같은 모양(종목 · 관측 달 · "
+    "대상 결산기마다 그 달 먼저 알 수 있던 한 행)으로 싣는다. 이은 달의 변화는 원천이 바뀐 차이를 "
+    "품는다(11-27 사본 |변화| 중앙값 영업이익 2.2% · 순이익 3.8%, 같은 원천 7월 → 8월 1.3%).")
+
 
 def _cons(field_id: str, columns: tuple[str, ...], metric: str, label: str, unit: str,
           evidence: str, *, scope: str = "field_map") -> FieldProfile:
@@ -505,12 +512,12 @@ FIELDS_CONSENSUS: tuple[FieldProfile, ...] = (
           "5개월뿐이다**(2026-04~08 관측월 · 789종목): wise 컨센서스 화면(cF5001·cF5002)에 "
           "영업이익이 없어 메울 축이 없다. 관측점 4개로는 리비전 백테스트가 성립하지 않는다 — "
           "**규약이 닫은 것은 결정이지 이력이 아니다.** "
-          f"{_V3_MIRROR_NOTE}", scope="internal"),
+          f"{_V3_MIRROR_NOTE} {_WISE_CONTINUE}", scope="internal"),
     _cons("consensus.forward_ni", ("est_mean",), "ni", "컨센서스 순이익 추정치", "억원",
           "equity 내부 스코프. FACTORS 정본 G06(순이익 추정치 리비전)의 재료. 이력 사정은 "
           "forward_op 과 같다 — **v3 5개월뿐**(2026-04~08 관측월 · 768종목)이고 wise 화면에 "
           "순이익이 없다. "
-          f"{_V3_MIRROR_NOTE}", scope="internal"),
+          f"{_V3_MIRROR_NOTE} {_WISE_CONTINUE}", scope="internal"),
 )
 
 

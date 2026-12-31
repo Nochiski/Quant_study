@@ -2060,7 +2060,7 @@ const ko = {
   "backtest.context.firstVersion": "첫 버전이라 견줄 앞 버전이 없어요.",
   "backtest.context.diff": "차이 보기",
   "backtest.context.previous": "직전 버전 대비",
-  "backtest.context.previousNone": "같은 실행 조건으로 돌린 v{base} 실행이 없어 견줄 수 없어요.",
+  "backtest.context.previousNone": "같은 실행 설정 · 데이터 종류로 돌린 v{base} 실행이 없어 견줄 수 없어요.",
   "backtest.context.previousRun": "v{base} 실행 열기",
   "backtest.context.metric": "{name} v{base} {before} → v{target} {after}",
   "backtest.context.check": "대표 종목으로 확인",
@@ -2108,13 +2108,13 @@ const ko = {
     "데이터 요약을 남기기 전에 끝난 실행이라 세션 수와 데이터 출처를 알 수 없어요. 같은 설정으로 다시 실행하면 채워져요.",
   "history.compare.table": "조건과 성과",
   "history.compare.tableHint":
-    "한 열이 한 버전이에요. 기준은 가장 낮은 버전(v{base})이고, 숫자는 실행 설정과 데이터가 같은 실행끼리만 한 묶음에 놓여요.",
+    "한 열이 한 버전이에요. 기준은 가장 낮은 버전(v{base})이고, 숫자는 실행 설정과 데이터 종류(실데이터 · 연습용 데이터 · 데이터 이름표)가 같은 실행끼리만 한 묶음에 놓여요.",
   "history.compare.changes": "기준과 달라진 것",
   "history.compare.note": "변경 메모",
   "history.compare.vsBase": "기준 대비",
   "history.compare.verdict": "판정",
   "history.compare.curves": "누적 수익률 겹쳐 보기",
-  "history.compare.curvesHint": "실행 설정과 데이터가 같은 실행끼리만 한 차트에 겹쳐요. 값은 첫 세션 대비 누적 수익률이에요.",
+  "history.compare.curvesHint": "실행 설정과 데이터 종류가 같은 실행끼리만 한 차트에 겹쳐요. 값은 첫 세션 대비 누적 수익률이에요.",
   "history.compare.curvesSummary": "버전 {count}개의 누적 수익률을 겹친 선 차트",
   "history.compare.curvesError": "누적 수익률을 읽지 못했어요.",
   "history.compare.curvesNone": "같은 실행 설정으로 끝난 버전이 둘 이상일 때 겹쳐 보여요.",
@@ -2176,7 +2176,7 @@ const ko = {
     "파일은 전략마다 30개까지 붙일 수 있어요. 쓰지 않는 파일을 지우고 다시 가져오세요.",
   "history.outside.error.strategy.outside_research.column_unknown": "그 파일에 없는 열이에요.",
   "history.outside.error.strategy.outside_research.not_curves": "자산 곡선 파일이 아니에요.",
-  "backtest.error.backtest.comparison.not_comparable": "실행 설정이나 데이터가 다른 실행은 한 차트에 겹치지 않아요.",
+  "backtest.error.backtest.comparison.not_comparable": "실행 설정이나 데이터 종류가 다른 실행은 한 차트에 겹치지 않아요.",
   "history.outside.error.strategy.outside_research.malformed":
     "CSV 로 읽을 수 없어요. 닫히지 않은 따옴표가 있는지 확인하세요.",
   "history.outside.countLoadError": "세션에 적힌 횟수를 읽지 못했어요. 화면을 다시 열어 주세요.",
@@ -6016,7 +6016,7 @@ export const messages = {
     "backtest.context.diff": "See the difference",
     "backtest.context.previous": "Against the previous version",
     "backtest.context.previousNone":
-      "There is no v{base} run under the same run conditions to compare with.",
+      "There is no v{base} run under the same run settings and kind of data to compare with.",
     "backtest.context.previousRun": "Open the v{base} run",
     "backtest.context.metric": "{name}: v{base} {before} → v{target} {after}",
     "backtest.context.check": "Check on one stock",
@@ -6067,14 +6067,14 @@ export const messages = {
       "This run finished before data summaries were recorded, so its session count and data source are unknown. Running it again with the same settings fills them in.",
     "history.compare.table": "Conditions and performance",
     "history.compare.tableHint":
-      "One column is one version. The baseline is the lowest version (v{base}), and numbers sit in one group only when their run settings and data match.",
+      "One column is one version. The baseline is the lowest version (v{base}), and numbers sit in one group only when their run settings and kind of data (real, practice, or data label) match.",
     "history.compare.changes": "Changed from the baseline",
     "history.compare.note": "Change note",
     "history.compare.vsBase": "Versus baseline",
     "history.compare.verdict": "Verdict",
     "history.compare.curves": "Cumulative returns overlaid",
     "history.compare.curvesHint":
-      "Only runs with the same settings and data share a chart. Values are cumulative returns from the first session.",
+      "Only runs with the same settings and kind of data share a chart. Values are cumulative returns from the first session.",
     "history.compare.curvesSummary":
       "Line chart overlaying the cumulative returns of {count} versions",
     "history.compare.curvesError": "Cumulative returns could not be loaded.",
@@ -6148,7 +6148,7 @@ export const messages = {
     "history.outside.error.strategy.outside_research.not_curves":
       "This is not an equity curve file.",
     "backtest.error.backtest.comparison.not_comparable":
-      "Runs with different settings or data are not overlaid on one chart.",
+      "Runs with different settings or kinds of data are not overlaid on one chart.",
     "history.outside.error.strategy.outside_research.malformed":
       "The file could not be read as CSV. Check for an unclosed quote.",
     "history.outside.countLoadError":

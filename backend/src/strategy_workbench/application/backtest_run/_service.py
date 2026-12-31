@@ -228,7 +228,7 @@ class RunsNotComparableError(ValueError):
 
 
 MAX_COMPARED_RUNS = 8
-"""한 번에 견주는 실행 수의 상한. 한 차트에서 선을 가려 읽을 수 있는 수다."""
+"""한 번에 견주는 실행 수의 상한(기준 포함). 한 요청이 읽는 결과 파일 수를 묶는다."""
 
 DATA_LABEL_MAX_LENGTH = 40
 """데이터 이름표의 글자 수 상한. 목록 한 줄의 배지에 들어가는 길이다."""
@@ -689,8 +689,7 @@ class BacktestRunService:
         덮는다."""
         stored = self._repository.get(run_id)
         with self._lock:
-            record = self._records.get(run_id)
-            return stored if record is None else replace(stored, run=record.state)
+            return self._with_live_state(stored)
 
     def request(self, run_id: str) -> BacktestRunSpec:
         """접수한 원본 요청을 돌려준다(저장소가 정본).
@@ -724,12 +723,23 @@ class BacktestRunService:
         self, items: tuple[BacktestRunSummary, ...]
     ) -> tuple[BacktestRunSummary, ...]:
         with self._lock:
-            return tuple(
-                replace(item, run=self._records[item.run.run_id].state)
-                if item.run.run_id in self._records
-                else item
-                for item in items
-            )
+            return tuple(self._with_live_state(item) for item in items)
+
+    def _with_live_state(self, stored: BacktestRunSummary) -> BacktestRunSummary:
+        """저장소에서 읽은 행에 메모리 상태(진행률)를 덮는다. `self._lock` 안에서 부른다.
+
+        완료 상태만은 덮지 않는다. 완료 전이 · 머리 지표 · 데이터 요약은 한 트랜잭션으로 적히므로,
+        읽은 행이 아직 완료 전인데 메모리가 완료면 읽기와 덮기 사이에 완료가 끼어든 것이다 — 그때
+        완료를 덮으면 머리 지표 · 데이터 요약 없는 완료 행이 나간다. 읽은 그대로(끝나기 전) 돌려주면
+        다음 조회가 완료 행을 통째로 읽는다.
+        """
+        record = self._records.get(stored.run.run_id)
+        if record is None or (
+            record.state.status is RunStatus.COMPLETED
+            and stored.run.status is not RunStatus.COMPLETED
+        ):
+            return stored
+        return replace(stored, run=record.state)
 
     def result(self, run_id: str) -> BacktestRunResult:
         """완료된 run 의 결과를 산출물 저장소에서 읽는다(V1-04).

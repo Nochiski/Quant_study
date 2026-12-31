@@ -9,6 +9,7 @@ import {
   percentMagnitude,
   requestRejectionMessage,
   runComparisonQuery,
+  signedPercent,
   type BacktestRunSummary,
 } from "../../../entities/backtest";
 import { useFieldNames } from "../../../entities/dataset";
@@ -37,9 +38,6 @@ const ROUTE = "/research/strategies/$strategyId/compare";
 const BACKTEST_LIMIT = 200;
 const REVISION_LIMIT = 500;
 const seriesColor = (index: number) => CHART_SERIES_COLORS[index % CHART_SERIES_COLORS.length]!;
-
-const signedPercent = (value: number) =>
-  `${value > 0 ? "+" : value < 0 ? "−" : ""}${percentMagnitude(value)}`;
 
 const ChangesAgainstBase = ({
   strategyId,

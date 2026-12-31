@@ -6274,7 +6274,7 @@ export type OutsideResearchListingBody = {
 /**
  * OutsideResearchRowsBody
  *
- * 파일의 한 쪽. 칸은 `file.columns` 순서이고 숫자 열은 숫자, 빈 칸은 null 이다.
+ * 파일의 한 쪽. 칸은 `file.columns` 순서이고 가져온 글자 그대로이며 빈 칸은 null 이다.
  */
 export type OutsideResearchRowsBody = {
   file: OutsideResearchFileBody;
@@ -6285,7 +6285,7 @@ export type OutsideResearchRowsBody = {
   /**
    * Rows
    */
-  rows: Array<Array<string | number | null>>;
+  rows: Array<Array<string | null>>;
 };
 
 /**

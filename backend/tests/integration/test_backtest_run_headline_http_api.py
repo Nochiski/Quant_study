@@ -109,6 +109,50 @@ def test_list_rows_carry_the_conditions_and_data_the_result_screen_shows(tmp_pat
     assert item["data"]["practice_data"] is True
 
 
+def test_a_run_that_completes_between_the_read_and_the_overlay_is_not_shown_half_completed(
+    tmp_path: Path,
+) -> None:
+    """목록 · 한 행 조회가 저장소를 읽은 직후 실행이 끝나도, 머리 지표와 데이터 요약이 없는 완료
+    행을 내지 않는다. 화면은 완료 행에서 폴링을 멈추므로 그런 행은 「출처 미확인」으로 굳는다."""
+    app = build_http_app(
+        research_db_path=tmp_path / "research.sqlite3", artifact_root=tmp_path / "runs"
+    )
+    client = TestClient(app)
+    runs = app.state.container.backtest_runs
+    repository = runs._repository  # pyright: ignore[reportPrivateUsage]  # reason: 읽기와 덮기 사이를 벌린다
+
+    def read_then_finish(read, run_id: str):
+        def reading(*args, **kwargs):
+            stored = read(*args, **kwargs)
+            assert wait_for_terminal_state(client, run_id)["status"] == "completed"
+            return stored
+
+        return reading
+
+    listed_run = _start(client)
+    read_list = repository.list
+    repository.list = read_then_finish(read_list, listed_run)
+    try:
+        [listed] = client.get("/api/v1/backtests").json()["items"]
+    finally:
+        repository.list = read_list
+
+    single_run = _start(client)
+    read_one = repository.get
+    repository.get = read_then_finish(read_one, single_run)
+    try:
+        single = client.get(f"/api/v1/backtests/{single_run}/summary").json()
+    finally:
+        repository.get = read_one
+
+    for row in (listed, single):
+        assert row["run"]["status"] != "completed"
+        assert (row["headline"], row["data"]) == (None, None)
+    settled = client.get("/api/v1/backtests").json()["items"]
+    assert [item["run"]["status"] for item in settled] == ["completed", "completed"]
+    assert all(item["headline"] is not None and item["data"] is not None for item in settled)
+
+
 def test_latest_runs_route_is_not_read_as_a_run_id_and_needs_a_strategy(tmp_path: Path) -> None:
     """`/backtests/latest` 는 `/backtests/{run_id}` 와 겹친다 — 먼저 등록돼야 run 404 가 아니다."""
     client = TestClient(

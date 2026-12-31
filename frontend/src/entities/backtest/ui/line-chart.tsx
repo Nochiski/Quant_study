@@ -24,6 +24,10 @@ const valueRange = (series: readonly ChartSeries[]): { minimum: number; maximum:
   return minimum > maximum ? null : { minimum, maximum };
 };
 
+/**
+ * 값이 없는 칸에서 선을 끊어 그린다. 양옆이 모두 빈 점은 선이 되지 못하므로 길이 0 인 선으로 그려 둥근
+ * 선 끝이 점으로 보이게 한다(하루 걸러 값이 있는 곡선이 통째로 사라지지 않는다).
+ */
 const chartPath = (
   values: Array<number | null>,
   minimum: number,
@@ -37,8 +41,11 @@ const chartPath = (
       if (value === null) return null;
       const x = (index / last) * width;
       const y = height - ((value - minimum) / span) * height;
+      const point = `${x.toFixed(2)},${y.toFixed(2)}`;
       const previous = values[index - 1];
-      return `${index === 0 || previous === null ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
+      if (index > 0 && previous !== null) return `L${point}`;
+      const next = values[index + 1];
+      return next === null || next === undefined ? `M${point} L${point}` : `M${point}`;
     })
     .filter((value): value is string => value !== null)
     .join(" ");

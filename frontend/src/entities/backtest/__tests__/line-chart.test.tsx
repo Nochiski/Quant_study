@@ -19,6 +19,20 @@ describe("LineChart", () => {
     expect(screen.getByText("4.00")).toBeInTheDocument();
   });
 
+  it("양옆이 빈 값도 점으로 남긴다", () => {
+    const { container } = render(
+      <LineChart
+        title="듬성듬성한 곡선"
+        series={[{ label: "a", color: "currentColor", values: [1, null, 2, null, 3] }]}
+      />,
+    );
+
+    // 점마다 시작(M)과 길이 0 인 선(L)이 한 쌍이다. 선이 없으면 화면에 아무것도 그려지지 않는다.
+    const path = container.querySelector("path")?.getAttribute("d") ?? "";
+    expect(path.match(/M/gu)).toHaveLength(3);
+    expect(path.match(/L/gu)).toHaveLength(3);
+  });
+
   it("값이 하나도 없으면 빈 상태 문구를 보인다", () => {
     render(
       <LineChart

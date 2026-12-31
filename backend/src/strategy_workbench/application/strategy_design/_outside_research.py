@@ -34,7 +34,7 @@ OUTSIDE_FILES_MAX = 30
 
 OUTSIDE_ROWS_PAGE_MAX = 200
 OUTSIDE_CURVES_MAX = 8
-"""한 번에 겹쳐 보는 곡선 수의 상한. 실행 비교(`MAX_COMPARED_RUNS`)와 같은 수다."""
+"""한 번의 곡선 조회가 내는 열 수의 상한."""
 
 OutsideResearchRejection = Literal[
     "name_invalid",
@@ -50,8 +50,9 @@ OutsideResearchRejection = Literal[
     "not_curves",
 ]
 
-OutsideResearchCell = str | float | None
-"""표의 한 칸. 숫자 열은 숫자, 그 밖의 열은 글자 그대로이고 빈 칸은 None 이다."""
+OutsideResearchCell = str | None
+"""표의 한 칸. 가져온 글자 그대로(앞뒤 공백만 뗀다)이고 빈 칸은 None 이다. 숫자 열의 칸도 글자다 —
+`005930` 이나 `0.60` 을 숫자로 바꿔 적으면 원문과 달라진다."""
 
 _MISSING = frozenset({"", "nan", "NaN", "NA", "null", "None"})
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -176,7 +177,8 @@ class OutsideResearchService:
     ) -> OutsideResearchRows:
         """파일의 줄을 쪽으로 나눠 읽는다. `sort_by` 가 없으면 파일의 순서다.
 
-        숫자 열은 숫자로, 그 밖의 열은 글자로 가린다. 빈 칸은 방향과 무관하게 맨 뒤다. 어느 열이
+        칸은 가져온 글자 그대로 낸다. 가릴 때만 숫자 열을 숫자로 읽고, 그 밖의 열은 글자로
+        가린다. 빈 칸(숫자 열에서 숫자로 읽히지 않는 칸 포함)은 방향과 무관하게 맨 뒤다. 어느 열이
         숫자인지는 가져올 때 판정해 둔 요약을 따른다.
 
         Raises:
@@ -185,14 +187,16 @@ class OutsideResearchService:
         """
         file, content = self._files.content(strategy_id, file_id)
         table = _parse(content, context=f"strategy_id={strategy_id} file_id={file_id}")
-        rows = [
-            tuple(_cell(value, column) for value, column in zip(row, file.columns, strict=True))
-            for row in table.rows
-        ]
+        rows = list(table.rows)
         if sort_by is not None:
-            rows = _sorted(rows, _column_index(file.columns, sort_by, file), descending)
+            index = _column_index(file.columns, sort_by, file)
+            rows = _sorted(rows, index, numeric=file.columns[index].numeric, descending=descending)
         return OutsideResearchRows(
-            file=file, offset=offset, rows=tuple(rows[offset : offset + limit])
+            file=file,
+            offset=offset,
+            rows=tuple(
+                tuple(cell.strip() or None for cell in row) for row in rows[offset : offset + limit]
+            ),
         )
 
     def curves(
@@ -312,22 +316,20 @@ def _number(text: str) -> float | None:
     return None if stripped in _MISSING else _finite(stripped)
 
 
-def _cell(text: str, column: OutsideResearchColumn) -> OutsideResearchCell:
-    if column.numeric:
-        return _number(text)
-    return text.strip() or None
-
-
 def _sorted(
-    rows: list[tuple[OutsideResearchCell, ...]], index: int, descending: bool
-) -> list[tuple[OutsideResearchCell, ...]]:
-    """한 열로 가린다. 숫자 열은 숫자끼리, 글자 열은 글자끼리이고 빈 칸은 맨 뒤다."""
-    numbers = [(value, row) for row in rows if isinstance(value := row[index], float)]
-    texts = [(value, row) for row in rows if isinstance(value := row[index], str)]
-    numbers.sort(key=lambda item: item[0], reverse=descending)
+    rows: list[tuple[str, ...]], index: int, *, numeric: bool, descending: bool
+) -> list[tuple[str, ...]]:
+    """한 열로 가린다(같은 값은 파일의 순서). 숫자 열은 숫자로 읽은 값, 글자 열은 글자로 견주고
+    값이 없는 칸은 맨 뒤다."""
+    if numeric:
+        numbers = [(value, row) for row in rows if (value := _number(row[index])) is not None]
+        numbers.sort(key=lambda item: item[0], reverse=descending)
+        return [row for _value, row in numbers] + [
+            row for row in rows if _number(row[index]) is None
+        ]
+    texts = [(value, row) for row in rows if (value := row[index].strip())]
     texts.sort(key=lambda item: item[0], reverse=descending)
-    empty = [row for row in rows if row[index] is None]
-    return [row for _value, row in (*numbers, *texts)] + empty
+    return [row for _value, row in texts] + [row for row in rows if not row[index].strip()]
 
 
 def _kind(

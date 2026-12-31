@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState, type ChangeEvent } from "react";
+import { useId, useRef, useState, type ChangeEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { CHART_SERIES_COLORS, LineChart } from "../../../entities/backtest";
 import { strategyLatestQuery } from "../../../entities/strategy";
@@ -31,8 +32,6 @@ const CURVES_MAX = CHART_SERIES_COLORS.length;
 const DEFAULT_CURVES = 4;
 
 const count = (value: number) => value.toLocaleString("ko-KR");
-/** 칸은 가져온 값 그대로 적는다 — 자릿수를 줄이거나 천 단위로 끊지 않는다. */
-const cellText = (value: string | number | null) => (value === null ? "—" : String(value));
 
 type ImportFailure = { name: string; error: unknown };
 
@@ -101,7 +100,7 @@ const RowsView = ({ strategyId, file }: { strategyId: string; file: OutsideResea
                       file.columns[position]?.numeric ? "outside-research__number" : undefined
                     }
                   >
-                    {cellText(cell)}
+                    {cell ?? "—"}
                   </td>
                 ))}
               </tr>
@@ -250,6 +249,22 @@ export const OutsideResearchPage = () => {
   const research = useResearchNote(strategyId);
   const [selected, setSelected] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const filesHeading = useRef<HTMLHeadingElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
+  const askDelete = (fileId: string) => {
+    flushSync(() => setConfirming(fileId));
+    confirmButton.current?.focus();
+  };
+  const cancelDelete = (fileId: string) => {
+    flushSync(() => setConfirming(null));
+    deleteButtons.current.get(fileId)?.focus();
+  };
+  const confirmDelete = (fileId: string) => {
+    flushSync(() => setConfirming(null));
+    filesHeading.current?.focus();
+    remove.mutate(fileId);
+  };
   const [failures, setFailures] = useState<ImportFailure[]>([]);
   const title = latest.data?.spec.title || t("page.revision.untitled");
   const files = listing.data?.files ?? [];
@@ -283,7 +298,9 @@ export const OutsideResearchPage = () => {
 
       <section aria-labelledby="outside-research-files">
         <div className="outside-research__bar">
-          <h2 id="outside-research-files">{t("history.outside.files")}</h2>
+          <h2 id="outside-research-files" ref={filesHeading} tabIndex={-1}>
+            {t("history.outside.files")}
+          </h2>
           <span>
             <input
               id={inputId}
@@ -350,29 +367,40 @@ export const OutsideResearchPage = () => {
                     <td>{displayTime(file.imported_at)}</td>
                     <td>
                       {confirming === file.file_id ? (
-                        <span className="data-list-page__actions">
-                          {t("history.outside.deleteConfirm")}
+                        <span
+                          className="data-list-page__actions"
+                          role="group"
+                          aria-label={tFill("history.outside.delete", { name: file.name })}
+                        >
+                          <span id={`${inputId}-confirm`}>{t("history.outside.deleteConfirm")}</span>
                           <Button
+                            ref={confirmButton}
                             tone="danger"
                             size="small"
                             disabled={remove.isPending}
-                            onClick={() => {
-                              remove.mutate(file.file_id);
-                              setConfirming(null);
-                            }}
+                            aria-describedby={`${inputId}-confirm`}
+                            onClick={() => confirmDelete(file.file_id)}
                           >
                             {t("history.outside.deleteYes")}
                           </Button>
-                          <Button tone="ghost" size="small" onClick={() => setConfirming(null)}>
+                          <Button
+                            tone="ghost"
+                            size="small"
+                            onClick={() => cancelDelete(file.file_id)}
+                          >
                             {t("history.outside.deleteNo")}
                           </Button>
                         </span>
                       ) : (
                         <Button
+                          ref={(node) => {
+                            if (node === null) deleteButtons.current.delete(file.file_id);
+                            else deleteButtons.current.set(file.file_id, node);
+                          }}
                           tone="ghost"
                           size="small"
                           aria-label={tFill("history.outside.delete", { name: file.name })}
-                          onClick={() => setConfirming(file.file_id)}
+                          onClick={() => askDelete(file.file_id)}
                         >
                           {t("history.outside.deleteYes")}
                         </Button>

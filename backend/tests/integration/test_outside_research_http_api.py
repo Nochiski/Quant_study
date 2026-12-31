@@ -81,13 +81,37 @@ def test_rows_are_read_in_pages_and_sorted_with_blanks_last(client: TestClient, 
     by_win_rate_desc = client.get(rows, params={"sort_by": "승률", "descending": True}).json()
     second_page = client.get(rows, params={"sort_by": "매도 조건", "offset": 1, "limit": 1}).json()
 
-    assert in_file_order["rows"][0] == [0.0, "정배열 깨짐, 익절 5%", -0.066, 0.6, None]
-    assert [row[2] for row in best_first["rows"]] == [-0.066, -0.0863, -0.2261]
+    # 칸은 가져온 글자 그대로다 — `0.60` 을 0.6 으로 바꿔 적지 않는다.
+    assert in_file_order["rows"][0] == ["0", "정배열 깨짐, 익절 5%", "-0.066", "0.60", None]
+    assert [row[2] for row in best_first["rows"]] == ["-0.066", "-0.0863", "-0.2261"]
     # 빈 칸은 어느 방향으로 가려도 맨 뒤다.
-    assert [row[3] for row in by_win_rate["rows"]] == [0.17, 0.6, None]
-    assert [row[3] for row in by_win_rate_desc["rows"]] == [0.6, 0.17, None]
+    assert [row[3] for row in by_win_rate["rows"]] == ["0.17", "0.60", None]
+    assert [row[3] for row in by_win_rate_desc["rows"]] == ["0.60", "0.17", None]
     assert (second_page["offset"], [row[1] for row in second_page["rows"]]) == (1, ["원안"])
     assert second_page["file"]["row_count"] == 3
+
+
+def test_codes_and_formatted_numbers_keep_their_text_and_still_sort_as_numbers(
+    client: TestClient, base: str
+) -> None:
+    """종목코드처럼 숫자로 읽히는 글자를 숫자로 바꿔 적지 않는다. 가릴 때만 숫자로 견준다."""
+    content = "종목코드,수익률,거래대금\n005930,0.60,1_000\n000660,0.10,20\n035420,9e-1,300\n"
+    file = _import(client, base, "codes.csv", content)
+    rows = f"{base}/{file['file_id']}/rows"
+
+    in_file_order = client.get(rows).json()["rows"]
+    by_turnover = client.get(rows, params={"sort_by": "거래대금"}).json()["rows"]
+    by_return = client.get(rows, params={"sort_by": "수익률", "descending": True}).json()["rows"]
+
+    assert [column["numeric"] for column in file["columns"]] == [True, True, True]
+    assert in_file_order == [
+        ["005930", "0.60", "1_000"],
+        ["000660", "0.10", "20"],
+        ["035420", "9e-1", "300"],
+    ]
+    # 글자로 견주면 1_000 < 20 < 300, 9e-1 < 0.10 순이 된다.
+    assert [row[2] for row in by_turnover] == ["20", "300", "1_000"]
+    assert [row[1] for row in by_return] == ["9e-1", "0.60", "0.10"]
 
 
 def test_curves_come_back_as_imported_with_gaps_left_empty(client: TestClient, base: str) -> None:

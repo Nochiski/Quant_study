@@ -98,7 +98,10 @@ test("앱 밖 연구의 결과 표와 곡선을 세션에 붙여 가려 보고, 
 
   // 지우기는 한 번 더 묻고, 지운 파일은 목록에서 빠진다.
   await files.getByRole("button", { name: "final_curves.csv 지우기" }).click();
-  await files.getByRole("button", { name: "지우기", exact: true }).click();
+  const confirm = files.getByRole("button", { name: "지우기", exact: true });
+  await expect(confirm).toBeFocused();
+  await confirm.click();
+  await expect(files.getByRole("heading", { name: "가져온 파일" })).toBeFocused();
   await expect(files.getByRole("row", { name: /final_curves\.csv/u })).toHaveCount(0);
   await expect(files.getByRole("row", { name: /final_results\.csv/u })).toBeVisible();
 

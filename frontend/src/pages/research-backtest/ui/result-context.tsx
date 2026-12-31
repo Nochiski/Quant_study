@@ -3,6 +3,7 @@ import { useMemo } from "react";
 
 import {
   backtestHistoryQuery,
+  signedPercent,
   useBacktestHoldings,
   type BacktestRunSummary,
 } from "../../../entities/backtest";
@@ -17,7 +18,7 @@ import "./result-context.css";
 const BACKTEST_LIMIT = 200;
 
 const percent = (value: number | null | undefined): string =>
-  value == null ? "—" : `${value > 0 ? "+" : value < 0 ? "−" : ""}${(Math.abs(value) * 100).toFixed(2)}%`;
+  value == null ? "—" : signedPercent(value);
 
 type ResultContextProps = {
   strategyId: string;
@@ -39,7 +40,7 @@ export const ResultContext = ({ strategyId, revision, summary }: ResultContextPr
     ...backtestHistoryQuery({ strategyId, kind: "single", limit: BACKTEST_LIMIT }),
     enabled: base !== null,
   });
-  // 견줄 수 있는 실행: 실행 설정과 요청 파라미터 값이 모두 같은 실행(backend 가 낸 키).
+  // 견줄 수 있는 실행은 backend 가 낸 견줌 키가 같은 실행이다(실행 설정 · 요청 파라미터 값 · 데이터 종류).
   const comparisonKey = summary.conditions?.comparison_key;
   const previous =
     base === null || comparisonKey == null

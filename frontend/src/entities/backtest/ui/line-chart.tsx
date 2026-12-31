@@ -37,12 +37,15 @@ export const LineChart = ({
   series,
   emptyText = t("backtest.result.chartEmpty"),
   summary,
+  formatValue = (value) => value.toLocaleString(undefined, { maximumFractionDigits: 3 }),
 }: {
   title: string;
   series: ChartSeries[];
   emptyText?: string;
   /** 화면 읽기용 한 문장 요약. 없으면 제목으로 이름을 단다. */
   summary?: string;
+  /** 아래 눈금(가장 낮은 값 · 가장 높은 값)의 표기. 값의 단위를 아는 쪽이 준다. */
+  formatValue?: (value: number) => string;
 }) => {
   const finite = series.flatMap((item) =>
     item.values.filter((value): value is number => value !== null),
@@ -90,12 +93,8 @@ export const LineChart = ({
         ))}
       </svg>
       <footer>
-        <span>
-          {minimum.toLocaleString(undefined, { maximumFractionDigits: 3 })}
-        </span>
-        <span>
-          {maximum.toLocaleString(undefined, { maximumFractionDigits: 3 })}
-        </span>
+        <span>{formatValue(minimum)}</span>
+        <span>{formatValue(maximum)}</span>
       </footer>
     </section>
   );

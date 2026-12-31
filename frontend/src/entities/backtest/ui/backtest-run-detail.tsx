@@ -5,6 +5,7 @@ import type {
   BacktestResult,
   MarketReferenceReport,
   MetricValue,
+  RunDataSummary,
 } from "../../../shared/api";
 import { t, tFill, tOptional } from "../../../shared/config";
 import { Badge, SignedValue, Tooltip } from "../../../shared/ui";
@@ -28,6 +29,7 @@ import { MonthlyReturns } from "./monthly-returns";
 import { PerformanceChart } from "./performance-chart";
 import { ResultAxes } from "./result-axes";
 import { ResultSummary, type ResultMetrics } from "./result-summary";
+import { RunDataSource } from "./run-data-brief";
 
 /**
  * 실행된 실행 설정의 행. 칸 목록·순서·이름·단위·enum 값 이름은 실행 설정 스키마에서 읽는다
@@ -90,11 +92,14 @@ export const BacktestRunDetail = ({
   regression,
   holdings,
   marketReference,
-  practiceData = false,
+  data,
 }: {
   result: BacktestResult;
-  /** 연습용 데이터로 돈 실행인가. backend 가 판정해 실행 요약에 실은 값을 page 가 넘긴다. */
-  practiceData?: boolean;
+  /**
+   * 실행 요약의 데이터 요약(backend 판정). 요약을 아직 읽지 못했으면 undefined, 요약 없이 끝난 옛 실행이면
+   * null 이다 — null 은 「출처 미확인」으로 보인다.
+   */
+  data?: RunDataSummary | null;
   /** 유니버스 id 를 편집기 요약 띠와 같은 이름으로 바꾼다. 없으면 id 를 그대로 보인다. */
   universeName?: (id: string) => string;
   /** 같은 기간 코스피·코스닥 참고선. 곡선이 있는 지수만 차트와 요약에 쓴다. */
@@ -168,7 +173,7 @@ export const BacktestRunDetail = ({
             {t("backtest.result.registry")}{" "}
             <code>{result.manifest.metric_registry_version}</code>
           </p>
-          {briefEnvironment.length > 0 || sessions !== null || practiceData ? (
+          {briefEnvironment.length > 0 || sessions !== null || data !== undefined ? (
             <div
               className="run-detail__conditions"
               role="group"
@@ -181,14 +186,14 @@ export const BacktestRunDetail = ({
                     <dd>{row.value}</dd>
                   </div>
                 ))}
-                {practiceData ? (
+                {data === undefined ? null : (
                   <div>
                     <dt>{t("backtest.result.data")}</dt>
                     <dd>
-                      <Badge tone="warn">{t("chart.practice.badge")}</Badge>
+                      <RunDataSource data={data} />
                     </dd>
                   </div>
-                ) : null}
+                )}
                 {sessions === null ? null : (
                   <div>
                     <dt>{t("backtest.result.sessions")}</dt>

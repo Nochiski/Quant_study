@@ -79,6 +79,12 @@ import {
   getResearchNote,
   updateResearchNote,
   setRevisionVerdict,
+  compareBacktests,
+  deleteOutsideResearch,
+  getOutsideResearchCurves,
+  getOutsideResearchRows,
+  importOutsideResearch,
+  listOutsideResearch,
   upgradeStrategyDocument,
   createChartLine,
   deleteChartLine,
@@ -251,8 +257,13 @@ export type {
   ZoneSide,
 } from "./generated/types.gen";
 
-// 연구 흐름(연구 기록 · 조건 분해 · 대표 종목 확인 · 선정 통과 수)의 타입(생성 SDK 그대로).
+// 연구 흐름(연구 기록 · 조건 분해 · 대표 종목 확인 · 선정 통과 수 · 실행 비교 · 앱 밖 연구)의 타입(생성 SDK 그대로).
 import type {
+  OutsideResearchCurvesBody,
+  OutsideResearchFileBody,
+  OutsideResearchListingBody,
+  OutsideResearchRowsBody,
+  RunComparison,
   ResearchNoteBody,
   ResearchNoteUpdateRequest,
   RevisionVerdict,
@@ -264,9 +275,18 @@ import type {
 } from "./generated/types.gen";
 
 export type {
+  ComparedRun,
   ConditionPassAverage,
   FactorCondition,
   FactorConditions,
+  OutsideResearchColumnBody,
+  OutsideResearchCurvesBody,
+  OutsideResearchFileBody,
+  OutsideResearchKind,
+  OutsideResearchListingBody,
+  OutsideResearchRowsBody,
+  OutsideResearchSeriesBody,
+  RunComparison,
   ResearchNoteBody,
   ResearchNoteUpdateRequest,
   ReturnConcentration,
@@ -1125,6 +1145,90 @@ export const strategyWorkbenchApi = {
       }),
       "setRevisionVerdict",
     );
+  },
+
+  /**
+   * 견줄 수 있는 완료 실행들의 누적 수익률 곡선과 기준 대비 총수익률 차. 기준 실행은 목록에 없어도 함께
+   * 온다. 견줌 키가 다른 실행이 섞이면 422(`backtest.comparison.not_comparable`)다.
+   */
+  async compareBacktests(
+    runIds: readonly string[],
+    baseRunId: string | null,
+    signal?: AbortSignal,
+  ): Promise<RunComparison> {
+    return unwrap(
+      await compareBacktests({
+        query: { run_id: [...runIds], base_run_id: baseRunId ?? undefined },
+        signal,
+      }),
+      "compareBacktests",
+    );
+  },
+
+  async listOutsideResearch(
+    strategyId: string,
+    signal?: AbortSignal,
+  ): Promise<OutsideResearchListingBody> {
+    return unwrap(
+      await listOutsideResearch({ path: { strategy_id: strategyId }, signal }),
+      "listOutsideResearch",
+    );
+  },
+
+  /** CSV 원문을 세션에 붙인다. 표 모양 · 크기 판정은 backend 가 하고 거절은 코드로 온다. */
+  async importOutsideResearch(
+    strategyId: string,
+    request: { name: string; content: string },
+  ): Promise<OutsideResearchFileBody> {
+    return unwrap(
+      await importOutsideResearch({ path: { strategy_id: strategyId }, body: request }),
+      "importOutsideResearch",
+    );
+  },
+
+  async getOutsideResearchRows(
+    strategyId: string,
+    fileId: string,
+    page: { offset: number; limit: number; sortBy: string | null; descending: boolean },
+    signal?: AbortSignal,
+  ): Promise<OutsideResearchRowsBody> {
+    return unwrap(
+      await getOutsideResearchRows({
+        path: { strategy_id: strategyId, file_id: fileId },
+        query: {
+          offset: page.offset,
+          limit: page.limit,
+          sort_by: page.sortBy ?? undefined,
+          descending: page.descending,
+        },
+        signal,
+      }),
+      "getOutsideResearchRows",
+    );
+  },
+
+  async getOutsideResearchCurves(
+    strategyId: string,
+    fileId: string,
+    columns: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<OutsideResearchCurvesBody> {
+    return unwrap(
+      await getOutsideResearchCurves({
+        path: { strategy_id: strategyId, file_id: fileId },
+        query: { column: [...columns] },
+        signal,
+      }),
+      "getOutsideResearchCurves",
+    );
+  },
+
+  async deleteOutsideResearch(strategyId: string, fileId: string): Promise<void> {
+    const response = await deleteOutsideResearch({
+      path: { strategy_id: strategyId, file_id: fileId },
+    });
+    if (response.error !== undefined)
+      throw requestError(response, "deleteOutsideResearch", fileId);
   },
 
   async getEquityCatalog(

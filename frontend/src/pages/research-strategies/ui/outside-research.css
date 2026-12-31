@@ -1,0 +1,87 @@
+/* 앱 밖 연구: 가져온 파일 목록, 앱 밖 탐색 횟수, 고른 파일의 줄 표나 곡선 차트. */
+.outside-research {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.outside-research__header,
+.outside-research section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.outside-research h1,
+.outside-research h2,
+.outside-research p {
+  margin: 0;
+}
+
+.outside-research h2 {
+  font-size: var(--text-size-section-title);
+}
+
+.outside-research__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* 숨긴 파일 입력에 초점이 가면 그 입력의 단추(label)에 초점 테를 보인다. */
+.outside-research__bar input:focus-visible + label {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.outside-research__hint {
+  color: var(--text-muted);
+  font-size: var(--text-size-small);
+}
+
+.outside-research__scroll {
+  overflow-x: auto;
+}
+
+.outside-research__number {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.outside-research__rows td,
+.outside-research__rows th {
+  white-space: nowrap;
+}
+
+.outside-research__sort,
+.outside-research__file {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.outside-research__file {
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+}
+
+.outside-research__pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+}
+
+.outside-research__pick label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

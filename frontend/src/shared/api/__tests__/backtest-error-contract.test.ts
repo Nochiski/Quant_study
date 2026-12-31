@@ -114,6 +114,19 @@ describe("backtest API rejection code translations", () => {
     expect(untranslated(codes)).toEqual([]);
   });
 
+  // 실행 비교(버전 나란히 비교의 누적 수익률)의 거절도 같은 번역 키 체계다.
+  it("translates every coded run comparison failure in both locales", () => {
+    const codes = rejectionCodes(readOpenApi(), "/api/v1/backtests/comparison");
+
+    expect([...codes].sort()).toEqual([
+      "backtest.comparison.not_comparable",
+      "backtest.result.not_ready",
+      "backtest.result.unreadable",
+      "backtest.run.not_found",
+    ]);
+    expect(untranslated(codes)).toEqual([]);
+  });
+
   it("translates every experiment trial submission rejection in both locales", () => {
     expect(untranslated(Object.keys(TRIAL_REJECTION_CODES))).toEqual([]);
   });

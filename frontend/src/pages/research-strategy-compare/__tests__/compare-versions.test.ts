@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BacktestRunSummary } from "../../../shared/api";
-import { comparisonGroups, parseVersions } from "../model/compare-versions";
+import { comparisonGroups, groupRuns, parseVersions } from "../model/compare-versions";
 
 const run = (
   runId: string,
@@ -62,5 +62,25 @@ describe("comparisonGroups", () => {
       ["env-a", [[1, "a-new"], [2, "a-v2"]]],
       ["env-b", [[2, "b-v2"]]],
     ]);
+  });
+});
+
+describe("groupRuns", () => {
+  it("고른 버전 순서로 실행을 보내고 가장 낮은 버전의 실행을 기준으로 삼는다", () => {
+    const [group] = comparisonGroups("s1", [1, 2, 3], [
+      run("r3", 3, "env", "2026-01-03T00:00:00Z"),
+      run("r1", 1, "env", "2026-01-01T00:00:00Z"),
+    ]);
+
+    expect(groupRuns(group!, [1, 2, 3])).toEqual({ runIds: ["r1", "r3"], baseRunId: "r1" });
+  });
+
+  it("기준 버전이 그 묶음에서 돈 적이 없으면 기준 없이 보낸다", () => {
+    const [group] = comparisonGroups("s1", [1, 2, 3], [
+      run("r2", 2, "env", "2026-01-02T00:00:00Z"),
+      run("r3", 3, "env", "2026-01-03T00:00:00Z"),
+    ]);
+
+    expect(groupRuns(group!, [1, 2, 3])).toEqual({ runIds: ["r2", "r3"], baseRunId: null });
   });
 });

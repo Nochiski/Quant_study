@@ -66,3 +66,18 @@ export const comparisonGroups = (
       right.runs.size - left.runs.size || right.latest.localeCompare(left.latest),
   );
 };
+
+/**
+ * 묶음 하나에서 backend 에 견줘 달라고 보낼 실행: 고른 버전 순서의 실행 id 와 기준 버전(가장 낮은 버전)의
+ * 실행 id. 기준 버전이 이 묶음에서 돈 적이 없으면 기준은 null 이다 — 기준 대비가 비어 온다.
+ */
+export const groupRuns = (
+  group: ComparisonGroup,
+  versions: readonly number[],
+): { runIds: string[]; baseRunId: string | null } => ({
+  runIds: versions.flatMap((revision) => {
+    const summary = group.runs.get(revision);
+    return summary === undefined ? [] : [summary.run.run_id];
+  }),
+  baseRunId: group.runs.get(versions[0] ?? Number.NaN)?.run.run_id ?? null,
+});

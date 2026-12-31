@@ -75,7 +75,11 @@ const EntryRow = ({ entry }: { entry: SessionEntry }) => {
           ) : null}
           <small className="strategy-session__time">{displayTime(run.created_at)}</small>
         </span>
-        <RunDataBrief conditions={entry.summary.conditions} data={entry.summary.data} />
+        <RunDataBrief
+          conditions={entry.summary.conditions}
+          data={entry.summary.data}
+          completed={run.status === "completed"}
+        />
         {run.status === "completed" ? <RunHeadline headline={entry.summary.headline} /> : null}
       </li>
     );
@@ -469,6 +473,9 @@ export const StrategySessionPage = () => {
                 }
               />
             ) : null}
+            <Link to="/research/strategies/$strategyId/outside" params={{ strategyId }}>
+              {t("history.outside.open")}
+            </Link>
           </section>
           <section className="strategy-session__card" aria-labelledby="session-fingerprint-title">
             <h2 id="session-fingerprint-title">{t("history.session.fingerprint")}</h2>

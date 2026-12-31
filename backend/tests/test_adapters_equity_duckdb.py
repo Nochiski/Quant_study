@@ -112,6 +112,7 @@ from tests.equity_fixture import (
     WB_INCONSISTENT,
     WB_LATE_FACTOR,
     WB_MACRO_ROWS,
+    WB_N104_FIELDS,
     WB_PROFILE_LAG_THREE,
     WB_PROFILE_LAG_ZERO,
     WB_PROFILE_ROWS,
@@ -159,6 +160,9 @@ ALL_FIELDS = (
     "financial.total_liabilities",
     "financial.book_equity",
     "consensus.forward_eps",
+    "consensus.forward_eps_period",
+    "consensus.forward_eps_fy2",
+    "consensus.forward_eps_fy2_period",
     "consensus.forward_sales",
     "consensus.eps_dispersion",
     "consensus.target_price",
@@ -180,6 +184,8 @@ ALL_FIELDS = (
     "event.insider_net_buy",
     *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
+    # N-104 - 시장 지수 필드는 지수 표를 더한 루트에서만 선다(test_adapters_equity_duckdb_n104)
+    *WB_N104_FIELDS,
 )
 
 # 경고 문장이 한글로 완성됐는지 보는 표지. 문장은 경고를 만드는 `equity_duckdb/_adapter.py`가
@@ -473,7 +479,9 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     assert profiles["price.close"].coverage.starts_on == WB_SESSIONS[0]
     # 설명은 선언표 문장 그대로 소비자에게 간다 — 판정 접두를 붙이지 않는다(#373).
     assert {f: p.description for f, p in profiles.items()} == {
-        spec.field_id: spec.description for spec in FIELD_SPECS
+        spec.field_id: spec.description
+        for spec in FIELD_SPECS
+        if spec.field_id in {*ALL_FIELDS, *MACRO_FIELDS}
     }
 
 
@@ -499,7 +507,7 @@ def test_every_field_falls_in_one_plain_named_group(adapter: EquityDuckdbAdapter
     계열은 앞머리 하나라 계열 선언으로 여섯 묶음에 나눈다(N-111)."""
     groups = {p.field_id: p.group for p in adapter.list_fields()}
     assert set(groups.values()) == {
-        "가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건",
+        "가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건", "종목 상태",
         *(
             f"매크로 · {name}"
             for name in ("금리", "환율", "해외 지수", "원자재", "파생", "물가와 경기")
@@ -706,6 +714,13 @@ def test_declarations_their_query_does_not_read_are_rejected() -> None:
     with pytest.raises(ValueError, match=re.escape(f"fields=['{gridded.field_id}']")):
         _reject_unread_declarations(
             SOURCE_SPECS, (*FIELD_SPECS, replace(gridded, available_expr="available_date"))
+        )
+    # 가린 원천과 같은 뷰를 읽는 원천을 더 두면 필드 하나 규칙을 우회한다(N-104 리뷰)
+    masked = next(spec for spec in SOURCE_SPECS if spec.masked_expr is not None)
+    twin = replace(masked, name=f"{masked.name}_twin")
+    with pytest.raises(ValueError, match="needs its own relation"):
+        _reject_unread_declarations(
+            (*SOURCE_SPECS, twin), (*FIELD_SPECS, replace(FIELD_SPECS[0], source=twin.name))
         )
     plain = next(spec for spec in SOURCE_SPECS if spec.kind_expr is None)
     with pytest.raises(ValueError, match=re.escape(f"sources=['{plain.name}']")):
@@ -1115,6 +1130,29 @@ def test_consensus_picks_the_nearest_target_period_and_the_measured_source(
     assert _field(result, date(2024, 1, 10), "005930:1", "consensus.target_price") == 97_000.0
 
 
+def test_consensus_exposes_fy1_period_and_the_next_fiscal_period_estimate(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """FY1 이 넘어가도 같은 결산기끼리 견줄 재료(N-119): FY1 결산기 · FY2 추정치와 그 결산기."""
+    result = _raw(adapter, start=date(2024, 1, 4), end=END, fields=ALL_FIELDS)
+
+    def seen(session: date) -> tuple[object, ...]:
+        return tuple(
+            _field(result, session, "005930:1", field_id)
+            for field_id in (
+                "consensus.forward_eps_period",
+                "consensus.forward_eps_fy2",
+                "consensus.forward_eps_fy2_period",
+            )
+        )
+
+    # 2023-12 관측점: FY1 202312, FY2 = 12개월 뒤 이후로 끝나는 가장 가까운 202412(6,000원)
+    assert seen(date(2024, 1, 5)) == (202312.0, 6_000.0, 202412.0)
+    # 2024-01 관측점(01-05 공개, 랙 1세션): FY1 이 202412 로 넘어가 창 처음의 FY2 와 같은 결산기다.
+    # 그 관측점에는 202501 이후로 끝나는 추정치가 없어 FY2 는 마지막 관측(12-29)을 이어 쓴다
+    assert seen(date(2024, 1, 8)) == (202412.0, 6_000.0, 202412.0)
+
+
 def test_event_fields_are_the_latest_filing_with_its_publication_date(
     adapter: EquityDuckdbAdapter,
 ) -> None:
@@ -1131,6 +1169,10 @@ def test_event_fields_are_the_latest_filing_with_its_publication_date(
     # 보고가 값 없이 하나뿐이면 합도 결측이다(0 으로 접지 않는다)
     empty = _cell(result, date(2024, 1, 10), "000660:1", "event.insider_net_buy")
     assert (empty.value, empty.kind) == (None, CellKind.MISSING)
+    # 한 보고서에 함께 실린 보고자의 같은 변동은 한 번만 센다. 다른 보고서의 같은 수는
+    # 더한다(N-115)
+    joint = _cell(result, date(2024, 1, 8), "035420:1", "event.insider_net_buy")
+    assert (joint.value, joint.available_date) == (600.0, date(2024, 1, 5))
     # 배당은 종류 축을 접어 보통주 값이 우선주 티커에도 간다(FIELD_MAP 부분 판정 ②)
     old = _cell(result, START, "005930:1", "event.dividend_per_share")
     assert (old.value, old.available_date) == (361.0, date(2023, 3, 7))

@@ -25,7 +25,7 @@ if TYPE_CHECKING:                       # 순환 import 회피 — gates 가 mod
     ExtraGate = Callable[[EquityGateContext], GateResult]
     DeclareHook = Callable[["duckdb.DuckDBPyConnection", "EquityTable"], None]
 
-RULES_VERSION = "e1.41.0"                # BuildRecord.rules_version 에 실린다.
+RULES_VERSION = "e1.45.0"                # BuildRecord.rules_version 에 실린다.
 # 규칙(sql/*.sql·rules_*.py·게이트 술어)이 산출을 바꾸는 변경이면 반드시 올린다 — EG5a 는 같은
 # 판본의 직전 빌드하고만 해시를 비교하고, 판본이 다르면 skip(rules_changed) 한다(09-05 corp_event
 # 4차·S05-4 실측).
@@ -394,6 +394,22 @@ RULES_VERSION = "e1.41.0"                # BuildRecord.rules_version 에 실린�
 #          세 필드의 이름 · 근거 문구가 바뀌어 `dataset_profile` 만 다시 지어진다.
 # e1.41.0: S28 `macro_series` 새 표(N-101) — 매크로 stage 6표의 값에 공개일을 정해 준다. 연구 stage 와 다른 루트로 짓고
 #          `equity_order.txt` 밖이다. 다른 표 산출 불변. e1.38.0 ~ e1.40.0 은 먼저 열린 PR(#761 · #768 · #769) 몫이다.
+# e1.42.0: 받아 둔 값 열기 2(N-104) - `dataset_profile` 에 필드 선언 48개를 더한다(지수 퍼뜨림 셋 · 조정 고가 · 저가 ·
+#          유니버스 0/1 · 상장 경과일 · 수급 8주체 · 대주 잔고 · 최대주주 한 명 기준 · 비적정 감사의견 · WISE 매트릭스
+#          일곱 계정 × 네 비교 시점). 공시 지연은 부호 규약을 정해 확인 필요 표시를 풀고 원본 행 필터를 걸며, 대량보유 ·
+#          임원 지분과 컨센서스 영업이익 · 순이익은 근거 문구만 바뀐다. 표 값은 그대로다. 카탈로그 매크로 셋
+#          (`v_audit_annual` · `v_market_index` · `v_consensus_profit`)과 기존 매크로 셋의 새 칸은 표가 아니라 선언 밖이다.
+#          e1.38.0 ~ e1.41.0 은 함께 열린 다른 PR 몫이다.
+# e1.43.0: `universe_daily` 관리종목 신호가 지정 우려 · 예고 · 사유 해소 안내를 세지 않는다(N-113). 코스피 2026-09-01 전
+#          파생 창이 '지정사유 추가' 안내 6종목만 남아 `admin_state` · `signal_admin` · `no_trade_reason` · `status` 가
+#          바뀌고(11-27 사본 34,754행) 2015-03 의 `adv20_rank_pct` 8,573행이 따라 바뀐다.
+#          `dataset_profile` 은 `universe.admin_state` 근거 문구가 바뀐다. (e1.38 ~ e1.42 는 열린 다른 PR 몫)
+# e1.44.0: `consensus_matrix` 비교 시점(1w · 1m · 3m) 묶음의 매출이 0 이면 매출 · 영업이익 · 순이익 0 을 빈 값으로 낸다(N-114).
+#          매출 칸이 없는 회사는 영업이익 · 순이익이 함께 0 일 때만. 행 수는 그대로다. `dataset_profile` 은 근거 문구가 바뀐다.
+#          (e1.38 ~ e1.43 은 열린 다른 PR 몫)
+# e1.45.0: `consensus_daily` 가 필드 셋을 더 선언한다(N-119) - FY1 대상 결산기 · FY2 추정치 · FY2 대상 결산기(field_map 스코프).
+#          1월에 FY1 이 한 해 뒤로 넘어가도 워크벤치가 같은 결산기의 추정치끼리 변화율을 내는 재료다. 표 산출은 그대로이고
+#          `dataset_profile` 행만 셋 는다. (e1.38 ~ e1.44 는 먼저 열린 PR 들의 판이다.)
 
 # 판본마다 산출이 **직접** 바뀐 표(연구 DB S1-a, 규약은 `stage.model.RULES_CHANGED`) — 판본을 올리면 한 줄을 더한다.
 # 그 표를 입력으로 읽는 하류 표는 적지 않는다(읽는 쪽이 `RULES[t].inputs` 를 따라 닫는다). 선언 시작은 e1.31.0 이다 —
@@ -427,6 +443,14 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.40.0": frozenset({"dataset_profile"}),
     # S28 새 표 — 다른 표는 그대로다(N-101)
     "e1.41.0": frozenset({"macro_series"}),
+    # 필드 선언 · 근거 문구만 - 표 값은 그대로다(N-104)
+    "e1.42.0": frozenset({"dataset_profile"}),
+    # 관리종목 신호에서 우려 · 예고 · 해소 안내를 뺀다(N-113)
+    "e1.43.0": frozenset({"universe_daily", "dataset_profile"}),
+    # 비교 시점 "그때 추정 없음" 0 을 빈 값으로(N-114)
+    "e1.44.0": frozenset({"consensus_matrix", "dataset_profile"}),
+    # 컨센서스 필드 셋 선언 - dataset_profile 행만 는다(N-119)
+    "e1.45.0": frozenset({"dataset_profile"}),
 }
 
 

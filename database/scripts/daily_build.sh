@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → 원장 건전성 → 확정 빌드
+# 08:10 KST 빌드 체인 — KRX(T+1 08:00 공표) → 키움 KRX 대조·머지 → DART 다시 묻기 되돌리기 → 원장 건전성 → 확정 빌드
+# (되돌리기: 다시 묻다 죽은 DART 런이 남긴 받음 표시를 판정 · 스냅샷 전에 되살린다, 콜 없음 - N-117 리뷰 중 1)
 # → 모델 단계(fi → 모델 → 일간 엑셀 발송, scripts/model_daily.sh — N-25 Q0)
 # → 장 마감 판 아침 잇기(v3 아침 KRX 재반영 · 두 판 대조, scripts/postclose_chain.sh morning — 컷오버 PR-8)
 # → 조용한 손실 검사(직전 아침 확정판 대조, python -m daily.silent_loss — 컷오버 K1-4a, 기록형)
@@ -124,6 +125,15 @@ fi
 # 여기서 받는다. 다른 세 TR 의 incoming 은 06:00 체인이 세워 둔 것을 그대로 쓴다(--tr 은 자기 TR 만 비운다).
 kw_fetch_fh() { if [ -n "${QL_SKIP_KW:-}" ]; then return 0; fi; $PY -m daily.kw_daily --date "$D" --fetch --tr ka10008 --not-before "${QL_KW_FH_NOT_BEFORE:-07:10}" $DRY $LIMIT; }
 kw_merge() { if [ -n "${QL_SKIP_KW:-}" ]; then return 0; fi; $PY -m daily.kw_daily --date "$D" --merge $DRY $LIMIT; }
+# DART 다시 묻다 죽은 런이 남긴 받음 표시를 되돌린다(N-117, 콜 없음). 실패해도 이어 간다 - 못 되돌린 표시는 그날 stage
+# `stg_units_dart` 상태 칸 몇 줄뿐이고(행 수 그대로) 다음 dart 런 시작이 되돌린다. 멈추면 확정판 · 엑셀이 안 나간다(리뷰 r2 경 2)
+dart_restore() {
+  $PY -m daily.dart_daily --restore-landing && return 0
+  local rc=$?
+  scripts/notify.sh warn "daily_build DART 다시 묻기 되돌리기 rc=$rc" \
+    "D=$D | python -m daily.dart_daily --restore-landing 실패 - 원장 건전성 · 확정 빌드로 이어 간다. 남은 표시는 다음 dart 런 시작이 되돌린다 - $LOG"
+  return 0
+}
 if [ -n "$DRY" ]; then
   echo "  dry-run: KRX 수집 단계는 건너뛴다(backfill_krx.py 에 dry-run 이 없다 — 원장 무변경 보장)"
   step "kiwoom fetch ka10008" kw_fetch_fh \
@@ -133,6 +143,7 @@ else
   step "krx" krx_step "$D" \
   && step "kiwoom fetch ka10008" kw_fetch_fh \
   && step "kiwoom merge" kw_merge \
+  && step "dart 다시 묻기 되돌리기" dart_restore \
   && step "ledger_health" $PY -m daily.ledger_health --date "$D" $HSKIP
 fi
 RC=$?

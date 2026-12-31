@@ -275,6 +275,35 @@ INDEX_FIELDS: tuple[FieldProfile, ...] = (
                  "**소비하려면 어댑터가 `idx:` 주소를 알아보아야 한다** — 이 선언은 재료가 "
                  "카탈로그에 있다는 뜻이고 통로 개설은 소비층 몫이다(FIELD_MAP §1 예약 접두).",
         coverage_axis="table_rows", axis_columns=("index_class", "index_name", "date")),
+    # N-104 - 지수를 종목 주소(`idx:`)로 받는 대신 종목 격자에 같은 값으로 퍼뜨린 필드(카탈로그 매크로
+    # `v_market_index`). 커버 축은 위와 같은 표 행수다 - 값은 지수 행에서 오고 격자 행마다 같은 값이 붙는다.
+    FieldProfile(
+        field_id="benchmark.own_market_return", columns=("close_idx",),
+        label="자기 시장 지수 일간 수익률", unit="비율", value_type="ratio", frequency="session",
+        recommended_lag_sessions=0, recommended_lag_days=0, point_in_time=True,
+        requires_confirmation=False,
+        disclosure_basis="지수 종가와 같다 - 장 마감 뒤 확정값이라 그날 쓴다(0 세션)",
+        evidence="v_market_index.own_market_return ← index_daily.close_idx('코스피' · '코스닥') 를 그 "
+                 "지수의 직전 행 종가로 나눈 값 − 1 을 그날 universe_daily.market 으로 골라 붙인다. "
+                 "수익률을 지수 안에서 먼저 재므로 시장을 옮긴 날에도 끊기지 않는다. 시장 칸이 빈 "
+                 "행(ETF)은 NULL, 한 지수의 그날 행이 없으면 그날과 다음 날이 NULL 이다.",
+        coverage_axis="table_rows", scope="internal"),
+    FieldProfile(
+        field_id="benchmark.kospi_close", columns=("close_idx",), label="코스피 지수 종가",
+        unit="pt", value_type="price", frequency="session", recommended_lag_sessions=0,
+        recommended_lag_days=0, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="지수 종가와 같다 - 장 마감 뒤 확정값이라 그날 쓴다(0 세션)",
+        evidence="v_market_index.kospi_close ← index_daily.close_idx(index_class='KOSPI', "
+                 "index_name='코스피')를 그날 모든 격자 행(ETF 포함)에 붙인다.",
+        coverage_axis="table_rows", scope="internal"),
+    FieldProfile(
+        field_id="benchmark.kosdaq_close", columns=("close_idx",), label="코스닥 지수 종가",
+        unit="pt", value_type="price", frequency="session", recommended_lag_sessions=0,
+        recommended_lag_days=0, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="지수 종가와 같다 - 장 마감 뒤 확정값이라 그날 쓴다(0 세션)",
+        evidence="v_market_index.kosdaq_close ← index_daily.close_idx(index_class='KOSDAQ', "
+                 "index_name='코스닥')를 그날 모든 격자 행(ETF 포함)에 붙인다.",
+        coverage_axis="table_rows", scope="internal"),
 )
 
 INDEX_DAILY = register(EquityTable(

@@ -497,14 +497,20 @@ FIELDS_UNIVERSE: tuple[FieldProfile, ...] = (
         field_id="universe.admin_state", columns=("admin_state",), label="관리종목 여부",
         unit="", value_type="category", frequency="session", recommended_lag_sessions=1,
         recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
-        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 / KOSPI 는 지정 공시 창(derived)",
+        disclosure_basis="KOSDAQ 소속부 일별 스냅샷 · 종목 마스터(2026-09-01~) / 그 전 KOSPI "
+                         "는 지정 공시 창(derived)",
         evidence="**시장 비대칭이 남아 있고, 감추지 않고 드러낸다**(GAP-06). 근거는 행마다 "
                  "`admin_state_basis` 가 나른다 — 서버 실측(2026-09-07): KOSDAQ 소속부 스냅샷에서 "
-                 "직접 읽은 `measured` 789종목 274,524세션 · KOSDAQ 지정 공시 창 유도 41종목 "
-                 "4,658세션 · **KOSPI 는 전부 `derived_kospi_window` 73종목 35,118세션**이다. "
-                 "KOSPI 에는 소속부 필드가 없어 지정 공시로 유도하는데 **해제 공시가 3건뿐이라 "
-                 "「언제 풀렸는가」를 잴 수 없어** 고정 길이 창으로 근사한다. 그래서 관리종목 "
-                 "비율이 KOSDAQ 32.8%(803/2,445) 대 KOSPI 5.8%(73/1,249)로 기운다. "
+                 "직접 읽은 `measured` 789종목 274,524세션 · KOSDAQ 지정 공시 창 유도 참 32종목 "
+                 "3,930세션(11-27 사본, N-113 전 41종목 4,658세션) · KOSPI 는 2026-09-01 전이 전부 `derived_kospi_window` 다. "
+                 "KOSPI 에는 소속부 필드가 없어 지정 공시 뒤 고정 길이 창으로 유도하는데 **원천 "
+                 "공시에 KOSPI 지정 공시가 없다** - 유가증권시장본부의 '관리종목' 공시는 모두 "
+                 "지정 우려 · 예고 · 사유 해소 안내다(stage 2026-12-24 판 196건 - 우려 · 예고 "
+                 "190 · 해소 6 · 지정 0, pipeline-audit G-04). 이 안내를 신호로 세지 않으므로"
+                 "(N-113) 2026-09-01 전 KOSPI 는 '지정사유 추가 (우려)' 안내로 이미 관리종목임이 "
+                 "드러난 6종목(2012~2016)만 참이고 그 밖의 진짜 KOSPI 관리종목은 거르지 못한다"
+                 "(2026-09-01 측정 관리종목 39종목). 해소 안내로 켜졌던 종목(예: 012170)은 진짜 "
+                 "관리종목이었을 수 있다. "
                  "**소비 규약: 이 값에서 낸 상폐위험 점수를 시장 간에 직접 비교하지 않는다** — "
                  "시장 안에서 순위를 매기거나 `admin_state_basis` 로 거른다(같은 방향의 "
                  "`universe.delist_signal` 도 KOSDAQ 796종목 대 KOSPI 223종목이다). "
@@ -538,6 +544,45 @@ FIELDS_UNIVERSE: tuple[FieldProfile, ...] = (
         disclosure_basis="정규장 마감 집계 20세션 이동평균",
         evidence="창 미달 구간은 NULL(0 으로 채우지 않는다). 같은 날 순위는 adv20_rank_pct"
                  "(cume_dist)이고 universe_policy 의 liquid 임계가 그 축을 쓴다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    # N-104 - 화면 어댑터는 범주 필드를 읽지 않아 위 범주 선언 둘(관리 · 상폐 신호)과 시장 구분을 0/1 숫자로,
+    # 상장 경과일을 일 수로 낸다. 범주 선언은 그대로 둔다. 랙은 격자 축 랙(1)으로 같다.
+    FieldProfile(
+        field_id="universe.listing_age_days", columns=("listing_age_days",), label="상장 경과일",
+        unit="일", value_type="count", frequency="session", recommended_lag_sessions=1,
+        recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="상장일은 미리 알려진다. 같은 격자 행의 상태 칸과 랙을 맞춰 1 세션 뒤부터 쓴다",
+        evidence="universe_daily.listing_age_days - 상장일부터 그날까지의 달력일 수. 재상장 구간은 "
+                 "새 상장일부터 다시 센다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    FieldProfile(
+        field_id="universe.is_kospi", columns=("market",), label="코스피 소속(0/1)",
+        unit="0/1", value_type="count", frequency="session", recommended_lag_sessions=1,
+        recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="KRX 일별 마스터 - 게시 시각 미측정",
+        evidence="universe_daily.market = 'KOSPI' 이면 1, 'KOSDAQ' 이면 0, 시장 칸이 빈 행(ETF)은 "
+                 "NULL. 코스닥에서 코스피로 옮긴 날부터 1 이다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    FieldProfile(
+        field_id="universe.is_admin", columns=("admin_state",), label="관리종목(0/1)",
+        unit="0/1", value_type="count", frequency="session", recommended_lag_sessions=1,
+        recommended_lag_days=1, point_in_time=True, requires_confirmation=False,
+        disclosure_basis="잰 값만 - KOSDAQ 소속부 일별 스냅샷(2011-05-02 ~) · 종목 마스터 "
+                         "is_admin_issue(2026-09-01 ~)",
+        evidence="universe_daily.admin_state 를 admin_state_basis 가 measured · convention(ETF 거짓)인 "
+                 "행에서만 1 / 0 으로 낸 값. derived_kospi_window(관리종목 지정 우려 · 예고 · 해소 "
+                 "공시로 켜는 창, 지정 공시는 원천에 없다 - V2 G-04) · unknown 은 NULL 이라 코스피는 "
+                 "2026-09-01 전이 빈 값이다. 2026-09-01 전 코스닥은 소속부 투자주의환기종목도 참이다"
+                 "(N-104 ②). 커버율은 행 수로 세어 빈 값 구간을 덜어 내지 않는다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
+    FieldProfile(
+        field_id="universe.has_delist_signal", columns=("signal_delist",),
+        label="상장폐지 신호(0/1)", unit="0/1", value_type="count", frequency="session",
+        recommended_lag_sessions=1, recommended_lag_days=1, point_in_time=True,
+        requires_confirmation=False,
+        disclosure_basis="거래소·DART 공시 접수일(stg_disclosure.rcept_dt)",
+        evidence="universe_daily.signal_delist 참 / 거짓을 1 / 0 으로 낸 값(universe.delist_signal 과 "
+                 "같은 칸).",
         coverage_axis="grid_session", scope="internal", axis_columns=_UAXIS),
 )
 

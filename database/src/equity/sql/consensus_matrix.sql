@@ -13,6 +13,11 @@
 --   다음 세션부터 쓴다 — 수집 시각의 UTC 날짜(known_date) 이하 마지막 거래일이 지식 세션이다.
 --   수집 시각이 없으면 수집일(stage measured, 보수). known_date 가 이 판 달력의 마지막 거래일 뒤면(휴장인지 아직
 --   안 들어온 날인지 가를 수 없다) 당기지 않고 known_date 그대로 둔다. 같은 규칙을 EG3 가 독립 재계산으로 대조한다.
+-- 비교 시점 0(N-114): WISE 는 1주 · 1개월 · 3개월 전 시점에 컨센서스가 없던 종목에 0 을 준다. 그 묶음(종목, 수집일,
+--   결산기, 비교 시점)의 매출이 0 이면 매출 · 영업이익 · 순이익의 0 은 "그때 추정 없음"이라 빈 값으로 낸다(같은 묶음의
+--   EPS · BPS · PER · PBR 은 거의 모두 NULL 이다). 매출 칸이 없는 회사(금융 등)는 영업이익과 순이익이 함께 0 일 때만 비운다.
+--   매출이 있는데 영업이익만 0 이면 반올림된 진짜 값일 수 있어 둔다. 현재 시점과 1년 전(매출 0 인데 다른 계정이 있는 묶음이
+--   많다)은 그대로다. 행은 지우지 않는다 - 지우면 워크벤치의 5세션 이어 쓰기가 옛 수집분 값을 잇는다.
 -- base_date 는 WISE 기준일(DT) 라벨이다 — 하루 중 언제 받아도 전 거래일이라 값이 언제 바뀌었는지의 증거가 아니다(N-53).
 WITH cal AS (SELECT max(date) AS last_session FROM trading_calendar),
 known AS (
@@ -28,6 +33,14 @@ pit AS (
     FROM known k
     CROSS JOIN cal c
     ASOF LEFT JOIN trading_calendar t ON k.known_date >= t.date
+),
+bundle AS (
+    SELECT p.*,
+           max(value) FILTER (WHERE acc_cd = '121000') OVER b AS rev_b,
+           max(value) FILTER (WHERE acc_cd = '121500') OVER b AS op_b,
+           max(value) FILTER (WHERE acc_cd = '122710') OVER b AS ni_b
+    FROM pit p
+    WINDOW b AS (PARTITION BY ticker, fetched_date, target_period, lookback)
 )
 SELECT
     ticker,
@@ -38,7 +51,9 @@ SELECT
     lookback,
     acc_nm,
     base_date,
-    value,
+    CASE WHEN lookback IN ('1w', '1m', '3m') AND acc_cd IN ('121000', '121500', '122710') AND value = 0
+              AND (rev_b = 0 OR (rev_b IS NULL AND op_b = 0 AND ni_b = 0))
+         THEN NULL ELSE value END AS value,
     CASE WHEN target_period >= strftime(fetched_date, '%Y%m')
          THEN dense_rank() OVER (PARTITION BY ticker, fetched_date, target_period >= strftime(fetched_date, '%Y%m')
                                  ORDER BY target_period)
@@ -47,4 +62,4 @@ SELECT
     pit_date                    AS available_date,
     pit_basis                   AS available_basis,
     CAST(NULL AS VARCHAR)       AS reject_reason      -- 격리 사유 없음(REJECT_REASONS=()) — 빌드 규약상 컬럼은 있어야 한다
-FROM pit
+FROM bundle

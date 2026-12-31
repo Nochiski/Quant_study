@@ -247,6 +247,8 @@ _GROUP_BY_PREFIX: dict[str, str] = {
     "short": "공매도",
     "credit": "신용",
     "event": "사건",
+    "benchmark": "시장 지수",
+    "universe": "종목 상태",
 }
 
 

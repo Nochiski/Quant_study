@@ -175,7 +175,10 @@ test(
     await page.setViewportSize({ width: 360, height: 800 });
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        () => {
+          const root = globalThis.document.documentElement;
+          return root.scrollWidth - root.clientWidth;
+        },
       ),
     ).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1280, height: 720 });

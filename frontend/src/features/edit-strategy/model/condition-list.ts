@@ -41,7 +41,8 @@ export type ConditionTemplatesState =
 export type ConditionOperation =
   | { kind: "add"; template: ConditionTemplate }
   | { kind: "remove"; index: number };
-export type ConditionFailure = "not-found" | "not-conditions" | "unknown-kind";
+export type ConditionFailure =
+  "not-found" | "not-conditions" | "unknown-kind" | "malformed-graph";
 export type ConditionTransaction =
   { ops: SourceOperation[] } | { error: ConditionFailure };
 
@@ -159,18 +160,25 @@ export const conditionTransaction = (
   const reading = read(slots, tree, factorPointer);
   let current = tree;
   const ops: SourceOperation[] = [];
+  // 손으로 쓴 문서는 `graph` 아래가 어떤 모양이든 될 수 있다. 받지 못하는 모양은 던지지 않고 사유로 돌려준다 —
+  // 던지면 단추가 아무 말 없이 끝난다.
+  let malformed = false;
   const emit = (op: SourceOperation): void => {
-    const next = applyToTree(current, op);
-    if (next === null)
-      throw new Error("조건 목록 원문 연산의 pointer가 유효하지 않습니다");
+    const next = malformed ? null : applyToTree(current, op);
+    if (next === null) {
+      malformed = true;
+      return;
+    }
     current = next;
     ops.push(op);
   };
-  const finish = (expected: number): ConditionTransaction =>
-    (projectConditionList(schema, current, factorPointer)?.length ?? 0) ===
-    expected
+  const finish = (expected: number): ConditionTransaction => {
+    if (malformed) return { error: "malformed-graph" };
+    return (projectConditionList(schema, current, factorPointer)?.length ??
+      0) === expected
       ? { ops }
       : { error: "not-conditions" };
+  };
 
   if (operation.kind === "remove") {
     const target = reading?.conditions[operation.index];
@@ -280,7 +288,7 @@ export const conditionTransaction = (
     });
     return finish(template.condition_node_ids.length);
   }
-  if (!isRecord(graph) && graph !== null) return { error: "not-found" };
+  if (!isRecord(graph) && graph !== null) return { error: "malformed-graph" };
   const nodes = isRecord(graph) ? graph.nodes : undefined;
   if (nodes === undefined)
     emit({
@@ -292,7 +300,7 @@ export const conditionTransaction = (
   else if (nodes === null || Array.isArray(nodes))
     for (const value of added)
       emit({ kind: "insert-item", parentPointer: nodesPointer, value });
-  else return { error: "not-found" };
+  else return { error: "malformed-graph" };
   const written = isRecord(graph) ? graph.output_node_id : undefined;
   if (written === null)
     emit({ kind: "remove", pointer: `${graphPointer}/output_node_id` });

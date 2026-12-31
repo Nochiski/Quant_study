@@ -240,4 +240,20 @@ describe("조건 목록", () => {
     expect(ids(removed)).not.toContain("order_ok");
     expect(graphOf(removed).output_node_id).toBe("value_ok");
   });
+
+  it.each([
+    ["graph 가 글자", "    graph: foo\n"],
+    ["nodes 가 mapping", "    graph:\n      nodes: { a: 1 }\n"],
+    ["output_node_id 가 목록", "    graph:\n      nodes: []\n      output_node_id:\n        - x\n"],
+    ["output_node_id 가 mapping", "    graph:\n      nodes: []\n      output_node_id: { a: 1 }\n"],
+  ])("받지 못하는 그래프 모양(%s)은 던지지 않고 사유를 돌려준다", (_name, graphSource) => {
+    const source = `schema_version: "1.2"\ntitle: "조건"\nfactors:\n  - factor_id: entry\n${graphSource}`;
+
+    expect(
+      conditionTransaction(treeOf(source), schema, factor, {
+        kind: "add",
+        template: template("moving_average_order"),
+      }),
+    ).toEqual({ error: "malformed-graph" });
+  });
 });

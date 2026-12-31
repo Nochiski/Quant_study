@@ -58,6 +58,7 @@ from strategy_workbench.adapters.outbound.run_worker_process.facade.worker impor
 from strategy_workbench.adapters.outbound.secrets_local.facade.env_store import CredentialsEnvFile
 from strategy_workbench.adapters.outbound.strategy_sqlite.facade.repository import (
     SQLiteFactorLibraryRepository,
+    SQLiteOutsideResearchRepository,
     SQLiteResearchNoteRepository,
     SQLiteStrategyDraftRepository,
     SQLiteStrategyRepository,
@@ -134,6 +135,7 @@ from strategy_workbench.application.strategy_authoring.facade.ports import (
     SourceFormat,
 )
 from strategy_workbench.application.strategy_design.facade.design import (
+    OutsideResearchService,
     ResearchNoteService,
     StrategyDesignService,
 )
@@ -178,6 +180,7 @@ class BackendContainer:
     continuous_accounts: ContinuousAccountService
     factor_library: FactorLibraryService
     research_notes: ResearchNoteService
+    outside_research: OutsideResearchService
     broker_connections: BrokerConnectionService
     market_overview: MarketOverviewService
     stock_chart: StockChartService
@@ -204,6 +207,7 @@ def build_container(
     equity_adapter: str = "mock",
     artifact_root: Path | None = None,
     equity_root: Path | None = None,
+    equity_label: str | None = None,
     strategy_repository_path: str | Path | None = None,
     research_db_path: str | Path | None = None,
     continuous_db_path: str | Path | None = None,
@@ -297,6 +301,7 @@ def build_container(
         factor_registry=factor_registry,
         security_directory=equity_data,
         market_index=equity_data,
+        data_label=equity_label,
     )
     experiment_repository = SQLiteExperimentRepository(research_db_path)
     experiments = ExperimentRunService(
@@ -365,6 +370,12 @@ def build_container(
         research_notes=ResearchNoteService(
             SQLiteResearchNoteRepository(strategy_repository_path),
             strategy_repository,
+            now=lambda: datetime.now(UTC),
+        ),
+        outside_research=OutsideResearchService(
+            SQLiteOutsideResearchRepository(strategy_repository_path),
+            strategy_repository,
+            new_id=lambda: str(uuid4()),
             now=lambda: datetime.now(UTC),
         ),
         factor_library=FactorLibraryService(

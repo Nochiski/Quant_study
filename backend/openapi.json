@@ -853,6 +853,37 @@
         "title": "BacktestCancelResult",
         "type": "object"
       },
+      "BacktestComparisonNotComparableDetail": {
+        "properties": {
+          "code": {
+            "const": "backtest.comparison.not_comparable",
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "BacktestComparisonNotComparableDetail",
+        "type": "object"
+      },
+      "BacktestComparisonNotComparableResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/BacktestComparisonNotComparableDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "BacktestComparisonNotComparableResponse",
+        "type": "object"
+      },
       "BacktestEnvironmentRequiredDetail": {
         "description": "실행 설정 없이 들어온 실행 요청. schema 1.2 문서는 문서에 실행 설정을 담지 않는다.",
         "properties": {
@@ -3934,6 +3965,46 @@
           "settled_amount"
         ],
         "title": "ClosedHolding",
+        "type": "object"
+      },
+      "ComparedRun": {
+        "properties": {
+          "cumulative_returns": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Cumulative Returns",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "total_return_vs_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Return Vs Base"
+          }
+        },
+        "required": [
+          "run_id",
+          "cumulative_returns",
+          "total_return_vs_base"
+        ],
+        "title": "ComparedRun",
         "type": "object"
       },
       "ComparisonNode": {
@@ -10200,6 +10271,257 @@
         "title": "OutputTypeRule",
         "type": "string"
       },
+      "OutsideResearchColumnBody": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "numeric": {
+            "title": "Numeric",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "numeric"
+        ],
+        "title": "OutsideResearchColumnBody",
+        "type": "object"
+      },
+      "OutsideResearchCurvesBody": {
+        "description": "곡선 파일에서 고른 열. `values` 는 `sessions` 와 같은 길이다.",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/OutsideResearchFileBody"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/OutsideResearchSeriesBody"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "sessions",
+          "series"
+        ],
+        "title": "OutsideResearchCurvesBody",
+        "type": "object"
+      },
+      "OutsideResearchErrorDetail": {
+        "properties": {
+          "code": {
+            "enum": [
+              "strategy.not_found",
+              "strategy.outside_research.file_not_found",
+              "strategy.outside_research.request_invalid",
+              "strategy.outside_research.name_invalid",
+              "strategy.outside_research.empty",
+              "strategy.outside_research.too_large",
+              "strategy.outside_research.too_many_rows",
+              "strategy.outside_research.too_many_columns",
+              "strategy.outside_research.duplicate_column",
+              "strategy.outside_research.ragged_row",
+              "strategy.outside_research.too_many_files",
+              "strategy.outside_research.column_unknown",
+              "strategy.outside_research.not_curves"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "OutsideResearchErrorDetail",
+        "type": "object"
+      },
+      "OutsideResearchErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/OutsideResearchErrorDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "OutsideResearchErrorResponse",
+        "type": "object"
+      },
+      "OutsideResearchFileBody": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/OutsideResearchColumnBody"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "file_id": {
+            "title": "File Id",
+            "type": "string"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OutsideResearchKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_id",
+          "name",
+          "kind",
+          "row_count",
+          "columns",
+          "imported_at"
+        ],
+        "title": "OutsideResearchFileBody",
+        "type": "object"
+      },
+      "OutsideResearchImportRequest": {
+        "description": "파일 이름과 CSV 원문.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "OutsideResearchImportRequest",
+        "type": "object"
+      },
+      "OutsideResearchKind": {
+        "description": "가져온 파일의 종류. 값의 owner 다.",
+        "enum": [
+          "table",
+          "curves"
+        ],
+        "title": "OutsideResearchKind",
+        "type": "string"
+      },
+      "OutsideResearchListingBody": {
+        "description": "전략에 붙은 파일(가져온 순서)과 결과 표 줄 수 합.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/OutsideResearchFileBody"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "table_rows": {
+            "title": "Table Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "table_rows"
+        ],
+        "title": "OutsideResearchListingBody",
+        "type": "object"
+      },
+      "OutsideResearchRowsBody": {
+        "description": "파일의 한 쪽. 칸은 `file.columns` 순서이고 숫자 열은 숫자, 빈 칸은 null 이다.",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/OutsideResearchFileBody"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "offset",
+          "rows"
+        ],
+        "title": "OutsideResearchRowsBody",
+        "type": "object"
+      },
+      "OutsideResearchSeriesBody": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "OutsideResearchSeriesBody",
+        "type": "object"
+      },
       "OverviewStatus": {
         "enum": [
           "available",
@@ -12911,8 +13233,45 @@
         "title": "RollingMetricPoint",
         "type": "object"
       },
+      "RunComparison": {
+        "properties": {
+          "base_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Run Id"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "base_run_id",
+          "sessions",
+          "runs"
+        ],
+        "title": "RunComparison",
+        "type": "object"
+      },
       "RunConditions": {
-        "description": "목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.\n\n`environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를\n견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).",
+        "description": "목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.\n\n`environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를\n견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정 · 요청 파라미터 값 · 데이터\n이름표).",
         "properties": {
           "comparison_key": {
             "title": "Comparison Key",
@@ -12950,6 +13309,17 @@
       "RunDataSummary": {
         "description": "완료 run 이 어떤 데이터로 얼마나 길게 돌았나. 목록이 결과 파일을 열지 않고 읽는 투영이다.\n\n머리 지표와 같은 자리(완료 기록)에서 한 번 적는다. 값을 정하는 규칙은 `run_data_summary` 가\n소유한다.",
         "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "practice_data": {
             "title": "Practice Data",
             "type": "boolean"
@@ -19768,6 +20138,99 @@
         "summary": "Start Backtest"
       }
     },
+    "/api/v1/backtests/comparison": {
+      "get": {
+        "description": "견줄 수 있는 완료 run 여럿의 누적 수익률 곡선과 기준 대비 총수익률 차(결과를 읽을 때\n투영, 저장하지 않는다).",
+        "operationId": "compareBacktests",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "title": "Run Id",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base_run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Base Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunComparison"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestRunNotFoundResponse"
+                }
+              }
+            },
+            "description": "The backtest run does not exist"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestResultNotReadyResponse"
+                }
+              }
+            },
+            "description": "The run has not completed with a result"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestResultUnreadableResponse"
+                }
+              }
+            },
+            "description": "The completed run's result file is missing, altered or unreadable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestComparisonNotComparableResponse"
+                }
+              }
+            },
+            "description": "The runs do not share one comparison key"
+          }
+        },
+        "summary": "Compare Backtests"
+      }
+    },
     "/api/v1/backtests/latest": {
       "get": {
         "description": "전략마다 가장 최근 run 한 행 — 전략 목록 한 쪽이 행마다 목록을 묻지 않게 한다.",
@@ -25071,6 +25534,344 @@
           }
         },
         "summary": "Diff Strategy Draft"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/outside-research": {
+      "get": {
+        "operationId": "listOutsideResearch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchListingBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Outside Research"
+      },
+      "post": {
+        "operationId": "importOutsideResearch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsideResearchImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchFileBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Import Outside Research"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/outside-research/{file_id}": {
+      "delete": {
+        "operationId": "deleteOutsideResearch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Outside Research"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/outside-research/{file_id}/curves": {
+      "get": {
+        "operationId": "getOutsideResearchCurves",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "column",
+            "required": true,
+            "schema": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "title": "Column",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchCurvesBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Outside Research Curves"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/outside-research/{file_id}/rows": {
+      "get": {
+        "operationId": "getOutsideResearchRows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort By"
+            }
+          },
+          {
+            "in": "query",
+            "name": "descending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Descending",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchRowsBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideResearchErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Outside Research Rows"
       }
     },
     "/api/v1/strategies/{strategy_id}/research-note": {

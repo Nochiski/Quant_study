@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict, deque
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime
 from threading import Event, Lock, RLock, Thread
@@ -58,6 +58,10 @@ from strategy_workbench.domain.backtest.facade.market_reference import (
     MARKET_REFERENCE_INDICES,
     MarketReferenceReport,
     project_market_reference,
+)
+from strategy_workbench.domain.backtest.facade.run_comparison import (
+    RunComparison,
+    project_run_comparison,
 )
 from strategy_workbench.domain.backtest.facade.runs import (
     AdmissionRejectionCode,
@@ -219,6 +223,17 @@ class BacktestResultNotReadyError(RuntimeError):
     pass
 
 
+class RunsNotComparableError(ValueError):
+    """한 표 · 한 차트에 놓을 수 없는 실행을 함께 견주려 했다(견줌 키가 다르다)."""
+
+
+MAX_COMPARED_RUNS = 8
+"""한 번에 견주는 실행 수의 상한. 한 차트에서 선을 가려 읽을 수 있는 수다."""
+
+DATA_LABEL_MAX_LENGTH = 40
+"""데이터 이름표의 글자 수 상한. 목록 한 줄의 배지에 들어가는 길이다."""
+
+
 # 팩터 수익률 캐시 키: (회귀 실행 설정 해시, 데이터 판, 레지스트리 판본, 평가 규칙 판본).
 _FactorReturnsKey = tuple[str, str, str, str]
 # 계산해 두는 키 수(결과와 오래가는 실패 모두). 한 키는 구간 수(5년 약 1200) × 숫자 일곱이라 작다 —
@@ -330,6 +345,7 @@ class BacktestRunService:
         background: Callable[[Callable[[], None]], None] | None = None,
         security_directory: SecurityDirectoryPort | None = None,
         market_index: MarketIndexPort | None = None,
+        data_label: str | None = None,
     ) -> None:
         """`run_execution` 은 run 계산을 돌릴 전송을 만든다(spec D10).
 
@@ -338,7 +354,16 @@ class BacktestRunService:
         composition root 가 정한다.
 
         `memory_reserve_gb` 는 메모리 가드가 run 마다 잡는 예약치를 추정식 대신 고정한다(spec D8).
+
+        `data_label` 은 이 서비스가 읽는 데이터의 이름표다(`RunDataSummary.label`). 받은 원장이
+        아닌 데이터로 앱을 띄운 사람이 적고, 이 서비스가 끝낸 모든 실행에 붙는다.
         """
+        if data_label is not None and not 0 < len(data_label) <= DATA_LABEL_MAX_LENGTH:
+            raise ValueError(
+                "data_label must be 1 to "
+                f"{DATA_LABEL_MAX_LENGTH} characters — data_label={data_label!r}"
+            )
+        self._data_label = data_label
         if run_slots < 1:
             raise ValueError(f"run_slots must be at least 1 — run_slots={run_slots!r}")
         if memory_reserve_gb is not None and not 0 < memory_reserve_gb < float("inf"):
@@ -750,6 +775,43 @@ class BacktestRunService:
             unavailable_reason=loaded.unavailable_reason,
         )
 
+    def compare_runs(
+        self, run_ids: Sequence[str], *, base_run_id: str | None = None
+    ) -> RunComparison:
+        """완료 run 여럿의 누적 수익률 곡선과 기준 대비 총수익률 차. 순서는 `run_ids` 그대로이고,
+        기준 실행이 목록에 없으면 맨 앞에 넣는다.
+
+        견줄 수 있는 실행만 받는다 — 견줌 키(`RunConditions.comparison_key`)가 모두 같아야 한다.
+        조건 요약이 없는 옛 실행은 무엇과도 견줄 수 없다. 총수익률은 목록 머리 지표와 같은 값이다.
+
+        Raises:
+            BacktestRunNotFoundError: 없는 run 이 있을 때.
+            RunsNotComparableError: 견줌 키가 다르거나 없는 실행이 섞였을 때.
+            BacktestResultNotReadyError: 끝나지 않은 run 이 있을 때.
+        """
+        ordered = tuple(dict.fromkeys((*(() if base_run_id is None else (base_run_id,)), *run_ids)))
+        summaries = [self.summary(run_id) for run_id in ordered]
+        keys = {
+            None if summary.conditions is None else summary.conditions.comparison_key
+            for summary in summaries
+        }
+        if len(ordered) > 1 and (None in keys or len(keys) > 1):
+            raise RunsNotComparableError(
+                "runs are not comparable — "
+                f"run_ids={list(ordered)} distinct_comparison_keys={len(keys)} "
+                f"missing_conditions={None in keys}"
+            )
+        return project_run_comparison(
+            [self.result(run_id) for run_id in ordered],
+            {
+                summary.run.run_id: None
+                if summary.headline is None
+                else summary.headline.total_return
+                for summary in summaries
+            },
+            base_run_id=base_run_id,
+        )
+
     def holdings_overview(self, run_id: str) -> HoldingsOverview:
         """검증해 읽은 완료 결과의 매매한 세션과 종목별 보유 구간(계좌 보고서와 같은 읽기 경로)."""
         result = self.result(run_id)
@@ -1157,7 +1219,12 @@ class BacktestRunService:
                 session_sharpe=committed.session_sharpe,
                 metric_registry_version=committed.metric_registry_version,
                 headline=committed.headline,
-                data=committed.data,
+                # 이름표는 계산(워커)이 아니라 이 서비스의 설정이라 완료 기록 때 붙인다.
+                data=(
+                    committed.data
+                    if committed.data is None or self._data_label is None
+                    else replace(committed.data, label=self._data_label)
+                ),
             )
         except Exception:
             logger.exception(

@@ -64,7 +64,8 @@ class RunConditions:
     """목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.
 
     `environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를
-    견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).
+    견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정 · 요청 파라미터 값 · 데이터
+    이름표).
     """
 
     start: date
@@ -75,15 +76,22 @@ class RunConditions:
 
 
 def run_conditions(
-    environment: RunEnvironment, parameter_values: Mapping[str, ParameterValue]
+    environment: RunEnvironment,
+    parameter_values: Mapping[str, ParameterValue],
+    data_label: str | None = None,
 ) -> RunConditions:
-    """실행 설정과 요청 파라미터 값에서 목록용 조건 요약을 만든다. 어느 칸을 싣는지의 owner 다."""
+    """실행 설정 · 요청 파라미터 값 · 데이터 이름표에서 목록용 조건 요약을 만든다. 어느 칸을
+    싣는지의 owner 다.
+
+    이름표는 완료 기록 때 붙으므로 끝나지 않은 실행의 견줌 키에는 들지 않는다 — 견주는 것은 완료
+    실행뿐이다.
+    """
     return RunConditions(
         start=environment.start,
         end=environment.end,
         universe_id=environment.universe_id,
         environment_hash=environment_hash(environment),
-        comparison_key=run_comparison_key(environment, parameter_values),
+        comparison_key=run_comparison_key(environment, parameter_values, data_label),
     )
 
 

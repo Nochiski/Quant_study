@@ -20,6 +20,7 @@
 | 11 | 앱 홀드아웃 관문·V6 폐기(2026-11-05): v9 모의 표·`sealed_window_blocks` 를 지운다 |
 | 12 | 개별종목차트의 선(#691): `chart_drawing` |
 | 13 | 완료 run 의 데이터 요약(세션 수 · 연습용 데이터 여부): `backtest_run_data_summaries` |
+| 14 | 완료 run 의 데이터 이름표: `backtest_run_data_labels` |
 
 v1 에서 올린 파일의 기존 run 은 원장 행이 없어 어느 계열의 시도로도 세지 않는다. v5 에서 올린
 파일의 기존 run 은 시작 시각이 없어 시간 추정의 근거가 되지 않는다. v9 에서 올린 파일의 기존 완료
@@ -40,7 +41,7 @@ from strategy_workbench.adapters.outbound.sqlite_store.facade.schema import (
 
 from ._errors import ResearchStorageError
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 # ASCII-ish "SWRS". 전략 DB("SWRK")·어시스턴트 DB("SWAI")와 달라야 세 파일을 서로 열지 않는다.
 _APPLICATION_ID = 0x53575253
@@ -553,6 +554,23 @@ _V13_ADDED_OBJECTS: tuple[tuple[str, str, str], ...] = (
 
 V13_SCHEMA_OBJECTS = V12_SCHEMA_OBJECTS + _V13_ADDED_OBJECTS
 
+# 완료 run 의 데이터 이름표. 이름표를 준 설정으로 끝난 실행에만 행이 있다 — 데이터 요약과 같은 완료
+# 기록 트랜잭션에서 한 번 쓴다.
+_V14_ADDED_OBJECTS: tuple[tuple[str, str, str], ...] = (
+    (
+        "table",
+        "backtest_run_data_labels",
+        """
+        CREATE TABLE backtest_run_data_labels (
+            accepted_order INTEGER PRIMARY KEY REFERENCES backtest_runs (accepted_order),
+            label TEXT NOT NULL CHECK (typeof(label) = 'text' AND length(label) > 0)
+        )
+        """,
+    ),
+)
+
+V14_SCHEMA_OBJECTS = V13_SCHEMA_OBJECTS + _V14_ADDED_OBJECTS
+
 
 def _added(objects: tuple[tuple[str, str, str], ...]) -> Callable[[sqlite3.Connection], None]:
     def apply(connection: sqlite3.Connection) -> None:
@@ -574,7 +592,7 @@ def migrate_schema(connection: sqlite3.Connection) -> None:
             label="research",
             application_id=_APPLICATION_ID,
             version=SCHEMA_VERSION,
-            objects=V13_SCHEMA_OBJECTS,
+            objects=V14_SCHEMA_OBJECTS,
             error=ResearchStorageError,
             upgrades=(
                 SchemaUpgrade(1, V1_SCHEMA_OBJECTS, _added(_V2_ADDED_OBJECTS)),
@@ -589,6 +607,7 @@ def migrate_schema(connection: sqlite3.Connection) -> None:
                 SchemaUpgrade(10, V10_SCHEMA_OBJECTS, _upgrade_v10_to_v11),
                 SchemaUpgrade(11, V11_SCHEMA_OBJECTS, _added(_V12_ADDED_OBJECTS)),
                 SchemaUpgrade(12, V12_SCHEMA_OBJECTS, _added(_V13_ADDED_OBJECTS)),
+                SchemaUpgrade(13, V13_SCHEMA_OBJECTS, _added(_V14_ADDED_OBJECTS)),
             ),
         ),
     )

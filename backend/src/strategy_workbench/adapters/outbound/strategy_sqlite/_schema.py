@@ -10,7 +10,7 @@ from strategy_workbench.adapters.outbound.sqlite_store.facade.schema import (
 
 from ._errors import StrategyRepositoryStorageError
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 _APPLICATION_ID = 0x5357524B  # ASCII-ish "SWRK", scoped to this adapter's database.
 
 _V1_SCHEMA_OBJECTS = (
@@ -231,6 +231,37 @@ _V4_ADDED_SCHEMA_OBJECTS = (
 )
 
 
+# 전략 세션에 붙인 앱 밖 연구 파일(요약 + CSV 원문). 연구 기록처럼 사람이 붙이고 지우는 값이다.
+# 원문이 커서 rowid 표에 두고, 가져온 순서는 rowid 별칭(`import_order`)이 든다.
+_V5_ADDED_SCHEMA_OBJECTS = (
+    (
+        "table",
+        "strategy_outside_research_files",
+        """
+        CREATE TABLE strategy_outside_research_files (
+            import_order INTEGER PRIMARY KEY,
+            strategy_id TEXT NOT NULL COLLATE BINARY,
+            file_id TEXT NOT NULL COLLATE BINARY,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            row_count INTEGER NOT NULL CHECK (
+                typeof(row_count) = 'integer' AND row_count >= 1
+            ),
+            columns_json TEXT NOT NULL,
+            imported_at TEXT NOT NULL,
+            content TEXT NOT NULL
+        )
+        """,
+    ),
+    (
+        "index",
+        "strategy_outside_research_files_by_strategy",
+        "CREATE UNIQUE INDEX strategy_outside_research_files_by_strategy "
+        "ON strategy_outside_research_files (strategy_id, file_id)",
+    ),
+)
+
+
 def migrate_schema(connection: sqlite3.Connection) -> None:
     """Create our schema atomically, while refusing to claim or weaken any foreign file."""
     # 선언을 호출 시점에 읽는다 — 테스트가 모듈의 선언을 바꿔 실패하는 claim 을 재현한다.
@@ -245,6 +276,7 @@ def migrate_schema(connection: sqlite3.Connection) -> None:
                 *_V2_ADDED_SCHEMA_OBJECTS,
                 *_V3_ADDED_SCHEMA_OBJECTS,
                 *_V4_ADDED_SCHEMA_OBJECTS,
+                *_V5_ADDED_SCHEMA_OBJECTS,
             ),
             error=StrategyRepositoryStorageError,
             upgrades=(
@@ -260,6 +292,16 @@ def migrate_schema(connection: sqlite3.Connection) -> None:
                         *_V3_ADDED_SCHEMA_OBJECTS,
                     ),
                     _upgrade_v3_to_v4,
+                ),
+                SchemaUpgrade(
+                    4,
+                    (
+                        *_V1_SCHEMA_OBJECTS,
+                        *_V2_ADDED_SCHEMA_OBJECTS,
+                        *_V3_ADDED_SCHEMA_OBJECTS,
+                        *_V4_ADDED_SCHEMA_OBJECTS,
+                    ),
+                    _upgrade_v4_to_v5,
                 ),
             ),
         ),
@@ -278,4 +320,9 @@ def _upgrade_v2_to_v3(connection: sqlite3.Connection) -> None:
 
 def _upgrade_v3_to_v4(connection: sqlite3.Connection) -> None:
     for _object_type, _name, statement in _V4_ADDED_SCHEMA_OBJECTS:
+        connection.execute(statement)
+
+
+def _upgrade_v4_to_v5(connection: sqlite3.Connection) -> None:
+    for _object_type, _name, statement in _V5_ADDED_SCHEMA_OBJECTS:
         connection.execute(statement)

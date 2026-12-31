@@ -38,6 +38,8 @@ RESEARCH_DB_PATH_ENV = "STRATEGY_WORKBENCH_RESEARCH_DB_PATH"
 CONTINUOUS_DB_PATH_ENV = "STRATEGY_WORKBENCH_CONTINUOUS_DB_PATH"
 EQUITY_ADAPTER_ENV = "STRATEGY_WORKBENCH_EQUITY_ADAPTER"
 EQUITY_ROOT_ENV = "STRATEGY_WORKBENCH_EQUITY_ROOT"
+# 데이터 이름표. 받은 원장이 아닌 데이터(대용 점수를 넣은 연구용 원장 등)로 띄울 때 적는 한 줄이다.
+EQUITY_LABEL_ENV = "STRATEGY_WORKBENCH_EQUITY_LABEL"
 ALLOWED_ORIGINS_ENV = "STRATEGY_WORKBENCH_ALLOWED_ORIGINS"
 RUN_SLOTS_ENV = "STRATEGY_WORKBENCH_RUN_SLOTS"
 E2E_TRIAL_HOLD_SECONDS_ENV = "STRATEGY_WORKBENCH_E2E_TRIAL_HOLD_SECONDS"
@@ -146,6 +148,11 @@ def runtime_equity_selection() -> tuple[str, Path | None]:
     return adapter, root
 
 
+def runtime_equity_label() -> str | None:
+    """데이터 이름표. 없거나 공백뿐이면 None 이다. 길이 판정은 실행 유스케이스가 한다."""
+    return os.environ.get(EQUITY_LABEL_ENV, "").strip() or None
+
+
 def runtime_allowed_origins() -> tuple[str, ...]:
     """브라우저가 이 서버를 부를 수 있는 origin 목록(쉼표로 구분).
 
@@ -226,6 +233,7 @@ def build_http_app(
     run_memory_reserve_gb: float | None = None,
     equity_adapter: str = "mock",
     equity_root: Path | None = None,
+    equity_label: str | None = None,
     assistant: AssistantSettings = DEFAULT_ASSISTANT_SETTINGS,
     allowed_origins: tuple[str, ...] = DEFAULT_ALLOWED_ORIGINS,
     broker_fake_probe: bool = False,
@@ -247,6 +255,7 @@ def build_http_app(
         run_memory_reserve_gb=run_memory_reserve_gb,
         equity_adapter=equity_adapter,
         equity_root=equity_root,
+        equity_label=equity_label,
         assistant=assistant,
         broker_fake_probe=broker_fake_probe,
     )
@@ -272,6 +281,7 @@ def build_http_app(
         continuous_accounts=container.continuous_accounts,
         factor_library=container.factor_library,
         research_notes=container.research_notes,
+        outside_research=container.outside_research,
         broker_connections=container.broker_connections,
         market_overview=container.market_overview,
         stock_chart=container.stock_chart,
@@ -314,6 +324,7 @@ def build_runtime_http_app() -> ReloadableApp:
         run_memory_reserve_gb=runtime_run_memory_reserve_gb(),
         equity_adapter=adapter,
         equity_root=root,
+        equity_label=runtime_equity_label(),
         assistant=runtime_assistant_settings(),
         broker_fake_probe=runtime_broker_fake_probe(),
         allowed_origins=runtime_allowed_origins(),

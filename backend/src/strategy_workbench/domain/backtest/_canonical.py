@@ -100,14 +100,25 @@ def environment_hash(environment: RunEnvironment) -> str:
 
 
 def run_comparison_key(
-    environment: RunEnvironment, parameter_values: Mapping[str, ParameterValue]
+    environment: RunEnvironment,
+    parameter_values: Mapping[str, ParameterValue],
+    data_label: str | None = None,
 ) -> str:
-    """숫자를 견줄 수 있는 실행끼리 묶는 키: 실행 설정과 요청이 준 파라미터 값이 모두 같아야 같다.
+    """숫자를 견줄 수 있는 실행끼리 묶는 키: 실행 설정 · 요청이 준 파라미터 값 · 데이터 이름표가
+    모두 같아야 같다.
 
     전략 문서 없이 요청만으로 낸다 — 파라미터를 문서 기본값으로 해소하지 않는다. 그래서 값을 적지
     않은 요청과 기본값을 그대로 적은 요청은 다른 키다. 같은 값인 실행을 못 묶을 수는 있어도 다른
     값을 한데 묶지 않는다(보수 쪽). 전략 버전은 키에 넣지 않는다 — 버전끼리 견주는 것이 쓰임이다.
+
+    데이터 이름표(`RunDataSummary.label`)는 받은 원장이 아닌 데이터로 돈 실행에 붙는다. 이름표가
+    다르면 같은 실행 설정이어도 다른 데이터라 묶지 않는다. 이름표가 없는 실행의 키는 이 칸이
+    생기기 전과 같다(키를 넣지 않는다).
     """
-    return canonical_json_hash(
-        {"environment": asdict(environment), "parameter_values": dict(parameter_values)}
-    )
+    payload: dict[str, object] = {
+        "environment": asdict(environment),
+        "parameter_values": dict(parameter_values),
+    }
+    if data_label is not None:
+        payload["data_label"] = data_label
+    return canonical_json_hash(payload)

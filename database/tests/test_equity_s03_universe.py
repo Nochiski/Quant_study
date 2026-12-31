@@ -1,18 +1,19 @@
 """S03·S03B·S03B-2·S03C `universe_daily` v4 — 절단본 위 실빌드 왕복 · 합성 stage 위 상태 규칙 ·
 부정 픽스처 (DESIGN §4-1 · GATES §3 ⑦ · §1 EG3-P09 · §4 FX-1-006·011·012·013~016 · §5-B8).
 
-절단본 실측(손계산, 빌드 SQL 과 독립): 격자 41,066 = Σ security_span.n_days · 정지 126 거래일
-(8 구간) · KOSDAQ 관리·투자주의환기 74 거래일 · 정리매매 18 거래일 · 신호 22/12/0/3/21.
+절단본 실측(손계산, 빌드 SQL 과 독립): 격자 41,066 = Σ security_span.n_days · 정지 117 거래일
+(5 구간, 거래가 있는 지정일 9일은 정지가 아니다 - N-121) · KOSDAQ 관리·투자주의환기 74 거래일 · 정리매매 18 거래일 · 신호 22/12/0/3/21.
 S03B: 무거래 run {1×7, 3×3, 10, 12, 22, 49, 55, 66, 116}, k=5 에서 run 으로만 suspended 201행
-(000030 18 · 101970 1 · 900050 180 · 900060 2) → suspended 327 · adv20 NULL 323 = 17구간 × 19 ·
+(000030 18 · 101970 1 · 900050 180 · 900060 2) · adv20 NULL 323 = 17구간 × 19 ·
 가격 결측 0.
 S03C: 무거래 346행이 이유별로 갈린다 — halt_disclosed 117(036220 56 · 101970 51 · 900060 10) ·
 corp_action_window 6(005930·005935 2018-04-30~05-03, 50:1 분할 apply 05-04) · illiquid 223
 (000030 22 · 101970 1 · 900050 198 · 900060 2) · liquidation·admin 0(절단본엔 겹치는 무거래가
-없다 — 합성 stage 가 본다). status suspended 333 = halt 126 + illiquid∧run≥k 201 +
-corp_action 6. `adv20_rank_pct` 모집단은 005930 이 3세션 빠져 21,492 / NULL 19,574 · 모집단이
-있는 날 4,075(캘린더 첫 19일은 비어 있다) · 날짜별 모집단 크기 4×695 · 5×2,061 · 6×942 · 7×261 ·
-8×116 · 순위 최솟값 1/8 · 최댓값 1 · rank ≥ 0.5 행 13,660(파이썬 독립 계산).
+없다 - 합성 stage 가 본다). status suspended 324 = halt 117 + illiquid∧run≥k 201 +
+corp_action 6. `adv20_rank_pct` 모집단은 005930 이 3세션 빠지고 거래가 있는 지정일 6행이 들어
+21,498 / NULL 19,568 · 모집단이 있는 날 4,075(캘린더 첫 19일은 비어 있다) · 날짜별 모집단 크기
+4×693 · 5×2,060 · 6×944 · 7×262 · 8×116 · 순위 최솟값 1/8 · 최댓값 1 · rank ≥ 0.5 행
+13,663(파이썬 독립 계산).
 절단본에 없는 축(KOSPI 관리종목 창 · 해제 공시로 닫히는 정지 · 비거래일 접수 · master 측정값
 우선 · 열린 정지 · 가격 행 결측 · S03C 의 liquidation·admin 이유와 창 밖 판정)은 `make_stage_tree`
 합성 stage 위에서 검사한다. 이 슬라이스는 equity 산출(`security_span`·`trading_calendar`·
@@ -73,18 +74,18 @@ N_ROWS_BY_TICKER = {
     "000030": 1037, "0001A0": 135, "000660": 4094, "003540": 4094, "003545": 4094,
     "003547": 4094, "005930": 4094, "005935": 4094, "036220": 2163, "069500": 4094,
     "101970": 989, "161890": 3396, "247540": 1834, "900050": 1916, "900060": 938}
-# halt_state 연속 구간 (ticker, 시작, 끝, 거래일 수) — 공시·거래량 원자료에서 손계산
+# halt_state 연속 구간 (ticker, 시작, 끝, 거래일 수) - 공시·거래량 원자료에서 손계산.
+# 거래가 있는 지정일은 정지가 아니다(N-121) - 지정일 거래로 빠진 날: 036220 01-28 · 02-01, 101970
+# 2014-06-11 · 2015-03-02, 247540 2020-02-03(장중 정지) · 2022-04-06, 900050 2015-04-24, 900060
+# 2013-06-20 · 09-06 (N-121 전 126일). 남은 날은 모두 무거래일이다.
 HALT_RUNS = {
-    ("036220", date(2016, 1, 28), date(2016, 4, 25), 58),   # 01-28 지정·02-01 재지정 → 04-26 거래
-    ("101970", date(2014, 6, 11), date(2014, 8, 19), 49),   # 08-20 해제 공시
-    ("101970", date(2015, 3, 2), date(2015, 3, 5), 4),      # 03-04 정리매매 개시 ≠ 해제, 03-06 거래
-    ("247540", date(2020, 2, 3), date(2020, 2, 3), 1),      # 장중 정지, 다음 날 거래
-    ("247540", date(2022, 4, 6), date(2022, 4, 6), 1),
-    ("900050", date(2015, 4, 24), date(2015, 4, 24), 1),    # '…매매거래정지기간 등 변경 안내' 매칭
-    ("900060", date(2013, 6, 20), date(2013, 6, 20), 1),
-    ("900060", date(2013, 9, 6), date(2013, 9, 25), 11),    # 09-26 해제 공시
+    ("036220", date(2016, 1, 29), date(2016, 1, 29), 1),    # 01-28 지정(거래) → 01-29 무거래
+    ("036220", date(2016, 2, 2), date(2016, 4, 25), 55),    # 02-01 재지정(거래) → 04-26 거래
+    ("101970", date(2014, 6, 12), date(2014, 8, 19), 48),   # 08-20 해제 공시
+    ("101970", date(2015, 3, 3), date(2015, 3, 5), 3),      # 03-04 정리매매 개시 ≠ 해제, 03-06 거래
+    ("900060", date(2013, 9, 9), date(2013, 9, 25), 10),    # 09-26 해제 공시
 }
-N_HALT = 126
+N_HALT = 117
 # 무거래(volume_shr = 0) 연속 구간 — stg_price_daily 에서 손계산. no_trade_run > 0 인 run 과 같다
 ZERO_RUNS = {
     ("000030", date(2019, 1, 9), date(2019, 2, 12), 22),    # 폐지 전, 공시 신호 없음
@@ -123,7 +124,7 @@ N_CORP_ACTION = 6
 # illiquid = 나머지 무거래. 000030 22 · 101970 1(08-20) · 900050 198(전 run) · 900060 2
 ILLIQUID_ROWS = {"000030": 22, "101970": 1, "900050": 198, "900060": 2}
 N_ILLIQUID = 223
-N_SUSPENDED = N_HALT + N_BY_RUN + N_CORP_ACTION        # 126 + 201 + 6
+N_SUSPENDED = N_HALT + N_BY_RUN + N_CORP_ACTION        # 117 + 201 + 6
 # 절단본에는 halt 가 앞서지 않는 정리매매 무거래도, 지정 신호 5세션 안 무거래도 없다
 N_LIQUIDATION_REASON = 0
 N_ADMIN_REASON = 0
@@ -144,11 +145,13 @@ SIGNAL_COUNTS = {"signal_halt": 22, "signal_halt_release": 12, "signal_admin": 0
                  "signal_liquidation": 3, "signal_delist": 21}
 # S03B-2 adv20_rank_pct — 파이썬 독립 계산(모집단 = 보통주 ∧ listed ∧ adv20 있음, cume_dist)
 _POP = "sec_type = 'common' AND status = 'listed' AND adv20_krw IS NOT NULL"
-N_RANK_POP = 21492                   # S03C 로 005930 이 2018-04-30·05-02·05-03 3세션 빠졌다
+N_RANK_POP = 21498                   # S03C 로 005930 이 2018-04-30·05-02·05-03 3세션 빠졌다.
+                                     # N-121 로 거래가 있는 지정일 6행(036220 2016-01-28 · 02-01 ·
+                                     # 101970 2014-06-11 · 2015-03-02 · 247540 2020-02-03 · 2022-04-06)이 든다
 N_RANK_NULL = N_GRID - N_RANK_POP
 N_DATES_WITH_POP = 4075              # 캘린더 4,094 − 첫 19일(전 종목 adv20 NULL)
-POP_SIZE_HIST = {4: 695, 5: 2061, 6: 942, 7: 261, 8: 116}
-N_RANK_TOP_HALF = 13660              # rank ≥ 0.5 — 005930 3행이 빠진 만큼 그날 모집단이 4로 줄어
+POP_SIZE_HIST = {4: 693, 5: 2060, 6: 944, 7: 262, 8: 116}
+N_RANK_TOP_HALF = 13663              # rank ≥ 0.5 - 005930 3행이 빠진 만큼 그날 모집단이 4로 줄어
                                      # 나머지 행의 순위가 올라 총계는 그대로다(손계산 −3 +3)
 # 2018-05-03 모집단 4 — 005930 은 분할 창 무거래(corp_action_window)라 suspended → 모집단 밖
 RANK_20180503 = {"003540": 0.25, "161890": 0.5, "000030": 0.75, "000660": 1.0}
@@ -268,6 +271,7 @@ def test_halt_state_구간_손계산(built: build.BuildResult) -> None:
     assert built.out_dir is not None
     assert _runs(built.out_dir, "halt_state") == HALT_RUNS
     assert _gate(built, "EG3_universe").metrics["n_halt_days"] == N_HALT
+    assert _gate(built, "EG3_universe").metrics["n_halt_with_trade"] == 0      # N-121
     assert sum(n for *_, n in HALT_RUNS) == N_HALT
 
 
@@ -433,11 +437,12 @@ def test_no_trade_reason은_무거래_행만_우선순위대로_분류한다(bui
                          ("corp_action_window", CORP_ACTION_ROWS), ("illiquid", ILLIQUID_ROWS)):
         assert dict(_query(built.out_dir, "SELECT ticker, count(*) FROM u WHERE no_trade_reason = "
                                           f"'{reason}' GROUP BY 1")) == rows
-    # 거래 행은 halt 여도 none (101970 지정일 06-11 은 거래량 185,252), 무거래 행은 none 이 아니다
+    # 거래 행은 none (101970 지정일 06-11 은 거래량 185,252 라 N-121 부터 halt 도 아니다), 무거래 행은
+    # none 이 아니다
     assert _query(built.out_dir, "SELECT date, no_trade_run, no_trade_reason, status FROM u "
                                  "WHERE ticker = '101970' AND date BETWEEN '2014-06-11' "
                                  "AND '2014-06-13' ORDER BY 1") == [
-        (date(2014, 6, 11), 0, "none", "suspended"), (date(2014, 6, 12), 1, "halt_disclosed",
+        (date(2014, 6, 11), 0, "none", "listed"), (date(2014, 6, 12), 1, "halt_disclosed",
                                                       "suspended"),
         (date(2014, 6, 13), 2, "halt_disclosed", "suspended")]
     # ③ 기업행위 창 — 분할 apply_date(2018-05-04) 앞 3세션. run 3 < k 여도 suspended
@@ -469,7 +474,7 @@ def test_no_trade_reason은_무거래_행만_우선순위대로_분류한다(bui
         "10-19"] + m["no_trade_reason_run_hist_illiquid"]["20+"] == N_BY_RUN
     assert m["n_adj_apply_rows"] == 8 and m["n_adj_apply_rows_not_ok"] == 5
     assert m["adj_apply_event_types"] == {"bonus": 1, "capred": 5, "split": 2}
-    assert m["n_liquid_excluded_by_illiquid"] == N_RANK_TOP_HALF - 13656
+    assert m["n_liquid_excluded_by_illiquid"] == 4      # 무거래 행이라 N-121 이 바꾸지 않는다
     assert all(m[k] == 0 for k in (
         "n_no_trade_reason_outside_vocab", "n_no_trade_reason_null",
         "n_no_trade_reason_trade_not_none", "n_no_trade_reason_no_trade_none",
@@ -626,12 +631,12 @@ def _synthetic(tmp_path: Path, make_stage_tree, *, d_end_reason: str) -> build.B
     trees = [
         make_stage_tree(st, "stg_listing_daily", [
             *({"ticker": "K00010", "date": d, "market": "KOSPI", "sect_tp": "",
-               "sect_available": False, "list_date": LIST_DATE} for d in TD),
+               "sect_available": False, "list_date": LIST_DATE, "name": "가나"} for d in TD),
             *({"ticker": "Q00020", "date": d, "market": "KOSDAQ",
                "sect_tp": ADMIN_SECT if d in TD[3:5] else "벤처기업부",
-               "sect_available": True, "list_date": LIST_DATE} for d in TD[:9]),
+               "sect_available": True, "list_date": LIST_DATE, "name": "가나"} for d in TD[:9]),
             *({"ticker": "D00040", "date": d, "market": "KOSPI", "sect_tp": "",
-               "sect_available": False, "list_date": LIST_DATE} for d in TD)],
+               "sect_available": False, "list_date": LIST_DATE, "name": "가나"} for d in TD)],
             partition_class="date_axis"),
         make_stage_tree(st, "stg_master_daily", [
             {"ticker": "K00010", "date": TD[9], "is_admin_issue": True, "is_trade_halt": False,
@@ -688,6 +693,9 @@ def _synthetic(tmp_path: Path, make_stage_tree, *, d_end_reason: str) -> build.B
     _equity_table(tmp_path, root, make_stage_tree, "security", [
         {"ticker": "K00010", "sec_type": "common"}, {"ticker": "Q00020", "sec_type": "common"},
         {"ticker": "E00030", "sec_type": "etf"}, {"ticker": "D00040", "sec_type": "common"}])
+    _equity_table(tmp_path, root, make_stage_tree, "corp_ticker", [
+        {"ticker": t, "common_ticker": None if t == "E00030" else t}
+        for t in ("K00010", "Q00020", "E00030", "D00040")])
     _equity_table(tmp_path, root, make_stage_tree, "price_daily", [
         *(_price("K00010", d, 0 if d == TD[1] else 100) for d in TD if d != TD[4]),   # td5 결측
         *(_price("Q00020", d, 0 if d in TD[5:9] else 100) for d in TD[:9]),
@@ -697,7 +705,7 @@ def _synthetic(tmp_path: Path, make_stage_tree, *, d_end_reason: str) -> build.B
     _equity_table(tmp_path, root, make_stage_tree, "adj_factor", [
         {"ticker": "Z99999", "apply_date": TD[0], "factor_ok": True, "event_type": "split"}])
     fx = tmp_path / "fx.json"
-    fx.write_text(json.dumps([{"case": "k_td1", "key": {"date": "2020-01-06", "ticker": "K00010"},
+    fx.write_text(json.dumps([{"case": "k_td2", "key": {"date": "2020-01-07", "ticker": "K00010"},
                                "column": "status", "expect": "suspended", "source": "hand"}]),
                   encoding="utf-8")
     bl = Baseline({UNIVERSE.name: {"admin_window_td": 3, "no_trade_run_k": SYN_K,
@@ -722,12 +730,12 @@ def test_합성_빌드가_통과하고_격자는_39행(tmp_path: Path, make_stag
 
 def test_비거래일_접수는_다음_거래일_지정이고_거래일에_닫힌다(tmp_path: Path,
                                                         make_stage_tree) -> None:
-    """토요일 접수 → td1 true(당일 거래는 못 닫는다) · td2 무거래 true · td3 거래 false."""
+    """토요일 접수 → td1 신호. td1 은 거래가 있어 정지가 아니고(N-121) td2 무거래 true · td3 거래 false."""
     r = _synthetic(tmp_path, make_stage_tree, d_end_reason="coverage_gap")
     assert r.ok and r.out_dir is not None
     assert _cell(r.out_dir, "K00010", "signal_halt") == [True, False, False, False, False, False,
                                                          True, False, False, False]
-    assert _cell(r.out_dir, "K00010", "halt_state") == [True, True, False, False, False, False,
+    assert _cell(r.out_dir, "K00010", "halt_state") == [False, True, False, False, False, False,
                                                         False, False, False, False]
 
 
@@ -829,6 +837,128 @@ REASON_K = 5                         # 합성 baseline no_trade_run_k — 절단
 REASON_LOOKAHEAD = 45                # apply 앞 45세션 · 뒤 5세션
 
 
+def _n121_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
+    """N-121 의 세 갈래 - 10세션 × 5종목 = 50행.
+
+    S00050 스팩 합병: td1~td4 는 스팩 행(소속부 'SPAC(소속부없음)' · 이름 '…기업인수목적…'), td5 부터
+                     사업회사 행. security 는 가장 최근 행이라 common 이다.
+    N00060 예고 정지: td3 에 며칠 뒤 정지를 알린 공시 · td3 거래 있음 · td4~td6 무거래 · td7 거래.
+    L00070 정리매매 재개: td2 '정리매매 개시 보류' 안내(신호 아님) · td5 가처분 기각 뒤 '정리매매절차 재개'.
+    L00075 우선주: 공시가 없지만 corp_ticker 로 L00070 에 묶여 같은 날 신호를 받는다.
+    R00080 정지 중 정리매매 재개: td2 정지 · td2~td4 무거래 · td4 '매매거래정지해제(… 정리매매 재개)' ·
+           td5 부터 거래. 정리매매 신호인 해제 공시는 해제 신호가 아니다('정리매매 개시' 와 같다).
+    """
+    root = tmp_path / "equity"
+    root.mkdir()
+    st = tmp_path / "stg"
+    tickers = ("S00050", "N00060", "L00070", "L00075", "R00080")
+
+    def _row(t: str, d: date) -> dict[str, object]:
+        spac = t == "S00050" and d < TD[4]
+        return {"ticker": t, "date": d, "market": "KOSDAQ" if t == "S00050" else "KOSPI",
+                "sect_tp": "SPAC(소속부없음)" if spac else ("벤처기업부" if t == "S00050" else ""),
+                "sect_available": t == "S00050", "list_date": LIST_DATE,
+                "name": "가나기업인수목적1호" if spac else "가나"}
+    trees = [
+        make_stage_tree(st, "stg_listing_daily", [_row(t, d) for t in tickers for d in TD],
+                        partition_class="date_axis"),
+        make_stage_tree(st, "stg_master_daily", [
+            {"ticker": "Z99999", "date": TD[0], "is_admin_issue": False, "is_trade_halt": False,
+             "is_liquidation": False}]),
+        make_stage_tree(st, "stg_disclosure", [
+            {"rcept_no": "20200108000001", "rcept_dt": TD[2], "ticker": "N00060",
+             "has_ticker": True,
+             "report_nm": "주권매매거래정지 (주식의 병합, 분할 등 전자등록 변경, 말소)"},
+            {"rcept_no": "20200107000001", "rcept_dt": TD[1], "ticker": "L00070",
+             "has_ticker": True, "report_nm": "기타시장안내 (정리매매 개시 보류)"},
+            {"rcept_no": "20200110000001", "rcept_dt": TD[4], "ticker": "L00070",
+             "has_ticker": True,
+             "report_nm": "기타시장안내 (상장폐지결정 효력정지 가처분 신청 기각결정에 따른 "
+                          "정리매매절차 재개)"},
+            {"rcept_no": "20200107000002", "rcept_dt": TD[1], "ticker": "R00080",
+             "has_ticker": True, "report_nm": "주권매매거래정지 (상장폐지 사유 발생)"},
+            {"rcept_no": "20200109000001", "rcept_dt": TD[3], "ticker": "R00080",
+             "has_ticker": True,
+             "report_nm": "주권매매거래정지해제 (상장폐지에 따른 정리매매 재개)"}]),
+    ]
+    _equity_table(tmp_path, root, make_stage_tree, "trading_calendar", [{"date": d} for d in TD])
+    _equity_table(tmp_path, root, make_stage_tree, "security_span", [
+        {"ticker": t, "span_seq": 1, "first_date": TD[0], "last_date": TD[9], "n_days": 10,
+         "end_reason": "coverage_gap"} for t in tickers])
+    _equity_table(tmp_path, root, make_stage_tree, "security", [
+        {"ticker": t, "sec_type": "preferred" if t == "L00075" else "common"} for t in tickers])
+    _equity_table(tmp_path, root, make_stage_tree, "corp_ticker", [
+        {"ticker": t, "common_ticker": "L00070" if t == "L00075" else t} for t in tickers])
+    _equity_table(tmp_path, root, make_stage_tree, "price_daily", [
+        _price(t, d, 0 if (t == "N00060" and d in TD[3:6]) or (t == "R00080" and d in TD[1:4])
+               else 100) for t in tickers for d in TD])
+    _equity_table(tmp_path, root, make_stage_tree, "adj_factor", [
+        {"ticker": "Z99999", "apply_date": TD[0], "factor_ok": True, "event_type": "split"}])
+    fx = tmp_path / "fx.json"
+    fx.write_text(json.dumps([{"case": "spac_before_merger",
+                               "key": {"date": TD[3].isoformat(), "ticker": "S00050"},
+                               "column": "sec_type", "expect": "spac", "source": "hand"}]),
+                  encoding="utf-8")
+    bl = Baseline({UNIVERSE.name: {"admin_window_td": 3, "no_trade_run_k": SYN_K,
+                                   "adv_window_td": 20, "corp_action_lookback_sessions": 5,
+                                   "corp_action_lookahead_sessions": 45,
+                                   "admin_signal_window_sessions": 5}})
+    return build.build_table(UNIVERSE, trees[0].stage_root, root, bl, build_id="b_n121",
+                             fixtures_path=fx)
+
+
+def test_스팩_합병_사업회사는_합병_전날까지_spac_그_뒤_common이다(tmp_path: Path,
+                                                         make_stage_tree) -> None:
+    """sec_type 은 그날 listing 행으로 정한다(N-121). security(가장 최근 행)만 쓰면 합병 전 스팩
+    기간이 common 으로 새고, 전 이력 판정을 쓰면 합병 뒤 사업회사가 영구히 보통주 밖이다."""
+    r = _n121_synthetic(tmp_path, make_stage_tree)
+    assert r.ok, _fails(r)
+    assert r.out_dir is not None
+    assert _cell(r.out_dir, "S00050", "sec_type") == ["spac"] * 4 + ["common"] * 6
+    # 스팩 기간은 유동성 순위 모집단(보통주) 밖이다 - 여기서는 adv20 창 미달이라 순위 자체가 없다
+    assert set(_cell(r.out_dir, "S00050", "adv20_rank_pct")) == {None}
+
+
+def test_거래가_있는_지정일은_정지가_아니고_다음_무거래일부터_정지다(tmp_path: Path,
+                                                         make_stage_tree) -> None:
+    """며칠 뒤 정지를 미리 알린 공시를 공시일 정지로 읽지 않는다(N-121). 정지 시작은 하루도 늦지
+    않는다 - 다음 무거래일부터 다음 거래일 전까지 정지다."""
+    r = _n121_synthetic(tmp_path, make_stage_tree)
+    assert r.ok, _fails(r)
+    assert r.out_dir is not None
+    assert _cell(r.out_dir, "N00060", "signal_halt") == [False] * 2 + [True] + [False] * 7
+    assert _cell(r.out_dir, "N00060", "halt_state") == [False] * 3 + [True] * 3 + [False] * 4
+    assert _cell(r.out_dir, "N00060", "status") == ["listed"] * 3 + ["suspended"] * 3 + [
+        "listed"] * 4
+    assert _gate(r, "EG3_universe").metrics["n_halt_with_trade"] == 0
+
+
+def test_정리매매절차_재개도_신호이고_보통주_신호는_우선주에_얹는다(tmp_path: Path,
+                                                         make_stage_tree) -> None:
+    """가처분 기각 뒤 '정리매매절차 재개' 는 정리매매 신호다. '정리매매 개시 보류' 안내는 아니다. 정리매매
+    공시는 보통주 티커에만 붙으므로 같은 회사 우선주에 얹는다(N-121)."""
+    r = _n121_synthetic(tmp_path, make_stage_tree)
+    assert r.ok, _fails(r)
+    assert r.out_dir is not None
+    for t in ("L00070", "L00075"):
+        assert _cell(r.out_dir, t, "signal_liquidation") == [False] * 4 + [True] + [False] * 5
+        assert _cell(r.out_dir, t, "liquidation_window") == [False] * 4 + [True] * 6
+    # 정리매매 신호만 얹는다 - 우선주에 정지 · 상장폐지 신호는 생기지 않는다
+    assert set(_cell(r.out_dir, "L00075", "signal_delist")) == {False}
+
+
+def test_정리매매_재개를_알린_정지해제_공시는_해제_신호가_아니다(tmp_path: Path,
+                                                        make_stage_tree) -> None:
+    """'매매거래정지해제(… 정리매매 재개)' 는 정리매매 신호이고, '정리매매 개시' 처럼 해제 신호가 아니다 -
+    정지는 첫 거래일에 닫힌다. 해제로 읽으면 무거래인 그날이 정지가 아니게 된다(N-121 리뷰)."""
+    r = _n121_synthetic(tmp_path, make_stage_tree)
+    assert r.ok, _fails(r)
+    assert r.out_dir is not None
+    assert _cell(r.out_dir, "R00080", "signal_liquidation") == [False] * 3 + [True] + [False] * 6
+    assert set(_cell(r.out_dir, "R00080", "signal_halt_release")) == {False}
+    assert _cell(r.out_dir, "R00080", "halt_state") == [False] + [True] * 3 + [False] * 6
+
+
 def _reason_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
     """이유 5부류를 한 격자에 모은 합성 stage — 20세션 × 5종목 = 100행.
 
@@ -849,9 +979,9 @@ def _reason_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
     st = tmp_path / "stg"
     listing = [
         *({"ticker": t, "date": d, "market": "KOSPI", "sect_tp": "", "sect_available": False,
-           "list_date": RTD[0]} for t in ("C00010", "H00030", "A00040") for d in RTD),
+           "list_date": RTD[0], "name": "가나"} for t in ("C00010", "H00030", "A00040") for d in RTD),
         *({"ticker": t, "date": d, "market": "KOSDAQ", "sect_tp": "벤처기업부",
-           "sect_available": True, "list_date": RTD[0]} for t in ("I00020", "L00050")
+           "sect_available": True, "list_date": RTD[0], "name": "가나"} for t in ("I00020", "L00050")
           for d in RTD)]
     trees = [
         make_stage_tree(st, "stg_listing_daily", listing, partition_class="date_axis"),
@@ -875,6 +1005,9 @@ def _reason_synthetic(tmp_path: Path, make_stage_tree) -> build.BuildResult:
         for t in ("C00010", "I00020", "H00030", "A00040", "L00050")])
     _equity_table(tmp_path, root, make_stage_tree, "security", [
         {"ticker": t, "sec_type": "common"}
+        for t in ("C00010", "I00020", "H00030", "A00040", "L00050")])
+    _equity_table(tmp_path, root, make_stage_tree, "corp_ticker", [
+        {"ticker": t, "common_ticker": t}
         for t in ("C00010", "I00020", "H00030", "A00040", "L00050")])
     no_trade = {"C00010": set(RTD[8:13]) | {RTD[19]}, "I00020": set(RTD[10:16]),
                 "H00030": set(RTD[5:10]), "A00040": {RTD[5], RTD[6], RTD[12]},

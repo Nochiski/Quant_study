@@ -8,8 +8,14 @@
  * 정확히 한 번 읽으며 나머지 입력은 아직 쓰이지 않은 체인 밖 잎이다. 출력은 마지막 단계이고 머리 말고 모든
  * 잎이 부가 입력으로 한 번씩 쓰인다 — 분기·머리 재참조·잎 공유·안 쓰인 노드는 고급이다.
  */
-import { t, tName } from "../../../shared/config";
+import {
+  joinConditions,
+  readNodeExpression,
+} from "../../../entities/strategy";
+import type { FactorGraph } from "../../../shared/api";
+import { t, tFill, tName } from "../../../shared/config";
 import { valueAtPointer } from "../../../shared/lib/yaml12";
+import { projectConditionList } from "./condition-list";
 import { projectObjectSection } from "./form-projection";
 import {
   nodeSlotsByKind,
@@ -114,7 +120,8 @@ export const projectRecipe = (
  * "노드 N개 · 고급". 단계 이름은 연산 칸 값의 이름(`x-operator` 키), 연산 칸이 없으면 노드 종류 이름이다.
  * 다중 입력 단계는 입력 칸 순서대로 앞 단계와 체인 밖 잎을 보인다. 설정 칸은 실행 계획 카드와 같은 규칙
  * (`settingShown`: 값이 있고 기본값과 다른 것)에 맞는 값만 필드 조각(`fieldFragment`)으로 보인다. 잎은 설정 칸의
- * 값(카탈로그 필드는 이름)이다. 노드가 없으면 null.
+ * 값(카탈로그 필드는 이름)이다. 노드가 없으면 null. 조건들의 곱이면 단계 대신 조건 수와 읽는 문장
+ * (「A 이고 B」)을 보인다 — 레시피 패널이 그 팩터를 조건 목록으로 여는 것과 같은 판정이다.
  */
 export const recipeSummary = (
   schema: JsonSchema,
@@ -122,6 +129,22 @@ export const recipeSummary = (
   factorPointer: string,
   catalog: CatalogNames,
 ): string | null => {
+  const conditions = projectConditionList(schema, tree, factorPointer);
+  if (conditions !== null) {
+    // reason: 조건 목록으로 읽힌 그래프라 노드가 이름 있는 record 다. 문장은 종류를 견준 칸만 읽는다.
+    const graph = valueAtPointer(tree, `${factorPointer}/graph`)
+      .value as FactorGraph;
+    return tFill("recipe.summary.conditions", {
+      count: conditions.length,
+      text: joinConditions(
+        conditions.map(({ predicateNodeId }) =>
+          readNodeExpression(graph, predicateNodeId, {
+            field: (fieldId) => catalog("equity-field", fieldId),
+          }),
+        ),
+      ),
+    });
+  }
   const slotsByKind = nodeSlotsByKind(schema);
   const recipe = recipeOf(slotsByKind, tree, factorPointer);
   if (recipe.kind === "advanced")

@@ -231,6 +231,8 @@ export {
   type StrategyDocumentContractResponse,
   type StrategyDocumentSchema,
   type StrategyDraft,
+  type ConditionTemplate,
+  type ConditionTemplateCatalog,
   type StrategyOperatorCatalog,
   type StrategySpec,
   type StrategySummary,

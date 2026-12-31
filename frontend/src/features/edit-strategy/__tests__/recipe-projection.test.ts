@@ -265,4 +265,31 @@ describe("recipeSummary", () => {
       ),
     ).toBe("수정 종가 → 조건 분기(앞 단계, 1, -1)");
   });
+
+  it("조건들의 곱이면 단계 대신 조건 수와 읽는 문장을 보인다", () => {
+    expect(
+      recipeSummary(
+        SCHEMA,
+        graphTree(
+          [
+            CLOSE,
+            "{ kind: time_series, node_id: fast, operator: ema, input_node_id: close, window: 5 }",
+            "{ kind: time_series, node_id: slow, operator: ema, input_node_id: close, window: 25 }",
+            "{ kind: comparison, node_id: fast_over_slow, operator: gt, left_node_id: fast, right_node_id: slow }",
+            "{ kind: comparison, node_id: close_over_slow, operator: gt, left_node_id: close, right_node_id: slow }",
+            "{ kind: constant, node_id: yes, value: 1 }",
+            "{ kind: constant, node_id: no, value: 0 }",
+            "{ kind: conditional, node_id: order_ok, predicate_node_id: fast_over_slow, true_node_id: yes, false_node_id: no }",
+            "{ kind: conditional, node_id: above_ok, predicate_node_id: close_over_slow, true_node_id: yes, false_node_id: no }",
+            "{ kind: binary, node_id: all, operator: multiply, left_node_id: order_ok, right_node_id: above_ok }",
+          ],
+          "all",
+        ),
+        "/factors/0",
+        fieldNames,
+      ),
+    ).toBe(
+      "조건 2개 · 수정 종가의 5일 지수이동평균 > 수정 종가의 25일 지수이동평균 이고 수정 종가 > 수정 종가의 25일 지수이동평균",
+    );
+  });
 });

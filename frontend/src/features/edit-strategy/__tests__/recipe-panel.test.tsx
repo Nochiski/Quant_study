@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  ConditionTemplate,
   DatasetFieldProfile,
   OperatorDefinition,
 } from "../../../shared/api";
@@ -27,6 +28,11 @@ const operators = (
     readBackendFixture("strategy_documents/operator-catalog.json"),
   ) as { operators: OperatorDefinition[] }
 ).operators;
+const conditionTemplates = (
+  JSON.parse(
+    readBackendFixture("strategy_documents/condition-templates.json"),
+  ) as { templates: ConditionTemplate[] }
+).templates;
 const blank =
   'schema_version: "1.2"\ntitle: 레시피\nfactors:\n  - factor_id: alpha\n    label: 팩터\n    graph:\n      nodes: []\n      output_node_id: ""\n';
 const catalogs = {
@@ -85,6 +91,7 @@ const setup = (
           status: "ready",
           definitions: extra.definitions ?? operators,
         }}
+        conditionTemplates={{ status: "ready", templates: conditionTemplates }}
         factorIndex={0}
         plans={{ status: "blocked", reason: "pending" }}
         diagnostics={extra.diagnostics ?? []}
@@ -256,5 +263,47 @@ describe("레시피 단계 패널", () => {
       screen.getByRole("button", { name: "데이터 필드 노드 추가" }),
     ).toBeDisabled();
     expect(source()).toBe(blank);
+  });
+  it("빈 팩터를 조건으로 시작해 숫자를 고치고, 조건을 더하고 지운다", async () => {
+    const { user, source } = setup();
+    const start = screen.getByRole("region", { name: "조건으로 시작" });
+    await user.click(within(start).getByRole("button", { name: "이동평균 비교" }));
+
+    const first = screen.getByRole("article", {
+      name: "조건 1: 수정 종가의 5일 지수이동평균 > 수정 종가의 25일 지수이동평균",
+    });
+    expect(screen.queryByRole("region", { name: "조건으로 시작" })).toBeNull();
+    const [fastWindow] = within(first).getAllByRole("spinbutton", { name: /기간/u });
+    await user.clear(fastWindow!);
+    await user.type(fastWindow!, "10");
+    await user.tab();
+    expect(
+      screen.getByRole("article", {
+        name: "조건 1: 수정 종가의 10일 지수이동평균 > 수정 종가의 25일 지수이동평균",
+      }),
+    ).toBeVisible();
+
+    const adding = screen.getByRole("region", { name: "조건 추가" });
+    await user.click(within(adding).getByRole("button", { name: "가격이 이동평균 위" }));
+    expect(
+      screen.getByRole("article", {
+        name: "조건 2: 수정 종가 > 수정 종가의 25일 지수이동평균",
+      }),
+    ).toBeVisible();
+    expect(source()).toContain("operator: multiply");
+
+    await user.click(
+      within(screen.getByRole("article", { name: /^조건 1:/u })).getByRole("button", {
+        name: "조건 지우기",
+      }),
+    );
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(
+      screen.getByRole("article", {
+        name: "조건 1: 수정 종가 > 수정 종가의 25일 지수이동평균",
+      }),
+    ).toBeVisible();
+    expect(source()).not.toContain("multiply");
+    expect(source()).toContain("output_node_id: above_ok");
   });
 });

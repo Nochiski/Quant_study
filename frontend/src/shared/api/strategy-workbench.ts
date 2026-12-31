@@ -53,6 +53,7 @@ import {
   getStrategyDocument,
   getStrategyDocumentContract,
   getStrategyDocumentSchema,
+  getConditionTemplateCatalog,
   getStrategyOperatorCatalog,
   getBacktestStatus,
   getRunEnvironmentSchema,
@@ -183,6 +184,8 @@ import type {
   StrategyDocumentSchema,
   StrategyDraft,
   StrategyDraftConflictDetail,
+  ConditionTemplate,
+  ConditionTemplateCatalog,
   StrategyOperatorCatalog,
   StrategyRevisionConflictDetail,
   StrategySpec,
@@ -1428,6 +1431,11 @@ export const strategyWorkbenchApi = {
     const response = await getStrategyOperatorCatalog();
     return unwrap(response, "getStrategyOperatorCatalog");
   },
+  /** 조건 블록에 넣을 수 있는 조건 틀(미리 이어 둔 노드 묶음). 목록과 그래프 모양의 owner 는 backend 다. */
+  async getConditionTemplateCatalog(): Promise<ConditionTemplateCatalog> {
+    const response = await getConditionTemplateCatalog();
+    return unwrap(response, "getConditionTemplateCatalog");
+  },
 
   async getStrategyDocumentContract(): Promise<StrategyDocumentContractResponse> {
     const response = await getStrategyDocumentContract();
@@ -1587,6 +1595,8 @@ export type {
   StrategyDocumentContractResponse,
   StrategyDocumentSchema,
   StrategyDraft,
+  ConditionTemplate,
+  ConditionTemplateCatalog,
   StrategyOperatorCatalog,
   StrategySpec,
   StrategySummary,

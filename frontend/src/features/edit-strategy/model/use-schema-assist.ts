@@ -6,6 +6,7 @@ import { useEveryDatasetField } from "../../../entities/dataset";
 import { useFactorCatalog } from "../../../entities/factor";
 import { useCommittedRef } from "../../../shared/lib/react";
 import {
+  conditionTemplatesQuery,
   strategyContractQuery,
   strategyOperatorsQuery,
   strategySchemaQuery,
@@ -15,6 +16,7 @@ import type {
   EditorHoverSource,
 } from "../../../shared/ui/code-editor";
 import type { SnippetCatalogSource } from "./canonical-snippets";
+import type { ConditionTemplatesState } from "./condition-list";
 import type { OperatorCatalogState } from "./operator-palette";
 import type { DocumentState } from "./document-state";
 import type {
@@ -48,6 +50,8 @@ export type SchemaAssist = {
    * 분리한다 — 카탈로그가 늦어도 편집기 완성·hover는 기다릴 이유가 없다.
    */
   operators: OperatorCatalogState;
+  /** 조건 틀 카탈로그. 레시피의 조건 목록이 읽는다. 연산자 카탈로그처럼 편집기 assist 의 `loading` 과 분리한다. */
+  conditionTemplates: ConditionTemplatesState;
   /** Runtime-schema projection plus only the factor catalog pinned to that contract version. */
   snippetSource: SnippetCatalogSource;
 };
@@ -70,6 +74,7 @@ export const useSchemaAssist = (state: DocumentState): SchemaAssist => {
   const schema = useQuery(strategySchemaQuery());
   const contract = useQuery(strategyContractQuery());
   const operatorCatalog = useQuery(strategyOperatorsQuery());
+  const conditionCatalog = useQuery(conditionTemplatesQuery());
   const fields = useEveryDatasetField();
   const factors = useFactorCatalog(CATALOG_PAGE);
 
@@ -146,6 +151,15 @@ export const useSchemaAssist = (state: DocumentState): SchemaAssist => {
           : { status: "unavailable" },
     [operatorCatalog.data, operatorCatalog.isPending],
   );
+  const conditionTemplates = useMemo<ConditionTemplatesState>(
+    () =>
+      conditionCatalog.data
+        ? { status: "ready", templates: conditionCatalog.data.templates }
+        : conditionCatalog.isPending
+          ? { status: "loading" }
+          : { status: "unavailable" },
+    [conditionCatalog.data, conditionCatalog.isPending],
+  );
   const inspectorSource = useMemo<ContractInspectorSource>(
     () => ({
       schema: schema.data ? schema.data : null,
@@ -193,6 +207,7 @@ export const useSchemaAssist = (state: DocumentState): SchemaAssist => {
       inspectorSource,
       fieldPickerCatalogs: assistMetadata.fieldPickerCatalogs,
       operators,
+      conditionTemplates,
       snippetSource,
     }),
     [
@@ -202,6 +217,7 @@ export const useSchemaAssist = (state: DocumentState): SchemaAssist => {
       assistMetadata.fieldPickerCatalogs,
       loading,
       operators,
+      conditionTemplates,
       schemaVersion,
       snippetSource,
       runtimeSchema,

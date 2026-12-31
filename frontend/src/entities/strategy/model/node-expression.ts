@@ -30,6 +30,41 @@ const indicatorPredicate = (
     : null;
 };
 
+/** 「조건들의 곱」의 조건 하나. `parent` 는 이 조건을 곱으로 묶은 노드와 그 입력 칸이고, 조건 하나짜리 출력이면 null 이다. */
+export type ProductCondition = {
+  conditionNodeId: string;
+  predicateNodeId: string;
+  parent: { nodeId: string; side: "left_node_id" | "right_node_id" } | null;
+};
+
+/**
+ * 출력이 1 · 0 조건 노드들의 곱이면 그 조건을 곱의 왼쪽부터 돌려준다. 곱에 조건이 아닌 항이 하나라도 있으면
+ * 빈 배열이다. backend `product_condition_node_ids` 와 같은 판정이다 — 편집 중인 문서를 그 자리에서 읽어야
+ * 하는 화면(조건 목록)이 쓴다.
+ */
+export const productConditions = (graph: FactorGraph): ProductCondition[] => {
+  const nodes = new Map(graph.nodes.map((node) => [node.node_id, node]));
+  const found: ProductCondition[] = [];
+  const visiting = new Set<string>();
+  const collect = (id: string, parent: ProductCondition["parent"]): boolean => {
+    const node = nodes.get(id);
+    if (node === undefined || visiting.has(id)) return false;
+    if (node.kind === "binary" && node.operator === "multiply") {
+      visiting.add(id);
+      const matched =
+        collect(node.left_node_id, { nodeId: id, side: "left_node_id" }) &&
+        collect(node.right_node_id, { nodeId: id, side: "right_node_id" });
+      visiting.delete(id);
+      return matched;
+    }
+    const predicate = indicatorPredicate(node, nodes);
+    if (predicate === null) return false;
+    found.push({ conditionNodeId: id, predicateNodeId: predicate, parent });
+    return true;
+  };
+  return collect(graph.output_node_id, null) ? found : [];
+};
+
 /**
  * 팩터 그래프의 한 노드를 사람이 읽는 식으로 푼다(「조정 종가의 5일 지수이동평균 > 조정 종가의 25일
  * 지수이동평균」). 값은 계산하지 않는다 — 문서에 적힌 모양을 문장으로 옮길 뿐이다. 연산자마다 틀이

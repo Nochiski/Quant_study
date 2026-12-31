@@ -97,13 +97,14 @@ test("앱 밖 연구의 결과 표와 곡선을 세션에 붙여 가려 보고, 
   await expect(files.getByRole("row", { name: /broken\.csv/u })).toHaveCount(0);
 
   // 좁은 화면에서도 파일 목록 표는 자기 칸 안에서 스크롤하고 페이지는 가로로 넘치지 않는다.
+  const wideViewport = page.viewportSize();
   await page.setViewportSize({ width: 360, height: 800 });
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     ),
   ).toBeLessThanOrEqual(0);
-  await page.setViewportSize({ width: 1280, height: 720 });
+  if (wideViewport) await page.setViewportSize(wideViewport);
 
   // 지우기는 한 번 더 묻고, 지운 파일은 목록에서 빠진다.
   await files.getByRole("button", { name: "final_curves.csv 지우기" }).click();

@@ -172,6 +172,7 @@ test(
     // 차트 제목이 어느 묶음의 어떤 데이터인지 말한다.
     await expect(curves.getByRole("heading", { name: /^실행 조건 .* · 연습용 데이터$/u })).toBeVisible();
     // 좁은 화면에서도 넓은 표는 자기 칸 안에서 스크롤하고 페이지는 가로로 넘치지 않는다.
+    const wideViewport = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 800 });
     expect(
       await page.evaluate(
@@ -181,7 +182,7 @@ test(
         },
       ),
     ).toBeLessThanOrEqual(0);
-    await page.setViewportSize({ width: 1280, height: 720 });
+    if (wideViewport) await page.setViewportSize(wideViewport);
 
     // 대표 종목으로 확인(US-SM-21): 두 실행이 보유했던 종목이 기본으로 골라지고 차트와 구간 표가 보인다.
     await page.getByRole("link", { name: "v1 · v2 대표 종목으로 확인" }).click();

@@ -252,6 +252,54 @@ def build_demo_fixture() -> MockEquityFixture:
                 requires_confirmation=True,
             ),
         ),
+        # 선행 EPS 의 대상 결산기와 FY2(N-119). 단위 · 값 타입은 원장 정본(FIELD_SPECS)과 같다.
+        *(
+            DatasetFieldProfile(
+                field_id=field_id,
+                dataset_id="consensus_daily",
+                label=label,
+                unit=unit,
+                value_type=value_type,
+                frequency=FieldFrequency.MONTHLY,
+                available_date_basis="first_seen_fetched_date",
+                recommended_lag_sessions=1,
+                description=description,
+                disclosure_basis="수집 시스템 최초 관측일",
+                evidence="컨센서스 원천 판본·수집시각 로그",
+                group=field_group(field_id),
+                coverage=FieldCoverageCapability(
+                    starts_on=sessions[0],
+                    ends_on=sessions[-1],
+                    venues=("XKRX",),
+                    estimated_coverage_pct=76.0,
+                    supported_cell_kinds=(CellKind.OBSERVED, CellKind.COVERAGE_GAP),
+                    point_in_time=True,
+                ),
+            )
+            for field_id, label, unit, value_type, description in (
+                (
+                    "consensus.forward_eps_period",
+                    "선행 EPS 대상 결산기(FY1, 연월)",
+                    "yyyymm",
+                    FieldValueType.COUNT,
+                    "선행 EPS(FY1)가 가리키는 결산기를 연월 숫자로 낸다. 견주는 데만 쓴다.",
+                ),
+                (
+                    "consensus.forward_eps_fy2",
+                    "선행 EPS(FY2 컨센서스 평균)",
+                    "KRW",
+                    FieldValueType.AMOUNT,
+                    "FY1 다음 결산기(FY2)의 EPS 컨센서스 평균이다.",
+                ),
+                (
+                    "consensus.forward_eps_fy2_period",
+                    "선행 EPS 대상 결산기(FY2, 연월)",
+                    "yyyymm",
+                    FieldValueType.COUNT,
+                    "FY2 선행 EPS 가 가리키는 결산기를 연월 숫자로 낸다. 견주는 데만 쓴다.",
+                ),
+            )
+        ),
         DatasetFieldProfile(
             field_id="flow.foreign_net_buy",
             dataset_id="flow_daily",

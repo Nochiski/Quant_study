@@ -1,7 +1,7 @@
 /**
  * 정동민의 스토리 e2e — 새 전략을 단계별 안내를 따라 만든다(US-DM-13, 보드 04b).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`다. 안내는 전략 문서·편집기를
+ * 안내는 전략 문서·편집기를
  * 바꾸지 않으므로, 안내로 만든 문서와 같은 내용을 손으로 쓴 문서를 실제 backend compile 에 넣어 `spec_hash`
  * 가 같은지 본다. 팩터 이름·분류·가용성은 실제 카탈로그 응답에서 읽고 테스트에 적지 않는다.
  */
@@ -36,7 +36,7 @@ test(
     expect(soon).toBeDefined();
     const categoryName = (factor: FactorDefinition) =>
       new RegExp(
-        `^${{ price: "가격", financial: "재무", consensus: "컨센서스", flow: "수급", short: "공매도", credit: "신용", event: "이벤트" }[factor.category]} \\d+$`,
+        `^${{ price: "가격", financial: "재무", consensus: "컨센서스", flow: "수급", short: "공매도", credit: "신용", event: "이벤트", macro: "매크로" }[factor.category]} \\d+$`,
         "u",
       );
 

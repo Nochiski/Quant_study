@@ -19,4 +19,4 @@ Answer from the record, not the code: read the commits and PR discussions that i
 3. **결정 장부와 기획 패키지.** 데이터 파이프라인(`database/`)의 결정은 `database/docs/DECISIONS.md`의 `N-…` 행이 정본이고, 행마다 계기 · 고친 것 · 하지 않은 것 · 코드 · 재현 테스트를 적는다. 그 계획서는 `database/docs/plans/`다. 앱 쪽 initiative 의 범위와 결정은 `docs/planning/<initiative>/`의 `PLAN.md` · `WORKFLOW.md`, 지난 spec · plan 은 `docs/superpowers/specs/` · `docs/superpowers/plans/`에 있다.
 4. **코드가 말하는 소유.** owner 모듈 docstring 이 그 사실의 owner 와 이유를 적는 경우가 있다(`docs/development/strategy-workbench-sot.md`). 재현 테스트 이름이 어떤 사고를 막는지 말하기도 한다.
 
-로컬 `.local/specs/` · `.local/plans/` 는 git 에 없는 작업 중 문서다. 있으면 읽되 출처로 인용할 때 「커밋되지 않은 작업 문서」라고 밝힌다.
+로컬 `.local/` 의 메모는 git 에 없는 작업 중 문서다. 있으면 읽되 출처로 인용할 때 「커밋되지 않은 작업 문서」라고 밝힌다.

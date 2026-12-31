@@ -27,10 +27,15 @@ import {
 import { AssistStrategySidebar } from "../../../features/assist-strategy";
 import { CheckCapacity } from "../../../features/check-capacity";
 import { RobustnessCheck } from "../../../features/check-robustness";
-import { BacktestRunActions, universeDisplayName } from "../../../features/run-backtest";
+import {
+  BacktestRunActions,
+  rememberRunEnvironment,
+  universeDisplayName,
+} from "../../../features/run-backtest";
 import { t } from "../../../shared/config";
 import { Link, useNavigate, useParams } from "../../../shared/lib/router";
 import { Badge, Button } from "../../../shared/ui";
+import { ResultCaveats, ResultContext } from "./result-context";
 import "./backtest-run-page.css";
 
 
@@ -50,10 +55,10 @@ export const BacktestRunPage = () => {
   const navigate = useNavigate();
   const status = useBacktestStatus(runId);
   const request = useBacktestRequest(runId);
-  const summary = useBacktestSummary(runId);
+  const completed = status.data?.status === "completed";
+  const summary = useBacktestSummary(runId, completed);
   const source = summary.data?.strategy_provenance;
   const titles = useStrategyTitles([source?.strategy_id]);
-  const completed = status.data?.status === "completed";
   const result = useBacktestResult(runId, completed);
   const validationReport = useBacktestValidationReport(runId, completed && result.data !== undefined);
   const accountReport = useBacktestAccountReport(runId, completed);
@@ -118,7 +123,16 @@ export const BacktestRunPage = () => {
           {/* 무엇을 돌린 실행인지 이름으로 먼저 보이고 run id 는 재현용으로 곁에 둔다. */}
           {source?.strategy_id && source.revision ? (
             <strong>
-              {strategyRevisionLabel(titles, source.strategy_id, source.revision)}
+              {source.kind === "saved_revision" ? (
+                <Link
+                  to="/research/strategies/$strategyId"
+                  params={{ strategyId: source.strategy_id }}
+                >
+                  {strategyRevisionLabel(titles, source.strategy_id, source.revision)}
+                </Link>
+              ) : (
+                strategyRevisionLabel(titles, source.strategy_id, source.revision)
+              )}
             </strong>
           ) : null}
           <code className="backtest-run-layout__run-id">{state.run_id}</code>
@@ -160,6 +174,12 @@ export const BacktestRunPage = () => {
                 strategyId: provenance.strategy_id,
                 revision: String(provenance.revision),
               }}
+              // 편집기가 이 실행의 기간 · 유니버스 · 비용으로 열리게 한다(조건만 바꿔 다시 돌릴 수 있다).
+              onClick={() => {
+                const environment = request.data?.environment;
+                if (environment && provenance.strategy_id)
+                  rememberRunEnvironment(provenance.strategy_id, environment, environmentFields);
+              }}
             >
               {t("backtest.result.rules")}
             </Link>
@@ -176,13 +196,15 @@ export const BacktestRunPage = () => {
             </Button>
           ) : null}
         </header>
-        <p
-          className="page-state"
-          role="status"
-          aria-label={t("page.backtest.progress")}
-        >
-          {runStageLabel(state.stage)} · {Math.round(state.progress * 100)}%
-        </p>
+        {completed ? null : (
+          <p
+            className="page-state"
+            role="status"
+            aria-label={t("page.backtest.progress")}
+          >
+            {runStageLabel(state.stage)} · {Math.round(state.progress * 100)}%
+          </p>
+        )}
         {RUN_STATUS[state.status].active ? (
           <progress
             className="backtest-run-layout__bar"
@@ -205,6 +227,17 @@ export const BacktestRunPage = () => {
           error={result.error}
           className="page-state page-state--error"
         />
+        {result.data &&
+        summary.data &&
+        provenance?.kind === "saved_revision" &&
+        provenance.strategy_id != null &&
+        provenance.revision != null ? (
+          <ResultContext
+            strategyId={provenance.strategy_id}
+            revision={provenance.revision}
+            summary={summary.data}
+          />
+        ) : null}
         {result.data ? (
           <BacktestRunDetail
             result={result.data}
@@ -220,6 +253,7 @@ export const BacktestRunPage = () => {
                 {summary.data ? (
                   <RobustnessCheck runId={runId} single={summary.data.kind === "single"} />
                 ) : null}
+                <ResultCaveats runId={runId} strategyId={provenance?.strategy_id} />
               </BacktestValidationReport>
             }
             account={accountReport.data?.summary}
@@ -241,6 +275,7 @@ export const BacktestRunPage = () => {
             }
             environmentFields={environmentFields}
             universeName={(id) => universeDisplayName(universes, id)}
+            practiceData={summary.data?.data?.practice_data ?? false}
           />
         ) : null}
       </div>

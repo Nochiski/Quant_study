@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from math import isqrt
 from statistics import mean, median, pstdev
+from typing import TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -90,6 +91,35 @@ def quantile(ordered: list[float], probability: float) -> float:
     upper_index = min(lower_index + 1, len(ordered) - 1)
     weight = position - lower_index
     return ordered[lower_index] * (1 - weight) + ordered[upper_index] * weight
+
+
+_Mean = TypeVar("_Mean", float, NDArray[np.float64])
+
+
+def exponential_mean(cells: Iterable[_Mean], span: int) -> _Mean:
+    """오래된 순으로 받은 칸들의 지수이동평균. 최근에서 i 칸 앞의 가중치가 (1 − α)^i,
+    α = 2 / (span + 1) 인 정규화 가중 평균이다.
+
+    `TimeSeriesOperator.EMA` 의 공식은 이 함수가 소유한다. 칸이 float 이든 창 자리마다의 열이든 같은
+    IEEE 연산을 같은 순서로 하므로 값의 비트가 같다. 오래된 칸에서 시작해 새 칸마다 평균을 그 칸
+    쪽으로 당기는 점화식이다. 남기는 몫은 그 칸까지의 가중치 합에서 앞 칸들이 차지하는 비중이라,
+    칸이 모두 같으면 그 값이 그대로 나오고 기간이 1 이면 마지막 칸이다.
+
+    Raises:
+        ValueError: 칸이 하나도 없다.
+    """
+    decay = (span - 1) / (span + 1)
+    stream = iter(cells)
+    try:
+        average = next(stream)
+    except StopIteration:
+        raise ValueError(f"exponential mean needs at least one cell — span={span}") from None
+    weight = 1.0
+    for cell in stream:
+        carried = decay * weight
+        weight = carried + 1.0
+        average = cell + (average - cell) * (carried / weight)
+    return average
 
 
 # ---------------------------------------------------------------------------

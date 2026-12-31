@@ -532,8 +532,9 @@ eg3_credit_daily.gate_name = "EG3_credit_daily"     # type: ignore[attr-defined]
 # dataset_profile.recommended_lag_sessions」 라고 적어 둔 그 몫을 여기서 낸다.
 # 선언하지 않는 것: `credit.net_buy`(원천에 축이 없다 — 위 docstring 판정) ·
 # `credit.collateral_value`·`credit.loan_value`·`credit.forced_liquidation`(원천 없음) ·
-# `*_amt` 6컬럼(단위 미상, `amt_basis='unknown'`) · 대주 잔고 `whol_stln_rmnd_stcn_shr`
-# (FIELD_MAP §2 어휘에 field_id 가 없다).
+# `*_amt` 6컬럼(단위 미상, `amt_basis='unknown'`). 대주 잔고 `whol_stln_rmnd_stcn_shr` 는 N-104 에
+# 내부 스코프 `credit.stock_loan_balance` 로 선언했다(FIELD_MAP §2 어휘 밖). 융자와 같은 행을 가리므로
+# 워크벤치는 아직 열지 않는다 - 가림 경계를 필드마다 잇는 평가기 때문(N-104, #349 리뷰 P3-3).
 _CAXIS: tuple[str, str] = ("ticker", "date")
 
 FIELDS: tuple[FieldProfile, ...] = (
@@ -559,6 +560,19 @@ FIELDS: tuple[FieldProfile, ...] = (
                  "(→ MISSING)로 남는다(DESIGN §9 결정 9) — 신용잔고비율 > 100% 셀이 소비층까지 "
                  "가지 않는다.",
         coverage_axis="grid_session", axis_columns=_CAXIS),
+    # N-104 - 대주 잔고 주식수. 융자 잔고와 같은 원천 · 같은 행이라 랙 · 무상증자 척도 창 가림이 같다.
+    FieldProfile(
+        field_id="credit.stock_loan_balance", columns=("whol_stln_rmnd_stcn_shr",),
+        label="대주 잔고(주식수)", unit="주", value_type="count", frequency="session",
+        recommended_lag_sessions=3, recommended_lag_days=4, point_in_time=True,
+        requires_confirmation=False,
+        disclosure_basis="원장 날짜 = 잔고 기준일. 신용융자 잔고와 같은 원천 · 같은 입수 시각이라 "
+                         "3 세션 뒤부터 쓴다",
+        evidence="v_credit_balance.whol_stln_rmnd_stcn_shr ← credit_daily.whol_stln_rmnd_stcn_shr ← "
+                 "stg_credit_daily(KIS 신용잔고) 대주 잔고 주식수 무수정. 무상증자 척도 창은 융자 "
+                 "잔고와 같이 가린다. 값 없는 셀은 0 이 아니라 NULL 이고, 융자 잔고가 상장주식수를 "
+                 "넘어 격리된 행은 대주 잔고도 함께 빈다.",
+        coverage_axis="grid_session", scope="internal", axis_columns=_CAXIS),
 )
 
 

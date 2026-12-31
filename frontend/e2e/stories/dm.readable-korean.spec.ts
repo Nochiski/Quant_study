@@ -1,7 +1,7 @@
 /**
  * 정동민의 스토리 e2e — 화면의 말과 오류 문장을 쉬운 한글로 읽는다(US-DM-06).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`다. 이름·설명 키와 연산자
+ * 이름·설명 키와 연산자
  * 목록은 backend가, 문장은 frontend i18n(화면 어휘)과 backend(진단 문장)가 소유한다. 여기서는 영어
  * 식별자를 모르는 사람이 화면에서 무엇을 읽는지만 본다. 레이아웃 계약(노드 카드 본문 위치 등)은
  * `workbench.workflow.spec.ts`의 P1-04 테스트가 소유하므로 다시 재지 않는다.
@@ -228,7 +228,10 @@ test(
     // 이력 줄은 서버 원문 대신 결과 화면과 같은 한글 문장을 보이고, 원문은 접힌 "서버 사유"에만 둔다.
     const response = await page.goto("/research/backtests");
     expect(response?.ok()).toBe(true);
-    const row = page.getByRole("row").filter({ hasText: WIPED_OUT.run_id });
+    // 실행 ID 는 앞 8자만 보이고 전체는 title 에 남는다.
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByTitle(WIPED_OUT.run_id, { exact: true }) });
     await expect(row.getByText(`실행 오류: ${sentence}`)).toBeVisible();
     // 줄에는 접힌 묶음이 둘(서버 사유·재현 정보)이라 서버 사유 묶음을 내용으로 고른다.
     await expect(

@@ -1,7 +1,7 @@
 /**
  * 김철수의 스토리 e2e — 공매도 금지 기간에 롱숏 전략의 숏이 비는 것과 그 이유를 본다(US-CS-20).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/cs.md`다. 어느 날이 금지인지는 backend
+ * 어느 날이 금지인지는 backend
  * `_krx_short_sale.py` 가 정한다. 여기서는 금지 첫날(2020-03-16) 앞뒤의 화면만 본다.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -150,10 +150,10 @@ test(
 
     await page.goto(`/research/backtests/${runId}`);
     const manifest = page.getByRole("group", {
-      name: "Manifest · 데이터 경고 · 재현성 정보",
+      name: "실행 기록 · 데이터 경고 · 재현성 정보",
     });
     await manifest
-      .getByText("Manifest · 데이터 경고 · 재현성 정보", { exact: true })
+      .getByText("실행 기록 · 데이터 경고 · 재현성 정보", { exact: true })
       .click();
     await expect(
       manifest.getByText("공매도 금지 기간의 숏을 제한했습니다"),

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, replace
 
 from strategy_workbench.domain.canonical.facade.encoding import (
     canonical_json_hash,
+)
+from strategy_workbench.domain.strategy.facade.specification import (
+    ParameterValue,
+    strategy_spec_fields,
 )
 
 from ._models import BacktestRunSpec, ResolvedBacktestRunSpec, RunEnvironment
@@ -38,7 +43,7 @@ def backtest_run_fingerprint(
     # 접수가 해소한 파라미터 값(`run_spec.parameter_values`)도 함께 실려 값마다 지문이 갈린다
     # (spec D4).
     payload = {
-        "run_spec": asdict(fingerprint_run_spec(spec)),
+        "run_spec": _run_spec_fields(spec),
         "data_snapshot_id": data_snapshot_id,
         "target_tape_hash": target_tape_hash,
         "engine_version": engine_version,
@@ -75,9 +80,34 @@ def run_input_key(spec: BacktestRunSpec | ResolvedBacktestRunSpec) -> str:
     프로세스 안에서 snapshot 을 바꾸게 되면 이 키와 팩터 회귀 캐시 키에 `data_snapshot_id` 를
     넣는다.
     """
-    return canonical_json_hash(asdict(fingerprint_run_spec(spec)))
+    return canonical_json_hash(_run_spec_fields(spec))
+
+
+def _run_spec_fields(
+    spec: BacktestRunSpec | ResolvedBacktestRunSpec,
+) -> dict[str, object]:
+    """해시에 싣는 run spec. 전략은 `strategy_spec_fields` 로 실어 선택 구역의 빈 칸이 빠진다."""
+    run_spec = fingerprint_run_spec(spec)
+    fields = asdict(run_spec)
+    if run_spec.strategy is not None:
+        fields["strategy"] = strategy_spec_fields(run_spec.strategy)
+    return fields
 
 
 def environment_hash(environment: RunEnvironment) -> str:
     """실행 설정의 sha256. run manifest 가 `spec_hash` 와 나란히 기록하는 두 번째 축이다."""
     return canonical_json_hash(asdict(environment))
+
+
+def run_comparison_key(
+    environment: RunEnvironment, parameter_values: Mapping[str, ParameterValue]
+) -> str:
+    """숫자를 견줄 수 있는 실행끼리 묶는 키: 실행 설정과 요청이 준 파라미터 값이 모두 같아야 같다.
+
+    전략 문서 없이 요청만으로 낸다 — 파라미터를 문서 기본값으로 해소하지 않는다. 그래서 값을 적지
+    않은 요청과 기본값을 그대로 적은 요청은 다른 키다. 같은 값인 실행을 못 묶을 수는 있어도 다른
+    값을 한데 묶지 않는다(보수 쪽). 전략 버전은 키에 넣지 않는다 — 버전끼리 견주는 것이 쓰임이다.
+    """
+    return canonical_json_hash(
+        {"environment": asdict(environment), "parameter_values": dict(parameter_values)}
+    )

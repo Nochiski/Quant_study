@@ -83,6 +83,22 @@
       "x-description-key": "strategy.section.risk",
       "x-stage": "risk"
     },
+    "exit": {
+      "$ref": "#/$defs/ExitStep",
+      "default": {
+        "price_factor_id": null,
+        "execution_price_factor_id": null,
+        "stop_loss": null,
+        "take_profit": null,
+        "trailing_stop": null,
+        "max_holding_sessions": null,
+        "hold_factor_id": null,
+        "hold_minimum": null,
+        "reentry_cooldown_sessions": null
+      },
+      "x-description-key": "strategy.section.exit",
+      "x-stage": "portfolio"
+    },
     "parameters": {
       "type": "array",
       "items": {
@@ -357,6 +373,7 @@
           "type": "string",
           "enum": [
             "mean",
+            "ema",
             "std",
             "momentum",
             "delta",
@@ -366,6 +383,7 @@
           "x-description-key": "strategy.field.node.operator",
           "x-operator": {
             "mean": "strategy.operator.time_series.mean",
+            "ema": "strategy.operator.time_series.ema",
             "std": "strategy.operator.time_series.std",
             "momentum": "strategy.operator.time_series.momentum",
             "delta": "strategy.operator.time_series.delta",
@@ -1140,6 +1158,171 @@
           },
           "x-reference": "factor",
           "x-stage": "portfolio"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "ExitStep": {
+      "type": "object",
+      "x-description-key": "strategy.type.exit_step",
+      "properties": {
+        "price_factor_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.field.exit_step.price_factor_id",
+          "x-reference": "factor"
+        },
+        "execution_price_factor_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.field.exit_step.execution_price_factor_id",
+          "x-reference": "factor"
+        },
+        "stop_loss": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.contract.exit.stop_loss",
+          "x-unit": "ratio",
+          "x-applied-stage": "portfolio",
+          "exclusiveMinimum": 0.0,
+          "exclusiveMaximum": 1.0,
+          "x-display-unit": "%",
+          "examples": [
+            0.08
+          ]
+        },
+        "take_profit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.contract.exit.take_profit",
+          "x-unit": "ratio",
+          "x-applied-stage": "portfolio",
+          "exclusiveMinimum": 0.0,
+          "x-display-unit": "%",
+          "examples": [
+            0.2
+          ]
+        },
+        "trailing_stop": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.contract.exit.trailing_stop",
+          "x-unit": "ratio",
+          "x-applied-stage": "portfolio",
+          "exclusiveMinimum": 0.0,
+          "exclusiveMaximum": 1.0,
+          "x-display-unit": "%",
+          "examples": [
+            0.1
+          ]
+        },
+        "max_holding_sessions": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.contract.exit.max_holding_sessions",
+          "x-unit": "sessions",
+          "x-applied-stage": "portfolio",
+          "minimum": 1,
+          "examples": [
+            20
+          ]
+        },
+        "hold_factor_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.field.exit_step.hold_factor_id",
+          "x-reference": "factor"
+        },
+        "hold_minimum": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.field.exit_step.hold_minimum",
+          "x-applicable-when": {
+            "all_of": [
+              {
+                "pointer": "/exit/hold_factor_id",
+                "equals": null,
+                "not_null": true
+              }
+            ],
+            "description_key": "strategy.contract.applicable.hold_minimum",
+            "owned_by_error": "strategy.exit.hold_condition"
+          }
+        },
+        "reentry_cooldown_sessions": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-description-key": "strategy.contract.exit.reentry_cooldown_sessions",
+          "x-unit": "sessions",
+          "x-applied-stage": "portfolio",
+          "minimum": 1,
+          "examples": [
+            5
+          ]
         }
       },
       "required": [],

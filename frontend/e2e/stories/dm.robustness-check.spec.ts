@@ -2,7 +2,7 @@
  * 정동민·김철수의 스토리 e2e — 한 번 돌린 결과에서 버튼 하나로 튼튼한지 확인하고(US-DM-11), 그 워크포워드의
  * 표본 밖 곡선과 유지율을 결과 검증 카드에서 본다(US-CS-09).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`·`cs.md`다. 확인 실험의 설계
+ * 확인 실험의 설계
  * (팩터 출력이 읽는 파라미터의 지금 값 주변 격자, 롤링 학습 3년·검증 1년·엠바고 5세션)·시도 수·창 선택·고원 판정은 backend 가
  * 정한다. mock 실행은 빨리 끝나지만 실험 trial 은 backend 훅(`TRIAL_HOLD_SECONDS`)이 붙잡아, 시작 직후
  * "도는 중" 상태를 화면에서 본다.
@@ -66,20 +66,17 @@ const ENVIRONMENT = {
 
 test(
   "US-DM-11 US-CS-09 한 번 돌린 결과에서 튼튼한지 확인하기로 시도 수를 먼저 보고 실험을 걸면, 끝난 뒤 표본 밖 곡선·유지율과 추천 후보(또는 추천하지 않는 이유)가 카드에 채워진다",
-  { tag: ["@story", "@US-DM-11", "@US-CS-09"] },
+  { tag: ["@story", "@US-DM-11", "@US-CS-09", "@US-SM-17"] },
   async ({ page }) => {
     test.setTimeout(300_000);
+    const title = `US-DM-11 튼튼한지 ${Date.now()}`;
     const saved = requireData(
       (
         await createStrategyDocument({
           client: apiClient,
           body: {
             format: "yaml",
-            source: mustReplace(
-              WITH_PARAMETER,
-              "퀄리티 모멘텀",
-              `US-DM-11 튼튼한지 ${Date.now()}`,
-            ),
+            source: mustReplace(WITH_PARAMETER, "퀄리티 모멘텀", title),
           },
         })
       ).data,
@@ -230,5 +227,28 @@ test(
     await expect(walkForward.locator("tbody tr").first()).toContainText(
       /scale [01]/u,
     );
+
+    // 실험 목록은 이 실험을 「튼튼한지 확인」으로 부르고 출발한 실행과 전략 이름으로 잇는다(US-DM-11).
+    const experimentId = check?.record.experiment_id ?? "";
+    await page.goto("/research/experiments");
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByTitle(experimentId, { exact: true }) });
+    await expect(
+      row.getByRole("link", { name: "튼튼한지 확인", exact: true }),
+    ).toHaveAttribute("href", `/research/experiments/${experimentId}`);
+    await expect(
+      row.getByRole("link", { name: `실행 ${runId.slice(0, 8)}에서 시작` }),
+    ).toHaveAttribute("href", `/research/backtests/${runId}`);
+    await row.getByRole("link", { name: title, exact: true }).click();
+    // 전략 세션의 그 버전 아래 실험 줄도 같은 이름이다(US-SM-17).
+    await expect(page).toHaveURL(
+      new RegExp(`/research/strategies/${saved.strategy_id}$`, "u"),
+    );
+    await expect(
+      page
+        .getByRole("article", { name: `v${saved.revision}` })
+        .getByRole("link", { name: "튼튼한지 확인", exact: true }),
+    ).toHaveAttribute("href", `/research/experiments/${experimentId}`);
   },
 );

@@ -16,6 +16,7 @@ export { DocumentHistoryActions } from "./ui/document-history";
 export { decideBacktestSource, gateBacktestSourceWithFactorPlans } from "./model/backtest-source";
 export { useRunBacktest } from "./model/use-run-backtest";
 export { DocumentToolbar } from "./ui/document-toolbar";
+export { SaveNote } from "./ui/save-note";
 export { useAutosave } from "./model/use-autosave";
 export { listDrafts } from "./model/draft-store";
 

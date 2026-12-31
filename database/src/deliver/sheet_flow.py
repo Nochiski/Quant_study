@@ -80,7 +80,7 @@ def write(wb: Workbook, f: FlowData, uni: Universe, refs: XRefs, d: date,
     xs = XSheet(wb, NAME, WIDTHS, refs, index=index)
     xs.texts({"A1": "정렬: 블록마다(대분류 순 · 1M 순매수 금액 순)",
               "A2": "Flow: 투자자별 순매수 · 외국인 지분율",
-              "A3": f"자료: 키움 투자자별 매매 · 외국인 보유 · 모델 유니버스 {len(uni)}종목",
+              "A3": f"자료: 키움 투자자별 매매(KRX 거래만, 넥스트레이드 빠짐) · 외국인 보유 · 모델 유니버스 {len(uni)}종목",
               "A4": base_text(day, d) + f.latest.note(), "F4": "출처: quant-ledger 원장 · 시험 양식",
               "A5": f"1W: {span(win['1W'], day)} · 1M: {span(win['1M'], day)} · 금액 억원"})
     put, header, close, cs = xs.put, xs.header, xs.close, xs.cs

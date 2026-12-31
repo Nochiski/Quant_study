@@ -2,7 +2,7 @@ import { metadataCoherence } from "./metadata-coherence";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
-import { useDatasetCatalog } from "../../../entities/dataset";
+import { useEveryDatasetField } from "../../../entities/dataset";
 import { useFactorCatalog } from "../../../entities/factor";
 import { useCommittedRef } from "../../../shared/lib/react";
 import {
@@ -52,7 +52,7 @@ export type SchemaAssist = {
   snippetSource: SnippetCatalogSource;
 };
 
-/** One page holds every mock field/factor today; a larger catalog is paged by search (P6). */
+/** 팩터는 한 쪽에 다 든다. 필드는 쪽을 이어 다 받는다(`useEveryDatasetField`, N-111). */
 const CATALOG_PAGE = { page_size: 100 } as const;
 
 const resourceState = (
@@ -70,7 +70,7 @@ export const useSchemaAssist = (state: DocumentState): SchemaAssist => {
   const schema = useQuery(strategySchemaQuery());
   const contract = useQuery(strategyContractQuery());
   const operatorCatalog = useQuery(strategyOperatorsQuery());
-  const fields = useDatasetCatalog(CATALOG_PAGE);
+  const fields = useEveryDatasetField();
   const factors = useFactorCatalog(CATALOG_PAGE);
 
   const schemaData = schema.data?.schema;

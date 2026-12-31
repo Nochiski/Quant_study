@@ -1,7 +1,7 @@
 /**
  * 정동민의 스토리 e2e — 앱을 열면 이어서 할 일과 돌고 있는 일을 먼저 본다(US-DM-15).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`다. 실행은 API 로 쌓고, 첫 화면이
+ * 실행은 API 로 쌓고, 첫 화면이
  * 그 결과를 최근 결과·작업 기록에 보이는지, 계좌 칸이 숫자 없이 미연결만 말하는지 본다.
  */
 import { expect, test } from "@playwright/test";

@@ -79,6 +79,34 @@ def test_completed_runs_carry_headline_metrics_in_list_and_summary(tmp_path: Pat
     assert restarted.get("/api/v1/backtests").json()["items"][0]["headline"] == expected
 
 
+def test_list_rows_carry_the_conditions_and_data_the_result_screen_shows(tmp_path: Path) -> None:
+    """이력 한 행의 실행 조건 · 데이터 요약은 결과 화면이 보이는 값과 같은 사실이다: 환경 해시는
+    매니페스트의 것, 세션 수는 FULL 지표의 표본 수, 연습용 여부는 매니페스트의 mock 경고다."""
+    research = tmp_path / "research.sqlite3"
+    client = TestClient(build_http_app(research_db_path=research, artifact_root=tmp_path / "runs"))
+    run_id = _start(client)
+
+    accepted = client.get(f"/api/v1/backtests/{run_id}/summary").json()
+    assert wait_for_terminal_state(client, run_id)["status"] == "completed"
+    result = client.get(f"/api/v1/backtests/{run_id}/result").json()
+    [item] = client.get("/api/v1/backtests").json()["items"]
+
+    comparison_key = item["conditions"].pop("comparison_key")
+    assert len(comparison_key) == 64
+    assert item["conditions"] == {
+        **_ENVIRONMENT,
+        "environment_hash": result["manifest"]["environment_hash"],
+    }
+    # 조건은 요청에서 읽어 결과가 나오기 전에도 같다.
+    assert accepted["conditions"] == {**item["conditions"], "comparison_key": comparison_key}
+    full_samples = {
+        metric["sample_count"] for metric in result["metrics"] if metric["scope"] == "full"
+    }
+    assert full_samples == {item["data"]["sessions"]}
+    assert "equity.mock_data" in {warning["code"] for warning in result["manifest"]["warnings"]}
+    assert item["data"]["practice_data"] is True
+
+
 def test_latest_runs_route_is_not_read_as_a_run_id_and_needs_a_strategy(tmp_path: Path) -> None:
     """`/backtests/latest` 는 `/backtests/{run_id}` 와 겹친다 — 먼저 등록돼야 run 404 가 아니다."""
     client = TestClient(

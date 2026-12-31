@@ -261,6 +261,51 @@ def test_analyst_summary_reads_zero_from_broker_table_note() -> None:
     assert s["no_opinion_note"] == "최근6개월 이내에 제시된 의견이 없습니다"
 
 
+def _broker_row(date: str) -> str:
+    cells = ["LS", date, "450,000", "400,000", "12.50", "Buy", "Buy"]
+    return "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+
+
+def test_analyst_summary_no_opinion_contradicted_by_recent_broker_row_is_unknown() -> None:
+    """12-25 06:00 갱신 중 화면(N-118): 요약은 '3개월 의견 없음'인데 같은 화면의 제공처별 표에
+    기준일 3달력월 전보다 뒤의 의견이 있으면 0 이 아니라 모름이다. 딱 3개월 앞 의견이 남은 평소 화면은 0 그대로
+    - 3 ~ 5월에는 딱 3개월이 89 ~ 90일이라 날수로 가르면 평소 화면을 잡는다."""
+    no_op = "최근3개월 이내에 제시된 의견이 없습니다"
+    blobs = [_blob("005930", "c1010001", "",
+                   _html(no_op, base="2026.12.24", broker=_broker_row("26/12/23"))),
+             _blob("950160", "c1010001", "",
+                   _html(no_op, base="2026.10.22", broker=_broker_row("26/07/22"))),
+             _blob("000660", "c1010001", "",
+                   _html(no_op, base="2026.12.24", broker=_broker_row("26/09/25"))),
+             _blob("035720", "c1010001", "",
+                   _html(no_op, base="2027.03.15", broker=_broker_row("26/12/15"))),
+             _blob("035420", "c1010001", "",
+                   _html(no_op, base="2027.05.31", broker=_broker_row("27/02/28"))),
+             _blob("051910", "c1010001", "",
+                   _html(no_op, base="2027.05.31", broker=_broker_row("27/03/01")))]
+    res = parsers.parse_analyst_summary(blobs)
+    by = by_ticker(res)
+    assert by["005930"]["analyst_count"] is None                  # 1일 앞 의견 → 모름
+    assert by["005930"]["no_opinion_note"] == no_op
+    assert by["950160"]["analyst_count"] == "0"                   # 92일 앞 → 원천 말대로 0
+    assert by["000660"]["analyst_count"] is None                  # 90일 앞, 3개월(9-24)보다 뒤 → 모름
+    assert by["035720"]["analyst_count"] == "0"                   # 딱 3개월(90일) 앞 → 평소 화면
+    assert by["035420"]["analyst_count"] == "0"                   # 5-31 의 3개월 앞은 2-28(달 끝)
+    assert by["051910"]["analyst_count"] is None                  # 그 하루 뒤(91일) → 모름
+    assert res.metrics["n_no_opinion_contradicted"] == 3
+
+
+def test_analyst_summary_skips_impossible_dates_instead_of_failing_the_build() -> None:
+    """달력에 없는 최종일자 · 기준일이 와도 표 빌드가 멈추지 않는다 - 읽을 수 없는 행은 의견으로 세지 않고,
+    읽을 수 없는 기준일은 수집일로 갈음한다(N-118 리뷰)."""
+    no_op = "최근3개월 이내에 제시된 의견이 없습니다"
+    blobs = [_blob("005930", "c1010001", "", _html(no_op, base="2026.12.24", broker=_broker_row("26/02/30"))),
+             _blob("000660", "c1010001", "", _html(no_op, base="2026.13.01", broker=_broker_row("26/12/23")))]
+    by = by_ticker(parsers.parse_analyst_summary(blobs))
+    assert by["005930"]["analyst_count"] == "0"
+    assert by["000660"]["analyst_count"] is None              # 수집일 기준으로도 1일 앞 의견
+
+
 # ── 선언 ─────────────────────────────────────────────────────────────────────────────────────
 def test_rules_wise_declares_all_thirteen_tables_per_design_section_4() -> None:
     names = {t.name for t in rules_wise.TABLES}

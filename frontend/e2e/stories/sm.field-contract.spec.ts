@@ -1,7 +1,7 @@
 /**
  * 한상목의 스토리 e2e — 필드의 단위·범위·기본값을 계약 패널에서 확인한다(US-SM-02).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/sm.md`다. 표시 값(`5%`)과
+ * 표시 값(`5%`)과
  * 설명 문장은 backend runtime schema·contract와 frontend i18n이 소유하며, 여기서는 사용자가 전략
  * 구조에서 필드를 골랐을 때 그 사실이 계약 패널에 보이는지만 본다.
  */

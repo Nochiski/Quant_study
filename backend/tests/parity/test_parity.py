@@ -207,7 +207,7 @@ def test_l1_columnar_evaluator_matches_object_node_caches() -> None:
     caches = [expected for _, expected, _ in results if isinstance(expected, NodeCache)]
     assert any(cache.masked.get("l3") for cache in caches)
     assert any(type(value) is bool for cache in caches for value in cache.computed["out"])
-    # 시계열 여섯·횡단면 넷·그룹 둘이 모두 실제 값을 낸다(창·동료가 늘 비어 조용히 통과하지 않게)
+    # 시계열 일곱·횡단면 넷·그룹 둘이 모두 실제 값을 낸다(창·동료가 늘 비어 조용히 통과하지 않게)
     produced = {
         (type(node).__name__, node.operator)
         for case, (_, expected, _) in zip(cases, results, strict=True)

@@ -52,9 +52,10 @@ logger.warning(
   `ResearchDataWarning`)가 여기 든다. 영문 안정 키 `code`를 함께 싣고, 재현용 컨텍스트(종목·세션·
   개수 등)는 문장 안에 `key=value` 원문으로 남긴다. 소비자(frontend·AI 결과 설명)는 문장을 다시
   조립·번역하지 않는다. 문장의 owner는 그 진단·경고를 만드는 모듈이다.
-- 정상 설정 안내인 `strategy.risk.risk_factor_excluded`·`strategy.portfolio.tie_breaker_factor_excluded`는
-  그래프의 식별자 비노출 계약에 따라 `팩터=<label>`을 문장에 넣는다. 정확한 위치는 기존 진단 pointer가
-  소유하며, 오류 진단의 재현 컨텍스트나 소비자의 문장 재조립 규칙은 바꾸지 않는다.
+- 정상 설정 안내인 `strategy.risk.risk_factor_excluded`·`strategy.portfolio.tie_breaker_factor_excluded`·
+  `strategy.exit.factor_excluded`는 그래프의 식별자 비노출 계약에 따라 `팩터=<label>`을 문장에 넣는다.
+  정확한 위치는 기존 진단 pointer가 소유하며, 오류 진단의 재현 컨텍스트나 소비자의 문장 재조립 규칙은
+  바꾸지 않는다.
 - 예외(위치는 pointer 가 소유): compile 진단은 진단 pointer 가 위치를 소유하므로, **pointer 가 짚는 대상의
   식별자**(`field_id` 등)는 사용자 문장에서 뺄 수 있다. 이때도 **지금 값**은 문장에 원문으로 남긴다 — 표기는
   `repr` 그대로이고, 정수인 실수(`20.0`)만 문서에 적은 모양(`20`)으로 `.0` 을 뗀다(`inf`·`nan`·`2.5`·`-1e-07` 은

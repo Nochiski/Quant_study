@@ -21,6 +21,8 @@ from dataclasses import asdict, dataclass, replace
 from enum import Enum
 
 from backfill_wise import (  # 종목당 일일 요청 수·실패 회복 규칙의 정본(커버는 런 날짜로 고른다)
+    REFETCH_RUN_MODE,
+    REFETCH_STATUS,
     REQ_NONE,
     SUPPLEMENT_RUN_MODE,
     last_call_status,
@@ -28,6 +30,7 @@ from backfill_wise import (  # 종목당 일일 요청 수·실패 회복 규칙
 )
 from daily import calendar as _cal
 from daily import dart_list  # 공시 목록을 다 받았는지의 정본(일일 DART 게이트와 같은 판정)
+from daily import dart_unlanded  # 목록에는 있는데 표에 없는 공시(N-117)
 from doc_targets import TARGETS_ON_DATE_SQL  # 원문 대상 술어의 정본(수집기 · 일일 DART 게이트와 같은 술어)
 
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -518,7 +521,8 @@ def check_kis(con: sqlite3.Connection, d_prev: str, d_prev3: str, d_minus40: str
 
 
 # ── DART (B §7-1·7-3·7-5) ──────────────────────────────────────────────────
-def check_dart(con: sqlite3.Connection, d: str, trading_day: bool, kst_day_start_utc: str) -> list[Check]:
+def check_dart(con: sqlite3.Connection, d: str, trading_day: bool, kst_day_start_utc: str,
+               unlanded_days: int = 1) -> list[Check]:
     out: list[Check] = []
     if _has_table(con, "dart_disclosure"):
         # 건수(값)는 기록만 한다 — 다 받았는지는 목록 스윕이 DART 총건수와 대조를 통과했는지로 본다(2026-11-17).
@@ -543,6 +547,12 @@ def check_dart(con: sqlite3.Connection, d: str, trading_day: bool, kst_day_start
         out.append(Check("dart.key.kael", Level.HALT, Status.FAIL if kael > 0 else Status.PASS, kael, "0 (v3 프로덕션 키 사용 금지)"))
         ours = sum(v for k, v in by.items() if k != "kael")
         out.append(Check("dart.budget", Level.WARN, Status.PASS if ours <= 2500 else Status.FAIL, by, "k2+k3 <= 2,500/일 (평시 830~2,000)"))
+    if _has_table(con, "dart_disclosure"):
+        try:  # warn 검사 하나가 깨져도 필수 판정은 나가야 한다 - 오류는 그 검사의 FAIL 로 남긴다
+            u = dart_unlanded.count(con, kst_day_start_utc, unlanded_days)
+            out.append(Check("dart.unlanded", Level.WARN, Status.PASS if u.ok else Status.FAIL, u.value(), dart_unlanded.EXPECTED))
+        except sqlite3.Error as e:
+            out.append(Check("dart.unlanded", Level.WARN, Status.FAIL, None, dart_unlanded.EXPECTED, f"{type(e).__name__}: {e}"))
     return out
 
 
@@ -568,11 +578,12 @@ def check_wise(con: sqlite3.Connection, d_iso: str, next_iso: str) -> list[Check
     out: list[Check] = []
     if not _has_table(con, "ws_run_log"):
         return out
+    # 갱신 중 화면 다시 받기(N-118)의 런 로그 · 호출도 그날 수집이 아니라 세지 않는다
     sql = ("SELECT mode, n_stocks, n_req, n_ok, n_bad FROM ws_run_log "
-           "WHERE date(run_at, '+9 hours') = ? AND coalesce(mode, '') <> ?")
-    day, runs = d_iso, con.execute(sql, (d_iso, SUPPLEMENT_RUN_MODE)).fetchall()
+           "WHERE date(run_at, '+9 hours') = ? AND coalesce(mode, '') NOT IN (?, ?)")
+    day, runs = d_iso, con.execute(sql, (d_iso, SUPPLEMENT_RUN_MODE, REFETCH_RUN_MODE)).fetchall()
     if not runs:
-        day, runs = next_iso, con.execute(sql, (next_iso, SUPPLEMENT_RUN_MODE)).fetchall()
+        day, runs = next_iso, con.execute(sql, (next_iso, SUPPLEMENT_RUN_MODE, REFETCH_RUN_MODE)).fetchall()
     status = Status.SKIP if not runs else (Status.PASS if day == d_iso else Status.FAIL)
     out.append(Check("wise.snapshot_day", Level.WARN, status,
                      ("target_day" if day == d_iso else "next_morning") if runs else None,
@@ -599,8 +610,8 @@ def check_wise(con: sqlite3.Connection, d_iso: str, next_iso: str) -> list[Check
         none = n_stocks_day - cov
         src, basis = "call_log", "ws_call_log 호출 원장(cF3002 종목=covered)"
         last = last_call_status(con, day)
-        n_calls = _count(con, "SELECT COUNT(*) FROM ws_call_log WHERE date(ts, '+9 hours')=?",
-                         (day,))
+        n_calls = _count(con, "SELECT COUNT(*) FROM ws_call_log WHERE date(ts, '+9 hours')=? "
+                         "AND status NOT LIKE ?", (day, REFETCH_STATUS + "%"))
     elif _has_table(con, "ws_coverage"):
         # 전환기 폴백 — 호출 원장이 없던 옛 원장 사본. 그 런이 갱신한(checked_at = 스냅샷 날짜 KST) 행만 센다
         # (09-09 실측: 전체 808/1758 vs 당일 807/1756, n_req 15,617 은 후자와 일치).
@@ -753,7 +764,9 @@ def run(d: str, paths: Paths, *, today: dt.date | None = None,
         if kis is not None and "kis" not in skip:
             checks += check_kis(kis, d_prev2, d_prev3, d_minus40, n_req, prev_pairs)
         if dart is not None and "dart" not in skip:
-            checks += check_dart(dart, d, cal.is_trading_day(dd), kst_start_utc)
+            # 건전성은 D 마다 한 번 돈다 - 직전 거래일 판정 뒤 지난 날수만큼 '끝내 못 받음' 을 센다
+            checks += check_dart(dart, d, cal.is_trading_day(dd), kst_start_utc,
+                                 unlanded_days=(dd - cal.prev_trading_day(dd)).days)
         if wise is not None and "wise" not in skip:
             checks += check_wise(wise, dd.isoformat(), (dd + dt.timedelta(days=1)).isoformat())
         if wics is not None and "wics" not in skip:

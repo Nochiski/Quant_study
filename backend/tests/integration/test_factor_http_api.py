@@ -25,7 +25,8 @@ def test_factor_catalog_validate_and_explain_contract() -> None:
     assert catalog_response.status_code == 200
     catalog = catalog_response.json()
     assert catalog["total"] == 7
-    assert len(catalog["facets"]["categories"]) == 7
+    # facet 은 레지스트리의 분류 전부다. 매크로 팩터는 mock 에 필드가 없어 목록(total)에는 빠진다.
+    assert len(catalog["facets"]["categories"]) == 8
     factor = next(item for item in catalog["factors"] if item["category"] == "financial")
     body = {"graph": factor["default_graph"]}
 

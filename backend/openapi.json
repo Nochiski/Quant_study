@@ -1426,6 +1426,26 @@
       "BacktestRunSummary": {
         "description": "One accepted run and the strategy meaning resolved before it started.\n\n종류와 쓰는 실험은 저장소가 읽을 때 정한다. 사용자가 시작한 run 을 실험이 이어 쓰면(같은 입력\n잇기) 실험 run 이다. `experiment_paused` 는 그 실험이 일시정지돼 대기 run 이 배정되지 않는다는\n뜻이다.",
         "properties": {
+          "conditions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunConditions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunDataSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "experiment_id": {
             "anyOf": [
               {
@@ -4038,6 +4058,34 @@
         "title": "CompiledDocument",
         "type": "object"
       },
+      "ConcentrationStatus": {
+        "enum": [
+          "available",
+          "no_positions",
+          "return_near_zero"
+        ],
+        "title": "ConcentrationStatus",
+        "type": "string"
+      },
+      "ConditionPassAverage": {
+        "description": "거르기를 지난 종목 가운데 이 조건까지 차례로 모두 참인 종목의 하루 평균 수.",
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "number"
+          }
+        },
+        "required": [
+          "node_id",
+          "passed"
+        ],
+        "title": "ConditionPassAverage",
+        "type": "object"
+      },
       "ConditionalNode": {
         "properties": {
           "false_node_id": {
@@ -5793,7 +5841,16 @@
           "missing_risk",
           "turnover_buffer",
           "minimum_trade",
-          "short_sale_banned"
+          "short_sale_banned",
+          "exit_stop_loss",
+          "exit_take_profit",
+          "exit_trailing_stop",
+          "exit_holding_period",
+          "exit_hold_condition",
+          "exit_unconfirmed_entry",
+          "exit_reentry_cooldown",
+          "entry_not_traded",
+          "entry_sector_cap"
         ],
         "title": "ExclusionReason",
         "type": "string"
@@ -5812,6 +5869,112 @@
         ],
         "title": "ExecutionTiming",
         "type": "string"
+      },
+      "ExitStep": {
+        "description": "보유 종목을 언제 파는가. 규칙 칸이 하나라도 있으면 보유 유지 모드다(`exit_rules_enabled`).\n\n손익은 체결가가 아니라 `price_factor_id` 팩터의 관측 값으로 잰다. 비율 칸(`stop_loss`·\n`take_profit`·`trailing_stop`)은 양수 폭이고, 보유 세션은 체결 세션을 1로 센다.\n`execution_price_factor_id` 는 거래가 있던 세션에만 값이 있는 체결 기준가 팩터다(예: 수정 시가).\n체결 세션의 이 값이 진입 기준가이고, 이 값이 있는지로 그 세션에 거래가 있었는지를 본다 — 비우면\n가격 팩터 값이 그 둘을 대신한다. `reentry_cooldown_sessions` 는 청산 주문을 낸 종목을 그 뒤 몇\n세션 동안 다시 사지 않을지다.",
+        "properties": {
+          "execution_price_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Price Factor Id"
+          },
+          "hold_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Factor Id"
+          },
+          "hold_minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Minimum"
+          },
+          "max_holding_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Holding Sessions"
+          },
+          "price_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Factor Id"
+          },
+          "reentry_cooldown_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reentry Cooldown Sessions"
+          },
+          "stop_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss"
+          },
+          "take_profit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit"
+          },
+          "trailing_stop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trailing Stop"
+          }
+        },
+        "title": "ExitStep",
+        "type": "object"
       },
       "Experiment": {
         "properties": {
@@ -6759,7 +6922,8 @@
           "flow",
           "short",
           "credit",
-          "event"
+          "event",
+          "macro"
         ],
         "title": "FactorCategory",
         "type": "string"
@@ -6774,6 +6938,47 @@
         ],
         "title": "FactorComparisonOperator",
         "type": "string"
+      },
+      "FactorCondition": {
+        "description": "팩터의 조건 하나. `node_id` 는 판정 노드이고 `fingerprint` 는 그 식의 구조 지문이다.",
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "fingerprint"
+        ],
+        "title": "FactorCondition",
+        "type": "object"
+      },
+      "FactorConditions": {
+        "description": "팩터 출력이 조건들의 곱일 때 그 조건들. 그 모양이 아니면 `conditions` 가 비어 있다.",
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/FactorCondition"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "factor_id": {
+            "title": "Factor Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor_id",
+          "conditions"
+        ],
+        "title": "FactorConditions",
+        "type": "object"
       },
       "FactorContributionStatus": {
         "enum": [
@@ -8368,6 +8573,9 @@
       },
       "HoldingsOverview": {
         "properties": {
+          "concentration": {
+            "$ref": "#/components/schemas/ReturnConcentration"
+          },
           "fill_count": {
             "title": "Fill Count",
             "type": "integer"
@@ -8426,7 +8634,8 @@
           "fill_count",
           "final_holding_count",
           "trade_sessions",
-          "securities"
+          "securities",
+          "concentration"
         ],
         "title": "HoldingsOverview",
         "type": "object"
@@ -10761,10 +10970,12 @@
         "type": "object"
       },
       "PortfolioWarningCode": {
-        "description": "tape 를 막지는 않지만 결과 해석을 바꾸는 컴파일러 경고의 코드.\n\n값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.",
+        "description": "`portfolio.*` 경고 코드 — 결과 해석을 바꾸는 사실을 알린다.\n\n컴파일러가 tape 를 만들며 내는 경고와, 실행 뒤 tape 를 실행 기록과 대조해 내는 경고가 함께 있다.\n값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.",
         "enum": [
           "portfolio.sector_unknown_excluded",
-          "portfolio.short_sale_banned"
+          "portfolio.short_sale_banned",
+          "portfolio.entry_partially_filled",
+          "portfolio.entry_unfilled"
         ],
         "title": "PortfolioWarningCode",
         "type": "string"
@@ -11878,6 +12089,145 @@
         "title": "ResearchDataWarning",
         "type": "object"
       },
+      "ResearchNoteBody": {
+        "description": "전략 하나의 연구 기록. 적은 것이 없으면 값이 비어 있다.",
+        "properties": {
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "outside_trials": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Trials"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionVerdictBody"
+            },
+            "title": "Verdicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strategy_id",
+          "conclusion",
+          "outside_trials",
+          "updated_at",
+          "verdicts"
+        ],
+        "title": "ResearchNoteBody",
+        "type": "object"
+      },
+      "ResearchNoteErrorDetail": {
+        "properties": {
+          "code": {
+            "enum": [
+              "strategy.not_found",
+              "strategy.research_note.request_invalid",
+              "strategy.research_note.conclusion_too_long",
+              "strategy.research_note.outside_trials_out_of_range"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ResearchNoteErrorDetail",
+        "type": "object"
+      },
+      "ResearchNoteErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ResearchNoteErrorDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ResearchNoteErrorResponse",
+        "type": "object"
+      },
+      "ResearchNoteUpdateRequest": {
+        "description": "결론과 앱 밖 탐색 횟수를 통째로 바꿔 적는다. 비우려면 null 을 보낸다.",
+        "properties": {
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "outside_trials": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Trials"
+          }
+        },
+        "required": [
+          "conclusion",
+          "outside_trials"
+        ],
+        "title": "ResearchNoteUpdateRequest",
+        "type": "object"
+      },
       "ResearchPanelCell": {
         "properties": {
           "as_of": {
@@ -12127,8 +12477,85 @@
         "title": "RetentionGap",
         "type": "string"
       },
-      "ReviseDocumentRequest": {
+      "ReturnConcentration": {
+        "description": "계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.\n\n종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는\n그 손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서\n그 기여를 뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는\n다시 계산하지 않는다.\n\n`flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의\n`CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.",
         "properties": {
+          "account_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Return"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "boolean"
+          },
+          "return_without_top": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Without Top"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConcentrationStatus"
+          },
+          "top_contribution": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Contribution"
+          },
+          "top_security": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecurityLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "account_return",
+          "top_security",
+          "top_contribution",
+          "return_without_top",
+          "flagged"
+        ],
+        "title": "ReturnConcentration",
+        "type": "object"
+      },
+      "ReviseDocumentRequest": {
+        "description": "다음 리비전 저장 요청.\n\n`change_note` 는 왜 바꿨는지 적는 한 줄(선택, 200자 이하)이다. 앞뒤 공백을 떼고 빈 글은 없는\n것으로 본다.",
+        "properties": {
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
           "expected_revision": {
             "title": "Expected Revision",
             "type": "integer"
@@ -12288,6 +12715,61 @@
         "title": "RevisionSummary",
         "type": "object"
       },
+      "RevisionVerdict": {
+        "description": "버전 하나에 사람이 붙이는 판정. 값의 owner 다.",
+        "enum": [
+          "baseline",
+          "candidate",
+          "alternative",
+          "rejected",
+          "on_hold"
+        ],
+        "title": "RevisionVerdict",
+        "type": "string"
+      },
+      "RevisionVerdictBody": {
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/RevisionVerdict"
+          }
+        },
+        "required": [
+          "revision",
+          "verdict",
+          "updated_at"
+        ],
+        "title": "RevisionVerdictBody",
+        "type": "object"
+      },
+      "RevisionVerdictUpdateRequest": {
+        "description": "버전의 판정. null 이면 지운다.",
+        "properties": {
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "title": "RevisionVerdictUpdateRequest",
+        "type": "object"
+      },
       "RiskStep": {
         "properties": {
           "gross_exposure": {
@@ -12427,6 +12909,61 @@
           "value"
         ],
         "title": "RollingMetricPoint",
+        "type": "object"
+      },
+      "RunConditions": {
+        "description": "목록 한 행이 보이는 실행 조건. 접수한 요청에서 읽고 저장하지 않는다.\n\n`environment_hash` 는 결과 매니페스트가 적는 값과 같은 함수로 낸다. `comparison_key` 는 숫자를\n견줄 수 있는 실행끼리 묶는 키다(`run_comparison_key` — 실행 설정과 요청 파라미터 값).",
+        "properties": {
+          "comparison_key": {
+            "title": "Comparison Key",
+            "type": "string"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "environment_hash": {
+            "title": "Environment Hash",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "universe_id": {
+            "title": "Universe Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "universe_id",
+          "environment_hash",
+          "comparison_key"
+        ],
+        "title": "RunConditions",
+        "type": "object"
+      },
+      "RunDataSummary": {
+        "description": "완료 run 이 어떤 데이터로 얼마나 길게 돌았나. 목록이 결과 파일을 열지 않고 읽는 투영이다.\n\n머리 지표와 같은 자리(완료 기록)에서 한 번 적는다. 값을 정하는 규칙은 `run_data_summary` 가\n소유한다.",
+        "properties": {
+          "practice_data": {
+            "title": "Practice Data",
+            "type": "boolean"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions",
+          "practice_data"
+        ],
+        "title": "RunDataSummary",
         "type": "object"
       },
       "RunEnvironment": {
@@ -13500,6 +14037,317 @@
         "title": "SecurityRef",
         "type": "object"
       },
+      "SecuritySeriesBody": {
+        "description": "대표 종목으로 확인 요청. 어느 필드의 선을 낼지는 서버가 정한다(차트 눈금에 맞는 필드).",
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunEnvironment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parameter_values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Parameter Values",
+            "type": "object"
+          },
+          "security_id": {
+            "title": "Security Id",
+            "type": "string"
+          },
+          "strategy_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedRevisionReference"
+              },
+              {
+                "$ref": "#/components/schemas/InlineDraft"
+              }
+            ],
+            "title": "Strategy Source"
+          }
+        },
+        "required": [
+          "strategy_source",
+          "security_id"
+        ],
+        "title": "SecuritySeriesBody",
+        "type": "object"
+      },
+      "SecuritySeriesChange": {
+        "description": "신호일에 이 종목의 보유가 어떻게 바뀌나. 체결은 그 프레임의 `execution_on` 이다.",
+        "enum": [
+          "entry",
+          "exit"
+        ],
+        "title": "SecuritySeriesChange",
+        "type": "string"
+      },
+      "SecuritySeriesDecision": {
+        "description": "한 신호일의 실행 계획이 이 종목에 내린 판정.\n\n`held` 는 이 프레임의 목표에 이 종목이 있는가다(보유 유지 모드에서는 진입 대기 · 보유).\n`eligible` · `selected` · `rank` 는 그날 이 종목의 관측 행이 없으면 None 이다.",
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecuritySeriesChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible"
+          },
+          "exclusion_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionReason"
+            },
+            "title": "Exclusion Reasons",
+            "type": "array"
+          },
+          "execution_on": {
+            "format": "date",
+            "title": "Execution On",
+            "type": "string"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          },
+          "signal_as_of": {
+            "format": "date",
+            "title": "Signal As Of",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal_as_of",
+          "execution_on",
+          "held",
+          "change",
+          "eligible",
+          "selected",
+          "rank",
+          "exclusion_reasons"
+        ],
+        "title": "SecuritySeriesDecision",
+        "type": "object"
+      },
+      "SecuritySeriesLine": {
+        "description": "한 노드의 날짜별 값. 값의 눈금은 `field_id` 의 눈금 그대로다.\n\n`signature` 는 노드 이름과 무관한 식의 모양이다(`LevelSeriesNode.signature`). 두 버전의 선이\n같은 식인지는 이 값으로 가린다 — 연산 · 기간이 같아도 시차(`lag`)나 입력 사슬이 다르면 다른\n선이다.",
+        "properties": {
+          "factor_id": {
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "field_id": {
+            "title": "Field Id",
+            "type": "string"
+          },
+          "lag": {
+            "title": "Lag",
+            "type": "integer"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "window": {
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "factor_id",
+          "node_id",
+          "operator",
+          "window",
+          "lag",
+          "field_id",
+          "signature",
+          "points"
+        ],
+        "title": "SecuritySeriesLine",
+        "type": "object"
+      },
+      "SecuritySeriesPoint": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "as_of",
+          "value"
+        ],
+        "title": "SecuritySeriesPoint",
+        "type": "object"
+      },
+      "SecuritySeriesView": {
+        "properties": {
+          "data_snapshot_id": {
+            "title": "Data Snapshot Id",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "parameter_values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Parameter Values",
+            "type": "object"
+          },
+          "price_field_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Field Id"
+          },
+          "price_scale": {
+            "$ref": "#/components/schemas/SeriesPriceScale"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/SecuritySeriesPoint"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
+          "security": {
+            "$ref": "#/components/schemas/SecurityRef"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/StrategyProvenance"
+          },
+          "target_tape_hash": {
+            "title": "Target Tape Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "security",
+          "strategy",
+          "data_snapshot_id",
+          "target_tape_hash",
+          "parameter_values",
+          "price_scale",
+          "price_field_id",
+          "prices",
+          "lines",
+          "decisions"
+        ],
+        "title": "SecuritySeriesView",
+        "type": "object"
+      },
       "SecurityTradeSession": {
         "properties": {
           "change": {
@@ -13660,6 +14508,175 @@
         "title": "SecurityTradesStatus",
         "type": "string"
       },
+      "SelectionFunnelAverage": {
+        "description": "표본 프레임에 걸친 하루 평균 종목 수. 칸의 뜻은 `SelectionFunnel` 과 같다.",
+        "properties": {
+          "above_threshold": {
+            "title": "Above Threshold",
+            "type": "number"
+          },
+          "filtered": {
+            "title": "Filtered",
+            "type": "number"
+          },
+          "scored": {
+            "title": "Scored",
+            "type": "number"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "number"
+          },
+          "universe": {
+            "title": "Universe",
+            "type": "number"
+          }
+        },
+        "required": [
+          "universe",
+          "filtered",
+          "scored",
+          "above_threshold",
+          "selected"
+        ],
+        "title": "SelectionFunnelAverage",
+        "type": "object"
+      },
+      "SelectionFunnelBody": {
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunEnvironment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parameter_values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Parameter Values",
+            "type": "object"
+          },
+          "strategy_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedRevisionReference"
+              },
+              {
+                "$ref": "#/components/schemas/InlineDraft"
+              }
+            ],
+            "title": "Strategy Source"
+          }
+        },
+        "required": [
+          "strategy_source"
+        ],
+        "title": "SelectionFunnelBody",
+        "type": "object"
+      },
+      "SelectionFunnelResponse": {
+        "properties": {
+          "condition_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Base"
+          },
+          "condition_factor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Factor Id"
+          },
+          "condition_sampled_frames": {
+            "title": "Condition Sampled Frames",
+            "type": "integer"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionPassAverage"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "data_snapshot_id": {
+            "title": "Data Snapshot Id",
+            "type": "string"
+          },
+          "frame_count": {
+            "title": "Frame Count",
+            "type": "integer"
+          },
+          "holds_positions": {
+            "title": "Holds Positions",
+            "type": "boolean"
+          },
+          "sampled_frames": {
+            "title": "Sampled Frames",
+            "type": "integer"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelectionFunnelAverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/StrategyProvenance"
+          },
+          "target_tape_hash": {
+            "title": "Target Tape Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "data_snapshot_id",
+          "target_tape_hash",
+          "frame_count",
+          "sampled_frames",
+          "stages",
+          "holds_positions",
+          "condition_factor_id",
+          "condition_sampled_frames",
+          "condition_base",
+          "conditions"
+        ],
+        "title": "SelectionFunnelResponse",
+        "type": "object"
+      },
       "SelectionMethod": {
         "enum": [
           "top_n",
@@ -13711,6 +14728,15 @@
           "none"
         ],
         "title": "SellTax",
+        "type": "string"
+      },
+      "SeriesPriceScale": {
+        "description": "`prices` · `lines` 값의 눈금.\n\n`display` 는 개별종목차트의 봉과 같은 화면 가격이라 그 봉 위에 겹쳐 그릴 수 있다. `adjusted` 는\n전략이 읽은 조정 가격 그대로다 — 연습용 데이터이거나 차트 대상이 아닌 종목이라 맞출 봉이 없다.",
+        "enum": [
+          "display",
+          "adjusted"
+        ],
+        "title": "SeriesPriceScale",
         "type": "string"
       },
       "SessionHistoryView": {
@@ -14752,6 +15778,14 @@
       },
       "StrategyExplanation": {
         "properties": {
+          "factor_conditions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FactorConditions"
+            },
+            "title": "Factor Conditions",
+            "type": "array"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/StrategyExplanationStep"
@@ -15030,6 +16064,38 @@
         "title": "StrategyProvenance",
         "type": "object"
       },
+      "StrategyRevisionChangeNoteInvalidDetail": {
+        "description": "리비전 저장이 변경 메모(한 줄 · 200자 이하)를 거절했다.",
+        "properties": {
+          "code": {
+            "const": "strategy.revision.change_note_invalid",
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "StrategyRevisionChangeNoteInvalidDetail",
+        "type": "object"
+      },
+      "StrategyRevisionChangeNoteInvalidResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/StrategyRevisionChangeNoteInvalidDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "StrategyRevisionChangeNoteInvalidResponse",
+        "type": "object"
+      },
       "StrategyRevisionConflictDetail": {
         "properties": {
           "code": {
@@ -15092,6 +16158,10 @@
             "default": {
               "rules": []
             }
+          },
+          "exit": {
+            "$ref": "#/components/schemas/ExitStep",
+            "default": {}
           },
           "factors": {
             "default": [],
@@ -15829,7 +16899,27 @@
         "title": "SynthesizedNodeRole",
         "type": "string"
       },
+      "TargetChange": {
+        "description": "보유 유지 모드에서 이 프레임이 바꾸는 종목 하나.\n\n진입은 진입 비중이고, 청산과 잔량 정리(장부에서 지운 종목에 한동안 다시 싣는 0)는 0 이다.",
+        "properties": {
+          "security_id": {
+            "title": "Security Id",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "security_id",
+          "weight"
+        ],
+        "title": "TargetChange",
+        "type": "object"
+      },
       "TargetFrame": {
+        "description": "한 신호일의 목표.\n\n`changes` 가 `None` 이면 `targets` 가 목표 전체이고 목록에 없는 보유는 판다. 값이 있으면\n(청산 규칙 구역이 활성) 그 종목만 바꾸고 나머지 보유는 건드리지 않는다 — 이때 `targets` 는\n이 프레임 결정 뒤의 장부(진입 대기 + 보유)이고 비중은 진입 때 정한 값이다.",
         "properties": {
           "candidates": {
             "items": {
@@ -15837,6 +16927,20 @@
             },
             "title": "Candidates",
             "type": "array"
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TargetChange"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
           },
           "execution_on": {
             "format": "date",
@@ -15866,14 +16970,29 @@
         "type": "object"
       },
       "TargetPosition": {
+        "description": "목표 종목 하나. `composite_score` · `rank` 는 그 프레임의 후보 판정 값이다.\n\n보유 유지 모드에서 진입 조건이 풀렸거나 관측 행이 없는 보유 종목은 그 프레임의 점수 · 순위가\n없다(`None`). 그 밖의 프레임에서는 늘 값이 있다.",
         "properties": {
           "composite_score": {
-            "title": "Composite Score",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite Score"
           },
           "rank": {
-            "title": "Rank",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
           },
           "security_id": {
             "title": "Security Id",
@@ -16049,6 +17168,7 @@
       "TimeSeriesOperator": {
         "enum": [
           "mean",
+          "ema",
           "std",
           "momentum",
           "delta",
@@ -23478,6 +24598,144 @@
         "summary": "Create Strategy"
       }
     },
+    "/api/v1/strategies/debug/security-series": {
+      "post": {
+        "description": "한 종목의 가격 · 가격 눈금 지표선과 신호일별 실행 계획 판정(대표 종목으로 확인).\n\n값은 백테스트와 같은 계산 한 번에서 읽는다. 차트의 봉과 겹쳐 그릴 수 있으면 화면 가격으로\n바꿔 싣고(`price_scale: display`), 아니면 전략이 읽은 조정 가격 그대로 싣는다.",
+        "operationId": "traceSecuritySeries",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecuritySeriesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecuritySeriesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyNotFoundResponse"
+                }
+              }
+            },
+            "description": "The immutable strategy revision does not exist"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyStaleResponse"
+                }
+              }
+            },
+            "description": "The saved revision hash differs from the expected hash"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceUnprocessableResponse"
+                }
+              }
+            },
+            "description": "A coded trace preflight or request-body diagnostic"
+          },
+          "499": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceCancelledResponse"
+                }
+              }
+            },
+            "description": "The client cancelled the request"
+          }
+        },
+        "summary": "Security Series"
+      }
+    },
+    "/api/v1/strategies/debug/selection-funnel": {
+      "post": {
+        "description": "단계 · 조건을 지날 때마다 남는 종목 수의 하루 평균(선정 미리보기).",
+        "operationId": "traceSelectionFunnel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionFunnelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectionFunnelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyNotFoundResponse"
+                }
+              }
+            },
+            "description": "The immutable strategy revision does not exist"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceStrategyStaleResponse"
+                }
+              }
+            },
+            "description": "The saved revision hash differs from the expected hash"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceUnprocessableResponse"
+                }
+              }
+            },
+            "description": "A coded trace preflight or request-body diagnostic"
+          },
+          "499": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceCancelledResponse"
+                }
+              }
+            },
+            "description": "The client cancelled the request"
+          }
+        },
+        "summary": "Selection Funnel"
+      }
+    },
     "/api/v1/strategies/debug/trace": {
       "post": {
         "description": "Bounded node/raw/target projection from the same calculation that builds TargetTape.",
@@ -23815,6 +25073,112 @@
         "summary": "Diff Strategy Draft"
       }
     },
+    "/api/v1/strategies/{strategy_id}/research-note": {
+      "get": {
+        "operationId": "getResearchNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Research Note"
+      },
+      "put": {
+        "operationId": "updateResearchNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchNoteUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Update Research Note"
+      }
+    },
     "/api/v1/strategies/{strategy_id}/revisions": {
       "get": {
         "description": "Revision history, ascending by revision, paginated deterministically.",
@@ -23983,6 +25347,74 @@
           }
         },
         "summary": "Get Strategy Document"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/revisions/{revision}/verdict": {
+      "put": {
+        "operationId": "setRevisionVerdict",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionVerdictUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchNoteErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Revision Verdict"
       }
     },
     "/api/v1/strategies/{strategy_id}/trials": {
@@ -24452,6 +25884,9 @@
                       "$ref": "#/components/schemas/StrategyDocumentInvalidResponse"
                     },
                     {
+                      "$ref": "#/components/schemas/StrategyRevisionChangeNoteInvalidResponse"
+                    },
+                    {
                       "$ref": "#/components/schemas/RequestValidationResponse"
                     }
                   ],
@@ -24459,7 +25894,7 @@
                 }
               }
             },
-            "description": "Source has error-severity diagnostics, or malformed envelope"
+            "description": "Source has error-severity diagnostics, the change note is not one line of at most 200 characters, or malformed envelope"
           }
         },
         "summary": "Revise Strategy Document"

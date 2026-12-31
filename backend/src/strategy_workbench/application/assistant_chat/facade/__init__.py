@@ -18,5 +18,6 @@ DEPENDS_ON: tuple[str, ...] = (
     "domain.backtest",
     "domain.experiment",
     "domain.factor",
+    "domain.portfolio",
     "domain.strategy",
 )

@@ -64,13 +64,13 @@
 아래는 서버가 지금 실행 중인 스키마에서 생성한 것이며, 이것이 유일한 정본이다. 여기 없는 키나
 값은 존재하지 않는다고 보면 된다.
 
-- 최상위 키: schema_version (필수), title (필수), description, eligibility, factors, signal, portfolio, risk, parameters
+- 최상위 키: schema_version (필수), title (필수), description, eligibility, factors, signal, portfolio, risk, exit, parameters
 - schema_version 고정값: 1.2
 - 사용할 수 있는 kind 값: field, constant, parameter, unary, binary, time_series, cross_sectional, group, comparison, conditional, fill, float, integer, choice
 - EligibilityRule.operator 값: gt | gte | lt | lte | eq | top_percent | top_count
 - UnaryNode.operator 값: negate | lag
 - BinaryNode.operator 값: add | subtract | multiply | divide
-- TimeSeriesNode.operator 값: mean | std | momentum | delta | min | max
+- TimeSeriesNode.operator 값: mean | ema | std | momentum | delta | min | max
 - CrossSectionalNode.operator 값: rank | zscore | winsorize | demean
 - GroupNode.operator 값: neutralize | rank
 - ComparisonNode.operator 값: gt | gte | lt | lte | eq

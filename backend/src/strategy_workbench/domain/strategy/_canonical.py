@@ -13,9 +13,24 @@ from strategy_workbench.domain.factor.facade.expression import (
     FactorGraph,
     ParameterNode,
 )
+from strategy_workbench.domain.factor.facade.planning import factor_graph_hash
 from strategy_workbench.domain.factor.facade.validation import node_dependencies
 
 from ._models import REFERENCE_FACTOR, StrategySpec
+
+
+def strategy_spec_fields(spec: StrategySpec) -> dict[str, Any]:
+    """`asdict(spec)` 에서 청산 규칙 구역(`exit`)의 빈 칸을 뺀 것 — spec 을 통째로 해시하는 입력.
+
+    구역은 적은 칸만 싣고, 하나도 적지 않았으면 키 자체가 없다. 그래서 구역을 쓰지 않는 문서의
+    `spec_hash` · 의미 해시 · 실행 지문이 구역을 더하기 전과 같고, 구역에 칸을 더해도 그 칸을 적지
+    않은 문서의 해시가 그대로다. spec 을 해시하는 소비자는 `asdict` 대신 이 함수를 쓴다.
+    """
+    payload = asdict(spec)
+    exit_step = {key: value for key, value in payload.pop("exit").items() if value is not None}
+    if exit_step:
+        payload["exit"] = exit_step
+    return payload
 
 
 def canonical_strategy_payload(spec: StrategySpec) -> dict[str, Any]:
@@ -25,7 +40,7 @@ def canonical_strategy_payload(spec: StrategySpec) -> dict[str, Any]:
     `0.0`, and `ParameterValue` union members that are integral floats fold to int so a YAML
     `1.0` and a JSON `1` in a choice parameter canonicalise identically.
     """
-    payload = asdict(spec)
+    payload = strategy_spec_fields(spec)
     # 비활성 기본 설정은 기존 저장 문서의 spec_hash를 바꾸지 않는다.
     if spec.portfolio.tie_breaker_factor_id is None:
         payload["portfolio"].pop("tie_breaker_factor_id")
@@ -96,6 +111,16 @@ def strategy_semantic_hash(spec: StrategySpec) -> str:
         del factor["label"]
     payload["hash_version"] = STRATEGY_SEMANTIC_HASH_VERSION
     return canonical_json_spec_hash(canonical_payload_json(payload))
+
+
+def factor_node_fingerprint(graph: FactorGraph, node_id: str) -> str:
+    """한 노드가 계산하는 식의 구조 지문.
+
+    그 노드를 출력으로 본 그래프를 시도 키와 같은 규칙(`_structural_graph`)으로 정규화해 해시한다 —
+    노드 이름 · 선언 순서와 그 노드에 닿지 않는 노드는 값에 남지 않는다. 두 버전에서 같은 식인지
+    가리는 데 쓴다.
+    """
+    return factor_graph_hash(_structural_graph(replace(graph, output_node_id=node_id)))
 
 
 def read_parameter_ids(spec: StrategySpec) -> frozenset[str]:

@@ -4,17 +4,25 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
+from strategy_workbench.domain.equity.facade.research_data import OPEN_MACRO_SERIES
+
 from ._nodes import (
     BinaryNode,
     BinaryOperator,
+    ComparisonNode,
+    ConditionalNode,
+    ConstantNode,
     CrossSectionalNode,
     CrossSectionalOperator,
+    FactorComparisonOperator,
     FactorGraph,
     FieldNode,
     TimeSeriesNode,
     TimeSeriesOperator,
+    UnaryNode,
+    UnaryOperator,
 )
-from ._validation import required_field_ids
+from ._validation import required_field_ids, validate_factor_graph
 
 
 class FactorCategory(StrEnum):
@@ -25,6 +33,7 @@ class FactorCategory(StrEnum):
     SHORT = "short"
     CREDIT = "credit"
     EVENT = "event"
+    MACRO = "macro"
 
 
 class FactorPreference(StrEnum):
@@ -109,6 +118,7 @@ class _CatalogSeed:
     unit: str
     fields: tuple[str, ...]
     history: int
+    description: str | None = None
 
 
 def _field_graph(field_id: str) -> FactorGraph:
@@ -125,8 +135,73 @@ _ADJUSTED_CLOSE = "price.adj_close"
 _RAW_CLOSE = "price.close"
 
 
+# 매크로 민감도(팩터 35 · 36, N-111)의 창 — 종목 일별 수익률을 매크로 일별 변화에 회귀한 기울기.
+_MACRO_BETA_WINDOW = 60
+# 매크로 민감도 팩터 → (계열, 변화의 꼴). 금리 · 변동성지수는 차이(포인트), 환율 · 유가는
+# 변화율이다. 변화율은 0 을 지나면 뜻이 없어 음수를 허용한 계열(WTI)을 쓰지 않는다 — 유가는 브렌트.
+_MACRO_BETAS: dict[str, tuple[str, TimeSeriesOperator]] = {
+    "macro.vkospi_beta_60d": ("vkospi", TimeSeriesOperator.DELTA),
+    "macro.rate_beta_60d": ("ktb3y", TimeSeriesOperator.DELTA),
+    "macro.fx_beta_60d": ("usdkrw_close", TimeSeriesOperator.MOMENTUM),
+    "macro.oil_beta_60d": ("brent", TimeSeriesOperator.MOMENTUM),
+}
+_MACRO_BETA_LABEL_TAIL = f", {_MACRO_BETA_WINDOW}일, 시장 수익률 제외)"
+_MACRO_BETA_MEANING = (
+    f"종목 일별 수익률을 이 계열의 일별 변화에 {_MACRO_BETA_WINDOW}세션 창으로 회귀한 "
+    "기울기입니다. 시장 수익률은 함께 넣지 않습니다. "
+    "값이 클수록 이 계열이 오를 때 같이 오르는 종목입니다."
+)
+_MACRO_BETA_OVERSEAS = (
+    " 해외 계열이라 한국과 그 나라 중 한쪽만 쉰 날 앞뒤로는 짝이 하루 어긋날 수 있습니다."
+)
+
+
+def _macro_beta_graph(series_id: str, change: TimeSeriesOperator) -> FactorGraph:
+    """종목 일별 수익률의 매크로 일별 변화에 대한 기울기(창 60세션).
+
+    기울기 = (곱의 평균 − 평균의 곱) ÷ 표준편차². 표준편차가 모집단 방식(n 으로 나눔)이라 일반
+    회귀의 기울기와 정확히 같다. **짝 맞추기**: 매크로 값은 신호일에 그 계열의 공개 지연(기간 끝에서
+    공개일까지 + 세션 랙)만큼 전 시장의 값이라, 종목 수익률을 같은 세션 수만큼 물려야 같은 날끼리
+    짝이 된다. 그 세션 수는 원장 계열 선언의 생성물에서 읽는다 — 손으로 적지 않는다.
+    """
+    series = next(item for item in OPEN_MACRO_SERIES if item.series_id == series_id)
+    if not series.pairing_is_exact:
+        raise ValueError(
+            f"매크로 민감도는 짝 세션이 요일마다 같은 계열만 쓴다 — {series_id} 는 공개를 "
+            f"{series.offset_days}일 늦춰 잡아 주말에 따라 흔들린다"
+        )
+    window = _MACRO_BETA_WINDOW
+    return FactorGraph(
+        nodes=(
+            FieldNode("close", _ADJUSTED_CLOSE, "field"),
+            TimeSeriesNode(
+                "ret", TimeSeriesOperator.MOMENTUM, "close", 2, "time_series",
+                series.pairing_sessions,
+            ),
+            FieldNode("macro", series.field_id, "field"),
+            TimeSeriesNode("chg", change, "macro", 2, "time_series"),
+            BinaryNode("prod", BinaryOperator.MULTIPLY, "ret", "chg", "binary"),
+            TimeSeriesNode("mean_prod", TimeSeriesOperator.MEAN, "prod", window, "time_series"),
+            TimeSeriesNode("mean_ret", TimeSeriesOperator.MEAN, "ret", window, "time_series"),
+            TimeSeriesNode("mean_chg", TimeSeriesOperator.MEAN, "chg", window, "time_series"),
+            BinaryNode("means", BinaryOperator.MULTIPLY, "mean_ret", "mean_chg", "binary"),
+            BinaryNode("cov", BinaryOperator.SUBTRACT, "mean_prod", "means", "binary"),
+            TimeSeriesNode(
+                "std_chg", TimeSeriesOperator.STANDARD_DEVIATION, "chg", window, "time_series"
+            ),
+            BinaryNode("var_chg", BinaryOperator.MULTIPLY, "std_chg", "std_chg", "binary"),
+            BinaryNode("beta", BinaryOperator.DIVIDE, "cov", "var_chg", "binary"),
+        ),
+        output_node_id="beta",
+    )
+
+
 def _implemented_graphs() -> dict[str, FactorGraph]:
     return {
+        **{
+            factor_id: _macro_beta_graph(series_id, change)
+            for factor_id, (series_id, change) in _MACRO_BETAS.items()
+        },
         "price.momentum_12_1": FactorGraph(
             nodes=(
                 FieldNode("close", _ADJUSTED_CLOSE, "field"),
@@ -151,13 +226,7 @@ def _implemented_graphs() -> dict[str, FactorGraph]:
             ),
             output_node_id="rank",
         ),
-        "consensus.forward_eps_growth": FactorGraph(
-            nodes=(
-                FieldNode("eps", "consensus.forward_eps", "field"),
-                TimeSeriesNode("growth", TimeSeriesOperator.MOMENTUM, "eps", 20, "time_series"),
-            ),
-            output_node_id="growth",
-        ),
+        "consensus.forward_eps_growth": _forward_eps_change(20),
         "flow.foreign_net_buy_20d": FactorGraph(
             nodes=(
                 FieldNode("flow", "flow.foreign_net_buy", "field"),
@@ -185,6 +254,77 @@ def _implemented_graphs() -> dict[str, FactorGraph]:
         ),
         "event.earnings_surprise": _field_graph("event.earnings_surprise"),
     }
+
+
+# 선행 EPS(FY1)와 그 대상 결산기, 다음 결산기(FY2) 추정치와 그 대상 결산기(N-119).
+_FORWARD_EPS_FIELDS = (
+    "consensus.forward_eps",
+    "consensus.forward_eps_period",
+    "consensus.forward_eps_fy2",
+    "consensus.forward_eps_fy2_period",
+)
+
+
+def _forward_eps_change(window: int) -> FactorGraph:
+    """창 처음과 끝의 선행 EPS 변화율. 대상 결산기가 같은 추정치끼리만 견준다(N-119).
+
+    FY1 은 관측 달 이후로 끝나는 가장 가까운 결산기라 1월 관측부터 12월 결산 회사의 FY1 이 한 해
+    뒤로 넘어간다. 값만 이으면 그 창 동안 올해 대비 내년 추정치의 차이가 성장으로 잡힌다.
+    - 창 처음과 끝의 FY1 결산기가 같으면 끝 / 처음 - 처음 / 처음. 처음이 0 이 아니면 처음 / 처음
+      은 정확히 1 이라 MOMENTUM(끝 / 처음 - 1)과 비트까지 같고, 창 칸이 모두 숫자인지는 DELTA 로
+      가린다. MOMENTUM 노드를 바로 쓰지 않는 것은 조건 분기의 단위를 맞추려는 것이다(MOMENTUM
+      은 입력 단위를 그대로 싣는다).
+    - FY1 이 넘어갔으면 창 처음의 FY2 가 지금 FY1 과 같은 결산기일 때 같은 꼴로 그 FY2 와 견준다.
+    - 둘 다 아니면 빈칸이다. 0 / 0 이 결측이라는 나누기 규칙으로 만든다.
+    """
+    far = window - 1
+    return FactorGraph(
+        nodes=(
+            FieldNode("eps", _FORWARD_EPS_FIELDS[0], "field"),
+            FieldNode("period", _FORWARD_EPS_FIELDS[1], "field"),
+            FieldNode("next_eps", _FORWARD_EPS_FIELDS[2], "field"),
+            FieldNode("next_period", _FORWARD_EPS_FIELDS[3], "field"),
+            TimeSeriesNode("change", TimeSeriesOperator.DELTA, "eps", window, "time_series"),
+            UnaryNode("base", UnaryOperator.LAG, "eps", "unary", far),
+            ComparisonNode(
+                "window_full", FactorComparisonOperator.EQUAL, "change", "change", "comparison"
+            ),
+            BinaryNode("ratio", BinaryOperator.DIVIDE, "eps", "base", "binary"),
+            BinaryNode("one", BinaryOperator.DIVIDE, "base", "base", "binary"),
+            BinaryNode("same_exact", BinaryOperator.SUBTRACT, "ratio", "one", "binary"),
+            TimeSeriesNode(
+                "period_change", TimeSeriesOperator.DELTA, "period", window, "time_series"
+            ),
+            ConstantNode("zero", 0.0, "constant"),
+            ComparisonNode(
+                "same_period",
+                FactorComparisonOperator.EQUAL,
+                "period_change",
+                "zero",
+                "comparison",
+            ),
+            UnaryNode("next_base", UnaryOperator.LAG, "next_eps", "unary", far),
+            UnaryNode("next_base_period", UnaryOperator.LAG, "next_period", "unary", far),
+            ComparisonNode(
+                "rolled",
+                FactorComparisonOperator.EQUAL,
+                "period",
+                "next_base_period",
+                "comparison",
+            ),
+            BinaryNode("rolled_ratio", BinaryOperator.DIVIDE, "eps", "next_base", "binary"),
+            BinaryNode("next_one", BinaryOperator.DIVIDE, "next_base", "next_base", "binary"),
+            BinaryNode(
+                "rolled_growth", BinaryOperator.SUBTRACT, "rolled_ratio", "next_one", "binary"
+            ),
+            BinaryNode("flat", BinaryOperator.SUBTRACT, "eps", "eps", "binary"),
+            BinaryNode("none", BinaryOperator.DIVIDE, "flat", "flat", "binary"),
+            ConditionalNode("same_growth", "window_full", "same_exact", "none", "conditional"),
+            ConditionalNode("rolled_only", "rolled", "rolled_growth", "none", "conditional"),
+            ConditionalNode("growth", "same_period", "same_growth", "rolled_only", "conditional"),
+        ),
+        output_node_id="growth",
+    )
 
 
 _SEEDS = (
@@ -381,7 +521,7 @@ _SEEDS = (
         FactorCategory.CONSENSUS,
         FactorPreference.HIGH,
         "ratio",
-        ("consensus.forward_eps",),
+        _FORWARD_EPS_FIELDS,
         20,
     ),
     _CatalogSeed(
@@ -390,7 +530,7 @@ _SEEDS = (
         FactorCategory.CONSENSUS,
         FactorPreference.HIGH,
         "ratio",
-        ("consensus.forward_eps",),
+        _FORWARD_EPS_FIELDS,
         21,
     ),
     _CatalogSeed(
@@ -647,6 +787,38 @@ _SEEDS = (
         ("event.disclosure_sentiment",),
         1,
     ),
+    # 매크로 민감도(N-111, 계획의 팩터 35 · 36). 시장 수익률을 함께 넣지 않는 단일 계열 기울기다.
+    # 선호는 "그 계열이 오를 때 덜 빠지거나 같이 오르는 종목"을 높게 본다. 이력은 짝 맞추기 세션이
+    # 계열 선언에서 오므로 그래프 검증 값을 그대로 쓴다.
+    *(
+        _CatalogSeed(
+            factor_id,
+            label,
+            FactorCategory.MACRO,
+            FactorPreference.HIGH,
+            "ratio",
+            (_ADJUSTED_CLOSE, f"macro.{_MACRO_BETAS[factor_id][0]}"),
+            validate_factor_graph(
+                _macro_beta_graph(*_MACRO_BETAS[factor_id])
+            ).minimum_history_sessions,
+            _MACRO_BETA_MEANING + note,
+        )
+        for factor_id, label, note in (
+            (
+                "macro.vkospi_beta_60d",
+                "변동성 민감도(코스피200 변동성지수" + _MACRO_BETA_LABEL_TAIL,
+                " 변동성지수는 시장과 반대로 움직이는 성질이 커서, 이 값이 크면 시장이 빠질 때"
+                " 덜 빠지는(시장에 덜 민감한) 종목에 가깝습니다.",
+            ),
+            ("macro.rate_beta_60d", "금리 민감도(국고채 3년" + _MACRO_BETA_LABEL_TAIL, ""),
+            ("macro.fx_beta_60d", "환율 민감도(원/달러 종가" + _MACRO_BETA_LABEL_TAIL, ""),
+            (
+                "macro.oil_beta_60d",
+                "유가 민감도(브렌트 근월" + _MACRO_BETA_LABEL_TAIL,
+                _MACRO_BETA_OVERSEAS,
+            ),
+        )
+    ),
 )
 
 
@@ -656,7 +828,7 @@ def build_default_factor_registry() -> FactorRegistry:
         FactorDefinition(
             factor_id=seed.factor_id,
             label=seed.label,
-            description=f"{seed.label} 팩터의 PIT 안전 기본 정의",
+            description=seed.description or f"{seed.label} 팩터의 PIT 안전 기본 정의",
             category=seed.category,
             preference=seed.preference,
             output_unit=seed.unit,

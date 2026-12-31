@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
+
+# 필드 metadata 표시의 owner. 이 표시가 붙은 칸은 값이 기본값이면 tape 해시 payload 에서 빠져,
+# 칸을 더해도 그 칸을 쓰지 않는 tape 의 `tape_hash` 가 그대로다.
+OMITTED_FROM_TAPE_HASH_WHEN_DEFAULT = {"tape-hash": "omit-default"}
 
 
 class CandidateSide(StrEnum):
@@ -28,11 +32,21 @@ class ExclusionReason(StrEnum):
     MINIMUM_TRADE = "minimum_trade"
     # 금지가 없었으면 숏이었을 종목과 이미 숏이던 종목에만 붙는다. 롱으로 뽑힌 종목에는 붙지 않는다.
     SHORT_SALE_BANNED = "short_sale_banned"
+    EXIT_STOP_LOSS = "exit_stop_loss"
+    EXIT_TAKE_PROFIT = "exit_take_profit"
+    EXIT_TRAILING_STOP = "exit_trailing_stop"
+    EXIT_HOLDING_PERIOD = "exit_holding_period"
+    EXIT_HOLD_CONDITION = "exit_hold_condition"
+    EXIT_UNCONFIRMED_ENTRY = "exit_unconfirmed_entry"
+    EXIT_REENTRY_COOLDOWN = "exit_reentry_cooldown"
+    ENTRY_NOT_TRADED = "entry_not_traded"
+    ENTRY_SECTOR_CAP = "entry_sector_cap"
 
 
 class PortfolioWarningCode(StrEnum):
-    """tape 를 막지는 않지만 결과 해석을 바꾸는 컴파일러 경고의 코드.
+    """`portfolio.*` 경고 코드 — 결과 해석을 바꾸는 사실을 알린다.
 
+    컴파일러가 tape 를 만들며 내는 경고와, 실행 뒤 tape 를 실행 기록과 대조해 내는 경고가 함께 있다.
     값은 실행 결과 매니페스트의 `DataWarning.code` 로 그대로 나간다.
     """
 
@@ -40,6 +54,10 @@ class PortfolioWarningCode(StrEnum):
     SECTOR_UNKNOWN_EXCLUDED = "portfolio.sector_unknown_excluded"
     # 공매도 금지 기간에 체결하는 리밸런싱의 숏을 비우거나 금융주 숏을 뺐다(N-92).
     SHORT_SALE_BANNED = "portfolio.short_sale_banned"
+    # 보유 유지 모드의 진입 주문이 덜 체결됐거나 한 주도 체결되지 않았다. 실행 기록을 봐야 알므로
+    # 실행을 마친 쪽(`application/backtest_run` 의 `entry_fill_warnings`)이 낸다.
+    ENTRY_PARTIALLY_FILLED = "portfolio.entry_partially_filled"
+    ENTRY_UNFILLED = "portfolio.entry_unfilled"
 
 
 @dataclass(frozen=True)
@@ -90,6 +108,14 @@ class PortfolioObservation:
     previous_weight: float = 0.0
 
 
+def published_factor_value(observation: PortfolioObservation, factor_id: str) -> float | None:
+    """기준일까지 공개된 팩터 값. 값이 없거나 공개 전이면 `None` 이다(look-ahead 금지)."""
+    value = next((item for item in observation.factor_values if item.factor_id == factor_id), None)
+    if value is None or value.value is None or value.available_date > observation.as_of:
+        return None
+    return value.value
+
+
 @dataclass(frozen=True, slots=True)
 class CandidateDecision:
     as_of: date
@@ -106,19 +132,46 @@ class CandidateDecision:
 
 @dataclass(frozen=True)
 class TargetPosition:
+    """목표 종목 하나. `composite_score` · `rank` 는 그 프레임의 후보 판정 값이다.
+
+    보유 유지 모드에서 진입 조건이 풀렸거나 관측 행이 없는 보유 종목은 그 프레임의 점수 · 순위가
+    없다(`None`). 그 밖의 프레임에서는 늘 값이 있다.
+    """
+
     security_id: str
     weight: float
-    composite_score: float
-    rank: int
+    composite_score: float | None
+    rank: int | None
     side: CandidateSide
 
 
 @dataclass(frozen=True)
+class TargetChange:
+    """보유 유지 모드에서 이 프레임이 바꾸는 종목 하나.
+
+    진입은 진입 비중이고, 청산과 잔량 정리(장부에서 지운 종목에 한동안 다시 싣는 0)는 0 이다.
+    """
+
+    security_id: str
+    weight: float
+
+
+@dataclass(frozen=True)
 class TargetFrame:
+    """한 신호일의 목표.
+
+    `changes` 가 `None` 이면 `targets` 가 목표 전체이고 목록에 없는 보유는 판다. 값이 있으면
+    (청산 규칙 구역이 활성) 그 종목만 바꾸고 나머지 보유는 건드리지 않는다 — 이때 `targets` 는
+    이 프레임 결정 뒤의 장부(진입 대기 + 보유)이고 비중은 진입 때 정한 값이다.
+    """
+
     signal_as_of: date
     execution_on: date
     targets: tuple[TargetPosition, ...]
     candidates: tuple[CandidateDecision, ...]
+    changes: tuple[TargetChange, ...] | None = field(
+        default=None, metadata=OMITTED_FROM_TAPE_HASH_WHEN_DEFAULT
+    )
 
 
 @dataclass(frozen=True)

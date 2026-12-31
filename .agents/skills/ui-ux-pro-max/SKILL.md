@@ -20,7 +20,7 @@ Skip it for pure backend logic, API/database design, non-visual performance work
 - 화면 위계 · 배치 · 공통 요소의 디자인 정본은 `design-system/strategy-workbench/MASTER.md`다. 손으로 쓴 문서이고 페이지별 override 파일(`pages/`)을 두지 않는다. 새 라이브러리 · 외부 폰트를 들이지 않는다는 제약도 여기 있다.
 - UI 구현 규칙(`shared/ui` primitive 먼저, `tokens.css` semantic token, 접근성 표면, `tCode` · i18n 키, raw 지표 노출)은 `frontend/docs/development/ui-quality.md`, slice 배치는 `frontend/docs/development/fsd.md`가 정본이다.
 - 실제 값은 코드가 소유한다. 색 · 간격 · 폰트는 `frontend/src/app/styles/tokens.css`, 공통 요소는 `frontend/src/shared/ui/`, 사용자 문구 사전은 `frontend/src/shared/config/messages.ts`다.
-- 화면의 행동과 수용 기준은 `docs/product/user-stories/`의 유저 스토리(US-…)가 소유한다. 시각 변경이 스토리의 동작을 바꾸면 스토리 하네스 규칙(`docs/contributing/user-story-harness.md`)을 따른다.
+- 화면의 행동과 수용 기준은 테스트가 소유한다(화면에서 확인하는 결과는 `frontend/e2e/`). 시각 변경이 사용자가 보는 동작을 바꾸면 같은 PR 에서 그 테스트를 고친다(`frontend/docs/development/testing.md`).
 - stack 은 `frontend/package.json` 기준 React 19 + Vite 웹이다(TanStack Router · Query, CodeMirror). 스타일은 slice 의 CSS 파일과 CSS 변수이고 Tailwind · shadcn · GSAP 은 없다. `--stack react`로 찾고, `html-tailwind` · `shadcn` · `nextjs` 결과나 `--motion` 의 GSAP 코드를 그대로 옮기지 않는다. 폰트는 이미 self-host 하는 Noto Sans KR Variable · JetBrains Mono Variable 이다.
 
 ## UI 리뷰 요청 처리

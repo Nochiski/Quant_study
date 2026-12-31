@@ -1,6 +1,13 @@
+from strategy_workbench.domain.factor._conditions import product_condition_node_ids
+from strategy_workbench.domain.factor._level_series import (
+    LEVEL_SERIES_OPERATORS,
+    LevelSeriesNode,
+    level_series_nodes,
+)
 from strategy_workbench.domain.factor._metadata import field_metadata
 from strategy_workbench.domain.factor._nodes import (
     EXPRESSION_NODE_KINDS,
+    FILLING_MISSING_POLICIES,
     BinaryNode,
     BinaryOperator,
     ComparisonNode,
@@ -27,7 +34,11 @@ from strategy_workbench.domain.factor._nodes import (
 )
 
 __all__ = [
+    "LEVEL_SERIES_OPERATORS",
+    "LevelSeriesNode",
     "field_metadata",
+    "level_series_nodes",
+    "product_condition_node_ids",
     "EXPRESSION_NODE_KINDS",
     "BinaryNode",
     "BinaryOperator",
@@ -37,6 +48,7 @@ __all__ = [
     "CrossSectionalNode",
     "CrossSectionalOperator",
     "ExpressionNode",
+    "FILLING_MISSING_POLICIES",
     "FactorComparisonOperator",
     "FactorGraph",
     "FieldMetadata",

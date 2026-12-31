@@ -2,7 +2,7 @@
  * 정동민의 스토리 e2e — 기간·유니버스·비용을 전략 밖 실행 설정에서 정하고, 기간만 바꿔 다시 돌린다
  * (US-DM-05).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`다. 실행 설정 패널의
+ * 실행 설정 패널의
  * 필드·기본값·범위가 실행 설정 스키마에서 오는지는 `features/run-backtest` 단위 테스트가 잠근다. 여기서는
  * 실제 backend 위에서 (1) 서버 기본값과 빈 기간·유니버스, (2) 요약 띠의 "전략 문서 밖" 문구, (3) 기간만
  * 바꾼 두 실행이 같은 전략 revision·같은 strategy hash 에 서로 다른 실행 기록을 남기는지를 본다.
@@ -47,10 +47,10 @@ const runAndReadPeriod = async (page: Page): Promise<string> => {
     { timeout: 120_000 },
   );
   const drawer = page.getByRole("group", {
-    name: "Manifest · 데이터 경고 · 재현성 정보",
+    name: "실행 기록 · 데이터 경고 · 재현성 정보",
   });
   await expect(drawer).toBeVisible({ timeout: 120_000 });
-  await drawer.getByText("Manifest · 데이터 경고 · 재현성 정보").click();
+  await drawer.getByText("실행 기록 · 데이터 경고 · 재현성 정보").click();
   await expect(recordedRow(page, "시작일")).toBeVisible();
   return new URL(page.url()).pathname.split("/").at(-1)!;
 };

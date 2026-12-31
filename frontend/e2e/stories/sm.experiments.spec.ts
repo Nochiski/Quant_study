@@ -2,7 +2,7 @@
  * 한상목의 스토리 e2e — 실험을 표로 만들고 다시 만들며(US-SM-14), 여러 실험을 대기열에 걸어 두고(US-SM-15),
  * 같은 계산이 겹쳐 돌지 않는다(US-SM-11).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/sm.md`다. 조합·창·실행 수, 실험·trial
+ * 조합·창·실행 수, 실험·trial
  * 상태, 슬롯 사용량, 공유 실행의 소유자는 backend 가 정한다(검증 랩 spec D5·D6). mock 실행은 1초 안에
  * 끝나므로 backend 의 trial 붙잡기 훅(`TRIAL_HOLD_SECONDS`)으로 실험 run 을 붙잡아 대기·일시정지·취소를
  * 화면에서 본다. 사용자 단일 실행은 붙잡히지 않는다.
@@ -111,10 +111,11 @@ const experimentIds = async (
   return listedIds(saved);
 };
 
+/** 실험 줄은 ID 를 앞 8자만 보이고 전체 ID 를 title 에 둔다. */
 const experimentRow = (page: Page, experimentId: string) =>
   page
     .getByRole("row")
-    .filter({ has: page.getByRole("link", { name: experimentId }) });
+    .filter({ has: page.getByTitle(experimentId, { exact: true }) });
 
 /** 실험 행의 상태 칸(배지). 진행 수 칸에도 "실행 중"이 있어 행 전체로 단언하면 늘 참이다. */
 const experimentStatus = (page: Page, experimentId: string) =>
@@ -125,7 +126,8 @@ test(
   { tag: ["@story", "@US-SM-14", "@US-SM-15"] },
   async ({ context }, testInfo) => {
     test.setTimeout(300_000);
-    const saved = await saveStrategy(`US-SM-15 실험 대기열 ${Date.now()}`);
+    const title = `US-SM-15 실험 대기열 ${Date.now()}`;
+    const saved = await saveStrategy(title);
     const baseRun = await startRun(baseRequest(saved));
     await expect
       .poll(() => runStatus(baseRun), { timeout: 60_000 })
@@ -172,6 +174,19 @@ test(
     await expect(
       page.getByRole("heading", { name: "실험", exact: true }),
     ).toBeVisible();
+    // US-SM-15: 실험 줄은 실험 ID 대신 무슨 실험인지와 어느 전략의 몇 번째 버전인지로 읽는다.
+    await expect(
+      experimentRow(page, first).getByRole("link", {
+        name: "파라미터 탐색",
+        exact: true,
+      }),
+    ).toHaveAttribute("href", `/research/experiments/${first}`);
+    await expect(
+      experimentRow(page, first).getByRole("link", { name: title, exact: true }),
+    ).toHaveAttribute("href", `/research/strategies/${saved.strategy_id}`);
+    await expect(experimentRow(page, first)).toContainText(
+      `${title} · v${saved.revision}`,
+    );
 
     // US-SM-14: 같은 설정으로 새 실험을 열면 탐색 공간과 분할이 그대로 채워진다. 엠바고만 바꿔 다른 실험을 건다
     // (같은 요청이면 두 실험이 같은 run 을 나눠 쓴다).
@@ -396,7 +411,7 @@ test(
     await allMetrics.focus();
     await allMetrics.press("Enter");
     const metricTable = continuous.getByRole("table", {
-      name: "Raw metric table",
+      name: "전체 지표 표",
       exact: true,
     });
     for (const metricId of ["cagr", "sharpe", "max_drawdown"])
@@ -404,7 +419,7 @@ test(
         metricTable.getByRole("cell", { name: metricId, exact: true }),
       ).toBeVisible();
     const metricRegion = continuous.getByRole("region", {
-      name: "Raw metric table",
+      name: "전체 지표 표",
       exact: true,
     });
     await metricRegion.focus();

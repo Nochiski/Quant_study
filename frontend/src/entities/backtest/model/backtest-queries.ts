@@ -167,12 +167,18 @@ export const useBacktestStatus = (runId: string | null) =>
           : STATUS_POLL_SLOW_MS,
   });
 
-/** 실행 한 행(종류·소유 실험). 종류는 바뀌지 않는다. */
-export const useBacktestSummary = (runId: string) =>
+/**
+ * 실행 한 건의 목록 요약. 출처 · 종류 · 실행 조건은 접수 때 정해지지만 머리 지표와 데이터 요약은 완료 기록과
+ * 함께 붙는다 — `completed` 가 바뀌면 다시 읽어, 도는 동안 연 화면이 완료 뒤에도 빈 요약을 쥐고 있지 않게 한다.
+ */
+export const useBacktestSummary = (runId: string, completed = false) =>
   useQuery({
-    queryKey: ["backtest", runId, "summary"],
+    queryKey: ["backtest", runId, "summary", completed],
     queryFn: () => strategyWorkbenchApi.getBacktestSummary(runId),
     staleTime: Number.POSITIVE_INFINITY,
+    // 완료로 키가 바뀌는 동안만 이전 값을 쥔다. 다른 실행의 요약은 넘겨받지 않는다.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === runId ? previous : undefined,
   });
 
 export const useBacktestRequest = (runId: string | null) =>

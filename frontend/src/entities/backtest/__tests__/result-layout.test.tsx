@@ -142,13 +142,13 @@ describe("결과 화면 재배치", () => {
     const card = (label: string) =>
       within(summary).getByText(label, { exact: true }).closest("div")!;
 
-    expect(card("Total return")).toHaveTextContent("상승 +38.40%");
-    expect(card("Total return")).toHaveTextContent("벤치마크 상승 +26.30%");
-    expect(card("Excess return")).toHaveTextContent("상승 +12.10%");
-    expect(card("Sharpe ratio")).toHaveTextContent("0.9200");
-    expect(card("Sharpe ratio")).toHaveTextContent("오차 ±0.3800");
-    expect(card("Maximum drawdown")).toHaveTextContent("하락 −18.70%");
-    expect(card("Maximum drawdown")).toHaveTextContent("회복까지 143거래일");
+    expect(card("총수익률")).toHaveTextContent("상승 +38.40%");
+    expect(card("총수익률")).toHaveTextContent("벤치마크 상승 +26.30%");
+    expect(card("초과 수익률")).toHaveTextContent("상승 +12.10%");
+    expect(card("샤프 비율")).toHaveTextContent("0.9200");
+    expect(card("샤프 비율")).toHaveTextContent("오차 ±0.3800");
+    expect(card("최대 낙폭")).toHaveTextContent("하락 −18.70%");
+    expect(card("최대 낙폭")).toHaveTextContent("회복까지 143거래일");
     expect(card("최종 평가액")).toHaveTextContent("₩138,400,000");
     expect(card("최종 평가액")).toHaveTextContent("비용 반영 후 · 시작 ₩100,000,000");
   });
@@ -173,9 +173,9 @@ describe("결과 화면 재배치", () => {
       screen.getByRole("region", { name: "자산 곡선과 낙폭" }),
       screen.getByRole("region", { name: "종목 선정과 손익 구조" }),
       screen.getByRole("region", { name: "월별 수익률" }),
-      screen.getByRole("heading", { name: "Closed trades" }),
+      screen.getByRole("heading", { name: "청산 거래" }),
       screen.getByRole("region", { name: "용량 확인 자리" }),
-      screen.getByRole("region", { name: "Raw metric table" }),
+      screen.getByRole("region", { name: "전체 지표 표" }),
     ];
     for (const [index, element] of order.slice(1).entries())
       expect(
@@ -199,7 +199,7 @@ describe("결과 화면 재배치", () => {
       "손익비profit factor · 이익 합 ÷ 손실 합1.4800",
     );
     expect(pnl).toHaveTextContent(
-      "실제로 청산된 거래로 계산한 실현 통계예요. 지금 전략에는 손절·익절 규칙이 없어서 목표 손익비는 표시하지 않아요.",
+      "실제로 청산된 거래로 계산한 실현 통계예요. 손절·익절 폭으로 정한 목표 손익비는 표시하지 않아요.",
     );
   });
 

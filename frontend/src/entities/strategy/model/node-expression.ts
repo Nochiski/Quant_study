@@ -94,10 +94,12 @@ export const readNodeExpression = (
   const visiting = new Set<string>();
 
   const read = (id: string): string => {
+    if (typeof id !== "string" || id === "")
+      return t("strategy.expression.unset");
     const node = nodes.get(id);
     if (node === undefined || visiting.has(id)) return id;
     visiting.add(id);
-    const text = readOne(node);
+    const text = readOne(node) ?? id;
     visiting.delete(id);
     return text;
   };
@@ -127,7 +129,7 @@ export const readNodeExpression = (
     values: Readonly<Record<string, unknown>>,
   ): string => (tOptional(key) === null ? node.node_id : tFill(key, values));
 
-  const readOne = (node: GraphNode): string => {
+  const readOne = (node: GraphNode): string | undefined => {
     switch (node.kind) {
       case "field":
         return names.field(node.field_id) ?? node.field_id;

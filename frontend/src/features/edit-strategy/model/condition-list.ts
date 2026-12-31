@@ -160,8 +160,6 @@ export const conditionTransaction = (
   const reading = read(slots, tree, factorPointer);
   let current = tree;
   const ops: SourceOperation[] = [];
-  // 손으로 쓴 문서는 `graph` 아래가 어떤 모양이든 될 수 있다. 받지 못하는 모양은 던지지 않고 사유로 돌려준다 —
-  // 던지면 단추가 아무 말 없이 끝난다.
   let malformed = false;
   const emit = (op: SourceOperation): void => {
     const next = malformed ? null : applyToTree(current, op);
@@ -189,7 +187,6 @@ export const conditionTransaction = (
       graph.nodes.findIndex((node) => node.node_id === id);
     const parentIndex =
       target.parent === null ? -1 : indexOf(target.parent.nodeId);
-    // 지우는 것은 이 조건만 읽던 노드다. 다른 조건이나 출력에 닿지 않는 노드가 읽는 것은 남긴다.
     const kept = new Set<number>();
     const keep = (index: number) => {
       if (index < 0 || index === parentIndex || kept.has(index)) return;
@@ -215,7 +212,6 @@ export const conditionTransaction = (
         target.parent.side === "left_node_id"
           ? parent.right_node_id
           : parent.left_node_id;
-      // 곱 노드를 읽던 자리(위쪽 곱 또는 출력)가 남은 쪽을 바로 읽게 한다.
       if (graph.output_node_id === parent.node_id)
         emit(setNodeField(current, graphPointer, "output_node_id", sibling));
       graph.nodes.forEach((node, index) => {
@@ -277,8 +273,6 @@ export const conditionTransaction = (
     output = product.node_id;
   }
   if (output === null) return { error: "not-found" };
-  // 값 없이 적힌 키(`graph:` · `nodes:` · `output_node_id:`)는 그 키를 채우는 연산으로 낸다 — 이미 있는 키를 다시
-  // 넣거나 빈 값을 스칼라로 바꾸는 연산은 원문 계획이 받지 않는다.
   if (graph === undefined) {
     emit({
       kind: "insert-key",

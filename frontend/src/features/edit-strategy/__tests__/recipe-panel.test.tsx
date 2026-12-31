@@ -310,6 +310,22 @@ describe("레시피 단계 패널", () => {
     expect(within(start).queryByRole("button")).toBeNull();
   });
 
+  it("조건을 넣을 수 없는 graph 모양이면 아무 말 없이 끝나지 않고 사유를 알린다", async () => {
+    const { user, source } = setup(
+      'schema_version: "1.2"\ntitle: 레시피\nfactors:\n  - factor_id: alpha\n    graph: foo\n',
+    );
+    await user.click(
+      within(screen.getByRole("region", { name: "조건으로 시작" })).getByRole("button", {
+        name: "이동평균 비교",
+      }),
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "이 팩터의 graph 가 조건을 넣거나 지울 수 있는 모양이 아닙니다.",
+    );
+    expect(source()).toContain("graph: foo");
+  });
+
   it("조건을 지워도 그 조건 칸에 입력하던 상태가 옆 조건으로 옮겨 가지 않는다", async () => {
     const { user } = setup();
     await user.click(

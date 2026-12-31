@@ -99,8 +99,6 @@ export const ConditionListView = ({
   // reason: 조건 목록으로 읽힌 그래프라 노드가 이름 있는 record 다. 문장은 종류를 견준 칸만 읽는다.
   const graph = valueAtPointer(tree, `${factorPointer}/graph`)
     .value as FactorGraph;
-  // 칸 편집기는 입력 중인 글자를 들고 있다. 자리(pointer)가 아니라 노드 이름으로 묶어야 조건을 지운 뒤 당겨진
-  // 옆 조건이 그 상태를 물려받지 않는다.
   const nodeIdAt = (pointer: string) =>
     String(valueAtPointer(tree, `${pointer}/node_id`).value);
   const names = { field: fieldLabel };
@@ -125,8 +123,7 @@ export const ConditionListView = ({
       >
         {conditions.map((condition, index) => {
           const number = tFill("recipe.conditions.item", { number: index + 1 });
-          // 같은 조건 노드를 두 번 곱한 그래프에서만 0 이 아니다.
-          const repeat = conditions
+          const sameNodeBefore = conditions
             .slice(0, index)
             .filter((other) => other.nodeId === condition.nodeId).length;
           const text = readNodeExpression(
@@ -142,7 +139,7 @@ export const ConditionListView = ({
                 selectedPointer.startsWith(`${pointer}/`),
             );
           return (
-            <li key={`${condition.nodeId}:${repeat}`}>
+            <li key={`${condition.nodeId}:${sameNodeBefore}`}>
               <article
                 className="recipe__step"
                 aria-label={`${number}: ${text}`}

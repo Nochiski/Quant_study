@@ -2214,6 +2214,7 @@ const ko = {
   "recipe.conditions.templatesEmpty": "연결된 데이터로 넣을 수 있는 조건이 없습니다. 고급 편집기에서 직접 이을 수 있습니다.",
   "recipe.conditions.error.malformed-graph":
     "이 팩터의 graph 가 조건을 넣거나 지울 수 있는 모양이 아닙니다. YAML 에서 graph 의 nodes 와 output_node_id 를 확인하세요.",
+  "strategy.expression.unset": "(빈 입력)",
   "strategy.stage.eligibility": "유니버스",
   "strategy.stage.eligibility.description": "어떤 종목을 후보로 둘지 정합니다.",
   "strategy.stage.signal": "알파 팩터",
@@ -6229,6 +6230,7 @@ export const messages = {
       "The connected data offers no conditions to add. You can wire one in the advanced editor.",
     "recipe.conditions.error.malformed-graph":
       "This factor's graph is not in a shape conditions can be added to or removed from. Check nodes and output_node_id under graph in YAML.",
+    "strategy.expression.unset": "(empty input)",
     "strategy.stage.eligibility": "Universe",
     "strategy.stage.eligibility.description": "Which stocks are candidates.",
     "strategy.stage.signal": "Alpha",

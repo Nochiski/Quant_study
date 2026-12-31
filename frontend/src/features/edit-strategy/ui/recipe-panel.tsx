@@ -186,7 +186,6 @@ export const RecipePanel = ({
       onSelectPointer(graphPointer);
     },
   });
-  // 조건을 더하거나 지우면 누른 단추가 사라진다. 바뀐 문서가 그려진 뒤 초점을 조건 목록으로 옮긴다.
   const conditionList = useRef<HTMLOListElement>(null);
   const focusConditions = useRef(false);
   useEffect(() => {
@@ -212,8 +211,7 @@ export const RecipePanel = ({
         />
       </fieldset>
     );
-  /** 조건 목록의 노드 칸: 연산 칸과, 문서에 적혔거나 꼭 채워야 하는 설정 칸. 나머지 설정은 고급 편집기에서 고친다. */
-  const nodeFields = (pointer: string) => {
+  const writtenNodeFields = (pointer: string) => {
     const whole = projectObjectSection(schema, tree, diagnostics, pointer, "");
     const own = slots.get(String(valueAtPointer(tree, `${pointer}/kind`).value));
     if (whole === null || own === undefined) return null;
@@ -458,7 +456,7 @@ export const RecipePanel = ({
             busy={busy}
             failure={conditionEdit.failure}
             fieldLabel={(fieldId) => names.catalog("equity-field", fieldId)}
-            nodeFields={nodeFields}
+            nodeFields={writtenNodeFields}
             selectedPointer={selectedPointer}
             listRef={conditionList}
             onSelectPointer={onSelectPointer}

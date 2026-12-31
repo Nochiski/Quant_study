@@ -11,7 +11,7 @@ import io
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
@@ -176,21 +176,21 @@ class OutsideResearchService:
     ) -> OutsideResearchRows:
         """파일의 줄을 쪽으로 나눠 읽는다. `sort_by` 가 없으면 파일의 순서다.
 
-        숫자 열은 숫자로, 그 밖의 열은 글자로 가린다. 빈 칸은 방향과 무관하게 맨 뒤다.
+        숫자 열은 숫자로, 그 밖의 열은 글자로 가린다. 빈 칸은 방향과 무관하게 맨 뒤다. 어느 열이
+        숫자인지는 가져올 때 판정해 둔 요약을 따른다.
 
         Raises:
             OutsideResearchFileNotFoundError: 그 전략에 그런 파일이 없을 때.
             InvalidOutsideResearchError: `sort_by` 가 그 파일에 없는 열일 때.
         """
-        stored, content = self._files.content(strategy_id, file_id)
+        file, content = self._files.content(strategy_id, file_id)
         table = _parse(content, context=f"strategy_id={strategy_id} file_id={file_id}")
-        file = _as_parsed(stored, table)
         rows = [
-            tuple(_cell(value, column) for value, column in zip(row, table.columns, strict=True))
+            tuple(_cell(value, column) for value, column in zip(row, file.columns, strict=True))
             for row in table.rows
         ]
         if sort_by is not None:
-            rows = _sorted(rows, _column_index(table.columns, sort_by, file), descending)
+            rows = _sorted(rows, _column_index(file.columns, sort_by, file), descending)
         return OutsideResearchRows(
             file=file, offset=offset, rows=tuple(rows[offset : offset + limit])
         )
@@ -199,22 +199,21 @@ class OutsideResearchService:
         self, strategy_id: str, file_id: str, columns: Sequence[str]
     ) -> OutsideResearchCurves:
         """곡선 파일에서 고른 열의 값. 가져온 값 그대로이고 기준을 다시 맞추지 않는다. 파일의 줄
-        순서와 무관하게 날짜순으로 낸다.
+        순서와 무관하게 날짜순으로 낸다. 곡선 파일인지는 가져올 때 판정해 둔 요약을 따른다.
 
         Raises:
             OutsideResearchFileNotFoundError: 그 전략에 그런 파일이 없을 때.
             InvalidOutsideResearchError: 곡선 파일이 아니거나 없는 열을 골랐을 때.
         """
-        stored, content = self._files.content(strategy_id, file_id)
-        table = _parse(content, context=f"strategy_id={strategy_id} file_id={file_id}")
-        file = _as_parsed(stored, table)
+        file, content = self._files.content(strategy_id, file_id)
         if file.kind is not OutsideResearchKind.CURVES:
             raise InvalidOutsideResearchError(
                 "outside research file is not a curve file — "
                 f"strategy_id={strategy_id} file_id={file_id} kind={file.kind.value}",
                 reason="not_curves",
             )
-        indexes = {name: _column_index(table.columns, name, file) for name in columns}
+        table = _parse(content, context=f"strategy_id={strategy_id} file_id={file_id}")
+        indexes = {name: _column_index(file.columns, name, file) for name in columns}
         rows = sorted(table.rows, key=lambda row: row[0].strip())
         return OutsideResearchCurves(
             file=file,
@@ -347,12 +346,6 @@ def _kind(
     except ValueError:
         return OutsideResearchKind.TABLE
     return OutsideResearchKind.CURVES
-
-
-def _as_parsed(stored: OutsideResearchFile, table: _Table) -> OutsideResearchFile:
-    """저장해 둔 요약을 지금 원문에서 판정한 모양으로 바꾼다. 줄 · 곡선 조회의 응답이 칸을 읽은
-    것과 같은 판정을 싣는다."""
-    return replace(stored, kind=table.kind, row_count=len(table.rows), columns=table.columns)
 
 
 def _column_index(

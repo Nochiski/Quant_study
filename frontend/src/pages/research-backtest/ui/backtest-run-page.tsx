@@ -229,6 +229,7 @@ export const BacktestRunPage = () => {
         />
         {result.data &&
         summary.data &&
+        !summary.isPlaceholderData &&
         provenance?.kind === "saved_revision" &&
         provenance.strategy_id != null &&
         provenance.revision != null ? (

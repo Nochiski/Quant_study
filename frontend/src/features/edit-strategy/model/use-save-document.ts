@@ -49,6 +49,14 @@ type SaveSnapshot = {
   sourceVersion: number;
   canonicalJson: string;
   specHash: string;
+  /** 이 리비전의 변경 메모(선택). 새 전략의 첫 저장에는 싣지 않는다. */
+  changeNote: string | null;
+};
+
+/** 저장 요청에 실을 변경 메모: 앞뒤 공백을 떼고, 비면 싣지 않는다. */
+const noteOf = (changeNote: string | null | undefined): string | null => {
+  const text = changeNote?.trim() ?? "";
+  return text === "" ? null : text;
 };
 
 /**
@@ -85,6 +93,7 @@ export const useSaveDocument = (
             format: snapshot.format,
             source: snapshot.source,
             expected_revision: snapshot.baseRevision,
+            ...(snapshot.changeNote === null ? {} : { change_note: snapshot.changeNote }),
           }),
     onMutate: (snapshot) =>
       setStatus({ kind: "saving", documentEpoch: snapshot.documentEpoch }),
@@ -143,10 +152,12 @@ export const useSaveDocument = (
   });
 
   const { mutate, isPending } = mutation;
-  const save = useCallback(() => {
+  const save = useCallback(
+    (options?: { changeNote?: string | null }) => {
     const compile = currentCompile(state);
     if (!canSaveDocument(state) || compile === null || isPending) return;
     mutate({
+      changeNote: noteOf(options?.changeNote),
       source: state.source,
       format: state.format,
       strategyId: state.strategyId,
@@ -156,7 +167,9 @@ export const useSaveDocument = (
       canonicalJson: compile.canonicalJson,
       specHash: compile.specHash,
     });
-  }, [isPending, mutate, state]);
+    },
+    [isPending, mutate, state],
+  );
 
   const visibleStatus = useMemo<SaveStatus>(
     () =>
@@ -184,6 +197,7 @@ export const useSaveDocument = (
     )
       return;
     mutate({
+      changeNote: null,
       source: state.source,
       format: state.format,
       strategyId: visibleStatus.strategyId,

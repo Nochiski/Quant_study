@@ -12,7 +12,7 @@
   field_ids=q.field_ids)` 를 field_id 기준·비트 단위로 대조한다(spec 5절 L0). 어댑터가
   `ColumnarRawObservationPort` 능력을 선언해야 한다(duckdb). 두 경로의 로딩 시간도 낸다.
 - `--layer L1`: 같은 합친 질의로 원시 관측을 한 번 읽어 팩터 관측으로 바꾸고, 사례의 팩터 graph
-  (해소한 파라미터 기본값)와 횡단면·그룹·시계열 mean·std 사슬(`_l1_graphs`)을 결측 정책 4종마다
+  (해소한 파라미터 기본값)와 횡단면·그룹·시계열 mean·std·ema 사슬(`_l1_graphs`)을 결측 정책 4종마다
   객체 평가기(`_compute_nodes`)와 열 평가기(`evaluate_panel_nodes`)로 평가해 모든 노드·칸을 비트
   대조한다(spec 5절 L1). 원장에는 시점축 있는 범주 필드가 없어 그룹 노드는 종목 id 로 정한 합성
   라벨을 쓴다. 두 평가기의 시간도 낸다.
@@ -297,9 +297,10 @@ _L1_GROUP_FIELD = "parity.synthetic_group"
 
 
 def _l1_graphs() -> list[tuple[str, FactorGraph]]:
-    """사례 graph 에 더하는 연산자 사슬. 1일 수익률·시가총액 위의 시계열 mean·std(lag 포함),
+    """사례 graph 에 더하는 연산자 사슬. 1일 수익률·시가총액 위의 시계열 mean·std·ema(lag 포함),
     횡단면 네 연산, 그룹 두 연산과 횡단면 → 시계열 사슬을 덮는다."""
     mean, std = TimeSeriesOperator.MEAN, TimeSeriesOperator.STANDARD_DEVIATION
+    ema = TimeSeriesOperator.EMA
     close = FieldNode("close", "price.adj_close", "field")
     cap = FieldNode("cap", "price.market_cap", "field")
     ret = TimeSeriesNode("ret", TimeSeriesOperator.MOMENTUM, "close", 2, "time_series")
@@ -349,6 +350,13 @@ def _l1_graphs() -> list[tuple[str, FactorGraph]]:
             ret,
             cs("z", CrossSectionalOperator.ZSCORE, "ret"),
             ts("out", mean, "z", 5),
+        ),
+        "close_ema20_lag5": (close, ts("out", ema, "close", 20, lag=5)),
+        "ret_ema12_zscore": (
+            close,
+            ret,
+            ts("e", ema, "ret", 12),
+            cs("out", CrossSectionalOperator.ZSCORE, "e"),
         ),
     }
     return [(f"L1/section/{key}", FactorGraph(nodes, "out")) for key, nodes in chains.items()]

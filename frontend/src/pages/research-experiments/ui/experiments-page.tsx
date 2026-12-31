@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { requestRejectionMessage } from "../../../entities/backtest";
 import {
+  experimentKindLabel,
   experimentStatusLabel,
   experimentStatusTone,
   experimentsQuery,
@@ -11,6 +12,7 @@ import {
   useControlExperiment,
   type Experiment,
 } from "../../../entities/experiment";
+import { strategyTitle, useStrategyTitles } from "../../../entities/strategy";
 import { failureReason } from "../../../shared/api";
 import { t, tFill } from "../../../shared/config";
 import { Link } from "../../../shared/lib/router";
@@ -112,6 +114,12 @@ export const ExperimentsPage = () => {
   // 슬롯 사용량·우선순위 상한은 첫 쪽 응답의 값이다(쪽마다 같은 서버 상태를 싣는다).
   const first = experiments.data?.pages[0];
   const items = experiments.data?.pages.flatMap((page) => page.items) ?? [];
+  const titles = useStrategyTitles(
+    items.map((item) => {
+      const source = item.record.run.strategy_source;
+      return source?.kind === "saved_revision" ? source.strategy_id : null;
+    }),
+  );
   return (
     <section
       className="page data-list-page"
@@ -173,22 +181,47 @@ export const ExperimentsPage = () => {
                   {items.map((item) => {
                     const counts = item.trial_counts;
                     const source = item.record.run.strategy_source;
+                    const id = item.record.experiment_id;
+                    const sourceRunId = item.record.source_run_id;
                     return (
-                      <tr key={item.record.experiment_id}>
+                      <tr key={id}>
                         <td>
-                          <Link
-                            to="/research/experiments/$experimentId"
-                            params={{
-                              experimentId: item.record.experiment_id,
-                            }}
-                          >
-                            <code>{item.record.experiment_id}</code>
-                          </Link>
+                          <span className="data-list-page__title">
+                            <Link
+                              to="/research/experiments/$experimentId"
+                              params={{ experimentId: id }}
+                            >
+                              {experimentKindLabel(item.record)}
+                            </Link>
+                            <code title={id}>{id.slice(0, 8)}</code>
+                            {sourceRunId == null ? null : (
+                              <Link
+                                className="data-list-page__hash"
+                                to="/research/backtests/$runId"
+                                params={{ runId: sourceRunId }}
+                                title={sourceRunId}
+                              >
+                                {tFill("experiments.sourceRun", {
+                                  run: sourceRunId.slice(0, 8),
+                                })}
+                              </Link>
+                            )}
+                          </span>
                         </td>
                         <td>
-                          {source?.kind === "saved_revision"
-                            ? `${source.strategy_id} · v${source.revision}`
-                            : "—"}
+                          {source?.kind === "saved_revision" ? (
+                            <>
+                              <Link
+                                to="/research/strategies/$strategyId"
+                                params={{ strategyId: source.strategy_id }}
+                              >
+                                {strategyTitle(titles, source.strategy_id)}
+                              </Link>
+                              {` · v${source.revision}`}
+                            </>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td>
                           <Badge tone={experimentStatusTone(item.status)}>

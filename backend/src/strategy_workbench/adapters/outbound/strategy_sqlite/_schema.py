@@ -10,7 +10,7 @@ from strategy_workbench.adapters.outbound.sqlite_store.facade.schema import (
 
 from ._errors import StrategyRepositoryStorageError
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 _APPLICATION_ID = 0x5357524B  # ASCII-ish "SWRK", scoped to this adapter's database.
 
 _V1_SCHEMA_OBJECTS = (
@@ -193,6 +193,43 @@ _V3_ADDED_SCHEMA_OBJECTS = (
     ),
 )
 
+# 전략의 연구 기록(결론 · 앱 밖 탐색 횟수 · 버전 판정). 사람이 고치고 지우는 표시 전용 값이라 불변
+# 리비전 표와 따로 둔다. 전략 · 리비전이 있는지는 유스케이스가 저장 전에 확인한다 — 경로 없이 여는
+# 테스트용 저장소는 어댑터마다 메모리 DB 가 달라 외래 키로는 묶을 수 없다.
+_V4_ADDED_SCHEMA_OBJECTS = (
+    (
+        "table",
+        "strategy_research_notes",
+        """
+        CREATE TABLE strategy_research_notes (
+            strategy_id TEXT NOT NULL COLLATE BINARY PRIMARY KEY,
+            conclusion TEXT,
+            outside_trials INTEGER CHECK (
+                outside_trials IS NULL
+                OR (typeof(outside_trials) = 'integer' AND outside_trials >= 0)
+            ),
+            updated_at TEXT NOT NULL,
+            CHECK (conclusion IS NOT NULL OR outside_trials IS NOT NULL)
+        ) WITHOUT ROWID
+        """,
+    ),
+    (
+        "table",
+        "strategy_revision_verdicts",
+        """
+        CREATE TABLE strategy_revision_verdicts (
+            strategy_id TEXT NOT NULL COLLATE BINARY,
+            revision INTEGER NOT NULL CHECK (
+                typeof(revision) = 'integer' AND revision >= 1
+            ),
+            verdict TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (strategy_id, revision)
+        ) WITHOUT ROWID
+        """,
+    ),
+)
+
 
 def migrate_schema(connection: sqlite3.Connection) -> None:
     """Create our schema atomically, while refusing to claim or weaken any foreign file."""
@@ -207,12 +244,22 @@ def migrate_schema(connection: sqlite3.Connection) -> None:
                 *_V1_SCHEMA_OBJECTS,
                 *_V2_ADDED_SCHEMA_OBJECTS,
                 *_V3_ADDED_SCHEMA_OBJECTS,
+                *_V4_ADDED_SCHEMA_OBJECTS,
             ),
             error=StrategyRepositoryStorageError,
             upgrades=(
                 SchemaUpgrade(1, _V1_SCHEMA_OBJECTS, _upgrade_v1_to_v2),
                 SchemaUpgrade(
                     2, (*_V1_SCHEMA_OBJECTS, *_V2_ADDED_SCHEMA_OBJECTS), _upgrade_v2_to_v3
+                ),
+                SchemaUpgrade(
+                    3,
+                    (
+                        *_V1_SCHEMA_OBJECTS,
+                        *_V2_ADDED_SCHEMA_OBJECTS,
+                        *_V3_ADDED_SCHEMA_OBJECTS,
+                    ),
+                    _upgrade_v3_to_v4,
                 ),
             ),
         ),
@@ -226,4 +273,9 @@ def _upgrade_v1_to_v2(connection: sqlite3.Connection) -> None:
 
 def _upgrade_v2_to_v3(connection: sqlite3.Connection) -> None:
     for _object_type, _name, statement in _V3_ADDED_SCHEMA_OBJECTS:
+        connection.execute(statement)
+
+
+def _upgrade_v3_to_v4(connection: sqlite3.Connection) -> None:
+    for _object_type, _name, statement in _V4_ADDED_SCHEMA_OBJECTS:
         connection.execute(statement)

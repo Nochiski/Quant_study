@@ -38,6 +38,7 @@ from strategy_workbench.adapters.outbound.strategy_memory.facade.repository impo
 from strategy_workbench.application.backtest_run.facade.ports import (
     BacktestRunRepositoryPort,
     BacktestRunSummary,
+    RunDataSummary,
     RunHeadline,
     RunKind,
 )
@@ -203,6 +204,7 @@ class _RefusingUpdate(SQLiteBacktestRunRepository):
         session_sharpe: float | None,
         metric_registry_version: str,
         headline: RunHeadline | None = None,
+        data: RunDataSummary | None = None,
     ) -> None:
         raise ResearchStorageError(f"disk full — run_id={completed.run_id}")
 
@@ -240,6 +242,7 @@ class _RefusingTrialResult(SQLiteBacktestRunRepository):
         session_sharpe: float | None,
         metric_registry_version: str,
         headline: RunHeadline | None = None,
+        data: RunDataSummary | None = None,
     ) -> None:
         raise ResearchStorageError(f"disk full — run_id={completed.run_id}")
 

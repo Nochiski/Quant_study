@@ -38,6 +38,7 @@ from strategy_workbench.adapters.outbound.strategy_memory.facade.repository impo
 )
 from strategy_workbench.application.backtest_run.facade.ports import (
     RunCommitted,
+    RunDataSummary,
     RunFootprint,
     RunHeadline,
     RunJob,
@@ -137,6 +138,7 @@ def test_boot_line_carries_the_settings_before_any_job(tmp_path: Path) -> None:
                 metric_registry_version="metric-v5",
                 headline=RunHeadline(total_return=0.1, sharpe=None, max_drawdown=-0.2),
                 footprint=RunFootprint(sessions=532, fields=4, factors=1, observation_rows=9000),
+                data=RunDataSummary(sessions=252, practice_data=True),
             ),
             max_rss_bytes=123,
         ),

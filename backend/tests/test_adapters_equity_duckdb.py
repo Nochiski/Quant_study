@@ -13,7 +13,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Condition, Event
 from typing import TYPE_CHECKING, cast
@@ -78,6 +78,7 @@ from strategy_workbench.bootstrap.facade.http import build_http_app
 from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
 from strategy_workbench.domain.backtest.facade.runs import WarningSeverity
 from strategy_workbench.domain.equity.facade.research_data import (
+    OPEN_MACRO_SERIES,
     SNAPSHOT_CONTRACT_SEPARATOR,
     CellKind,
     DataLoadStatus,
@@ -110,6 +111,8 @@ from tests.equity_fixture import (
     WB_HALT_DATE,
     WB_INCONSISTENT,
     WB_LATE_FACTOR,
+    WB_MACRO_ROWS,
+    WB_N104_FIELDS,
     WB_PROFILE_LAG_THREE,
     WB_PROFILE_LAG_ZERO,
     WB_PROFILE_ROWS,
@@ -119,6 +122,7 @@ from tests.equity_fixture import (
     WB_WISE_FIELDS,
     build_workbench_root,
     fin_std_table,
+    macro_series_table,
     snapshot_id,
     table_builds,
     wb_close,
@@ -135,6 +139,8 @@ START, END = date(2024, 1, 8), date(2024, 1, 12)
 PRICE_FIELDS = ("price.close", "price.adj_close", "price.market_cap")
 # 손 픽스처가 원천을 다 갖췄을 때 어댑터가 내는 field_id.
 # 원장 선언과 지원·미지원의 전체 대조는 필드 계약 테스트가 소유한다.
+# 매크로 계열(N-111) — 랙의 정본이 `dataset_profile` 이 아니라 원장 계열 선언이다
+MACRO_FIELDS = tuple(series.field_id for series in OPEN_MACRO_SERIES)
 ALL_FIELDS = (
     "price.close",
     "price.open",
@@ -178,6 +184,8 @@ ALL_FIELDS = (
     "event.insider_net_buy",
     *WB_REPORT_FIELDS,
     *WB_WISE_FIELDS,
+    # N-104 - 시장 지수 필드는 지수 표를 더한 루트에서만 선다(test_adapters_equity_duckdb_n104)
+    *WB_N104_FIELDS,
 )
 
 # 경고 문장이 한글로 완성됐는지 보는 표지. 문장은 경고를 만드는 `equity_duckdb/_adapter.py`가
@@ -447,7 +455,7 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     adapter: EquityDuckdbAdapter,
 ) -> None:
     profiles = {p.field_id: p for p in adapter.list_fields()}
-    assert set(profiles) == set(ALL_FIELDS)
+    assert set(profiles) == {*ALL_FIELDS, *MACRO_FIELDS}
     # 랙의 정본은 `dataset_profile` 이다 — 어댑터 상수가 아니라 대장 값이 나와야 한다.
     assert {f: profiles[f].recommended_lag_sessions for f in ALL_FIELDS} == {
         f: (0 if f in WB_PROFILE_LAG_ZERO else 3 if f in WB_PROFILE_LAG_THREE else 1)
@@ -471,7 +479,9 @@ def test_list_fields_serves_every_declared_field_whose_source_is_built(
     assert profiles["price.close"].coverage.starts_on == WB_SESSIONS[0]
     # 설명은 선언표 문장 그대로 소비자에게 간다 — 판정 접두를 붙이지 않는다(#373).
     assert {f: p.description for f, p in profiles.items()} == {
-        spec.field_id: spec.description for spec in FIELD_SPECS
+        spec.field_id: spec.description
+        for spec in FIELD_SPECS
+        if spec.field_id in {*ALL_FIELDS, *MACRO_FIELDS}
     }
 
 
@@ -493,9 +503,20 @@ def test_grid_field_starts_on_its_first_value_not_the_calendar_start(root: Path)
 
 
 def test_every_field_falls_in_one_plain_named_group(adapter: EquityDuckdbAdapter) -> None:
-    """필드 고르기 화면의 묶음(N-102). id 앞머리로 가르고, WISE 재무비율만 재무로 옮긴다."""
+    """필드 고르기 화면의 묶음(N-102). id 앞머리로 가르고, WISE 재무비율만 재무로 옮긴다. 매크로
+    계열은 앞머리 하나라 계열 선언으로 여섯 묶음에 나눈다(N-111)."""
     groups = {p.field_id: p.group for p in adapter.list_fields()}
-    assert set(groups.values()) == {"가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건"}
+    assert set(groups.values()) == {
+        "가격", "재무", "컨센서스", "수급", "공매도", "신용", "사건", "종목 상태",
+        *(
+            f"매크로 · {name}"
+            for name in ("금리", "환율", "해외 지수", "원자재", "파생", "물가와 경기")
+        ),
+    }
+    assert groups["macro.vkospi"] == "매크로 · 파생"
+    assert groups["macro.usdkrw_close"] == "매크로 · 환율"
+    assert groups["macro.kr_term_10y3y"] == "매크로 · 금리"
+    assert groups["macro.cpi"] == "매크로 · 물가와 경기"
     assert groups["price.adj_close"] == "가격"
     assert groups["financial.shares_issued"] == "재무"
     assert groups["wise.consensus_op"] == "컨센서스"
@@ -533,6 +554,148 @@ def test_coverage_reads_each_source_with_one_query(
     assert len(statements) == len(sources) + 3
 
 
+def test_macro_fields_read_the_ledger_view_with_the_series_lag(
+    adapter: EquityDuckdbAdapter,
+) -> None:
+    """매크로 계열(N-111)은 원장 뷰의 열을 읽고, 랙은 원장 계열 선언의 세션 랙이다.
+
+    손 픽스처: 거래소 파생 vkospi 는 다음 날 공개(랙 0), 한국은행 ktb3y 는 그날 공개(랙 1), 월 통계
+    cpi 는 기간 끝 + 10일 공개(랙 1). 대장(`dataset_profile`)에 오르지 않는 원천이라 폴백 표시가
+    없다.
+    """
+    profiles = {p.field_id: p for p in adapter.list_fields()}
+    macro = {field_id for field_id in profiles if field_id.startswith("macro.")}
+    assert len(macro) == 60
+    vkospi, ktb3y, cpi = (profiles[f"macro.{name}"] for name in ("vkospi", "ktb3y", "cpi"))
+    assert (vkospi.recommended_lag_sessions, ktb3y.recommended_lag_sessions) == (0, 1)
+    assert cpi.recommended_lag_sessions == 1
+    assert not any("fallback" in profiles[f].available_date_basis for f in macro)
+    assert "나중에 고쳐진 지금 값" in cpi.label and "나중에 고쳐진 지금 값" in cpi.description
+    assert "1세션 물려야" in vkospi.description
+    # 시작일은 값이 처음 보이는 격자 날이다 — vkospi 의 첫 값(1/2)은 다음 날 공개된다
+    assert vkospi.coverage.starts_on == date(2024, 1, 3)
+    assert ktb3y.coverage.starts_on == WB_SESSIONS[4]
+    assert profiles["macro.spx"].coverage.estimated_coverage_pct == 0.0  # 표에 행이 없는 계열
+
+    panel = adapter.load_panel(
+        ResearchPanelQuery(
+            start=date(2024, 1, 8),
+            end=date(2024, 1, 8),
+            security_ids=("005930:1",),
+            field_ids=("macro.vkospi", "macro.ktb3y", "macro.cpi"),
+        )
+    )
+    assert panel.ok
+    cells = {cell.field_id: cell.value for cell in panel.cells}
+    # 1/8: vkospi 는 1/8 에 공개된 1/5 값, ktb3y 는 1세션 전(1/5) 공개 값,
+    # cpi 는 12-10 공개된 11월 값
+    assert cells == {
+        "macro.vkospi": pytest.approx(15.5),
+        "macro.ktb3y": pytest.approx(3.23),
+        "macro.cpi": pytest.approx(112.0),
+    }
+
+
+def _signal_day_beta(
+    tmp_path: Path, name: str, macro_rows: list[tuple[str, str, date, date, float]]
+) -> dict[str, dict[tuple[date, str], object]]:
+    """매크로 표만 바꾼 판에서 vkospi 필드와 vkospi 민감도를 신호일마다 읽는다.
+
+    민감도는 기본 그래프의 창을 3세션으로 줄여 손 픽스처의 짧은 기간에서도 값이 서게 한다.
+    """
+    from strategy_workbench.domain.factor.facade.evaluation import (
+        FactorFieldValue,
+        FactorObservation,
+        evaluate_factor_graph,
+    )
+    from strategy_workbench.domain.factor.facade.expression import MissingPolicy
+
+    root = build_workbench_root(tmp_path / name / "equity", macro=False, catalog=False)
+    write_equity_table(root, "macro_series", macro_series_table(macro_rows))
+    write_catalog(root)
+    fields = ("price.adj_close", "macro.vkospi")
+    raw = EquityDuckdbAdapter(root).load_raw_observations(
+        RawObservationQuery("KRX", "krx.common-stock", WB_SESSIONS[0], WB_SESSIONS[-1], fields)
+    )
+    observations = tuple(
+        FactorObservation(
+            o.as_of, o.security_id, tuple(FactorFieldValue(f.field_id, f.value) for f in o.fields)
+        )
+        for o in raw.observations
+    )
+    graph = next(
+        d.default_graph
+        for d in build_default_factor_registry().all()
+        if d.factor_id == "macro.vkospi_beta_60d"
+    )
+    assert graph is not None
+    short = replace(
+        graph,
+        nodes=tuple(
+            replace(n, window=3) if isinstance(n, TimeSeriesNode) and n.window == 60 else n
+            for n in graph.nodes
+        ),
+    )
+    beta = evaluate_factor_graph(short, observations=observations, missing=MissingPolicy.DROP)
+    return {
+        "field": {
+            (o.as_of, o.security_id): f.value
+            for o in raw.observations
+            for f in o.fields
+            if f.field_id == "macro.vkospi"
+        },
+        "beta": {(v.as_of, v.security_id): v.value for v in beta.values},
+    }
+
+
+def test_a_revision_learned_after_the_close_leaves_that_signal_day_unchanged(
+    tmp_path: Path,
+) -> None:
+    """원장이 장이 끝난 뒤 안 고친 값을 다음 날 공개로 적으면(N-101), 필드 조회부터 민감도까지
+    그날 신호는 고치기 전과 같다. 같은 고친 값을 그날 공개로 적은 판(고치기 전 원장의 동작)은
+    그날 신호가 바뀐다."""
+    last_period, last_day = WB_SESSIONS[-2], WB_SESSIONS[-1]  # 1/11 값, 1/12 공개(랙 0)
+    # 손 픽스처의 vkospi 는 날마다 0.5 씩 올라 변화의 분산이 0 이라, 기울기가 서게 흔든다
+    rows = [
+        (r[0], r[1], r[2], r[3], r[4] + 0.3 * (i % 3) ** 2 if r[0] == "vkospi" else r[4])
+        for i, r in enumerate(WB_MACRO_ROWS)
+    ]
+    row = next(r for r in rows if r[0] == "vkospi" and r[2] == last_period)
+    assert row[3] == last_day
+    before = _signal_day_beta(tmp_path, "before", rows)
+    after = _signal_day_beta(
+        tmp_path,
+        "after",
+        [*rows, ("vkospi", "D", last_period, last_day + timedelta(days=1), row[4] + 5.0)],
+    )
+    same_day = _signal_day_beta(
+        tmp_path,
+        "same_day",
+        [(r[0], r[1], r[2], r[3], r[4] + 5.0) if r == row else r for r in rows],
+    )
+
+    assert any(key[0] == last_day and value is not None for key, value in before["beta"].items())
+    assert after == before
+    assert same_day["field"] != before["field"] and same_day["beta"] != before["beta"]
+
+
+def test_root_without_macro_table_lists_every_other_field_unchanged(
+    tmp_path: Path, root: Path
+) -> None:
+    """실제 원장 사본에는 아직 매크로 표가 없다(N-111). 그 판에서도 목록이 서고 매크로 필드만
+    빠진다.
+
+    매크로를 뺀 필드의 프로필(랙 · 시작일 · 채움 비율)은 매크로 표가 있는 판과 같다.
+    """
+    bare = EquityDuckdbAdapter(build_workbench_root(tmp_path / "equity", macro=False))
+    full = {p.field_id: p for p in EquityDuckdbAdapter(root).list_fields()}
+    listed = {p.field_id: p for p in bare.list_fields()}
+
+    assert set(listed) == {f for f in full if not f.startswith("macro.")}
+    assert all(listed[f] == full[f] for f in listed)
+    assert set(bare.unavailable_factor_fields()) >= {f for f in full if f.startswith("macro.")}
+
+
 def test_declarations_their_query_does_not_read_are_rejected() -> None:
     """선언한 식을 그 원천의 질의가 읽지 않으면 선언 때 막는다 — 읽히지 않는 선언은 조용히 무시된다.
 
@@ -551,6 +714,13 @@ def test_declarations_their_query_does_not_read_are_rejected() -> None:
     with pytest.raises(ValueError, match=re.escape(f"fields=['{gridded.field_id}']")):
         _reject_unread_declarations(
             SOURCE_SPECS, (*FIELD_SPECS, replace(gridded, available_expr="available_date"))
+        )
+    # 가린 원천과 같은 뷰를 읽는 원천을 더 두면 필드 하나 규칙을 우회한다(N-104 리뷰)
+    masked = next(spec for spec in SOURCE_SPECS if spec.masked_expr is not None)
+    twin = replace(masked, name=f"{masked.name}_twin")
+    with pytest.raises(ValueError, match="needs its own relation"):
+        _reject_unread_declarations(
+            (*SOURCE_SPECS, twin), (*FIELD_SPECS, replace(FIELD_SPECS[0], source=twin.name))
         )
     plain = next(spec for spec in SOURCE_SPECS if spec.kind_expr is None)
     with pytest.raises(ValueError, match=re.escape(f"sources=['{plain.name}']")):
@@ -1640,7 +1810,8 @@ def test_factor_catalog_does_not_offer_a_factor_whose_field_the_ledger_lacks(
         "short.short_balance_ratio",
         "event.earnings_surprise",
     }
-    assert len(catalog(FactorAvailability.IMPLEMENTED)) == 5
+    # 기존 5개 + 픽스처 원장에 매크로 표가 있어 열리는 매크로 민감도 4개(N-111).
+    assert len(catalog(FactorAvailability.IMPLEMENTED)) == 9
 
 
 # ── BacktestDataPort ──────────────────────────────────────────────────────────
@@ -1836,7 +2007,11 @@ def test_lag_falls_back_to_source_constants_and_says_so_when_the_profile_is_abse
     (TECH_DEBT §4). 그래서 값이 갈리는 것보다 갈렸다는 표시가 중요하다.
     """
     root = build_workbench_root(tmp_path / "equity", profile=False)
-    profiles = {p.field_id: p for p in EquityDuckdbAdapter(root).list_fields()}
+    profiles = {
+        p.field_id: p
+        for p in EquityDuckdbAdapter(root).list_fields()
+        if p.field_id not in MACRO_FIELDS
+    }
     # 폴백 값도 원장 선언과 같다 — 표가 없다고 원장보다 짧게 읽지 않는다(이슈 #246). 원장과의
     # 대조는 `tests/contract/test_equity_fallback_lag.py` 가 한다.
     fixture_lags = {field_id: lag for field_id, lag, _ in WB_PROFILE_ROWS}
@@ -2358,8 +2533,8 @@ def test_container_boots_with_the_duckdb_adapter(root: Path, tmp_path: Path) -> 
     catalog = container.equity_workspace.catalog()
     assert catalog.snapshot.schema_version == "equity-v1.2"
     # 카탈로그는 페이지 단위라 한 쪽에 다 담기지 않는다 — 총 개수와 첫 쪽의 소속만 본다
-    assert catalog.total == len(ALL_FIELDS)
-    assert {p.field_id for p in catalog.fields} <= set(ALL_FIELDS)
+    assert catalog.total == len(ALL_FIELDS) + len(MACRO_FIELDS)
+    assert {p.field_id for p in catalog.fields} <= {*ALL_FIELDS, *MACRO_FIELDS}
     assert "fin_std" in catalog.facets.dataset_ids
 
 

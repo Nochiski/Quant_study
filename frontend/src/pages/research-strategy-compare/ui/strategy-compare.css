@@ -1,0 +1,40 @@
+/* 버전 나란히 비교: 조건 표와 실행 조건별 성과 표. */
+.strategy-compare {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.strategy-compare__header {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.strategy-compare h1,
+.strategy-compare h2 {
+  margin: 0;
+}
+
+.strategy-compare h2 {
+  font-size: var(--text-size-section-title);
+}
+
+.strategy-compare section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.strategy-compare__hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-size-small);
+}
+
+.strategy-compare__scroll {
+  overflow-x: auto;
+}
+
+.strategy-compare caption {
+  padding-bottom: var(--space-1);
+  text-align: left;
+  font-weight: 600;
+}

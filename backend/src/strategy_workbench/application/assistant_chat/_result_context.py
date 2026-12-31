@@ -38,6 +38,8 @@ from strategy_workbench.domain.analytics.facade.metrics import (
     MetricValue,
 )
 from strategy_workbench.domain.backtest.facade.runs import BacktestRunResult
+from strategy_workbench.domain.portfolio.facade.construction import PortfolioWarningCode
+from strategy_workbench.domain.strategy.facade.specification import exit_rules_enabled
 
 from .ports.outgoing.backtest_results import ResultValidationFacts
 
@@ -58,11 +60,14 @@ MAX_SUMMARY_MONTHS = 36
 # (모듈 docstring 3, 이슈 #241). 벤치마크 경고는 benchmark_return·excess_return이 사용 불가인 이유와
 # 동결 구간의 초과수익 해석을, 섹터 제외 경고는 섹터 상한이 왜 적용되지 않았는지를, 공매도 금지
 # 경고는 롱숏이 왜 현금이나 순 비중만 들었는지를, 기준금리 경고는 샤프·소르티노의
-# 무위험수익률이 확인일 뒤 금리를 이어 썼는지를 알려 준다.
+# 무위험수익률이 확인일 뒤 금리를 이어 썼는지를, 진입 체결 경고는 보유 유지 모드에서 진입이 덜
+# 체결돼 현금이 남은 이유를 알려 준다.
 _METRIC_EXPLAINING_WARNING_PREFIXES = (
     "benchmark.",
     "portfolio.sector_unknown_excluded",
     "portfolio.short_sale_banned",
+    PortfolioWarningCode.ENTRY_PARTIALLY_FILLED.value,
+    PortfolioWarningCode.ENTRY_UNFILLED.value,
     "analytics.base_rate_carried_forward",
 )
 
@@ -298,6 +303,10 @@ def _strategy_payload(result: BacktestRunResult, factors: list[object]) -> dict[
     }
     if strategy is not None:
         payload["portfolio"] = _plain(asdict(strategy.portfolio))
+        if exit_rules_enabled(strategy):
+            payload["exit"] = _plain(
+                {name: value for name, value in asdict(strategy.exit).items() if value is not None}
+            )
     return payload
 
 

@@ -41,11 +41,22 @@ class SaveDocumentRequest:
     format: SourceFormat
 
 
+CHANGE_NOTE_MAX_LENGTH = 200
+"""리비전 변경 메모의 글자 수 상한. 이력 표의 한 줄에 들어가는 길이다."""
+
+
 @dataclass(frozen=True)
 class ReviseDocumentRequest:
+    """다음 리비전 저장 요청.
+
+    `change_note` 는 왜 바꿨는지 적는 한 줄(선택, 200자 이하)이다. 앞뒤 공백을 떼고 빈 글은 없는
+    것으로 본다.
+    """
+
     source: str
     format: SourceFormat
     expected_revision: int
+    change_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +134,37 @@ class InvalidStrategyDocumentError(ValueError):
         self.compiled = compiled
 
 
+class InvalidChangeNoteError(ValueError):
+    """변경 메모가 한 줄 · 글자 수 상한을 어겼다. 저장 전에 거절한다."""
+
+
+def normalized_change_note(change_note: str | None, *, strategy_id: str) -> str | None:
+    """요청의 변경 메모를 저장할 모양으로 만든다. 이 규칙의 owner 다.
+
+    앞뒤 공백을 떼고, 남은 글이 없으면 None 이다.
+
+    Raises:
+        InvalidChangeNoteError: 줄이 둘 이상이거나 `CHANGE_NOTE_MAX_LENGTH` 자를 넘을 때.
+    """
+    if change_note is None:
+        return None
+    note = change_note.strip()
+    if not note:
+        return None
+    lines = len(note.splitlines())
+    if lines > 1:
+        raise InvalidChangeNoteError(
+            "revision change note must be a single line — "
+            f"strategy_id={strategy_id} lines={lines} length={len(note)}"
+        )
+    if len(note) > CHANGE_NOTE_MAX_LENGTH:
+        raise InvalidChangeNoteError(
+            "revision change note is too long — "
+            f"strategy_id={strategy_id} length={len(note)} max_length={CHANGE_NOTE_MAX_LENGTH}"
+        )
+    return note
+
+
 class StrategyDocumentService:
     def __init__(
         self,
@@ -143,10 +185,12 @@ class StrategyDocumentService:
         return _view(record)
 
     def revise(self, strategy_id: str, request: ReviseDocumentRequest) -> StrategyDocument:
+        change_note = normalized_change_note(request.change_note, strategy_id=strategy_id)
         record = self._record(
             request.source,
             request.format,
             StrategyIdentity(strategy_id, request.expected_revision + 1),
+            change_note=change_note,
         )
         self._repository.append(record, expected_revision=request.expected_revision)
         return _view(record)
@@ -187,7 +231,12 @@ class StrategyDocumentService:
         )
 
     def _record(
-        self, source: str, format: SourceFormat, identity: StrategyIdentity
+        self,
+        source: str,
+        format: SourceFormat,
+        identity: StrategyIdentity,
+        *,
+        change_note: str | None = None,
     ) -> StrategyRevisionRecord:
         compiled = self._authoring.compile(CompileRequest(source, format))
         if not compiled.ok or compiled.spec is None or compiled.spec_hash is None:
@@ -200,7 +249,9 @@ class StrategyDocumentService:
             spec=spec,
             spec_hash=compiled.spec_hash,  # identity is excluded from the hash (ADR D1)
             source=RevisionSource(format, source, compiled.source_hash),
-            provenance=RevisionProvenance(RevisionOrigin.DOCUMENT, self._now()),
+            provenance=RevisionProvenance(
+                RevisionOrigin.DOCUMENT, self._now(), change_note=change_note
+            ),
         )
 
 

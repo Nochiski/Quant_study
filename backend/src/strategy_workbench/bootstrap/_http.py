@@ -271,6 +271,7 @@ def build_http_app(
         experiments=container.experiments,
         continuous_accounts=container.continuous_accounts,
         factor_library=container.factor_library,
+        research_notes=container.research_notes,
         broker_connections=container.broker_connections,
         market_overview=container.market_overview,
         stock_chart=container.stock_chart,

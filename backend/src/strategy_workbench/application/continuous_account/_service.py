@@ -28,7 +28,10 @@ from strategy_workbench.domain.portfolio.facade.scheduled_construction import (
     ScheduledCandidate,
     compile_scheduled_target_tape,
 )
-from strategy_workbench.domain.strategy.facade.specification import ParameterValue
+from strategy_workbench.domain.strategy.facade.specification import (
+    ParameterValue,
+    exit_rules_enabled,
+)
 
 from ._models import (
     ContinuousAccountLatest,
@@ -146,6 +149,11 @@ class ContinuousAccountService:
             start=source.choices[0].window.test_start,
             end=source.choices[-1].window.test_end,
         )
+        if exit_rules_enabled(source.strategy):
+            raise ContinuousAccountRejectedError(
+                "continuous.unsupported",
+                "청산 규칙(exit)이 있는 전략은 연속 계좌 평가를 지원하지 않습니다.",
+            )
         self._pipeline.preflight(source, environment)
         return source
 

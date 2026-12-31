@@ -625,6 +625,29 @@ describe("ContractInspector UI", () => {
     expect(valueOf("빈도")).toBe("일별");
     expect(valueOf("값 타입")).toBe("가격");
     expect(valueOf("셀 상태")).toBe("관측값, 결측");
+    expect(valueOf("가용 구간")).toBe("2000-01-04 → 2026-08-31");
+  });
+
+  // N-111 검토 경 2: 값이 한 번도 없는 필드(채움 0%)는 시작일 대신 자료가 아직 없다고 보인다.
+  it("says a field with no value yet has no data instead of a start date", () => {
+    const field = {
+      ...EQUITY_CATALOG.fields[0],
+      coverage: { ...EQUITY_CATALOG.fields[0].coverage, estimated_coverage_pct: 0 },
+    };
+    render(
+      <ContractInspector
+        source={source({
+          equityCatalog: { ...EQUITY_CATALOG, fields: [field] },
+        })}
+        selectedPointer="/factors/0/graph/nodes/0/field_id"
+        tree={TREE}
+        stale={false}
+      />,
+    );
+    expect(
+      screen.getByText("가용 구간", { selector: "dt" }).nextElementSibling
+        ?.textContent,
+    ).toBe("자료가 아직 없습니다");
   });
   it("keeps ledger percent metadata distinct from fractional ratios", () => {
     const tree = structuredClone(TREE);

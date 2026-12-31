@@ -101,7 +101,7 @@ def _factors_md_ids() -> list[str]:
 
 
 def _registry_ids() -> set[str]:
-    """`backend/FACTORS.md` 레지스트리 50 ID (`check_field_map.FACTOR_ID_RE` 와 같은 축)."""
+    """`backend/FACTORS.md` 레지스트리 54 ID (`check_field_map.FACTOR_ID_RE` 와 같은 축)."""
     return {m.group(1) for line in REGISTRY_DOC.read_text(encoding="utf-8").splitlines()
             if (m := re.match(r"^\| *\d+ *\| *`([a-z]+\.[a-z_0-9]+)` *\|", line))}
 
@@ -119,9 +119,9 @@ def test_그룹별_개수가_문서의_V7_Q8_G10_I5_F9_M3_R4_E8_과_같다() -> 
     assert counts == {"V": 7, "Q": 8, "G": 10, "I": 5, "F": 9, "M": 3, "R": 4, "E": 8}
 
 
-def test_registry_대응은_레지스트리_50_안에서만_고른다() -> None:
+def test_registry_대응은_레지스트리_54_안에서만_고른다() -> None:
     registry = _registry_ids()
-    assert len(registry) == 50
+    assert len(registry) == 54
     mapped = [f.registry_factor_id for f in rules_s20.FACTORS if f.registry_factor_id]
     assert set(mapped) <= registry
     # 1:1 (중복 대응 금지) — 목록 길이와 집합 크기를 견준다(집합끼리 견주면 늘 같다)

@@ -145,6 +145,31 @@ def _hline(price: float, day: date = date(2025, 9, 3), *, visible: bool = True) 
     )
 
 
+def test_display_prices_use_the_same_scale_as_the_candles() -> None:
+    # k = 0.5 — 봉 위에 겹쳐 그릴 저장 좌표의 값(이동평균 등)이 봉과 같은 배율로 바뀐다.
+    service = _service()
+
+    assert service.display_prices(STOCK, [140.0, None, 100.0]) == (70.0, None, 50.0)
+    with pytest.raises(InstrumentNotFoundError):
+        service.display_prices(InstrumentRef(InstrumentKind.STOCK, "999999"), [1.0])
+
+
+def test_matches_daily_closes_tells_whether_prices_belong_to_this_instrument() -> None:
+    # 저장 좌표의 종가는 첫 세션 100 에서 하루 1 씩 오른다. 그날 봉과 같은 값만 이 대상의 가격이다.
+    service = _service()
+    last = SESSIONS[-1]
+    close = 100.0 + (len(SESSIONS) - 1)
+    after = last + timedelta(days=1)
+
+    assert service.matches_daily_closes(STOCK, [(last, close)]) is True
+    assert service.matches_daily_closes(STOCK, [(last, close * 5)]) is False
+    # 봉이 없는 날(거래정지의 기준가 행)과 빈 값은 건너뛰고 그 앞의 날로 견준다.
+    with_gaps = [(last, close), (after, close), (after, None)]
+    assert service.matches_daily_closes(STOCK, with_gaps) is True
+    assert service.matches_daily_closes(STOCK, [(after, close)]) is False
+    assert service.matches_daily_closes(STOCK, []) is False
+
+
 def test_candles_and_lines_show_stored_prices_times_k() -> None:
     drawings = FakeDrawings()
     service = _service(drawings)

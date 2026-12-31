@@ -22,6 +22,8 @@ from strategy_workbench.domain.backtest.facade.runs import (
     DataWarning,
     WarningSeverity,
 )
+from strategy_workbench.domain.portfolio.facade.construction import PortfolioWarningCode
+from strategy_workbench.domain.strategy.facade.specification import ExitStep
 
 from ..assistant_result_samples import (
     SAMPLE_RUN_ID,
@@ -229,6 +231,33 @@ def test_an_oversized_description_is_cut_before_it_reaches_the_model() -> None:
     assert description.endswith("…")
 
 
+def test_the_strategy_summary_carries_the_written_exit_rules() -> None:
+    base = sample_backtest_result()
+    strategy = base.manifest.run_spec.strategy
+    assert strategy is not None
+    holding = replace(
+        base,
+        manifest=replace(
+            base.manifest,
+            run_spec=replace(
+                base.manifest.run_spec,
+                strategy=replace(
+                    strategy,
+                    exit=ExitStep(price_factor_id="price.close", max_holding_sessions=20),
+                ),
+            ),
+        ),
+    )
+
+    without_rules, with_rules = _summary(base)["strategy"], _summary(holding)["strategy"]
+    assert isinstance(without_rules, dict) and isinstance(with_rules, dict)
+    assert "exit" not in without_rules
+    assert with_rules["exit"] == {
+        "price_factor_id": "price.close",
+        "max_holding_sessions": 20,
+    }, "적은 칸만 실어 「매 거래일 다시 고르는 전략」으로 읽히지 않게 한다"
+
+
 # 이슈 #241 P3-5: 요약이 상한을 넘을 때 경고를 덜어 내는 순서. 결과 숫자를 해석하는 경고
 # (`_EXPLAINING`)는
 # full 지표 옆에서 사용 불가 이유·초과수익·샤프 해석을 알려 주므로 가장 늦게 덜고, 나머지
@@ -287,6 +316,27 @@ def test_metric_explaining_warnings_outlast_other_warnings_window_metrics_and_fa
     assert omitted["warnings"] == 30
     assert omitted["window_metrics"] == sum(m.scope is not MetricScope.FULL for m in noisy.metrics)
     assert omitted["factors"] > 0
+
+
+def test_entry_fill_warnings_outlast_ordinary_warnings_under_a_tight_cap() -> None:
+    base = _without_months(sample_backtest_result())
+    noisy = replace(
+        base,
+        manifest=replace(
+            base.manifest,
+            warnings=(
+                *(DataWarning(f"data.warning.{index}", "경고 문장 " * 20) for index in range(30)),
+                DataWarning(PortfolioWarningCode.ENTRY_UNFILLED.value, "진입 미체결 " * 10),
+            ),
+        ),
+    )
+
+    payload = json.loads(summarize_backtest_result(noisy, max_chars=5_000))
+
+    assert payload["omitted"]["warnings"] > 0
+    assert PortfolioWarningCode.ENTRY_UNFILLED.value in [
+        item["code"] for item in payload["warnings"]
+    ], "보유 유지 모드에서 현금이 남은 이유를 알려 주는 경고라 다른 경고보다 늦게 던다"
 
 
 def test_info_warnings_are_dropped_before_warning_severity_ones() -> None:

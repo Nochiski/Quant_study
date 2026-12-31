@@ -116,6 +116,14 @@ describe("projectPipeline", () => {
           ["/portfolio/turnover_buffer_count"],
           ["/portfolio/minimum_trade_weight"],
           ["/portfolio/tie_breaker_factor_id", "/portfolio/tie_breaker_direction"],
+          ["/exit/price_factor_id"],
+          ["/exit/execution_price_factor_id"],
+          ["/exit/stop_loss"],
+          ["/exit/take_profit"],
+          ["/exit/trailing_stop"],
+          ["/exit/max_holding_sessions"],
+          ["/exit/hold_factor_id", "/exit/hold_minimum"],
+          ["/exit/reentry_cooldown_sessions"],
         ],
       },
       {
@@ -274,6 +282,53 @@ describe("strategySummary", () => {
     ].join("\n");
     expect(summary(parseSource(source, "yaml"))).toBe(
       "높은 mom 순으로, 같은 비중으로, 매월, 상위 20종목을, 종목당 최대 10%, 섹터당 최대 30% 한도 안에서 골라 보유한다.",
+    );
+  });
+
+  it("청산 규칙 칸마다 언제 파는지를 요약에 싣고, 규칙이 없으면 청산을 말하지 않는다", () => {
+    const source = [
+      'schema_version: "1.2"',
+      "title: 청산 규칙",
+      "factors:",
+      "  - { factor_id: mom, label: 모멘텀, direction: high, graph: { nodes: [], output_node_id: '' } }",
+      "  - { factor_id: mark, label: 수정 종가, direction: high, graph: { nodes: [], output_node_id: '' } }",
+      "portfolio: { rebalance: every_n_sessions, rebalance_every_n_sessions: 1 }",
+      "exit: { price_factor_id: mark, stop_loss: 0.08, max_holding_sessions: 20, reentry_cooldown_sessions: 5 }",
+      "",
+    ].join("\n");
+    expect(
+      summary(parseSource(source, "yaml"), [
+        diagnostic("strategy.exit.factor_excluded", "/exit/price_factor_id"),
+      ]),
+    ).toBe(
+      "높은 모멘텀 순으로, 같은 비중으로, 1거래일마다, 상위 20종목을, 진입 기준가보다 8% 내리면 팔고, 20거래일 보유하면 팔고, 종목당 최대 10%, 섹터당 최대 30% 한도 안에서 골라 보유한다.",
+    );
+    // 유지 조건은 카드 · 설명 · backend 와 같이 "낮거나 없으면" 판다고 말한다.
+    expect(
+      summary(
+        parseSource(
+          source.replace(
+            "stop_loss: 0.08, max_holding_sessions: 20, reentry_cooldown_sessions: 5",
+            "hold_factor_id: mom, hold_minimum: 1",
+          ),
+          "yaml",
+        ),
+      ),
+    ).toContain("모멘텀 값이 1보다 낮거나 없으면 팔고");
+    // 규칙 칸 없이 참조 칸 · 대기 칸만 적은 문서는 구역이 꺼져 있다(backend 가 오류로 알린다). 요약은 활성
+    // 판정을 따로 하지 않고, 규칙 칸의 조각이 없으니 청산을 말하지 않는다.
+    expect(
+      summary(
+        parseSource(
+          source.replace(
+            "stop_loss: 0.08, max_holding_sessions: 20, ",
+            "",
+          ),
+          "yaml",
+        ),
+      ),
+    ).toBe(
+      "높은 모멘텀·높은 수정 종가 순으로, 같은 비중으로, 1거래일마다, 상위 20종목을, 종목당 최대 10%, 섹터당 최대 30% 한도 안에서 골라 보유한다.",
     );
   });
 

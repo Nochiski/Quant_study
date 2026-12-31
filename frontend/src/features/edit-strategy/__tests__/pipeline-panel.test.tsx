@@ -415,8 +415,8 @@ describe("PipelinePanel", () => {
   it("카탈로그·참조 선택지는 식별자 대신 요약과 같은 이름을 보인다", () => {
     renderPanel(idea("low_pbr_high_roe"), {
       equityFields: [
-        { field_id: "financial.book_equity", label: "자본총계" },
-        { field_id: "price.trading_value", label: "거래대금" },
+        { field_id: "financial.book_equity", label: "자본총계", coverage: { estimated_coverage_pct: 100 } },
+        { field_id: "price.trading_value", label: "거래대금", coverage: { estimated_coverage_pct: 100 } },
       ] as DatasetFieldProfile[],
     });
     const rule = within(

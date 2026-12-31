@@ -378,12 +378,13 @@ def _status(
     if isinstance(node, TimeSeriesNode) and node.operator is TimeSeriesOperator.MOMENTUM:
         # 이력은 충분하다: 창에 None 이 있었거나 모멘텀이 0 에서 시작했다
         indices = by_security[observations[index].security_id]
-        bounds = node_read_window(node).bounds(indices.index(index))
+        read_window = node_read_window(node)
+        bounds = read_window.bounds(indices.index(index))
         window = [
             number
             for source in _checkpointed(indices[bounds], checkpoint)
             if (number := _as_number(cache.value(input_ids[0], source))) is not None
         ]
-        if len(window) == node.window and window[0] == 0:
+        if len(window) == read_window.cells and window[0] == 0:
             return TraceValueStatus.DIVIDE_BY_ZERO
     return TraceValueStatus.MISSING_INPUT

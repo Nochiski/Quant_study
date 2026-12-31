@@ -131,7 +131,9 @@ def test_a_version_11_file_gains_the_drawing_table_and_keeps_its_runs(tmp_path: 
     SQLiteChartDrawingStore(path).add_line(MANUAL)
 
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (12,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (
+            SQLiteBacktestRunRepository.SCHEMA_VERSION,
+        )
         assert connection.execute("SELECT run_id FROM backtest_runs").fetchall() == [("run-1",)]
     # 같은 파일을 여는 다른 저장소도 새 판을 그대로 받아들인다
     SQLiteBacktestRunRepository(path).close()

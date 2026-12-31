@@ -151,6 +151,19 @@ def test_읽을_수_없는_줄의_지분이_0_이나_빈_값이면_합을_낸다
     assert _holder(con, "H") == [("2022", date(2023, 3, 10), 20.0, None)]
 
 
+def test_최대주주_한_명_지분율은_보통주_줄_가운데_가장_큰_줄이고_빈_값_규칙은_합과_같다() -> None:
+    """N-104 - 합은 특수관계인을 다 더한 값이라 한 명 기준 칸을 따로 낸다."""
+    con = _connect([
+        *_report("A", "2022", date(2023, 3, 10), [("보통주", 30.0), ("보통주", 12.5), ("우선주", 40.0)]),
+        *_report("E", "2022", date(2023, 3, 10), [("보통주", 8.0)], rcept_no="r1"),
+        *_report("E", "2022", date(2023, 3, 10), [("보통주", 53.0)], rcept_no="r2"),
+        *_report("G", "2022", date(2023, 3, 10), [("보통주", 20.0), ("〃", 5.0)]),
+    ])
+    got = dict(con.execute("SELECT corp_code, largest_holder_max_stake_pct FROM "
+                           "v_holder_annual(?)", [_LAST]).fetchall())
+    assert got == {"A": 30.0, "E": None, "G": None}
+
+
 def test_공개일이_그날_뒤인_보고서는_내지_않는다() -> None:
     con = _connect([
         *_report("A", "2021", date(2022, 3, 10), [("보통주", 25.0)]),

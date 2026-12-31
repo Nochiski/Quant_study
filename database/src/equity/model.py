@@ -392,6 +392,14 @@ RULES_VERSION = "e1.45.0"                # BuildRecord.rules_version 에 실린�
 #          산출: `fill_kind_short_kiwoom` 만 바뀐다(값 열 · 행 수 불변). 뒤 날짜 줄이 들어오면 지난 날짜 셀이 바뀔 수 있다.
 # e1.40.0: 폐지 종목의 공매도 · 대차 빈칸을 KIS 로 채우는 뷰 `v_short_merged`(N-105). 표 `short_daily` 는 그대로고
 #          세 필드의 이름 · 근거 문구가 바뀌어 `dataset_profile` 만 다시 지어진다.
+# e1.41.0: S28 `macro_series` 새 표(N-101) — 매크로 stage 6표의 값에 공개일을 정해 준다. 연구 stage 와 다른 루트로 짓고
+#          `equity_order.txt` 밖이다. 다른 표 산출 불변. e1.38.0 ~ e1.40.0 은 먼저 열린 PR(#761 · #768 · #769) 몫이다.
+# e1.42.0: 받아 둔 값 열기 2(N-104) - `dataset_profile` 에 필드 선언 48개를 더한다(지수 퍼뜨림 셋 · 조정 고가 · 저가 ·
+#          유니버스 0/1 · 상장 경과일 · 수급 8주체 · 대주 잔고 · 최대주주 한 명 기준 · 비적정 감사의견 · WISE 매트릭스
+#          일곱 계정 × 네 비교 시점). 공시 지연은 부호 규약을 정해 확인 필요 표시를 풀고 원본 행 필터를 걸며, 대량보유 ·
+#          임원 지분과 컨센서스 영업이익 · 순이익은 근거 문구만 바뀐다. 표 값은 그대로다. 카탈로그 매크로 셋
+#          (`v_audit_annual` · `v_market_index` · `v_consensus_profit`)과 기존 매크로 셋의 새 칸은 표가 아니라 선언 밖이다.
+#          e1.38.0 ~ e1.41.0 은 함께 열린 다른 PR 몫이다.
 # e1.43.0: `universe_daily` 관리종목 신호가 지정 우려 · 예고 · 사유 해소 안내를 세지 않는다(N-113). 코스피 2026-09-01 전
 #          파생 창이 '지정사유 추가' 안내 6종목만 남아 `admin_state` · `signal_admin` · `no_trade_reason` · `status` 가
 #          바뀌고(11-27 사본 34,754행) 2015-03 의 `adv20_rank_pct` 8,573행이 따라 바뀐다.
@@ -433,6 +441,10 @@ RULES_CHANGED: dict[str, frozenset[str]] = {
     "e1.39.0": frozenset({"short_daily"}),
     # 공매도 · 대차 세 필드의 이름 · 근거 문구 — 값은 뷰 `v_short_merged` 가 바꾼다(N-105)
     "e1.40.0": frozenset({"dataset_profile"}),
+    # S28 새 표 — 다른 표는 그대로다(N-101)
+    "e1.41.0": frozenset({"macro_series"}),
+    # 필드 선언 · 근거 문구만 - 표 값은 그대로다(N-104)
+    "e1.42.0": frozenset({"dataset_profile"}),
     # 관리종목 신호에서 우려 · 예고 · 해소 안내를 뺀다(N-113)
     "e1.43.0": frozenset({"universe_daily", "dataset_profile"}),
     # 비교 시점 "그때 추정 없음" 0 을 빈 값으로(N-114)
@@ -598,6 +610,8 @@ class EquityTable:
     """격자 표의 셀 축 — grain 에서 NULL 이 설계인 원천 열을 뺀 것(셀마다 행 하나). 판 대조(`daily.silent_loss`)가
     이 축으로 조인해 수집 전 셀(원천 NULL)의 채움을 행 삭제 + 추가가 아니라 값 칸의 NULL→값으로 본다. 비면 grain."""
     reject_reasons: tuple[str, ...] = ()        # `_reject/` 로 나갈 사유 어휘 (EG3 폐쇄)
+    waiting_reasons: tuple[str, ...] = ()
+    """`reject_reasons` 가운데 다음 수집에서 저절로 풀리는 사유 — 결함이 아니라 EG7 비율에서 빼고 `n_waiting` 으로 센다."""
     consts: tuple[str, ...] = ()                # baseline 에서 `_const` 로 주입할 metric 키
     extra_gates: tuple[ExtraGate, ...] = ()     # 테이블 특화 술어 (EG6·EG8·EG9·EG10~)
     declaration_table: bool = False
@@ -641,6 +655,10 @@ class EquityTable:
         if self.content_date_column is not None and self.content_date_column not in self.columns:
             raise ValueError(f"content_date_column not declared: table={self.name} "
                              f"got={self.content_date_column!r} columns={sorted(self.columns)}")
+        unknown_waiting = [r for r in self.waiting_reasons if r not in self.reject_reasons]
+        if unknown_waiting:
+            raise ValueError(f"waiting_reasons outside reject_reasons: table={self.name} "
+                             f"got={unknown_waiting} allowed={list(self.reject_reasons)}")
         if self.name in self.inputs:
             raise ValueError(f"table cannot read itself as an input: table={self.name} "
                              f"inputs={list(self.inputs)}")

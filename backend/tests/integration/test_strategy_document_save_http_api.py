@@ -111,6 +111,26 @@ def test_stale_expected_revision_is_409_and_invalid_source_is_422_with_diagnosti
     assert client.get("/api/v1/strategies/nope/revisions").status_code == 404
 
 
+def test_revise_carries_the_change_note_into_history_and_refuses_an_invalid_one() -> None:
+    client = TestClient(build_http_app())
+    yaml_text = _source("quality_momentum.yaml")
+    strategy_id = client.post(
+        "/api/v1/strategy-documents", json={"source": yaml_text, "format": "yaml"}
+    ).json()["strategy_id"]
+    path = f"/api/v1/strategy-documents/{strategy_id}/revisions"
+    body = {"source": yaml_text, "format": "yaml", "expected_revision": 1}
+
+    rejected = client.post(path, json={**body, "change_note": "첫 줄\n둘째 줄"})
+    saved = client.post(path, json={**body, "change_note": " 변동성 상한을 낮춤 "})
+
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["detail"]["code"] == "strategy.revision.change_note_invalid"
+    # 거절된 저장은 리비전을 만들지 않아 같은 expected_revision 으로 다시 저장된다.
+    assert saved.status_code == 201, saved.text
+    history = client.get(f"/api/v1/strategies/{strategy_id}/revisions").json()
+    assert [item["change_note"] for item in history["items"]] == [None, "변동성 상한을 낮춤"]
+
+
 def test_legacy_json_revision_returns_a_generated_document_with_provenance() -> None:
     client = TestClient(build_http_app())
     template = client.get("/api/v1/strategies/template").json()

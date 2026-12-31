@@ -157,6 +157,42 @@ class SecurityTradeSummary:
     final_unrealized_return: float | None
 
 
+CONCENTRATION_FLAG_SHARE = 0.5
+"""한 종목의 기여가 계좌 수익률의 이 비율 이상이면 쏠림으로 표시한다."""
+
+CONCENTRATION_MIN_RETURN = 0.001
+"""계좌 수익률의 절댓값이 이보다 작으면 비율로 쏠림을 말하지 않는다(0 근처에서 비율이 튄다)."""
+
+
+class ConcentrationStatus(StrEnum):
+    AVAILABLE = "available"
+    # 손익이 잡힌 종목이 없다(체결이 없었거나 계좌 기록이 없다).
+    NO_POSITIONS = "no_positions"
+    # 계좌 수익률이 0 에 가까워 비율 판정을 하지 않는다. 기여 값은 그대로 싣는다.
+    RETURN_NEAR_ZERO = "return_near_zero"
+
+
+@dataclass(frozen=True)
+class ReturnConcentration:
+    """계좌 수익이 종목 하나에 얼마나 기대는가. 판정의 owner 다.
+
+    종목 손익은 청산 거래의 비용 후 손익 합에 마지막 세션 보유의 평가 손익을 더한 값이고, 기여는
+    그 손익을 초기 자본으로 나눈 값이다. `return_without_top` 은 초기 자본 대비 계좌 수익률에서
+    그 기여를 뺀 근사다 — 그 종목을 사지 않았다면 그 돈이 무엇을 했을지(다른 종목 · 현금)는
+    다시 계산하지 않는다.
+
+    `flagged` 는 그 종목을 빼면 수익의 부호가 바뀌거나, 기여의 크기가 계좌 수익률 크기의
+    `CONCENTRATION_FLAG_SHARE` 이상일 때 참이다.
+    """
+
+    status: ConcentrationStatus
+    account_return: float | None
+    top_security: SecurityLabel | None
+    top_contribution: float | None
+    return_without_top: float | None
+    flagged: bool
+
+
 @dataclass(frozen=True)
 class HoldingsOverview:
     run_id: str
@@ -166,6 +202,7 @@ class HoldingsOverview:
     final_holding_count: int
     trade_sessions: tuple[TradeSessionSummary, ...]
     securities: tuple[SecurityTradeSummary, ...]
+    concentration: ReturnConcentration
 
 
 @dataclass(frozen=True)
@@ -518,6 +555,44 @@ def project_holdings_overview(
         final_holding_count=len(final),
         trade_sessions=trade_sessions,
         securities=securities,
+        concentration=_return_concentration(ledger, realized, final),
+    )
+
+
+def _return_concentration(
+    ledger: _Ledger, realized: Mapping[str, float], final: Mapping[str, RawPosition]
+) -> ReturnConcentration:
+    last = ledger.sessions[-1] if ledger.sessions else None
+    account_return = (
+        None
+        if last is None or ledger.initial_cash <= 0
+        else ledger.snapshots[last].equity / ledger.initial_cash - 1
+    )
+    pnl = {
+        security_id: realized.get(security_id, 0.0)
+        + (final[security_id].unrealized_pnl if security_id in final else 0.0)
+        for security_id in set(realized) | set(final)
+    }
+    if account_return is None or not pnl:
+        return ReturnConcentration(
+            ConcentrationStatus.NO_POSITIONS, account_return, None, None, None, flagged=False
+        )
+    # 크기가 같으면 종목 id 가 앞선 쪽 — 같은 원장은 늘 같은 종목을 고른다.
+    top = min(pnl, key=lambda security_id: (-abs(pnl[security_id]), security_id))
+    contribution = pnl[top] / ledger.initial_cash
+    without = account_return - contribution
+    near_zero = abs(account_return) < CONCENTRATION_MIN_RETURN
+    return ReturnConcentration(
+        ConcentrationStatus.RETURN_NEAR_ZERO if near_zero else ConcentrationStatus.AVAILABLE,
+        account_return,
+        ledger.label(top),
+        contribution,
+        without,
+        flagged=not near_zero
+        and (
+            (account_return > 0) != (without > 0)
+            or abs(contribution) >= CONCENTRATION_FLAG_SHARE * abs(account_return)
+        ),
     )
 
 

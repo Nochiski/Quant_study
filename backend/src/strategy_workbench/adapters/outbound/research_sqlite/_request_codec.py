@@ -16,12 +16,14 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from strategy_workbench.application.backtest_run.facade.ports import RetiredRunRequestError
+from strategy_workbench.domain.backtest.facade.environment import RunEnvironment
 from strategy_workbench.domain.backtest.facade.runs import BacktestRunSpec, InlineDraft
 from strategy_workbench.domain.strategy.facade.document import (
     SUPPORTED_SCHEMA_VERSIONS,
     hydrate_strategy_document,
 )
 from strategy_workbench.domain.strategy.facade.specification import (
+    ParameterValue,
     StrategyIdentity,
     StrategySpec,
     canonical_strategy_json,
@@ -32,8 +34,12 @@ from ._errors import ResearchStorageError
 _RUN_SPEC = TypeAdapter(BacktestRunSpec)
 # 저장 JSON 안 실행 구간의 경로. 원장 읽기가 요청을 다 풀지 않고 SQL `json_extract` 로 꺼낸다 —
 # 형식의 정본이 이 codec 이라 경로도 여기 둔다(`encode_request` 의 `run_spec` 칸, #519 재리뷰).
-RUN_START_PATH = "$.run_spec.environment.start"
-RUN_END_PATH = "$.run_spec.environment.end"
+RUN_ENVIRONMENT_PATH = "$.run_spec.environment"
+RUN_PARAMETER_VALUES_PATH = "$.run_spec.parameter_values"
+RUN_START_PATH = f"{RUN_ENVIRONMENT_PATH}.start"
+RUN_END_PATH = f"{RUN_ENVIRONMENT_PATH}.end"
+_RUN_ENVIRONMENT = TypeAdapter(RunEnvironment)
+_PARAMETER_VALUES = TypeAdapter(dict[str, ParameterValue])
 
 
 def encode_request(request: BacktestRunSpec) -> str:
@@ -77,6 +83,40 @@ def decode_request(text: str, *, run_id: str, legacy_spec: bool = False) -> Back
         # pydantic `ValidationError` 도 `ValueError` 다.
         raise ResearchStorageError(
             f"stored backtest request failed integrity validation — run_id={run_id}: {error}"
+        ) from error
+
+
+def decode_environment(text: str | None, *, run_id: str) -> RunEnvironment | None:
+    """저장 요청에서 `RUN_ENVIRONMENT_PATH` 로 꺼낸 실행 설정 JSON 을 읽는다.
+
+    목록이 요청 전체(전략 spec 포함)를 풀지 않고 실행 조건만 읽을 때 쓴다. 실행 설정 없이 저장된
+    옛 요청은 None 이다. 전략 spec 을 읽지 않으므로 은퇴한 판의 요청도 읽힌다.
+    """
+    if text is None:
+        return None
+    try:
+        return _RUN_ENVIRONMENT.validate_json(text)
+    except ValueError as error:
+        raise ResearchStorageError(
+            "stored backtest request environment failed integrity validation — "
+            f"run_id={run_id}: {error}"
+        ) from error
+
+
+def decode_parameter_values(text: str | None, *, run_id: str) -> dict[str, ParameterValue]:
+    """저장 요청에서 `RUN_PARAMETER_VALUES_PATH` 로 꺼낸 파라미터 값 JSON 을 읽는다.
+
+    요청이 파라미터 값을 주지 않았으면(칸이 없거나 빈 객체) 빈 dict 다. 값의 뜻은 판정하지 않는다 —
+    목록이 실행 조건을 견줄 때 쓰는 요청 원문이다.
+    """
+    if text is None:
+        return {}
+    try:
+        return _PARAMETER_VALUES.validate_json(text)
+    except ValueError as error:
+        raise ResearchStorageError(
+            "stored backtest request parameter values failed integrity validation — "
+            f"run_id={run_id}: {error}"
         ) from error
 
 

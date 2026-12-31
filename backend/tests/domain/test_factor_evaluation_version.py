@@ -1,4 +1,8 @@
-"""평가 규칙 수치 digest와 판본을 고정한다. 의미 변경은 두 값을 함께 올린다."""
+"""평가 규칙 수치 digest와 판본을 고정한다. 의미 변경은 두 값을 함께 올린다.
+
+뒤에 더한 노드·연산자(`fill`·`ema`)는 기존 그래프의 수치를 바꾸지 않는다. 그래서 처음
+묶음(`_graphs`)과 그 digest 는 그대로 두고, 더한 것의 digest 를 같은 판본으로 따로 고정한다.
+"""
 
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -42,6 +46,10 @@ _PINNED_FILL = (
     "factor-evaluation-v1",
     "ccaaa44343f49232552284299ef79609f5366831c2a73f7e0f653bf45ebb6667",
 )
+_PINNED_EMA = (
+    "factor-evaluation-v1",
+    "e257488d4ecaacf1ee66dfb1ff4be2df515cd62d0a5f945461d3c97f6999f166",
+)
 
 
 def _graphs() -> list[FactorGraph]:
@@ -53,7 +61,11 @@ def _graphs() -> list[FactorGraph]:
             for op in UnaryOperator
         ),
         *(BinaryNode("out", op, "x", "y", "binary") for op in BinaryOperator),
-        *(TimeSeriesNode("out", op, "x", 3, "time_series", lag=1) for op in TimeSeriesOperator),
+        *(
+            TimeSeriesNode("out", op, "x", 3, "time_series", lag=1)
+            for op in TimeSeriesOperator
+            if op is not TimeSeriesOperator.EMA
+        ),
         *(
             CrossSectionalNode("out", op, "x", "cross_sectional", 0.2, 0.8)
             for op in CrossSectionalOperator
@@ -113,6 +125,22 @@ def _fill_graphs() -> list[FactorGraph]:
     ]
 
 
+def _ema_graphs() -> list[FactorGraph]:
+    leaf = FieldNode("x", "x", "field")
+    ema = TimeSeriesOperator.EMA
+    return [
+        FactorGraph((leaf, TimeSeriesNode("out", ema, "x", 1, "time_series", lag=1)), "out"),
+        FactorGraph(
+            (
+                leaf,
+                FillNode("filled", "x", 0.0, "fill"),
+                TimeSeriesNode("out", ema, "filled", 2, "time_series"),
+            ),
+            "out",
+        ),
+    ]
+
+
 def _rules_digest(graphs: list[FactorGraph]) -> str:
     rows = tuple(
         FactorObservation(
@@ -147,3 +175,4 @@ def _rules_digest(graphs: list[FactorGraph]) -> str:
 def test_evaluation_rule_changes_bump_the_factor_evaluation_version() -> None:
     assert (FACTOR_EVALUATION_VERSION, _rules_digest(_graphs())) == _PINNED
     assert (FACTOR_EVALUATION_VERSION, _rules_digest(_fill_graphs())) == _PINNED_FILL
+    assert (FACTOR_EVALUATION_VERSION, _rules_digest(_ema_graphs())) == _PINNED_EMA

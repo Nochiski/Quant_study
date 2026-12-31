@@ -5,6 +5,7 @@ import {
   runEnvironmentFields,
   runEnvironmentWireText,
   useRunEnvironmentSchema,
+  type RunEnvironmentField,
 } from "../../../entities/backtest";
 import type { RunEnvironment } from "../../../shared/api";
 import { t } from "../../../shared/config";
@@ -92,6 +93,22 @@ const writeStored = (key: string, values: RunEnvironmentValues): void => {
   }
 };
 
+
+/**
+ * 한 실행이 쓴 실행 설정을 그 전략의 마지막 사용값으로 둔다. 결과 화면에서 편집기로 넘어갈 때 그 실행의
+ * 기간 · 유니버스 · 비용을 이어받게 한다 — 편집기는 열릴 때 이 저장값을 읽는다. 다른 저장과 같이 스키마
+ * 기본값과 다른 칸만 남긴다(`runEnvironmentStoredValues`) — 기본값이 바뀌면 손대지 않은 칸이 따라간다.
+ * `fields` 는 실행 설정 스키마의 칸이다. 스키마를 아직 못 읽었으면 가리지 않고 저장한다.
+ */
+export const rememberRunEnvironment = (
+  strategyId: string,
+  environment: RunEnvironment,
+  fields: readonly RunEnvironmentField[] | null,
+): void =>
+  writeStored(
+    strategyId,
+    runEnvironmentStoredValues(fields ?? [], runEnvironmentWireRecord(environment)),
+  );
 
 /** 실행 계획 설명이 따로 싣는 결측 정책 칸(#357 C-P3-16). */
 

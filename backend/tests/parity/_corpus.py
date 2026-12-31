@@ -275,7 +275,7 @@ class EvaluatorCase:
 
 def _extra_graphs() -> list[FactorGraph]:
     """판본 고정 묶음에 없는 조합: 넘침, 파라미터, 시계열→횡단면, lag 뒤 그룹 순위, 원소·lag,
-    시계열 끝점·min/max."""
+    시계열 끝점·min/max, 지수이동평균."""
     x = FieldNode("x", "x", "field")
     y = FieldNode("y", "y", "field")
     return [
@@ -307,6 +307,7 @@ def _extra_graphs() -> list[FactorGraph]:
         *_elementwise_graphs(x, y),
         *_time_series_graphs(x, y),
         *_section_graphs(x, y),
+        *_ema_graphs(x, y),
     ]
 
 
@@ -509,6 +510,38 @@ def _section_graphs(x: FieldNode, y: FieldNode) -> list[FactorGraph]:
             x,
             FillNode("f", "x", 0.0, "fill"),
             cs("out", CrossSectionalOperator.ZSCORE, "f"),
+        ),
+    ]
+    return [FactorGraph(graph, "out") for graph in nodes]
+
+
+def _ema_graphs(x: FieldNode, y: FieldNode) -> list[FactorGraph]:
+    def ema(node_id: str, source: str, window: int, lag: int = 0) -> TimeSeriesNode:
+        return TimeSeriesNode(
+            node_id, TimeSeriesOperator.EMA, source, window, "time_series", lag=lag
+        )
+
+    nodes: list[tuple[ExpressionNode, ...]] = [
+        (x, ema("out", "x", 1)),
+        (x, ema("out", "x", 2)),
+        (x, ema("out", "x", 5, lag=2)),
+        (y, ema("out", "y", 3, lag=1)),
+        (
+            x,
+            FillNode("filled", "x", 0.0, "fill"),
+            ema("smooth", "filled", 3),
+            CrossSectionalNode("out", CrossSectionalOperator.ZSCORE, "smooth", "cross_sectional"),
+        ),
+        (
+            y,
+            ema("smooth", "y", 2),
+            BinaryNode("out", BinaryOperator.SUBTRACT, "y", "smooth", "binary"),
+        ),
+        (
+            x,
+            y,
+            ComparisonNode("gate", FactorComparisonOperator.GREATER_THAN, "x", "y", "comparison"),
+            ema("out", "gate", 1),
         ),
     ]
     return [FactorGraph(graph, "out") for graph in nodes]

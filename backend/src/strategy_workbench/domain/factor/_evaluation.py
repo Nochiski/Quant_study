@@ -36,6 +36,7 @@ from ._planning import ResolvedFactorParameter
 from ._statistics import (
     cross_sectional_rank,
     cross_sectional_zscore,
+    exponential_mean,
     quantile,
 )
 from ._validation import node_dependencies
@@ -729,9 +730,9 @@ def _time_series(
             # 구간에 가린 칸이 드는 칸은 어차피 결측이라 창을 읽지 않는다
             if start < 0 or end <= 0 or result_index in masked:
                 continue
-            # 창은 정확히 `node.window` 칸이다(`node_read_window`). 그 칸이 모두 숫자일 때만 값을
-            # 낸다 — 숫자만 걸러 센 길이가 창 길이와 같은지 보던 규칙과 같다.
-            if numeric_before[end] - numeric_before[start] != node.window:
+            # 읽는 창(`node_read_window`)의 칸이 모두 숫자일 때만 값을 낸다 — 숫자만 걸러 센 길이가
+            # 창 길이와 같은지 보던 규칙과 같다.
+            if numeric_before[end] - numeric_before[start] != read_window.cells:
                 continue
             # 창 양끝만 읽는 연산은 창을 자르지 않는다(`_ENDPOINT_TIME_SERIES_OPERATORS`).
             first, last = cast(float, numbers[start]), cast(float, numbers[end - 1])
@@ -744,6 +745,8 @@ def _time_series(
             window = cast(list[float], numbers[start:end])
             if node.operator is TimeSeriesOperator.MEAN:
                 result[result_index] = mean(window)
+            elif node.operator is TimeSeriesOperator.EMA:
+                result[result_index] = exponential_mean(window, node.window)
             elif node.operator is TimeSeriesOperator.STANDARD_DEVIATION:
                 result[result_index] = pstdev(window)
             elif node.operator is TimeSeriesOperator.MINIMUM:

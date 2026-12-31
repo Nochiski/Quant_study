@@ -43,7 +43,7 @@
   overflow-x: auto;
 }
 
-.outside-research__number {
+.outside-research .outside-research__number {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   text-align: right;

@@ -1,7 +1,7 @@
 /**
  * 김철수의 스토리 e2e — 청산 규칙을 진입 조건과 따로 적어 보유 종목을 보유 기간·손절로 정리한다(US-CS-23).
  *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/cs.md`다. 규칙의 판정·사유는 backend
+ * 규칙의 판정·사유는 backend
  * 가 정하므로(`tests/domain/test_exit_holding_book.py`) 여기서는 화면이 그 결과를 그대로 보이는지만 본다.
  * 청산이 걸리는 신호일은 연습용 데이터에 묶어 적지 않고, 같은 문서의 실행 계획 미리보기에서 찾는다.
  */

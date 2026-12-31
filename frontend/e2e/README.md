@@ -100,20 +100,17 @@ execute once against the isolated real backend, a second one collects
 `assistant.workflow.spec.ts`, and a third one (`chromium-stories`) collects `e2e/stories/`. Backend contract meaning continues to be owned by the backend and its
 generated client.
 
-## User story harness
+## 사용자 흐름 e2e
 
-유저 스토리(`docs/product/user-stories/`)를 지키는 테스트에는 Playwright `tag` 옵션으로 `@story`와
-스토리 ID(`@US-DM-04` 등)를 붙인다. 스토리 하나를 위해 새로 쓴 spec은 `e2e/stories/`에 있고
-`chromium-stories` project(1440 light, 스크린샷 없음)가 모은다. 기존 spec에 붙인 태그는 그 spec의
-project에서 그대로 돈다. 스토리만 골라 돌릴 때도 러너를 쓴다.
+사용자 흐름 하나를 처음부터 끝까지 지키는 spec은 `e2e/stories/`에 있고 `chromium-stories` project(1440 light,
+스크린샷 없음)가 모은다. 사용자 동작의 수용 기준은 이 테스트들이 소유한다(`frontend/docs/development/testing.md`).
+제목의 `US-*` 번호와 `@story`·`@US-*` 태그는 코드 주석·커밋이 가리키는 옛 이름표이고 새 테스트에는 붙이지
+않는다. 골라 돌릴 때도 러너를 쓴다.
 
 ```text
-npm run test:e2e -- --grep @story
+npm run test:e2e -- --project chromium-stories
 npm run test:e2e -- --grep @US-CS-02
 ```
-
-태그·스토리·traceability 표의 일치는 저장소 루트의
-`uv run python -m quant_study_dev.user_story_trace`가 검사하고 CI `browser-e2e` job의 스토리 확인 단계가 돌린다.
 
 ## AI assistant scenarios
 

@@ -1,7 +1,5 @@
 /**
  * 정동민의 스토리 e2e — 화면 테마를 설정에서 고른다(US-DM-14, RD-11-A).
- *
- * 스토리 문구와 수용 기준의 정본은 `docs/product/user-stories/stories/dm.md`다.
  */
 import { expect, test } from "@playwright/test";
 

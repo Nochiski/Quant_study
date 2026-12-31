@@ -3,7 +3,7 @@ name: blast-radius
 description: "Find what a change could break somewhere else before it ships, beyond the diff, and prove the one fact it's safe because of by running real code instead of writing it up. Use for 'blast radius of X', 'what could this break', or reviewing a small diff you don't trust."
 disable-model-invocation: true
 metadata:
-  source: cursor/plugins@35a90942a7f0 pstack/skills/blast-radius (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문 그대로이고, 이 저장소에 없는 arena · how 스킬 참조를 지우고, Solid 예시를 이 저장소의 React 로, 여러 모델에 묻기를 이 저장소의 Opus 리뷰어 관례로 바꿨으며, 끝에 이 저장소에서 grep 이 멈추는 곳을 한글로 더했다
+  source: cursor/plugins@35a90942a7f0 pstack/skills/blast-radius (MIT — 고지는 THIRD-PARTY-NOTICES). 본문은 원문 그대로이고, 이 저장소에 없는 arena · how 스킬 참조를 지우고, Solid 예시를 이 저장소의 React 로, 여러 모델에 묻기를 이 저장소의 독립 리뷰어 관례로 바꿨으며, 끝에 이 저장소에서 grep 이 멈추는 곳을 한글로 더했다
 ---
 
 # Blast radius
@@ -37,7 +37,7 @@ Step 4 is usually one small script that imports the same library the app ships a
 3. Look where grep stops. Read the source of the library you call, and check its pinned version and any local patch. Work out when things run: microtasks, unmount and teardown, React effect cleanup and commit timing. Follow what a symbol search misses: the JSON an API returns, a DB column, a wire format, another language reading the same bytes, a feature flag, code three hops downstream.
 4. Be honest about each risk. Give it a real chance of happening and a real cost if it does. Keep the risks you confirmed. List the ones you checked and cleared separately. Cite a real `file:line`, a search that finds nothing is still an answer, and never make up a caller or an API.
 5. Prove the one fact. Write a script or test that runs the real code, run it, and paste what happened.
-6. For a big or wide change, ask more than one independent reviewer the same question and merge the answers. Different reviewers catch different real bugs. In this repo that means parallel independent subagents (Opus in Claude) that don't see each other's answers.
+6. For a big or wide change, ask more than one independent reviewer the same question and merge the answers. Different reviewers catch different real bugs. In this repo that means parallel independent subagents that don't see each other's answers.
 
 ## What to hand back
 
@@ -56,7 +56,7 @@ Write it through unslop, cite real code, and strip anything private before it go
 심볼 검색으로는 안 보이는 경계다. 3단계에서 먼저 본다. 바뀐 표면의 사용처를 저장소 전체에서 찾는 절차는 pre-pr-review 의 P2 영향 범위가 정본이다 — 여기는 grep 이 놓치는 곳만 적는다.
 
 - **생성물** — `backend/openapi.json` 과 생성 SDK(`frontend/src/shared/api/generated/`)는 백엔드 이름을 다른 언어 · 다른 이름(operationId)으로 옮긴다. 백엔드 계약을 바꾸면 `frontend/` 에서 `npm run api:generate` 로 다시 만든 diff 를 본다.
-- **문자열 계약** — 오류 코드(`backtest.error.<code>` 처럼 코드를 키로 하는 문구), `description_key`, `@US-*` 스토리 태그, 환경 변수(`STRATEGY_WORKBENCH_*`), 원장 필드 id(`price.adj_close`)는 import 로 이어지지 않는다.
+- **문자열 계약** — 오류 코드(`backtest.error.<code>` 처럼 코드를 키로 하는 문구), `description_key`, e2e 의 `@US-*` 태그, 환경 변수(`STRATEGY_WORKBENCH_*`), 원장 필드 id(`price.adj_close`)는 import 로 이어지지 않는다.
 - **원장 파일 계약** — backend 는 `database/src` 를 import 하지 않고 `<table>/MANIFEST.json` 의 `current_build` · 표 열을 읽는다(`adapters/outbound/equity_duckdb/_source.py`). 원장 표 · 열 · 판본 규약을 바꾸면 backend 의 원장 읽기 어댑터와 `database/docs/EQUITY_FIELD_MAP.md` 를 따로 본다.
 - **다른 언어 · 다른 프로세스** — Rust 확장 `backtest_core`(PyO3), run worker 프로세스의 IPC 줄 프로토콜과 코드 지문(`adapters/outbound/run_worker_process`), `ledger_sync` 하위 프로세스, 서버의 셸 체인(`database/scripts/`)은 같은 바이트를 다른 쪽이 읽는다. Windows 와 Linux 에서 프로세스 · 파이프 · 인코딩 동작이 다르다.
 - **저장된 과거 판** — SQLite 표의 기존 행, 은퇴 판 전략 문서 revision(`backend/tests/frozen_revision_rows.py`), 원장의 지난 판본은 새 코드가 읽어야 한다. 문서 판 업그레이드는 `UPGRADE_STEPS` 가 소유한다.

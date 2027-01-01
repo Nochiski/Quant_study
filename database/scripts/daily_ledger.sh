@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 06:00 KST 수집 체인 — KRX 를 뺀 전 소스. 플랜 P1 Task 1.8 / 결정 R1.
-#   순서: v3 휴장 사본 동기화(병행 대조용) → 휴장 달력 직접 갱신(KIS chk-holiday 1콜, K1-9) →
+#   순서: v3 휴장 사본 동기화(병행 대조용) → 휴장 달력 직접 갱신(KIS chk-holiday 1콜, 답이 없으면 5분 뒤 나란한 갈래로 1콜 더, K1-9) →
 #         [스위치 켜짐] v3·uni 휴장 파일 내보내기(T-48 — 켜져 있으면 앞의 v3 사본 동기화는 건너뜀) → D(직전 거래일) 판정 →
 #         키움 마스터(daily_wise.sh, 매일) → [월~토] WISE 스냅샷 시작(뒤 단계와 병렬, KIS 뒤 — 건너뜀 길은 끝 전 — 에서 기다림, N-53) →
 #         [월요일 KST · 마지막 성공 7일 초과] DART 번호표 갱신(dart_universe.py → dart_corp_map·corps.txt, A-01) →
@@ -233,7 +233,7 @@ else
   scripts/sync_calendar.sh || echo "  ! v3 휴장 사본 동기화 실패 — 판정 달력은 그대로(병행 대조만 빠진다)"
 fi
 # 휴장 달력 직접 갱신(결정 Q-2 = N-31 ②, RM K1-9 ①③④⑥ — 플랜 2026-10-10-holiday-calendar-direct).
-#   KIS chk-holiday 하루 1콜로 판정 연도 파일을 덧씌우고 trading_calendar·이듬해 기한·v3 사본을 대조한다.
+#   KIS chk-holiday 하루 1콜(답이 없던 날만 2콜)로 판정 연도 파일을 덧씌우고 trading_calendar·이듬해 기한·v3 사본을 대조한다.
 #   rc 0 정상 · 1 warn · 2 crit · 3 답 없음(아래 재시도). 마지막 줄이 요약이 아니면(파이썬이 import 단계에서 죽은 rc 1 등) crit 로 본다.
 #   체인 rc·FAILED·ledger_chain 런 로그에는 넣지 않는다 — 달력 갱신 실패로 그날 D 가 '실패'로 남으면 다음
 #   06:00 이 전 소스를 다시 받는다. 판정은 직전 달력으로 계속하고, 달력 자체를 못 읽으면 아래 D 산출이 멈춘다(⑦).
@@ -253,7 +253,7 @@ cal_notify() {  # cal_notify <rc> <요약> <로그> [본문 앞말] - rc 0 이�
 }
 # 재시도(N-131) - 첫 시도가 KIS 의 답을 받지 못한 날(rc 3)만 5분 뒤 한 번 더 부른다. 체인을 세우지 않게 나란한 갈래로
 #   돌고(출력은 갈래 로그), 체인은 끝나기 전에 cal_retry_wait 로 기다린다. 첫 실패는 info 기록뿐이고 둘째의 결과는 갈래가
-#   바로 알린다. 둘째가 달력을 바꿨을 수 있어 휴장 파일 내보내기도 다시 부른다.
+#   바로 알린다. 둘째가 성공했으면(rc 0 · 1) 달력이 바뀌었을 수 있어 휴장 파일 내보내기도 다시 부른다.
 CAL_RETRY_PID=""; CAL_RETRY_LOG="logs/calendar_retry_${WISE_DAY}.log"
 cal_retry_branch() {
   local out rc
@@ -263,7 +263,7 @@ cal_retry_branch() {
   printf '%s\n' "$out"
   echo "──── 휴장 달력 재시도 종료 rc=$rc $(kst) ────"
   cal_notify "$rc" "$(cal_summary "$out")" "$CAL_RETRY_LOG" "5분 사이 두 번 시도 | "
-  if [ -n "$EXPORT_V3" ]; then export_v3_file "$CAL_RETRY_LOG"; fi
+  if [ -n "$EXPORT_V3" ] && [ "$rc" -le 1 ]; then export_v3_file "$CAL_RETRY_LOG"; fi
   return 0
 }
 cal_retry_wait() {  # 갈래가 결과 없이 죽었으면 미뤄 둔 첫 실패를 여기서 알린다
@@ -277,8 +277,10 @@ cal_retry_wait() {  # 갈래가 결과 없이 죽었으면 미뤄 둔 첫 실패
   fi
 }
 CAL_SUM=$(cal_summary "$CAL_OUT")
+CAL_RETRY=""
 if [ -z "$DRY" ]; then
   if [ "$CAL_RC" -eq 3 ] && [[ "$CAL_SUM" == "휴장 달력 "* ]]; then
+    CAL_RETRY=1
     scripts/notify.sh info "휴장 달력 첫 시도 답 없음 - 5분 뒤 한 번 더" "$CAL_SUM | 로그 $LOG"
   else
     cal_notify "$CAL_RC" "$CAL_SUM" "$LOG"
@@ -310,7 +312,7 @@ if [ -n "$EXPORT_V3" ]; then
   fi
 fi
 # 갈래는 첫 내보내기가 끝난 뒤 띄운다 - 두 내보내기가 겹치지 않게
-if [ -z "$DRY" ] && [ "$CAL_RC" -eq 3 ] && [[ "$CAL_SUM" == "휴장 달력 "* ]]; then
+if [ -n "$CAL_RETRY" ]; then
   cal_retry_branch >> "$CAL_RETRY_LOG" 2>&1 &
   CAL_RETRY_PID=$!
 fi

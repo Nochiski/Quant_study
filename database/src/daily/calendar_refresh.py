@@ -139,11 +139,11 @@ def _is_no_answer(e: Exception) -> bool:
 
     if isinstance(e, TokenError):
         return isinstance(e.__context__, _TOKEN_NET_ERRORS)
-    return isinstance(e, requests.ConnectionError | requests.Timeout)
+    return isinstance(e, requests.ConnectionError | requests.Timeout | requests.exceptions.ChunkedEncodingError)
 
 
 def fetch_page(start: str) -> Page:
-    """BASS_DT=start 로 1페이지를 받아 ① 검증한다. 같은 날 재시도는 하지 않는다.
+    """BASS_DT=start 로 1페이지를 받아 ① 검증한다. 답을 받지 못한 실패는 `no_answer` 로 가린다.
 
     토큰 만료(EGW00121·EGW00123)만 캐시를 버리고 1회 재발급 후 다시 부른다 — 휴장 서비스에 닿기 전
     게이트웨이 거절이다(`kis_daily.call` 과 같은 규칙). 호출 판정 어휘는 `backfill_kis.classify`.
@@ -582,10 +582,16 @@ def _window(today: dt.date, *, check: bool, retry: bool, cal_dir: Path, raw_db: 
         return [Finding("window", Severity.CRIT,
                         f"올해({year}) 판정 연도 파일이 없다 — 덧씌울 바탕이 없어 부르지 않는다: "
                         f"have={sorted(by_year)} dir={cal_dir}. {RECOVERY_HINT}")], 0
-    first = _lone_no_answer(run_db, today_s) if retry else None
+    pending = None if check else _lone_no_answer(run_db, today_s)
+    first = pending if retry else None
     if retry and first is None:
-        return [Finding("window", Severity.WARN,
+        # 오늘 시도가 0회면 기다리는 사이 날짜가 바뀐 것이다 - 미뤄 둔 첫 실패를 알려야 한다
+        return [Finding("window", Severity.WARN if prior else Severity.CRIT,
                         f"다시 시도할 첫 실패가 없어 부르지 않는다 - 오늘({today_s}) 창 시도 {prior}회")], 0
+    if pending is not None and not retry:
+        # 첫 실패 뒤 체인이 끊겨 둘째가 없는 날 다시 돌렸다 - 여기서 부르지 않고 체인이 둘째를 이어 가게 한다
+        return [Finding("window", Severity.RETRY,
+                        f"첫 시도가 답을 받지 못했고 둘째 기록이 없다 - 첫째: {pending[:REASON_MAX]}")], 0
     if prior and not check and not retry:
         return [Finding("window", Severity.INFO,
                         f"오늘({today_s}) 이미 {prior}회 시도 — KIS '1일 1회' 권고로 다시 부르지 않는다")], 0
@@ -683,7 +689,7 @@ def run(home: Path, today: dt.date, *, check: bool = False, retry: bool = False,
     win, used = _window(today, check=check, retry=retry, cal_dir=cal_dir, raw_db=raw_db, run_db=run_db, by_year=by_year)
     findings += win
     n_calls += used
-    if retry and target is not None:
+    if retry:
         findings += _first_next_year(out_dir / f"{today_s}.json")
 
     # f ④ · g ③ · h v3 대조
@@ -708,7 +714,7 @@ def _today_kst() -> dt.date:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="daily.calendar_refresh",
-                                 description="휴장 달력 직접 갱신(KIS chk-holiday 하루 1콜) + K1-9 ①③④⑥ 판정")
+                                 description="휴장 달력 직접 갱신(KIS chk-holiday 하루 1콜, 답이 없던 날만 2콜) + K1-9 ①③④⑥ 판정")
     how = ap.add_mutually_exclusive_group()
     how.add_argument("--retry", action="store_true",
                      help="오늘 창의 첫 시도가 답을 받지 못했을 때(rc 3)만 창을 한 번 더 부른다 - 06:00 체인이 쓴다")

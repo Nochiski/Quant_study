@@ -279,7 +279,8 @@ def _report(home: Path) -> dict[str, object]:
 
 @pytest.mark.parametrize("exc", [requests.ConnectTimeout("connect timed out"),
                                  requests.ReadTimeout("read timed out"),
-                                 requests.ConnectionError("connection reset")])
+                                 requests.ConnectionError("connection reset"),
+                                 requests.exceptions.ChunkedEncodingError("connection broken")])
 def test_no_answer_then_success_ends_like_a_first_try_success(api_mod, monkeypatch, tmp_path, exc):
     home = _home(tmp_path)
     seen = _answers(monkeypatch, api_mod, exc, _ok(_rows("20261012", 24, closed=("20261020",))))
@@ -366,6 +367,37 @@ def test_retry_keeps_the_next_year_result_without_calling_it_again(api_mod, monk
     f = _by(rep)
     assert f["window"].severity is cr.Severity.OK
     assert f["next_year"].severity is cr.Severity.WARN and "next cause" in f["next_year"].detail
+
+
+def test_retry_keeps_the_record_of_a_next_year_published_by_the_first_try(api_mod, monkeypatch, tmp_path):
+    home = _home(tmp_path)
+    _stage(home, 2027, "20271210", _HOL_2027)
+    day = dt.date(2026, 12, 3)
+    tc = _trading_days({2026: _HOL_2026}, dt.date(2026, 12, 2))
+    _answers(monkeypatch, api_mod, _ok(_rows("20271211", 24, closed=_HOL_2027)), requests.ConnectTimeout("t"),
+             _ok(_rows("20261203", 24, closed=_HOL_2026)))
+    assert cr.run(home, day, read_trading_days=tc).rc == cr.RC_RETRY
+    rep = cr.run(home, day, retry=True, read_trading_days=tc)
+    assert rep.rc == 0 and "게시" in _by(rep)["next_year"].detail
+
+
+def test_rerun_after_an_interrupted_wait_asks_for_the_second_try(api_mod, monkeypatch, tmp_path):
+    """첫 실패 뒤 체인이 통째로 끊긴 날 - 다시 돌린 체인은 직접 부르지 않고 둘째를 이어 가게 rc 3 을 낸다."""
+    home = _home(tmp_path)
+    seen = _answers(monkeypatch, api_mod, requests.ConnectTimeout("first cause"))
+    cr.run(home, _TODAY, read_trading_days=_TC_2026)
+    again = cr.run(home, _TODAY, read_trading_days=_TC_2026)
+    assert again.rc == cr.RC_RETRY and again.n_calls == 0 and len(seen) == 1
+    assert "first cause" in again.summary()
+
+
+def test_retry_after_midnight_is_crit(api_mod, monkeypatch, tmp_path):
+    """기다리는 사이 날짜가 바뀌면 둘째를 부르지 못한다 - 미뤄 둔 첫 실패가 조용히 사라지지 않게 crit 이다."""
+    home = _home(tmp_path)
+    seen = _answers(monkeypatch, api_mod, requests.ConnectTimeout("t"))
+    cr.run(home, _TODAY, read_trading_days=_TC_2026)
+    assert cr.run(home, dt.date(2026, 10, 13), retry=True, read_trading_days=_TC_2026).rc == 2
+    assert len(seen) == 1
 
 
 def test_main_retry_exception_names_the_first_reason(api_mod, monkeypatch, tmp_path, capsys):

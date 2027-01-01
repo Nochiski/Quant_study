@@ -91,7 +91,6 @@ fi
 if [ "$2" = "daily.calendar_refresh" ] && [ "${3:-}" = "--retry" ]; then
   echo "${*:3}" >> "$QL_HOME/retry.txt"
   [ -n "${CAL_PROBE:-}" ] && probe dart_seen retry_saw_dart
-  [ -n "${CAL_RETRY_KILL:-}" ] && kill -9 "$PPID"
   echo "휴장 달력 20260929 갱신: rc=${RC_cal_retry:-0} (재시도 대역)"
   touch "$QL_HOME/retry_done"
   exit "${RC_cal_retry:-0}"
@@ -573,11 +572,23 @@ def test_calendar_retry_exports_the_holiday_file_again(tmp_path: Path) -> None:
     assert r.calls.count(_EXPORT) == 2 and _crits(r) == []
 
 
+def test_calendar_double_failure_does_not_repeat_the_export_crit(tmp_path: Path) -> None:
+    r = _retry_day(tmp_path, export=True, RC_cal_retry="2", RC_daily_calendar_export="2")
+    assert sorted(_crits(r)) == ["crit|휴장 달력 갱신 crit(rc=2)", "crit|휴장 파일 내보내기 실패(rc=2)"]
+
+
 def test_calendar_retry_branch_that_dies_is_crit(tmp_path: Path) -> None:
-    """첫 실패의 crit 를 미뤄 둔 날 갈래가 결과 없이 죽으면 그 사실을 crit 로 알린다."""
-    r = _retry_day(tmp_path, CAL_RETRY_KILL="1")
-    assert r.p.returncode == 0 and len(_crits(r)) == 1
-    assert _crits(r)[0].startswith("crit|휴장 달력 갱신")
+    """첫 실패의 crit 를 미뤄 둔 날 갈래가 결과 없이 죽으면 그 사실을 crit 로 알린다.
+
+    갈래가 직접 부르는 `sleep` 을 대역으로 바꿔 부모(= 갈래)를 죽인다."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "sleep").write_text('#!/usr/bin/env bash\n[ "$1" = 777 ] && kill -9 "$PPID"\nexec /usr/bin/sleep "$@"\n',
+                                encoding="utf-8")
+    (fake / "sleep").chmod(0o755)
+    r = _retry_day(tmp_path, QL_CAL_RETRY_WAIT_S="777", PATH=f"{fake}{os.pathsep}{os.environ['PATH']}")
+    assert r.p.returncode == 0 and r.read("retry.txt") == ""
+    assert _crits(r) == ["crit|휴장 달력 갱신 crit(재시도 갈래 rc=137)"]
 
 
 def test_unreadable_calendar_stops_the_chain(tmp_path: Path) -> None:

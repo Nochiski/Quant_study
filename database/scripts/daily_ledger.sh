@@ -253,7 +253,8 @@ cal_notify() {  # cal_notify <rc> <요약> <로그> [본문 앞말] - rc 0 이�
 }
 # 재시도(N-131) - 첫 시도가 KIS 의 답을 받지 못한 날(rc 3)만 5분 뒤 한 번 더 부른다. 체인을 세우지 않게 나란한 갈래로
 #   돌고(출력은 갈래 로그), 체인은 끝나기 전에 cal_retry_wait 로 기다린다. 첫 실패는 info 기록뿐이고 둘째의 결과는 갈래가
-#   바로 알린다. 둘째가 성공했으면(rc 0 · 1) 달력이 바뀌었을 수 있어 휴장 파일 내보내기도 다시 부른다.
+#   바로 알린다. 둘째가 달력을 바꿨을 수 있어 휴장 파일 내보내기도 다시 부른다(둘째의 rc 2 는 창 반영 뒤의
+#   다른 판정일 수 있다). 첫 내보내기부터 실패한 날 둘째도 rc 2 면 같은 crit 를 되풀이하지 않게 건너뛴다.
 CAL_RETRY_PID=""; CAL_RETRY_LOG="logs/calendar_retry_${WISE_DAY}.log"
 cal_retry_branch() {
   local out rc
@@ -262,8 +263,8 @@ cal_retry_branch() {
   out=$($PY -m daily.calendar_refresh --retry 2>&1); rc=$?
   printf '%s\n' "$out"
   echo "──── 휴장 달력 재시도 종료 rc=$rc $(kst) ────"
-  cal_notify "$rc" "$(cal_summary "$out")" "$CAL_RETRY_LOG" "5분 사이 두 번 시도 | "
-  if [ -n "$EXPORT_V3" ] && [ "$rc" -le 1 ]; then export_v3_file "$CAL_RETRY_LOG"; fi
+  cal_notify "$rc" "$(cal_summary "$out")" "$CAL_RETRY_LOG" "둘째 시도 | "
+  if [ -n "$EXPORT_V3" ] && { [ "$rc" -le 1 ] || [ "$EXP_RC" -eq 0 ]; }; then export_v3_file "$CAL_RETRY_LOG"; fi
   return 0
 }
 cal_retry_wait() {  # 갈래가 결과 없이 죽었으면 미뤄 둔 첫 실패를 여기서 알린다
@@ -293,7 +294,7 @@ fi
 #   내보내기 자신이 rc 2·대상 무변경으로 멈춘다. 실패는 crit 한 줄이고 체인 rc·FAILED·ledger_chain 런 로그에는 넣지
 #   않는다(달력 갱신과 같은 자리 — 점수 경로 밖이라 창 판정 제외 목록). dry-run 은 쓰지 않고 계획 한 줄만 찍는다.
 export_v3_file() {  # export_v3_file <알림에 적을 로그>
-  local EXP_OUT EXP_RC EXP_SUM
+  local EXP_OUT EXP_SUM   # EXP_RC 는 재시도 갈래가 본다
   echo "──── 휴장 파일 내보내기 시작 $(kst) ────"
   EXP_OUT=$($PY -m daily.calendar_export --target "$V3_HOLIDAY_FILE" 2>&1); EXP_RC=$?
   printf '%s\n' "$EXP_OUT"

@@ -532,7 +532,7 @@ def test_calendar_no_answer_twice_is_exactly_one_crit(tmp_path: Path) -> None:
     assert r.p.returncode == 0 and r.calls == _ALL
     assert _crits(r) == ["crit|휴장 달력 갱신 crit(rc=2)"]
     body = r.read("notify_body.txt")
-    assert "두 번 시도" in body and "(재시도 대역)" in body
+    assert "둘째 시도 | " in body and "(재시도 대역)" in body
     assert r.read("runlog.txt") == "ok|\n"
 
 
@@ -570,6 +570,12 @@ def test_calendar_retry_exports_the_holiday_file_again(tmp_path: Path) -> None:
     want = f"--target {r.target}"
     assert r.read("export_args.txt").splitlines() == [want, want]
     assert r.calls.count(_EXPORT) == 2 and _crits(r) == []
+
+
+def test_calendar_retry_crit_still_exports_again(tmp_path: Path) -> None:
+    """둘째가 달력을 바꾼 뒤 다른 판정으로 rc 2 가 될 수 있다 - 휴장 파일이 옛 판으로 남지 않게 다시 내보낸다."""
+    r = _retry_day(tmp_path, export=True, RC_cal_retry="2")
+    assert r.calls.count(_EXPORT) == 2 and _crits(r) == ["crit|휴장 달력 갱신 crit(rc=2)"]
 
 
 def test_calendar_double_failure_does_not_repeat_the_export_crit(tmp_path: Path) -> None:

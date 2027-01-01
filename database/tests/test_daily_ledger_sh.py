@@ -497,7 +497,10 @@ def test_calendar_rc1_without_summary_is_crit(tmp_path: Path) -> None:
 
 # ── 답을 받지 못한 첫 시도(rc 3) → 나란한 갈래로 한 번 더(N-131) ─────────────────────────────
 def _retry_day(tmp_path: Path, *args: str, date: bool = True, export: bool = False, **env: str) -> Exported:
-    """첫 시도가 rc 3 인 날. `env` 는 환경변수 그대로."""
+    """첫 시도가 rc 3 인 날. `env` 는 환경변수 그대로.
+
+    출력은 파일로 받는다 - 파이프면 배경 갈래가 물려받아 체인이 갈래를 버려도 `subprocess.run` 이 대신 기다린다.
+    """
     root = _root(tmp_path)
     _seed_universe_ok(root, 1)
     if export:
@@ -506,9 +509,12 @@ def _retry_day(tmp_path: Path, *args: str, date: bool = True, export: bool = Fal
     target = tmp_path / "v3.json"
     full = _env(root, **{"QL_WEEKDAY": "3", "QL_V3_HOLIDAY_FILE": str(target),
                          "RC_daily_calendar_refresh": "3", **env})
-    p = subprocess.run(["bash", str(root / "scripts" / "daily_ledger.sh"),
-                        *(["--date", "20260929"] if date else []), *args],
-                       env=full, capture_output=True, text=True, timeout=60, check=False)
+    out = tmp_path / "chain_out.txt"
+    with out.open("w", encoding="utf-8") as f:
+        p = subprocess.run(["bash", str(root / "scripts" / "daily_ledger.sh"),
+                            *(["--date", "20260929"] if date else []), *args],
+                           env=full, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=60, check=False)
+    p.stdout, p.stderr = out.read_text(encoding="utf-8"), ""
     return Exported(p, root, target)
 
 
@@ -565,6 +571,23 @@ def test_calendar_retry_is_waited_for_when_d_cannot_be_computed(tmp_path: Path) 
     assert r.p.returncode == 2 and (r.root / "retry_done").exists()
 
 
+def _fake_sleep(tmp_path: Path, body: str) -> str:
+    """`sleep` 대역을 맨 앞에 둔 PATH."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "sleep").write_text(f"#!/usr/bin/env bash\n{body}", encoding="utf-8")
+    (fake / "sleep").chmod(0o755)
+    return f"{fake}{os.pathsep}{os.environ['PATH']}"
+
+
+def test_calendar_retry_waits_300_seconds_by_default(tmp_path: Path) -> None:
+    """운영(QL_CAL_RETRY_WAIT_S 가 빔)의 기다림. `sleep` 대역이 받은 초만 적고 바로 끝난다."""
+    path = _fake_sleep(tmp_path, 'echo "$1" >> "$QL_HOME/slept.txt"\n')
+    r = _retry_day(tmp_path, QL_CAL_RETRY_WAIT_S="", PATH=path)
+    assert r.p.returncode == 0 and r.read("slept.txt") == "300\n"
+    assert r.read("retry.txt") == "--retry\n"
+
+
 def test_calendar_retry_exports_the_holiday_file_again(tmp_path: Path) -> None:
     r = _retry_day(tmp_path, export=True)
     want = f"--target {r.target}"
@@ -587,12 +610,8 @@ def test_calendar_retry_branch_that_dies_is_crit(tmp_path: Path) -> None:
     """첫 실패의 crit 를 미뤄 둔 날 갈래가 결과 없이 죽으면 그 사실을 crit 로 알린다.
 
     갈래가 직접 부르는 `sleep` 을 대역으로 바꿔 부모(= 갈래)를 죽인다."""
-    fake = tmp_path / "bin"
-    fake.mkdir()
-    (fake / "sleep").write_text('#!/usr/bin/env bash\n[ "$1" = 777 ] && kill -9 "$PPID"\nexec /usr/bin/sleep "$@"\n',
-                                encoding="utf-8")
-    (fake / "sleep").chmod(0o755)
-    r = _retry_day(tmp_path, QL_CAL_RETRY_WAIT_S="777", PATH=f"{fake}{os.pathsep}{os.environ['PATH']}")
+    path = _fake_sleep(tmp_path, '[ "$1" = 777 ] && kill -9 "$PPID"\nexec /usr/bin/sleep "$@"\n')
+    r = _retry_day(tmp_path, QL_CAL_RETRY_WAIT_S="777", PATH=path)
     assert r.p.returncode == 0 and r.read("retry.txt") == ""
     assert _crits(r) == ["crit|휴장 달력 갱신 crit(재시도 갈래 rc=137)"]
 

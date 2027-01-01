@@ -6,6 +6,8 @@
 런로그 "D 이미 수집" 검사의 rc 는 `RC_recent`(기본 1 = 미수집)다.
 요일은 `QL_WEEKDAY` 로 주입한다(기본 3 = 수요일 — 테스트를 돌리는 요일과 무관하게 고정).
 휴장 달력 직접 갱신(`-m daily.calendar_refresh`)은 calls.txt 맨 앞에 적히고, 받은 인자는 cal_args.txt 에 남는다.
+그 재시도(`--retry`, N-131)는 배경 갈래라 calls.txt 가 아니라 retry.txt 에 적히고 rc 는 `RC_cal_retry` 다. 기다림은
+`QL_CAL_RETRY_WAIT_S`(기본 0)로 줄인다.
 D 산출(`-c` 의 `prev_trading_day`)은 진짜 python·진짜 `daily.calendar` 로 넘긴다(`--date` 없는 실행만 닿는다).
 DART 번호표 갱신(A-01)의 런 로그 `-c`(source=dart_universe 판정·성공 기록)만은 진짜 python·진짜
 `daily.runlog` 로 넘겨 임시 루트의 `data/raw/daily_run.db` 를 실제로 읽고 쓴다. 마지막 성공은
@@ -86,9 +88,17 @@ if [ "$1" != "-m" ]; then
   [ "$1" = "src/backfill_wise.py" ] && var=RC_supp_wise
   exit "${!var:-0}"
 fi
+if [ "$2" = "daily.calendar_refresh" ] && [ "${3:-}" = "--retry" ]; then
+  echo "${*:3}" >> "$QL_HOME/retry.txt"
+  [ -n "${CAL_PROBE:-}" ] && probe dart_seen retry_saw_dart
+  echo "휴장 달력 20260929 갱신: rc=${RC_cal_retry:-0} (재시도 대역)"
+  touch "$QL_HOME/retry_done"
+  exit "${RC_cal_retry:-0}"
+fi
 name="$2"
 case " ${*:3} " in *" --cover "*) name=kw_cover; echo "${*:3}" >> "$QL_HOME/kw_cover_args.txt" ;; esac
 echo "$name" >> "$QL_HOME/calls.txt"
+[ "$name" = "daily.dart_daily" ] && touch "$QL_HOME/dart_seen"
 [ "$name" = "daily.dart_daily" ] && [ -n "${DART_LINE:-}" ] && echo "  $DART_LINE"
 if [ "$name" = "daily.dart_daily" ] && [ -n "${PARALLEL_PROBE:-}" ]; then
   touch "$QL_HOME/dart_started"; probe wise_started dart_saw_wise
@@ -162,7 +172,8 @@ def _universe_runs(root: Path) -> list[tuple[str, str]]:
 
 def _env(root: Path, **extra: str) -> dict[str, str]:
     env = dict(os.environ, QL_LEDGER_ROOT=str(root), QL_RAW_LOCK_HELD="1",
-               REAL_PY=sys.executable, REAL_SRC=str(DB_ROOT / "src"), WISE_FAIL_OUT="0 {}", **extra)
+               REAL_PY=sys.executable, REAL_SRC=str(DB_ROOT / "src"), WISE_FAIL_OUT="0 {}",
+               **{"QL_CAL_RETRY_WAIT_S": "0", **extra})
     for k in ("QL_SKIP_KW", "QL_HOME", "PYTHONPATH", "QL_RAW_LOCK_FILE"):
         env.pop(k, None)
     return env
@@ -482,6 +493,127 @@ def test_calendar_rc1_without_summary_is_crit(tmp_path: Path) -> None:
     assert p.returncode == 0, p.stderr
     notify = (root / "notify.txt").read_text(encoding="utf-8")
     assert notify.splitlines()[0].startswith("crit|휴장 달력 갱신 crit(rc=1)")
+
+
+# ── 답을 받지 못한 첫 시도(rc 3) → 나란한 갈래로 한 번 더(N-131) ─────────────────────────────
+def _retry_day(tmp_path: Path, *args: str, date: bool = True, export: bool = False, **env: str) -> Exported:
+    """첫 시도가 rc 3 인 날. `env` 는 환경변수 그대로.
+
+    출력은 파일로 받는다 - 파이프면 배경 갈래가 물려받아 체인이 갈래를 버려도 `subprocess.run` 이 대신 기다린다.
+    """
+    root = _root(tmp_path)
+    _seed_universe_ok(root, 1)
+    if export:
+        (root / "config").mkdir()
+        (root / "config" / "calendar_export.env").write_text("CALENDAR_EXPORT_V3=1\n", encoding="utf-8")
+    target = tmp_path / "v3.json"
+    full = _env(root, **{"QL_WEEKDAY": "3", "QL_V3_HOLIDAY_FILE": str(target),
+                         "RC_daily_calendar_refresh": "3", **env})
+    out = tmp_path / "chain_out.txt"
+    with out.open("w", encoding="utf-8") as f:
+        p = subprocess.run(["bash", str(root / "scripts" / "daily_ledger.sh"),
+                            *(["--date", "20260929"] if date else []), *args],
+                           env=full, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=60, check=False)
+    p.stdout, p.stderr = out.read_text(encoding="utf-8"), ""
+    return Exported(p, root, target)
+
+
+def _crits(r: Exported) -> list[str]:
+    return [ln for ln in r.read("notify.txt").splitlines() if ln.startswith("crit|")]
+
+
+def test_calendar_no_answer_is_retried_beside_the_chain_without_an_alert(tmp_path: Path) -> None:
+    """둘째 성공 - 알림 없음(기록 info 만). 갈래는 DART 가 돌 때까지 끝나지 않는다: 체인이 세워지면 못 본다."""
+    r = _retry_day(tmp_path, CAL_PROBE="1")
+    assert r.p.returncode == 0, r.p.stdout + r.p.stderr
+    assert r.calls == _ALL and r.read("retry.txt") == "--retry\n"
+    assert (r.root / "retry_saw_dart").exists()
+    levels = [ln.split("|")[0] for ln in r.read("notify.txt").splitlines()]
+    assert set(levels) == {"info"}
+    assert r.read("runlog.txt") == "ok|\n"
+
+
+def test_calendar_no_answer_twice_is_exactly_one_crit(tmp_path: Path) -> None:
+    r = _retry_day(tmp_path, RC_cal_retry="2")
+    assert r.p.returncode == 0 and r.calls == _ALL
+    assert _crits(r) == ["crit|휴장 달력 갱신 crit(rc=2)"]
+    body = r.read("notify_body.txt")
+    assert "둘째 시도 | " in body and "(재시도 대역)" in body
+    assert r.read("runlog.txt") == "ok|\n"
+
+
+def test_calendar_retry_warn_is_notified_as_warn(tmp_path: Path) -> None:
+    r = _retry_day(tmp_path, RC_cal_retry="1")
+    assert _crits(r) == [] and "warn|휴장 달력 경고" in r.read("notify.txt")
+
+
+@pytest.mark.parametrize("rc", ["0", "1", "2"])
+def test_calendar_other_results_are_not_retried(tmp_path: Path, rc: str) -> None:
+    r = _retry_day(tmp_path, RC_daily_calendar_refresh=rc)
+    assert r.read("retry.txt") == "" and "재시도" not in r.log
+    assert len(_crits(r)) == (1 if rc == "2" else 0)
+
+
+def test_calendar_rc3_without_summary_is_crit_not_a_retry(tmp_path: Path) -> None:
+    r = _retry_day(tmp_path, CAL_NO_SUMMARY="1")
+    assert r.read("retry.txt") == "" and _crits(r) == ["crit|휴장 달력 갱신 crit(rc=3)"]
+
+
+def test_calendar_retry_is_waited_for_on_a_skip_day(tmp_path: Path) -> None:
+    """휴장일·이미 수집한 D - 일찍 끝나는 길도 갈래를 기다린다."""
+    r = _retry_day(tmp_path, RC_recent="0", QL_CAL_RETRY_WAIT_S="2", RC_cal_retry="2")
+    assert r.p.returncode == 0 and "이미 수집 완료" in r.log
+    assert (r.root / "retry_done").exists() and len(_crits(r)) == 1
+
+
+def test_calendar_retry_is_waited_for_when_d_cannot_be_computed(tmp_path: Path) -> None:
+    r = _retry_day(tmp_path, date=False, QL_CAL_RETRY_WAIT_S="2")
+    assert r.p.returncode == 2 and (r.root / "retry_done").exists()
+
+
+def _fake_sleep(tmp_path: Path, body: str) -> str:
+    """`sleep` 대역을 맨 앞에 둔 PATH."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "sleep").write_text(f"#!/usr/bin/env bash\n{body}", encoding="utf-8")
+    (fake / "sleep").chmod(0o755)
+    return f"{fake}{os.pathsep}{os.environ['PATH']}"
+
+
+def test_calendar_retry_waits_300_seconds_by_default(tmp_path: Path) -> None:
+    """운영(QL_CAL_RETRY_WAIT_S 가 빔)의 기다림. `sleep` 대역이 받은 초만 적고 바로 끝난다."""
+    path = _fake_sleep(tmp_path, 'echo "$1" >> "$QL_HOME/slept.txt"\n')
+    r = _retry_day(tmp_path, QL_CAL_RETRY_WAIT_S="", PATH=path)
+    assert r.p.returncode == 0 and r.read("slept.txt") == "300\n"
+    assert r.read("retry.txt") == "--retry\n"
+
+
+def test_calendar_retry_exports_the_holiday_file_again(tmp_path: Path) -> None:
+    r = _retry_day(tmp_path, export=True)
+    want = f"--target {r.target}"
+    assert r.read("export_args.txt").splitlines() == [want, want]
+    assert r.calls.count(_EXPORT) == 2 and _crits(r) == []
+
+
+def test_calendar_retry_crit_still_exports_again(tmp_path: Path) -> None:
+    """둘째가 달력을 바꾼 뒤 다른 판정으로 rc 2 가 될 수 있다 - 휴장 파일이 옛 판으로 남지 않게 다시 내보낸다."""
+    r = _retry_day(tmp_path, export=True, RC_cal_retry="2")
+    assert r.calls.count(_EXPORT) == 2 and _crits(r) == ["crit|휴장 달력 갱신 crit(rc=2)"]
+
+
+def test_calendar_double_failure_does_not_repeat_the_export_crit(tmp_path: Path) -> None:
+    r = _retry_day(tmp_path, export=True, RC_cal_retry="2", RC_daily_calendar_export="2")
+    assert sorted(_crits(r)) == ["crit|휴장 달력 갱신 crit(rc=2)", "crit|휴장 파일 내보내기 실패(rc=2)"]
+
+
+def test_calendar_retry_branch_that_dies_is_crit(tmp_path: Path) -> None:
+    """첫 실패의 crit 를 미뤄 둔 날 갈래가 결과 없이 죽으면 그 사실을 crit 로 알린다.
+
+    갈래가 직접 부르는 `sleep` 을 대역으로 바꿔 부모(= 갈래)를 죽인다."""
+    path = _fake_sleep(tmp_path, '[ "$1" = 777 ] && kill -9 "$PPID"\nexec /usr/bin/sleep "$@"\n')
+    r = _retry_day(tmp_path, QL_CAL_RETRY_WAIT_S="777", PATH=path)
+    assert r.p.returncode == 0 and r.read("retry.txt") == ""
+    assert _crits(r) == ["crit|휴장 달력 갱신 crit(재시도 갈래 rc=137)"]
 
 
 def test_unreadable_calendar_stops_the_chain(tmp_path: Path) -> None:

@@ -37,6 +37,7 @@ import sys
 from dataclasses import dataclass
 from enum import Enum
 
+from daily.calendar_refresh import SRC_WINDOW
 from daily.runlog import (
     DART_BOND_TRUST,
     POSTCLOSE_DART,
@@ -60,7 +61,8 @@ NOTIFY_WINDOW_H = 24
 # dart_bond_trust(N-91): 못 받았던 D 를 뒤 런이 다 받으면 ok 를 남긴다 — 마지막 줄이 ok 가 아닌 날만 손으로 받는다.
 # 장 마감 체인 단계(PR-8 — stage 단독 빌드·fi·모델·엑셀·v3 반영·재반영·아침 재반영·대조): 다시 돌면 그 T 의 그 단계를
 # 통째로 다시 한다(scripts/postclose_chain.sh).
-LAST_RUN_SOURCES = frozenset({"dart", DART_BOND_TRUST, "kiwoom_postclose", *POSTCLOSE_STEPS, POSTCLOSE_DART,
+# kis_holiday(N-131): 답을 받지 못한 첫 시도 5분 뒤 둘째가 같은 창 전체를 다시 받는다.
+LAST_RUN_SOURCES = frozenset({"dart", SRC_WINDOW, DART_BOND_TRUST, "kiwoom_postclose", *POSTCLOSE_STEPS, POSTCLOSE_DART,
                               *POSTCLOSE_FOLLOWUPS})
 # 뒤 런이 ok 여도 회복으로 덮지 않는 상태 — v3 프로덕션 키 사용은 수집 실패가 아니라 사고다(P1)
 NEVER_RECOVERED = frozenset({"kael_key_used"})

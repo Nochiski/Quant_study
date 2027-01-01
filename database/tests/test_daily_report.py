@@ -318,6 +318,17 @@ def test_장_마감_수집은_같은_날_재실행이_ok_면_회복(tmp_path: Pa
     assert "수집 실패 런" not in r.text and "회복 kiwoom_postclose" in r.text
 
 
+@pytest.mark.parametrize(("last", "crit"), [("ok", False), ("failed", True)])
+def test_휴장_달력_첫_시도_무응답은_둘째가_ok_면_회복(tmp_path: Path, last: str, crit: bool) -> None:
+    """N-131 - 5분 뒤 둘째가 같은 창 전체를 다시 받는다. 둘째까지 실패한 날만 수집 실패다."""
+    home = _full(tmp_path)
+    _runs(home, rows=(("kis_holiday", "no_answer"), ("kis_holiday", last),
+                      ("ledger_chain", "ok"), ("evening_chain", "ok")))
+    r = _build(home)
+    assert ("수집 실패 런 kis_holiday" in r.text) is crit
+    assert ("회복 kis_holiday" in r.text) is not crit
+
+
 def test_장_마감_수집_error_는_crit(tmp_path: Path) -> None:
     home = _full(tmp_path)
     _runs(home, rows=(("ledger_chain", "ok"), ("evening_chain", "ok"),

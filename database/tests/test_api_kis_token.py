@@ -113,6 +113,31 @@ def test_t8_calendar_refresh_drop_takes_token_renewed_elsewhere(ql, monkeypatch)
     assert ql.fake.token_calls == 0
 
 
+@pytest.mark.parametrize(("case", "no_answer"), [
+    ("timeout", True), ("truncated", True), ("rejected", False), ("rate_limited", False), ("folder", False)])
+def test_t8_calendar_refresh_tells_token_network_failure_from_other_token_errors(ql, monkeypatch, case, no_answer):
+    """N-131 - 토큰 모듈은 까닭을 TokenError 하나로 올린다. 답을 받지 못한 것만 다시 시도할 실패로 가른다."""
+    from daily import calendar_refresh as cr
+
+    def boom(*_a, **_k):
+        raise (TimeoutError("timed out") if case == "timeout" else PermissionError("denied"))
+
+    if case == "timeout":
+        monkeypatch.setattr(t.kis_token.urllib.request, "urlopen", boom)
+    elif case == "truncated":
+        ql.fake.truncate = True
+    elif case == "rejected":
+        monkeypatch.setattr(ql.fake, "token_p", lambda: (403, {"error_code": "EGW00002"}))
+    elif case == "rate_limited":
+        monkeypatch.setattr(t.kis_token, "_sleep", lambda _s: None)
+        ql.fake.rate_limit_next = 2
+    else:
+        monkeypatch.setattr(t.kis_token, "_ensure_dir", boom)
+    page = cr.fetch_page("20261209")
+    assert page.status is cr.PageStatus.CALL_FAILED and "KIS 토큰" in page.detail
+    assert page.no_answer is no_answer
+
+
 def test_t8_token_error_has_no_secrets(ql, monkeypatch):
     """발급 실패 메시지에 응답 전문·앱키·시크릿이 실리지 않는다(DEFECT-A12 — 옛 api 시험을 옮김)."""
     def echo_fail():

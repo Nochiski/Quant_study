@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+import requests
 from daily import calendar as cal
 from daily import calendar_refresh as cr
 from daily import runlog
@@ -251,6 +252,134 @@ def test_network_exception_is_call_failed(api_mod, monkeypatch, tmp_path):
     w = _by(rep)["window"]
     assert w.severity is cr.Severity.CRIT and "call_failed" in w.detail and "ConnectionError" in w.detail
     assert rep.n_calls == 1 and _raw(home) == []
+
+
+# ── 답을 받지 못한 첫 시도 → 5분 뒤 한 번 더(N-131) ──────────────────────────────────
+_TODAY = dt.date(2026, 10, 12)
+
+
+def _answers(monkeypatch, api_mod, *answers: object) -> list[str]:
+    """부를 때마다 `answers` 를 차례로 돌려준다(예외면 올린다). 돌려주는 목록 = 실제로 부른 BASS_DT."""
+    seen: list[str] = []
+    left = list(answers)
+
+    def kis(url: str, tr_id: str, params: dict[str, str]) -> object:
+        seen.append(params["BASS_DT"])
+        a = left.pop(0)
+        if isinstance(a, BaseException):
+            raise a
+        return a
+    monkeypatch.setattr(api_mod, "kis", kis)
+    return seen
+
+
+def _report(home: Path) -> dict[str, object]:
+    return json.loads((home / "logs" / "calendar" / "20261012.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("exc", [requests.ConnectTimeout("connect timed out"),
+                                 requests.ReadTimeout("read timed out"),
+                                 requests.ConnectionError("connection reset")])
+def test_no_answer_then_success_ends_like_a_first_try_success(api_mod, monkeypatch, tmp_path, exc):
+    home = _home(tmp_path)
+    seen = _answers(monkeypatch, api_mod, exc, _ok(_rows("20261012", 24, closed=("20261020",))))
+
+    first = cr.run(home, _TODAY, read_trading_days=_TC_2026)
+    assert first.rc == cr.RC_RETRY == 3
+    assert _by(first)["window"].severity is cr.Severity.RETRY
+    assert [r.status for r in _runs(home, cr.SRC_WINDOW)] == [cr.RUN_NO_ANSWER]
+    assert "20261020" not in _year_holidays(home, 2026) and _raw(home) == []
+
+    second = cr.run(home, _TODAY, retry=True, read_trading_days=_TC_2026)
+    assert second.rc == 0 and seen == ["20261012", "20261012"]
+    assert "20261020" in _year_holidays(home, 2026) and len(_raw(home)) == 24
+    assert [r.status for r in _runs(home, cr.SRC_WINDOW)] == ["ok", cr.RUN_NO_ANSWER]    # 최근 것부터
+    saved = _report(home)
+    assert saved["rc"] == 0 and "window=ok" in str(saved["summary"])
+
+    # 같은 날 손으로 다시 돌려도(재시도 표지까지 붙여도) 세 번째는 없다
+    assert cr.run(home, _TODAY, read_trading_days=_TC_2026).rc == 0
+    assert _by(cr.run(home, _TODAY, retry=True, read_trading_days=_TC_2026))["window"].severity is cr.Severity.WARN
+    assert len(seen) == 2
+    assert _report(home) == saved
+
+
+def test_no_answer_twice_is_one_crit_with_both_reasons(api_mod, monkeypatch, tmp_path):
+    home = _home(tmp_path)
+    seen = _answers(monkeypatch, api_mod, requests.ConnectTimeout("first cause " + "x" * 200),
+                    requests.ReadTimeout("second cause " + "y" * 200))
+    cr.run(home, _TODAY, read_trading_days=_TC_2026)
+    rep = cr.run(home, _TODAY, retry=True, read_trading_days=_TC_2026)
+    assert rep.rc == 2 and _by(rep)["window"].severity is cr.Severity.CRIT
+    line = rep.summary()                          # 알림 본문이 되는 한 줄 - 잘려도 두 까닭이 남아야 한다
+    assert "두 번 시도" in line and "first cause" in line and "second cause" in line
+    assert [r.status for r in _runs(home, cr.SRC_WINDOW)] == ["failed", cr.RUN_NO_ANSWER]
+    cr.run(home, _TODAY, retry=True, read_trading_days=_TC_2026)
+    assert len(seen) == 2
+
+
+def test_bad_second_answer_is_crit_with_both_reasons(api_mod, monkeypatch, tmp_path):
+    home = _home(tmp_path)
+    _answers(monkeypatch, api_mod, requests.ConnectTimeout("first cause"), _ok([]))
+    cr.run(home, _TODAY, read_trading_days=_TC_2026)
+    rep = cr.run(home, _TODAY, retry=True, read_trading_days=_TC_2026)
+    assert rep.rc == 2 and "first cause" in rep.summary() and "빈 응답" in rep.summary()
+
+
+def test_no_answer_with_another_crit_does_not_wait(api_mod, monkeypatch, tmp_path):
+    home = _home(tmp_path)
+    _answers(monkeypatch, api_mod, requests.ConnectTimeout("timed out"))
+
+    def broken(_root: Path) -> list[dt.date]:
+        raise FileNotFoundError("input table has no committed build")
+    rep = cr.run(home, _TODAY, read_trading_days=broken)
+    assert rep.rc == 2 and "timed out" in rep.summary() and "trading_calendar=crit" in rep.summary()
+
+
+@pytest.mark.parametrize("exc", [requests.exceptions.JSONDecodeError("not json", "<html>", 0),   # 답은 왔다
+                                 RuntimeError("unexpected")])
+def test_other_call_failures_are_not_retried(api_mod, monkeypatch, tmp_path, exc):
+    home = _home(tmp_path)
+    seen = _answers(monkeypatch, api_mod, exc)
+    assert cr.run(home, _TODAY, read_trading_days=_TC_2026).rc == 2
+    assert [r.status for r in _runs(home, cr.SRC_WINDOW)] == ["failed"]
+    again = cr.run(home, _TODAY, retry=True, read_trading_days=_TC_2026)     # 첫 실패의 종류가 다르면 부르지 않는다
+    assert _by(again)["window"].severity is cr.Severity.WARN and len(seen) == 1
+
+
+def test_check_mode_no_answer_stays_crit(api_mod, monkeypatch, tmp_path):
+    home = _home(tmp_path)
+    _answers(monkeypatch, api_mod, requests.ConnectTimeout("timed out"))
+    assert cr.run(home, _TODAY, check=True, read_trading_days=_TC_2026).rc == 2
+
+
+def test_retry_keeps_the_next_year_result_without_calling_it_again(api_mod, monkeypatch, tmp_path):
+    """이듬해 이어 받기는 재시도하지 않는다. 첫 시도의 warn 은 마지막 보고서와 알림에 남는다."""
+    home = _home(tmp_path)
+    tc = _trading_days({2026: _HOL_2026}, dt.date(2026, 11, 20))
+    day = dt.date(2026, 11, 21)
+    seen = _answers(monkeypatch, api_mod, requests.ConnectTimeout("next cause"), requests.ConnectTimeout("win cause"),
+                    _ok(_rows("20261121", 24, closed=_HOL_2026)))
+    assert cr.run(home, day, read_trading_days=tc).rc == cr.RC_RETRY
+    rep = cr.run(home, day, retry=True, read_trading_days=tc)
+    assert seen == ["20270101", "20261121", "20261121"] and rep.rc == 1
+    f = _by(rep)
+    assert f["window"].severity is cr.Severity.OK
+    assert f["next_year"].severity is cr.Severity.WARN and "next cause" in f["next_year"].detail
+
+
+def test_main_retry_exception_names_the_first_reason(api_mod, monkeypatch, tmp_path, capsys):
+    home = _home(tmp_path)
+    _answers(monkeypatch, api_mod, requests.ConnectTimeout("first cause"), _ok(_rows("20261012", 24)))
+    cr.run(home, _TODAY, read_trading_days=_TC_2026)
+    monkeypatch.setattr(cr, "_today_kst", lambda: _TODAY)
+
+    def boom(db: Path, page: cr.Page) -> int:
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(cr, "store_raw", boom)
+    assert cr.main(["--retry", "--home", str(home)]) == 2
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert last.startswith("휴장 달력 ") and "first cause" in last and "database is locked" in last
 
 
 def test_token_still_expired_after_reissue_is_call_failed(api_mod, monkeypatch, tmp_path):

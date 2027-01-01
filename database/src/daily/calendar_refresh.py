@@ -11,26 +11,32 @@
   - 이듬해: 11-21 부터 이듬해 판이 게시될 때까지 하루 1페이지씩 이어 받아(약 16페이지) 1년치가 차면 게시한다.
     올해 판이 없으면(연도 경계 사고) 올해를 같은 방식으로 이어 받는다 — 빠른 복구는 플랜 §8 수동 절차.
   같은 날 같은 용도의 두 번째 호출은 하지 않는다(런 로그 `source=kis_holiday`·`kis_holiday_next` 로 센다).
+  예외는 하나다(N-131): 창의 첫 시도가 KIS 의 답을 받지 못했으면(토큰 발급·휴장 조회의 연결 실패·시간 초과) 런 로그에
+  `no_answer` 로 남기고 rc 3 을 낸다. 체인이 5분 뒤 `--retry` 로 창만 한 번 더 부른다. 그날 창 기록이 `no_answer` 하나일
+  때만 부르므로 하루 상한은 2번이다. 다른 crit 이 함께 있으면 기다리지 않고 rc 2 다.
   순서는 이어 받기 → 창이다 — 연말에 이듬해 판이 게시된 날 창의 이듬해 부분도 같은 날 반영된다.
 
 원장: 응답 원문은 `data/raw/kis.db` 표 `kis_holiday` 에 append-only 로 남긴다(PK = 응답 열만의 해시,
 `INSERT OR IGNORE` → `collected_at` = 최초 관측, 값이 바뀌면 새 행). 판정 연도 파일은 파생물이다.
 
 `--check` 는 읽기 전용이다 — 창 1콜만 부르고 원장·달력 파일·누적 파일·런 로그·보고서에 쓰지 않는다.
-rc: 0 정상 · 1 경고(warn) · 2 crit. 예상 못한 예외도 `main` 이 rc 2 로 올린다.
+rc: 0 정상 · 1 경고(warn) · 2 crit · 3 답 없음(다시 시도할 것). 예상 못한 예외도 `main` 이 rc 2 로 올린다.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import http.client
 import itertools
 import json
 import os
 import sqlite3
+import ssl
 import sys
 import tempfile
 import time
 import traceback
+import urllib.error
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from enum import Enum
@@ -50,12 +56,18 @@ RECOVERY_HINT = ("복구: 플랜 2026-10-10-holiday-calendar-direct §8 '연도 
                  "data/calendar/v3/kis_holidays_<연도>.json 을 판정 디렉터리 data/calendar/ 로 복사")
 MIN_YEAR_HOLIDAYS = 100             # 1년치 휴장 건수 하한 — v3 holiday.py 검증 규칙(sync_calendar.sh 와 같다)
 KST = dt.timezone(dt.timedelta(hours=9))
+RC_RETRY = 3                        # 창이 답을 받지 못했고 다른 crit 은 없다 - 체인이 5분 뒤 `--retry` 로 부른다
+RUN_NO_ANSWER = "no_answer"         # 런 로그 status - 다시 시도할 수 있는 첫 실패(N-131)
+REASON_MAX = 80                     # 두 까닭이 요약의 200자 안에 함께 들어가게 자르는 길이
+# 토큰 발급이 답을 받지 못했을 때 `TokenError.__context__` 에 남는 예외. 토큰 폴더 오류(PermissionError 등)는 아니다
+_TOKEN_NET_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError, http.client.HTTPException)
 
 
 class Severity(str, Enum):
     OK = "ok"
     INFO = "info"
     WARN = "warn"
+    RETRY = "retry"                 # 창의 첫 시도가 답을 받지 못했다 - 둘째까지 실패해야 crit 이다
     CRIT = "crit"
 
 
@@ -77,12 +89,14 @@ class RefreshReport:
     @property
     def rc(self) -> int:
         sev = {f.severity for f in self.findings}
-        return 2 if Severity.CRIT in sev else 1 if Severity.WARN in sev else 0
+        if Severity.CRIT in sev:
+            return 2
+        return RC_RETRY if Severity.RETRY in sev else 1 if Severity.WARN in sev else 0
 
     def summary(self) -> str:
         parts = []
         for f in self.findings:
-            bad = f.severity in (Severity.WARN, Severity.CRIT)
+            bad = f.severity in (Severity.WARN, Severity.RETRY, Severity.CRIT)
             parts.append(f"{f.name}={f.severity.value}" + (f"({f.detail[:200]})" if bad else ""))
         mode = "점검" if self.check else "갱신"
         line = f"휴장 달력 {self.today} {mode}: rc={self.rc} calls={self.n_calls} | " + "; ".join(parts)
@@ -106,6 +120,7 @@ class Page:
     rows: tuple[dict[str, object], ...]
     n_calls: int
     detail: str = ""
+    no_answer: bool = False         # CALL_FAILED 가운데 KIS 의 답을 받지 못한 것
 
     @property
     def ok(self) -> bool:
@@ -113,6 +128,20 @@ class Page:
 
 
 # ── 호출·① 검증 ───────────────────────────────────────────────────────────────
+def _is_no_answer(e: Exception) -> bool:
+    """KIS 의 답을 받지 못한 실패인가(토큰 발급의 네트워크 실패 · 휴장 조회의 연결 실패·시간 초과).
+
+    토큰 모듈은 모든 실패를 `TokenError` 로 올린다. 그 파일은 다른 프로그램과 해시가 같아야 해 고칠 수 없으므로
+    메시지 대신 원래 예외의 타입을 본다(`from None` 은 출력만 숨기고 `__context__` 는 남긴다).
+    """
+    import requests
+    from shared_kis.kis_token import TokenError
+
+    if isinstance(e, TokenError):
+        return isinstance(e.__context__, _TOKEN_NET_ERRORS)
+    return isinstance(e, requests.ConnectionError | requests.Timeout)
+
+
 def fetch_page(start: str) -> Page:
     """BASS_DT=start 로 1페이지를 받아 ① 검증한다. 같은 날 재시도는 하지 않는다.
 
@@ -131,7 +160,8 @@ def fetch_page(start: str) -> Page:
             body: object = api.kis(URL, TR_ID, params)
         except Exception as e:  # noqa: BLE001  # reason: 네트워크·JSON 예외도 '호출 실패' 결과 값으로 올려 crit 판정한다
             return Page(PageStatus.CALL_FAILED, start, (), (), n_calls,
-                        f"exception {type(e).__name__}: {str(e)[:120]} — BASS_DT={start} tr={TR_ID}")
+                        f"exception {type(e).__name__}: {str(e)[:120]} — BASS_DT={start} tr={TR_ID}",
+                        no_answer=_is_no_answer(e))
         if not isinstance(body, dict):
             return Page(PageStatus.CALL_FAILED, start, (), (), n_calls,
                         f"response is {type(body).__name__}, not an object — BASS_DT={start} tr={TR_ID}")
@@ -433,6 +463,25 @@ def _runs_today(run_db: Path, source: str, date: str) -> int:
     return int(row[0]) if row else 0
 
 
+def _lone_no_answer(run_db: Path, date: str) -> str | None:
+    """그날 창 시도가 답을 받지 못한 한 번뿐이면 그 까닭. 아니면 None - 다시 시도할 수 없다."""
+    if _runs_today(run_db, SRC_WINDOW, date) != 1:
+        return None
+    [r] = [r for r in runlog.recent(run_db, source=SRC_WINDOW) if r.date == date]
+    return (r.detail or "") if r.status == RUN_NO_ANSWER else None
+
+
+def _first_next_year(report: Path) -> list[Finding]:
+    """첫 시도 보고서의 이어 받기 판정 - 재시도는 이어 받기를 부르지 않으므로 그대로 옮겨 싣는다."""
+    try:
+        found = json.loads(report.read_text(encoding="utf-8"))["findings"]
+        return [Finding(f["name"], Severity(f["severity"]), f["detail"], f["value"])
+                for f in found if f["name"] == "next_year"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [Finding("next_year", Severity.WARN,
+                        f"첫 시도 보고서를 읽지 못해 이어 받기 결과를 싣지 못했다: {report} {type(e).__name__}: {e}")]
+
+
 def _fail_run(run_db: Path, rid: int, page: Page | None, e: BaseException) -> None:
     """`runlog.start` 뒤 예외 — 'running' 으로 남기지 않고 failed 로 마감한다(예외는 호출부가 다시 올린다)."""
     try:
@@ -523,7 +572,7 @@ def _next_year(target: str, today_s: str, *, check: bool, cal_dir: Path, raw_db:
                    {**state(), "n_holidays": len(closed), "n_weekday_holidays": n_weekday}), used
 
 
-def _window(today: dt.date, *, check: bool, cal_dir: Path, raw_db: Path, run_db: Path,
+def _window(today: dt.date, *, check: bool, retry: bool, cal_dir: Path, raw_db: Path, run_db: Path,
             by_year: dict[str, frozenset[str]]) -> tuple[list[Finding], int]:
     """창 1콜 → ① → 원장 → 판정 연도 파일 덧씌움(`by_year` 를 갱신). (판정 목록, 호출 수)."""
     today_s = today.strftime("%Y%m%d")
@@ -533,15 +582,26 @@ def _window(today: dt.date, *, check: bool, cal_dir: Path, raw_db: Path, run_db:
         return [Finding("window", Severity.CRIT,
                         f"올해({year}) 판정 연도 파일이 없다 — 덧씌울 바탕이 없어 부르지 않는다: "
                         f"have={sorted(by_year)} dir={cal_dir}. {RECOVERY_HINT}")], 0
-    if prior and not check:
+    first = _lone_no_answer(run_db, today_s) if retry else None
+    if retry and first is None:
+        return [Finding("window", Severity.WARN,
+                        f"다시 시도할 첫 실패가 없어 부르지 않는다 - 오늘({today_s}) 창 시도 {prior}회")], 0
+    if prior and not check and not retry:
         return [Finding("window", Severity.INFO,
                         f"오늘({today_s}) 이미 {prior}회 시도 — KIS '1일 1회' 권고로 다시 부르지 않는다")], 0
     rid = None if check else runlog.start(run_db, date=today_s, source=SRC_WINDOW)
     page: Page | None = None
     try:
         page = fetch_page(today_s)
+        if not page.ok and page.no_answer and rid is not None and first is None:
+            runlog.finish(run_db, rid, status=RUN_NO_ANSWER, n_calls=page.n_calls, n_rows=0, detail=page.detail)
+            return [Finding("window", Severity.RETRY,
+                            f"KIS 의 답을 받지 못했다 - {page.detail} | 직전 판정 달력 유지, 다른 crit 이 없으면 "
+                            f"5분 뒤 한 번 더")], page.n_calls
         if not page.ok:
-            detail = (f"창 갱신 실패({page.status.value}) — {page.detail} | 직전 판정 달력 유지, "
+            why = (f"({page.status.value}) - {page.detail}" if first is None else
+                   f" - 두 번 시도했다. 첫째: {first[:REASON_MAX]} / 둘째: {page.detail[:REASON_MAX]}")
+            detail = (f"창 갱신 실패{why} | 직전 판정 달력 유지, "
                       f"같은 날 재시도 없음(다음 06:00)")
             if rid is not None:
                 runlog.finish(run_db, rid, status="failed", n_calls=page.n_calls, n_rows=0, detail=detail)
@@ -576,10 +636,13 @@ def _window(today: dt.date, *, check: bool, cal_dir: Path, raw_db: Path, run_db:
 
 
 # ── 한 번 실행 ──────────────────────────────────────────────────────────────────
-def run(home: Path, today: dt.date, *, check: bool = False, equity_root: Path | None = None,
+def run(home: Path, today: dt.date, *, check: bool = False, retry: bool = False, equity_root: Path | None = None,
         out_dir: Path | None = None,
         read_trading_days: Callable[[Path], list[dt.date]] = read_trading_calendar) -> RefreshReport:
-    """이어 받기 → 창 갱신 → ④ → ③ → v3 대조 → 보고서. `check` 면 아무것도 쓰지 않는다."""
+    """이어 받기 → 창 갱신 → ④ → ③ → v3 대조 → 보고서. `check` 면 아무것도 쓰지 않는다.
+
+    `retry` 는 답을 받지 못한 첫 시도의 둘째다 - 이어 받기는 부르지 않고 첫 보고서의 판정을 옮겨 싣는다.
+    """
     home = Path(home)
     cal_dir = home / "data" / "calendar"
     raw_db = home / "data" / "raw" / "kis.db"
@@ -610,16 +673,18 @@ def run(home: Path, today: dt.date, *, check: bool = False, equity_root: Path | 
 
     # e 연도 판 이어 받기 — 창보다 먼저: 연말에 이듬해 판이 게시된 날 창의 이듬해 부분도 같은 날 반영된다
     target = next_year_target(today, frozenset(by_year))
-    if target is not None:
+    if target is not None and not retry:
         found, used = _next_year(target, today_s, check=check, cal_dir=cal_dir, raw_db=raw_db,
                                  run_db=run_db, by_year=by_year)
         findings.append(found)
         n_calls += used
 
     # a~d 창 1콜
-    win, used = _window(today, check=check, cal_dir=cal_dir, raw_db=raw_db, run_db=run_db, by_year=by_year)
+    win, used = _window(today, check=check, retry=retry, cal_dir=cal_dir, raw_db=raw_db, run_db=run_db, by_year=by_year)
     findings += win
     n_calls += used
+    if retry and target is not None:
+        findings += _first_next_year(out_dir / f"{today_s}.json")
 
     # f ④ · g ③ · h v3 대조
     years = frozenset(by_year)
@@ -644,8 +709,11 @@ def _today_kst() -> dt.date:
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="daily.calendar_refresh",
                                  description="휴장 달력 직접 갱신(KIS chk-holiday 하루 1콜) + K1-9 ①③④⑥ 판정")
-    ap.add_argument("--check", action="store_true",
-                    help="읽기 전용 점검 — 창 1콜만 부르고 원장·달력 파일·런 로그·보고서에 쓰지 않는다")
+    how = ap.add_mutually_exclusive_group()
+    how.add_argument("--retry", action="store_true",
+                     help="오늘 창의 첫 시도가 답을 받지 못했을 때(rc 3)만 창을 한 번 더 부른다 - 06:00 체인이 쓴다")
+    how.add_argument("--check", action="store_true",
+                     help="읽기 전용 점검 — 창 1콜만 부르고 원장·달력 파일·런 로그·보고서에 쓰지 않는다")
     ap.add_argument("--home", default=None, help="quant-ledger 루트 (기본 $QL_HOME)")
     ap.add_argument("--equity-root", default=None, help="equity 루트 (기본 <home>/data/equity)")
     ap.add_argument("--out", default=None, help="보고서 디렉터리 (기본 <home>/logs/calendar, 점검 모드는 쓰지 않음)")
@@ -653,13 +721,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     home = Path(a.home or os.environ.get("QL_HOME") or Path(__file__).resolve().parents[2])
     today = _today_kst()
     mode = "점검" if a.check else "갱신"
+    first = None
     try:
-        rep = run(home, today, check=a.check,
+        if a.retry:
+            first = _lone_no_answer(home / "data" / "raw" / "daily_run.db", f"{today:%Y%m%d}")
+        rep = run(home, today, check=a.check, retry=a.retry,
                   equity_root=Path(a.equity_root) if a.equity_root else None,
                   out_dir=Path(a.out) if a.out else None)
     except Exception as e:  # noqa: BLE001  # reason: 예상 못한 실패는 경계 한 곳에서 crit(rc 2)로 올린다 — 셸은 rc 1 을 warn 으로 읽는다
         traceback.print_exc()
-        print(f"휴장 달력 {today:%Y%m%d} {mode}: rc=2 예외 {type(e).__name__}: {str(e)[:300]} (home={home})")
+        again = f" | 둘째 시도였다. 첫째: {first[:REASON_MAX]}" if first is not None else ""
+        print(f"휴장 달력 {today:%Y%m%d} {mode}: rc=2 예외 {type(e).__name__}: {str(e)[:300]} (home={home}){again}")
         return 2
     for f in rep.findings:
         print(f"  [{f.severity.value}] {f.name}: {f.detail}")

@@ -15,6 +15,7 @@
 #   환경: QL_KW_NOT_BEFORE=HH:MM (키움 fetch 하한 시각, P0 프로브 판독값. 기본 06:00)
 #         QL_V3_HOLIDAY_FILE (휴장 파일 내보내기 대상 덮어쓰기 — 테스트용. 기본은 아래 V3_HOLIDAY_FILE)
 #         QL_SKIP_KW=1 이면 키움 시계열 단계를 건너뛴다(앱키 분리 전 임시)
+#         QL_CAL_RETRY_WAIT_S (테스트 전용 - 휴장 달력 재시도 전 기다리는 초. 기본 300)
 #         QL_TODAY=YYYYMMDD (테스트 전용 — 주말 보강 WISE 판정의 오늘 KST 날짜 덮어쓰기. 운영에선 비워 둔다)
 #         키움은 대차(ka20068) 하나만 여기서 늘 받는다 — 투자자·공매도(ka10060·ka10014)는 18:05
 #         daily_evening.sh 가 당일 저녁(21:05)에 원장 직행으로 받고(결정 V2-1), 여기서는 그 D 커버리지를
@@ -233,7 +234,7 @@ else
 fi
 # 휴장 달력 직접 갱신(결정 Q-2 = N-31 ②, RM K1-9 ①③④⑥ — 플랜 2026-10-10-holiday-calendar-direct).
 #   KIS chk-holiday 하루 1콜로 판정 연도 파일을 덧씌우고 trading_calendar·이듬해 기한·v3 사본을 대조한다.
-#   rc 0 정상 · 1 warn · 2 crit. 마지막 줄이 요약이 아니면(파이썬이 import 단계에서 죽은 rc 1 등) crit 로 본다.
+#   rc 0 정상 · 1 warn · 2 crit · 3 답 없음(아래 재시도). 마지막 줄이 요약이 아니면(파이썬이 import 단계에서 죽은 rc 1 등) crit 로 본다.
 #   체인 rc·FAILED·ledger_chain 런 로그에는 넣지 않는다 — 달력 갱신 실패로 그날 D 가 '실패'로 남으면 다음
 #   06:00 이 전 소스를 다시 받는다. 판정은 직전 달력으로 계속하고, 달력 자체를 못 읽으면 아래 D 산출이 멈춘다(⑦).
 #   dry-run 은 --check(읽기 전용 — 1콜, 원장·달력·런 로그·보고서 무변경).
@@ -241,12 +242,46 @@ echo "──── 휴장 달력 갱신 시작 $(kst) ────"
 CAL_OUT=$($PY -m daily.calendar_refresh ${DRY:+--check} 2>&1); CAL_RC=$?
 printf '%s\n' "$CAL_OUT"
 echo "──── 휴장 달력 갱신 종료 rc=$CAL_RC $(kst) ────"
-CAL_SUM=$(printf '%s\n' "$CAL_OUT" | tail -1 | cut -c1-700 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)
-if [ -z "$DRY" ] && [ "$CAL_RC" -ne 0 ]; then
-  if [ "$CAL_RC" -eq 1 ] && [[ "$CAL_SUM" == "휴장 달력 "* ]]; then
-    scripts/notify.sh warn "휴장 달력 경고" "$CAL_SUM | 로그 $LOG"
+cal_summary() { printf '%s\n' "$1" | tail -1 | cut -c1-700 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null; }
+cal_notify() {  # cal_notify <rc> <요약> <로그> [본문 앞말] - rc 0 이면 알리지 않는다
+  if [ "$1" -eq 0 ]; then return 0; fi
+  if [ "$1" -eq 1 ] && [[ "$2" == "휴장 달력 "* ]]; then
+    scripts/notify.sh warn "휴장 달력 경고" "${4:-}$2 | 로그 $3"
   else
-    scripts/notify.sh crit "휴장 달력 갱신 crit(rc=$CAL_RC)" "${CAL_SUM:-출력 없음} | 로그 $LOG"
+    scripts/notify.sh crit "휴장 달력 갱신 crit(rc=$1)" "${4:-}${2:-출력 없음} | 로그 $3"
+  fi
+}
+# 재시도(N-131) - 첫 시도가 KIS 의 답을 받지 못한 날(rc 3)만 5분 뒤 한 번 더 부른다. 체인을 세우지 않게 나란한 갈래로
+#   돌고(출력은 갈래 로그), 체인은 끝나기 전에 cal_retry_wait 로 기다린다. 첫 실패는 info 기록뿐이고 둘째의 결과는 갈래가
+#   바로 알린다. 둘째가 달력을 바꿨을 수 있어 휴장 파일 내보내기도 다시 부른다.
+CAL_RETRY_PID=""; CAL_RETRY_LOG="logs/calendar_retry_${WISE_DAY}.log"
+cal_retry_branch() {
+  local out rc
+  sleep "${QL_CAL_RETRY_WAIT_S:-300}"
+  echo "──── 휴장 달력 재시도 시작 $(kst) ────"
+  out=$($PY -m daily.calendar_refresh --retry 2>&1); rc=$?
+  printf '%s\n' "$out"
+  echo "──── 휴장 달력 재시도 종료 rc=$rc $(kst) ────"
+  cal_notify "$rc" "$(cal_summary "$out")" "$CAL_RETRY_LOG" "5분 사이 두 번 시도 | "
+  if [ -n "$EXPORT_V3" ]; then export_v3_file "$CAL_RETRY_LOG"; fi
+  return 0
+}
+cal_retry_wait() {  # 갈래가 결과 없이 죽었으면 미뤄 둔 첫 실패를 여기서 알린다
+  [ -n "$CAL_RETRY_PID" ] || return 0
+  local rc
+  wait "$CAL_RETRY_PID"; rc=$?
+  CAL_RETRY_PID=""
+  echo "휴장 달력 재시도 갈래 끝 rc=$rc $(kst) - 로그 $CAL_RETRY_LOG"
+  if [ "$rc" -ne 0 ]; then
+    scripts/notify.sh crit "휴장 달력 갱신 crit(재시도 갈래 rc=$rc)" "재시도가 결과 없이 끝났다 | 첫 시도 $CAL_SUM | 로그 $CAL_RETRY_LOG"
+  fi
+}
+CAL_SUM=$(cal_summary "$CAL_OUT")
+if [ -z "$DRY" ]; then
+  if [ "$CAL_RC" -eq 3 ] && [[ "$CAL_SUM" == "휴장 달력 "* ]]; then
+    scripts/notify.sh info "휴장 달력 첫 시도 답 없음 - 5분 뒤 한 번 더" "$CAL_SUM | 로그 $LOG"
+  else
+    cal_notify "$CAL_RC" "$CAL_SUM" "$LOG"
   fi
 fi
 # v3·uni 휴장 파일 내보내기(T-48 · QL-Q2) — 스위치(config/calendar_export.env CALENDAR_EXPORT_V3=1)가 켜져 있을 때만.
@@ -255,20 +290,29 @@ fi
 #   채운다(src/daily/calendar_export.py 머리 주석). 위 달력 갱신의 rc 와 무관하게 부른다 — 판정 연도 파일을 못 읽으면
 #   내보내기 자신이 rc 2·대상 무변경으로 멈춘다. 실패는 crit 한 줄이고 체인 rc·FAILED·ledger_chain 런 로그에는 넣지
 #   않는다(달력 갱신과 같은 자리 — 점수 경로 밖이라 창 판정 제외 목록). dry-run 은 쓰지 않고 계획 한 줄만 찍는다.
+export_v3_file() {  # export_v3_file <알림에 적을 로그>
+  local EXP_OUT EXP_RC EXP_SUM
+  echo "──── 휴장 파일 내보내기 시작 $(kst) ────"
+  EXP_OUT=$($PY -m daily.calendar_export --target "$V3_HOLIDAY_FILE" 2>&1); EXP_RC=$?
+  printf '%s\n' "$EXP_OUT"
+  echo "──── 휴장 파일 내보내기 종료 rc=$EXP_RC $(kst) ────"
+  if [ "$EXP_RC" -ne 0 ]; then
+    EXP_SUM=$(printf '%s\n' "$EXP_OUT" | tail -1 | cut -c1-700 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)
+    scripts/notify.sh crit "휴장 파일 내보내기 실패(rc=$EXP_RC)" "${EXP_SUM:-출력 없음} | 로그 $1"
+  fi
+}
 if [ -n "$EXPORT_V3" ]; then
   V3_HOLIDAY_FILE="${QL_V3_HOLIDAY_FILE:-$HOME/kael-system-v3/data/.kis_holidays.json}"   # sync_calendar.sh SRC 기본값과 같은 파일
   if [ -n "$DRY" ]; then
     echo "  휴장 파일 내보내기 계획(dry-run — 쓰지 않음): $PY -m daily.calendar_export --target $V3_HOLIDAY_FILE"
   else
-    echo "──── 휴장 파일 내보내기 시작 $(kst) ────"
-    EXP_OUT=$($PY -m daily.calendar_export --target "$V3_HOLIDAY_FILE" 2>&1); EXP_RC=$?
-    printf '%s\n' "$EXP_OUT"
-    echo "──── 휴장 파일 내보내기 종료 rc=$EXP_RC $(kst) ────"
-    if [ "$EXP_RC" -ne 0 ]; then
-      EXP_SUM=$(printf '%s\n' "$EXP_OUT" | tail -1 | cut -c1-700 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)
-      scripts/notify.sh crit "휴장 파일 내보내기 실패(rc=$EXP_RC)" "${EXP_SUM:-출력 없음} | 로그 $LOG"
-    fi
+    export_v3_file "$LOG"
   fi
+fi
+# 갈래는 첫 내보내기가 끝난 뒤 띄운다 - 두 내보내기가 겹치지 않게
+if [ -z "$DRY" ] && [ "$CAL_RC" -eq 3 ] && [[ "$CAL_SUM" == "휴장 달력 "* ]]; then
+  cal_retry_branch >> "$CAL_RETRY_LOG" 2>&1 &
+  CAL_RETRY_PID=$!
 fi
 D="${DATE_ARG:-$($PY -c 'import datetime as dt; from daily import calendar as c
 print(c.load().prev_trading_day(dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()).strftime("%Y%m%d"))')}"
@@ -276,6 +320,7 @@ echo "  대상 거래일 D=$D"
 if [ -z "$D" ]; then
   echo "  ✗ 대상 거래일 D 산출 실패(캘린더 오류) — 중단"
   [ -z "$DRY" ] && scripts/notify.sh crit "daily_ledger 중단 — 대상 거래일 산출 실패" "daily.calendar.prev_trading_day 가 값을 주지 않았다(연도 파일 부재?) | 로그 $LOG"
+  cal_retry_wait
   cat "$RUN" >> "$LOG"; rm -f "$RUN"; exit 2
 fi
 # ① 소멸성 축(키움 마스터)은 매일 — daily_wise.sh 는 raw 락을 물려받는다(이름과 달리 WISE 는 받지 않는다 — 아래 갈래)
@@ -376,6 +421,7 @@ else
 fi
 # 주말 보강 WISE 갈래(위 supp_wise_* 주석)가 떠 있으면 끝나기를 기다린다 — 요약·알림은 그 뒤다
 supp_wise_wait
+cal_retry_wait
 } > "$RUN" 2>&1
 cat "$RUN" >> "$LOG"
 # 저녁 키움 보강 판정 줄(T-13)은 맨 앞 — 뒤 단계(DART) 출력이 tail 창에서 밀어내지 않게 따로 집는다

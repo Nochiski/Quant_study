@@ -65,7 +65,7 @@
 ## 2. 35표와 빌드 의존 순서
 
 빌드 순서의 정본은 `database/scripts/equity_order.txt` 다(`macro_series` 는 거기 없고 `build_chain.sh` 가 따로 짓는다).
-아래 표는 29표 때 적은 것이라 뒤에 더한 표가 없다.
+아래 표에는 뒤에 더한 표가 없다.
 "선행"은 equity 표 입력만 적었다 — stage 입력 수는 괄호 안.
 
 | # | 표 | grain | 파티션 | 선행(equity) | stage 입력 | 서버 행수 |

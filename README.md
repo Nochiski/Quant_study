@@ -319,7 +319,7 @@ npm run dev
 
 ## 실데이터 연결
 
-카엘 서버의 equity 층(29표, 현재 빌드 약 1.5GB)을 SFTP 읽기 전용 계정으로 로컬에 받아 워크벤치와
+카엘 서버의 equity 층(35표, 현재 빌드 약 1.6GB)을 SFTP 읽기 전용 계정으로 로컬에 받아 워크벤치와
 엔진이 읽는다. 절차·판단 기준의 정본은 [database/docs/LEDGER_SYNC.md](database/docs/LEDGER_SYNC.md)다.
 
 먼저 두 가지를 준비한다. 서버 주소와 SFTP 계정은 저장소에 두지 않으므로 `setx QL_SYNC_HOST <주소>`·

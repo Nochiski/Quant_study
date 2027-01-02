@@ -9,8 +9,8 @@
 
 **"날짜 D에, 그 시점에 알 수 있던 정보만으로, 그날 실존한 전 종목의 상태를 줘."**
 
-- 입력: 서버 `~/quant-ledger/data/stage/` **66테이블**(62 + 문서층 P1 4, 읽기 전용, MANIFEST 경유). 원장 SQLite 는 읽지 않는다.
-- 산출: `~/quant-ledger/data/equity/` parquet 테이블 **28**(팩트·차원 25 + 선언표 3: `universe_policy`·`dataset_profile`·`factor_readiness`) + `equity.duckdb` 뷰 카탈로그 + 어댑터(워크벤치 5포트·커널 3포트). **2026-09-06 현재 실재 24**(3단계 격자 S08~S10 미구현).
+- 입력: 서버 `~/quant-ledger/data/stage/` **69테이블**(문서층 포함, 읽기 전용, MANIFEST 경유). 원장 SQLite 는 읽지 않는다.
+- 산출: `~/quant-ledger/data/equity/` parquet 테이블 **35**(목록은 `scripts/equity_order.txt` + `macro_series`) + `equity.duckdb` 뷰 카탈로그 + 어댑터(워크벤치 5포트·커널 3포트).
 - 소비자: 워크벤치 `strategy_workbench`(팩터 그래프 평가·백테스트 파이프라인)와 엔진 커널. 필드 계약은 `EQUITY_FIELD_MAP.md`.
 - 범위 밖: 팩터 값·통계 정규화·정책 **적용**·일일 증분·문서층 P2~P4 자체·WICS 수집(보류)·거래비용 규칙표.
 

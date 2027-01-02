@@ -69,6 +69,39 @@ describe("readNodeExpression", () => {
     expect(readNodeExpression(graph, "nowhere", names)).toBe("nowhere");
   });
 
+  it("편집 중이라 연산 칸이 비었거나 모르는 값이면 그 노드 이름으로 물러난다", () => {
+    // reason: 저장 전 문서는 생성 타입이 허용하지 않는 값을 가질 수 있다.
+    const editing = {
+      output_node_id: "above",
+      nodes: [
+        ...graph.nodes.filter((node) => node.node_id !== "above"),
+        { kind: "comparison", node_id: "above", operator: "", left_node_id: "fast", right_node_id: "slow" },
+      ],
+    } as unknown as FactorGraph;
+
+    expect(readNodeExpression(editing, "above", names)).toBe("above");
+    expect(readNodeExpression(editing, "first", names)).toBe("above");
+  });
+
+  it("편집 중이라 입력 칸이 비었거나 노드 종류를 모르면 문장이 비지 않는다", () => {
+    // reason: 저장 전 문서는 생성 타입이 허용하지 않는 값을 가질 수 있다.
+    const editing = {
+      output_node_id: "first",
+      nodes: [
+        { kind: "constant", node_id: "one", value: 1 },
+        { kind: "constant", node_id: "zero", value: 0 },
+        { kind: "conditional", node_id: "first", predicate_node_id: "", true_node_id: "one", false_node_id: "zero" },
+        { kind: "conditional", node_id: "second", true_node_id: "one", false_node_id: "zero" },
+        { kind: "future_kind", node_id: "odd" },
+        { kind: "conditional", node_id: "third", predicate_node_id: "odd", true_node_id: "one", false_node_id: "zero" },
+      ],
+    } as unknown as FactorGraph;
+
+    expect(readNodeExpression(editing, "first", names)).toBe("(빈 입력)");
+    expect(readNodeExpression(editing, "second", names)).toBe("(빈 입력)");
+    expect(readNodeExpression(editing, "third", names)).toBe("odd");
+  });
+
   it("조건 여럿은 「이고」로 잇는다", () => {
     expect(joinConditions(["A > B", "C ≥ 0"])).toBe("A > B 이고 C ≥ 0");
   });

@@ -9,6 +9,7 @@ export {
   strategyDiffQuery,
   strategyDocumentQuery,
   strategyLatestQuery,
+  conditionTemplatesQuery,
   strategyOperatorsQuery,
   strategyRevisionsKey,
   strategyRevisionsQuery,
@@ -29,8 +30,10 @@ export type {
 export type { StrategySpec } from "./model/strategy";
 export {
   joinConditions,
+  productConditions,
   readNodeExpression,
   type ExpressionNames,
+  type ProductCondition,
 } from "./model/node-expression";
 export {
   summarizeChanges,

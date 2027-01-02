@@ -3,6 +3,10 @@
 조건 하나는 참이면 1 · 거짓이면 0 을 내는 조건 노드(`conditional`)이고, 여러 조건은 곱으로 묶는다 —
 모두 참일 때만 1 이다. 진입 조건 팩터가 이 모양이다. 화면이 조건 목록을 보이고 두 버전의 조건
 차이를 말할 때 이 분해를 읽는다. 값은 계산하지 않는다.
+
+편집 중인 문서를 그 자리에서 읽어야 하는 화면(레시피의 조건 목록)은 같은 판정을 frontend 에 한 벌
+더 둔다(`entities/strategy/model/node-expression.ts` 의 `productConditions`). 규칙을 바꾸면 두 곳을
+함께 바꾼다 — fixture `strategy_documents/condition-decomposition.json` 의 사례가 둘을 묶는다.
 """
 
 from __future__ import annotations

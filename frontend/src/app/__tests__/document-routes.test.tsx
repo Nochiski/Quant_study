@@ -256,6 +256,9 @@ const server = setupServer(
 
   http.get(`${API}/api/v1/experiments`, () => HttpResponse.json({ items: [], total: 0, limit: 50, offset: 0 })),
   http.get(`${API}/api/v1/strategy-documents/operators`, () => HttpResponse.json(JSON.parse(readBackendFixture("strategy_documents/operator-catalog.json")))),
+  http.get(`${API}/api/v1/strategy-documents/condition-templates`, () =>
+    HttpResponse.json({ catalog_hash: "condition-templates", ...JSON.parse(readBackendFixture("strategy_documents/condition-templates.json")) }),
+  ),
   http.get(`${API}/api/v1/run-environments/schema`, () =>
     HttpResponse.json({ schema_hash: "run-env", options_schema: RUN_OPTIONS_SCHEMA, schema: RUN_ENVIRONMENT_SCHEMA }),
   ),

@@ -175,19 +175,24 @@ export const nodeSlotsByKind = (
     }),
   );
 
-/** `base`, `base_2`, `base_3` … 중 그래프에 없는 첫 id. */
-export const suggestNodeId = (
-  tree: unknown,
-  factorPointer: string,
+/** `base`, `base_2`, `base_3` … 중 `taken` 에 없는 첫 id. */
+export const firstFreeNodeId = (
+  taken: ReadonlySet<string>,
   base: string,
 ): string => {
-  const taken = new Set(graphNodeIds(tree, factorPointer));
   if (!taken.has(base)) return base;
   for (let n = 2; ; n += 1) {
     const candidate = `${base}_${n}`;
     if (!taken.has(candidate)) return candidate;
   }
 };
+
+/** `base`, `base_2`, `base_3` … 중 그래프에 없는 첫 id. */
+export const suggestNodeId = (
+  tree: unknown,
+  factorPointer: string,
+  base: string,
+): string => firstFreeNodeId(new Set(graphNodeIds(tree, factorPointer)), base);
 
 /**
  * `output_node_id`가 아직 정해지지 않았는가(없음·빈 문자열). `null`은 제외한다 — `output_node_id:`처럼 값 자리가

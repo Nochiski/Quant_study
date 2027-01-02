@@ -3,6 +3,10 @@ import type { NodeValueType } from "../../../shared/api";
 import { t, tCode, tName } from "../../../shared/config";
 import { valueAtPointer } from "../../../shared/lib/yaml12";
 import { Button } from "../../../shared/ui";
+import {
+  projectConditionList,
+  type ConditionTemplatesState,
+} from "../model/condition-list";
 import type { DocumentDiagnostic } from "../model/document-state";
 import { projectFactorGraphs } from "../model/factor-graph-projection";
 import { projectObjectSection } from "../model/form-projection";
@@ -21,10 +25,16 @@ import {
   type RecipeFailure,
 } from "../model/recipe-transactions";
 import type { JsonSchema } from "../model/schema-navigator";
+import { useConditionCommit } from "../model/use-condition-commit";
 import type { ExecutionPlansState } from "../model/use-execution-plans";
 import { NO_FOCUS } from "../model/use-field-editing";
 import { useRevealSelection } from "../model/use-reveal-selection";
 import type { SourceTransactions } from "../model/use-source-transactions";
+import {
+  ConditionFailureNote,
+  ConditionListView,
+  ConditionTemplatePicker,
+} from "./condition-list-view";
 import { FieldPicker } from "./field-picker";
 import { OperatorPalette } from "./operator-palette";
 import { FormFieldsEditor, type FormCatalogs } from "./strategy-form-panel";
@@ -48,6 +58,7 @@ export const RecipePanel = ({
   transactions,
   catalogs,
   operators,
+  conditionTemplates,
   diagnostics,
   plans,
   selectedPointer,
@@ -62,6 +73,7 @@ export const RecipePanel = ({
   transactions: SourceTransactions;
   catalogs: FormCatalogs;
   operators: OperatorCatalogState;
+  conditionTemplates: ConditionTemplatesState;
   diagnostics: DocumentDiagnostic[];
   plans: ExecutionPlansState;
   selectedPointer?: string;
@@ -73,6 +85,7 @@ export const RecipePanel = ({
   const factorPointer = `/factors/${factorIndex}`;
   const graphPointer = `${factorPointer}/graph`;
   const recipe = projectRecipe(schema, tree, factorPointer);
+  const conditions = projectConditionList(schema, tree, factorPointer);
   const slots = nodeSlotsByKind(schema);
   const groups = operatorPalette(
     schema,
@@ -160,6 +173,68 @@ export const RecipePanel = ({
       // 위치가 바뀐 뒤 옛 node index를 다시 선택하지 않는다. 선택은 새 parse에서 사용자가 고른다.
       onSelectPointer(graphPointer);
     }
+  };
+  const conditionEdit = useConditionCommit({
+    tree,
+    schema,
+    factorPointer,
+    transactions,
+    owner: OWNER,
+    busy,
+    onApplied: () => {
+      focusConditions.current = true;
+      onSelectPointer(graphPointer);
+    },
+  });
+  const conditionList = useRef<HTMLOListElement>(null);
+  const focusConditions = useRef(false);
+  useEffect(() => {
+    if (!focusConditions.current) return;
+    focusConditions.current = false;
+    conditionList.current?.focus();
+  }, [tree]);
+  const header =
+    factorSection === null ? null : (
+      <fieldset disabled={busy} className="recipe__header">
+        <FormFieldsEditor
+          section={{
+            ...factorSection,
+            fields: factorSection.fields.filter((field) =>
+              ["label", "direction", "weight"].includes(field.key),
+            ),
+          }}
+          transactions={transactions}
+          catalogs={catalogs}
+          owner={OWNER}
+          names={names}
+          showIdentifiers={false}
+        />
+      </fieldset>
+    );
+  const writtenNodeFields = (pointer: string) => {
+    const whole = projectObjectSection(schema, tree, diagnostics, pointer, "");
+    const own = slots.get(String(valueAtPointer(tree, `${pointer}/kind`).value));
+    if (whole === null || own === undefined) return null;
+    const section = {
+      ...whole,
+      fields: whole.fields.filter(
+        (field) =>
+          field.key === own.operator ||
+          (own.settings.some(({ key }) => key === field.key) &&
+            (field.written || field.required)),
+      ),
+    };
+    return section.fields.length === 0 ? null : (
+      <FormFieldsEditor
+        section={section}
+        transactions={transactions}
+        catalogs={catalogs}
+        owner={OWNER}
+        names={names}
+        showIdentifiers={false}
+        selectedPointer={selectedPointer}
+      />
+    );
   };
   const links = recipe.kind === "chain" ? recipe.links : [];
   const selectedIndex = links.findIndex(
@@ -370,27 +445,29 @@ export const RecipePanel = ({
           owner={OWNER}
         />
       </header>
-      {recipe.kind === "advanced" ? (
+      {conditions !== null ? (
+        <>
+          {header}
+          <ConditionListView
+            tree={tree}
+            factorPointer={factorPointer}
+            conditions={conditions}
+            templates={conditionTemplates}
+            busy={busy}
+            failure={conditionEdit.failure}
+            fieldLabel={(fieldId) => names.catalog("equity-field", fieldId)}
+            nodeFields={writtenNodeFields}
+            selectedPointer={selectedPointer}
+            listRef={conditionList}
+            onSelectPointer={onSelectPointer}
+            onCommit={conditionEdit.commit}
+          />
+        </>
+      ) : recipe.kind === "advanced" ? (
         <p>{t("recipe.nonChain")}</p>
       ) : (
         <>
-          {factorSection === null ? null : (
-            <fieldset disabled={busy} className="recipe__header">
-              <FormFieldsEditor
-                section={{
-                  ...factorSection,
-                  fields: factorSection.fields.filter((field) =>
-                    ["label", "direction", "weight"].includes(field.key),
-                  ),
-                }}
-                transactions={transactions}
-                catalogs={catalogs}
-                owner={OWNER}
-                names={names}
-                showIdentifiers={false}
-              />
-            </fieldset>
-          )}
+          {header}
           {links.length === 0 ? <p>{t("recipe.empty")}</p> : null}
           {draft?.index === 0 ? picker : null}
           <ol className="recipe__steps">
@@ -557,6 +634,20 @@ export const RecipePanel = ({
             <p role="alert">
               {tCode(`recipe.error.${failure.reason}`, failure.reason)}
             </p>
+          )}
+          {links.length > 0 ? null : (
+            <>
+              <ConditionTemplatePicker
+                heading={t("recipe.conditions.start")}
+                templates={conditionTemplates}
+                disabled={busy}
+                onPick={(template) =>
+                  conditionEdit.commit({ kind: "add", template })
+                }
+              />
+              <p>{t("recipe.conditions.startHint")}</p>
+              <ConditionFailureNote reason={conditionEdit.failure} />
+            </>
           )}
 
           <Button

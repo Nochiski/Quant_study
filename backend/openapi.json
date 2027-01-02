@@ -4157,6 +4157,97 @@
         "title": "ConditionPassAverage",
         "type": "object"
       },
+      "ConditionTemplate": {
+        "description": "조건 틀 하나. `condition_node_ids` 는 이 틀이 내는 1 · 0 조건 노드다(틀 안의 순서).\n\n`description_key` 는 i18n 키 stem 이다 — `<stem>` 은 이름, `<stem>.description` 은 한 줄 설명\n(연산자 정의의 `description_key` 와 같은 약속).",
+        "properties": {
+          "condition_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Condition Node Ids",
+            "type": "array"
+          },
+          "description_key": {
+            "title": "Description Key",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FieldNode"
+                },
+                {
+                  "$ref": "#/components/schemas/ConstantNode"
+                },
+                {
+                  "$ref": "#/components/schemas/ParameterNode"
+                },
+                {
+                  "$ref": "#/components/schemas/UnaryNode"
+                },
+                {
+                  "$ref": "#/components/schemas/BinaryNode"
+                },
+                {
+                  "$ref": "#/components/schemas/TimeSeriesNode"
+                },
+                {
+                  "$ref": "#/components/schemas/CrossSectionalNode"
+                },
+                {
+                  "$ref": "#/components/schemas/GroupNode"
+                },
+                {
+                  "$ref": "#/components/schemas/ComparisonNode"
+                },
+                {
+                  "$ref": "#/components/schemas/ConditionalNode"
+                },
+                {
+                  "$ref": "#/components/schemas/FillNode"
+                }
+              ]
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "description_key",
+          "nodes",
+          "condition_node_ids"
+        ],
+        "title": "ConditionTemplate",
+        "type": "object"
+      },
+      "ConditionTemplateCatalog": {
+        "description": "조건 목록에 넣을 수 있는 조건 틀 전부. `catalog_hash` 가 ETag 다.\n\n문장은 담지 않는다 — 소비자는 `description_key` 를 자기 로케일 사전에서 찾는다. 연결된 어댑터에\n없는 필드를 읽는 틀은 빠지므로 해시도 어댑터에 따라 다르다.",
+        "properties": {
+          "catalog_hash": {
+            "title": "Catalog Hash",
+            "type": "string"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "catalog_hash",
+          "templates"
+        ],
+        "title": "ConditionTemplateCatalog",
+        "type": "object"
+      },
       "ConditionalNode": {
         "properties": {
           "false_node_id": {
@@ -26420,6 +26511,56 @@
           }
         },
         "summary": "Compile Strategy Document"
+      }
+    },
+    "/api/v1/strategy-documents/condition-templates": {
+      "get": {
+        "description": "조건 목록에 넣을 수 있는 조건 틀 전부.\n\n틀마다 미리 이어 둔 노드와, 그 가운데 「참이면 1 · 거짓이면 0」 조건 노드의 id 를 담는다.\n조건 목록이 보일 수 있는 틀 목록과 그 그래프 모양의 유일한 출처다. ETag 는 카탈로그 해시다.",
+        "operationId": "getConditionTemplateCatalog",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionTemplateCatalog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Not modified (ETag matched If-None-Match)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Condition Template Catalog"
       }
     },
     "/api/v1/strategy-documents/contract": {

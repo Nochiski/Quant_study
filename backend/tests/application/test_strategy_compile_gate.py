@@ -841,3 +841,20 @@ def test_a_raw_price_several_steps_below_a_past_session_operator_warns(shape: st
 
     assert compiled.ok, _errors(compiled)
     assert _unadjusted(compiled) == [("/factors/1/graph/nodes/0/field_id", "px")]
+
+
+_MARKET_CAP = FieldMetadata(field_id="price.market_cap", unit="KRW")
+
+
+def test_condition_templates_leave_out_the_ones_reading_a_field_the_adapter_lacks() -> None:
+    """없는 필드를 읽는 틀을 넣으면 넣자마자 진단이 뜬다 — 목록에서 뺀다."""
+    without_adapter = _service(None).condition_templates()
+    close_only = _service(_Catalog(_ADJ_CLOSE)).condition_templates()
+    both = _service(_Catalog(_ADJ_CLOSE, _MARKET_CAP)).condition_templates()
+
+    all_ids = {template.template_id for template in without_adapter.templates}
+    assert {template.template_id for template in both.templates} == all_ids
+    assert all_ids - {template.template_id for template in close_only.templates} == {
+        "value_threshold"
+    }
+    assert close_only.catalog_hash != both.catalog_hash

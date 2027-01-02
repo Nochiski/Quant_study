@@ -13,6 +13,8 @@
 - `GET /api/v1/strategy-documents/contract`: 필드별 작성 계약(타입·enum·범위·단위·기본값·예시)과 팩터·데이터셋
   registry 버전
 - `GET /api/v1/strategy-documents/operators`: 그래프 노드 연산자 카탈로그. 팔레트·노드 라벨의 유일한 출처
+- `GET /api/v1/strategy-documents/condition-templates`: 조건 틀 카탈로그(미리 이어 둔 노드와 그 조건 노드 id).
+  조건 목록에 넣을 수 있는 조건과 그 그래프 모양의 유일한 출처. 연결된 데이터에 없는 필드를 읽는 틀은 빠진다
 - `POST /api/v1/strategy-documents/compile`: 원문을 compile해 syntax·structural·semantic 진단을 돌려준다.
   error 진단이 있으면 `spec`·`spec_hash`가 null이다.
 - `POST /api/v1/strategy-documents/upgrade`: 은퇴한 schema 원문을 현재 버전으로 다시 쓰고 compile한다.

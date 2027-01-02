@@ -1,0 +1,803 @@
+{
+  "cases": [
+    {
+      "name": "single_condition",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          }
+        ],
+        "output_node_id": "a"
+      },
+      "predicate_node_ids": [
+        "a_p"
+      ]
+    },
+    {
+      "name": "product_of_two",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "b_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p",
+            "operator": "gt",
+            "left_node_id": "b_p_left",
+            "right_node_id": "b_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "b_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b",
+            "predicate_node_id": "b_p",
+            "true_node_id": "b_true",
+            "false_node_id": "b_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "all",
+            "operator": "multiply",
+            "left_node_id": "a",
+            "right_node_id": "b",
+            "kind": "binary"
+          }
+        ],
+        "output_node_id": "all"
+      },
+      "predicate_node_ids": [
+        "a_p",
+        "b_p"
+      ]
+    },
+    {
+      "name": "left_deep_product",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "b_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p",
+            "operator": "gt",
+            "left_node_id": "b_p_left",
+            "right_node_id": "b_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "b_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b",
+            "predicate_node_id": "b_p",
+            "true_node_id": "b_true",
+            "false_node_id": "b_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "c_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "c_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "c_p",
+            "operator": "gt",
+            "left_node_id": "c_p_left",
+            "right_node_id": "c_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "c_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "c_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "c",
+            "predicate_node_id": "c_p",
+            "true_node_id": "c_true",
+            "false_node_id": "c_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "ab",
+            "operator": "multiply",
+            "left_node_id": "a",
+            "right_node_id": "b",
+            "kind": "binary"
+          },
+          {
+            "node_id": "all",
+            "operator": "multiply",
+            "left_node_id": "ab",
+            "right_node_id": "c",
+            "kind": "binary"
+          }
+        ],
+        "output_node_id": "all"
+      },
+      "predicate_node_ids": [
+        "a_p",
+        "b_p",
+        "c_p"
+      ]
+    },
+    {
+      "name": "right_deep_product",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "b_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p",
+            "operator": "gt",
+            "left_node_id": "b_p_left",
+            "right_node_id": "b_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "b_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b",
+            "predicate_node_id": "b_p",
+            "true_node_id": "b_true",
+            "false_node_id": "b_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "c_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "c_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "c_p",
+            "operator": "gt",
+            "left_node_id": "c_p_left",
+            "right_node_id": "c_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "c_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "c_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "c",
+            "predicate_node_id": "c_p",
+            "true_node_id": "c_true",
+            "false_node_id": "c_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "bc",
+            "operator": "multiply",
+            "left_node_id": "b",
+            "right_node_id": "c",
+            "kind": "binary"
+          },
+          {
+            "node_id": "all",
+            "operator": "multiply",
+            "left_node_id": "a",
+            "right_node_id": "bc",
+            "kind": "binary"
+          }
+        ],
+        "output_node_id": "all"
+      },
+      "predicate_node_ids": [
+        "a_p",
+        "b_p",
+        "c_p"
+      ]
+    },
+    {
+      "name": "same_condition_twice",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "all",
+            "operator": "multiply",
+            "left_node_id": "a",
+            "right_node_id": "a",
+            "kind": "binary"
+          }
+        ],
+        "output_node_id": "all"
+      },
+      "predicate_node_ids": [
+        "a_p",
+        "a_p"
+      ]
+    },
+    {
+      "name": "product_with_a_plain_term",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "all",
+            "operator": "multiply",
+            "left_node_id": "a",
+            "right_node_id": "a_p_left",
+            "kind": "binary"
+          }
+        ],
+        "output_node_id": "all"
+      },
+      "predicate_node_ids": []
+    },
+    {
+      "name": "sum_of_conditions",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "b_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "b_p",
+            "operator": "gt",
+            "left_node_id": "b_p_left",
+            "right_node_id": "b_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "b_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "b",
+            "predicate_node_id": "b_p",
+            "true_node_id": "b_true",
+            "false_node_id": "b_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "any",
+            "operator": "add",
+            "left_node_id": "a",
+            "right_node_id": "b",
+            "kind": "binary"
+          }
+        ],
+        "output_node_id": "any"
+      },
+      "predicate_node_ids": []
+    },
+    {
+      "name": "conditional_with_other_values",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": -1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          }
+        ],
+        "output_node_id": "a"
+      },
+      "predicate_node_ids": []
+    },
+    {
+      "name": "swapped_one_and_zero",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          }
+        ],
+        "output_node_id": "a"
+      },
+      "predicate_node_ids": []
+    },
+    {
+      "name": "product_reading_itself",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          },
+          {
+            "node_id": "all",
+            "operator": "multiply",
+            "left_node_id": "a",
+            "right_node_id": "all",
+            "kind": "binary"
+          }
+        ],
+        "output_node_id": "all"
+      },
+      "predicate_node_ids": []
+    },
+    {
+      "name": "missing_output",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          }
+        ],
+        "output_node_id": "nowhere"
+      },
+      "predicate_node_ids": []
+    },
+    {
+      "name": "plain_output",
+      "graph": {
+        "nodes": [
+          {
+            "node_id": "a_p_left",
+            "field_id": "price.adj_close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p_right",
+            "field_id": "price.close",
+            "kind": "field"
+          },
+          {
+            "node_id": "a_p",
+            "operator": "gt",
+            "left_node_id": "a_p_left",
+            "right_node_id": "a_p_right",
+            "kind": "comparison"
+          },
+          {
+            "node_id": "a_true",
+            "value": 1,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a_false",
+            "value": 0,
+            "kind": "constant"
+          },
+          {
+            "node_id": "a",
+            "predicate_node_id": "a_p",
+            "true_node_id": "a_true",
+            "false_node_id": "a_false",
+            "kind": "conditional"
+          }
+        ],
+        "output_node_id": "a_p_left"
+      },
+      "predicate_node_ids": []
+    }
+  ]
+}

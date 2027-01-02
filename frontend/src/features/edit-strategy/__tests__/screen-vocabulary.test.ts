@@ -135,6 +135,24 @@ describe("화면 어휘 커버리지", () => {
     expect(missing).toEqual([]);
   });
 
+  it("조건 틀의 이름과 설명이 전부 번역되어 있다", () => {
+    const { templates } = JSON.parse(
+      readBackendFixture("strategy_documents/condition-templates.json"),
+    ) as { templates: { template_id: string; description_key: string }[] };
+    expect(templates.length).toBeGreaterThan(0);
+
+    const missing = templates.flatMap((template) =>
+      [
+        tName(template.description_key) === null ? `${template.template_id} name` : null,
+        tDescription(template.description_key) === null
+          ? `${template.template_id} description`
+          : null,
+      ].filter((item): item is string => item !== null),
+    );
+
+    expect(missing).toEqual([]);
+  });
+
   it("en 로케일에 한글이 남지 않고 ko 로케일에 빈 문장이 없다", () => {
     // `satisfies Record<MessageKey, string>`는 키 존재만 강제하고 값의 언어는 보지 않는다.
     // `tOptional`류는 ko 고정이라 en 값은 사전을 직접 순회해야 검사된다(P1-03 리뷰 P2-1).

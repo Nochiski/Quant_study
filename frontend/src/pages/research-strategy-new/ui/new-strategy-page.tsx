@@ -736,6 +736,7 @@ export const NewStrategyPage = () => {
                 transactions={transactions}
                 catalogs={catalogs}
                 operators={assist.operators}
+                conditionTemplates={assist.conditionTemplates}
                 diagnostics={currentDiagnostics(document)}
                 plans={executionPlans}
                 selectedPointer={search.path}

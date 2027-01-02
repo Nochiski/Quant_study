@@ -2468,6 +2468,64 @@ export type ConditionPassAverage = {
 };
 
 /**
+ * ConditionTemplate
+ *
+ * 조건 틀 하나. `condition_node_ids` 는 이 틀이 내는 1 · 0 조건 노드다(틀 안의 순서).
+ *
+ * `description_key` 는 i18n 키 stem 이다 — `<stem>` 은 이름, `<stem>.description` 은 한 줄 설명
+ * (연산자 정의의 `description_key` 와 같은 약속).
+ */
+export type ConditionTemplate = {
+  /**
+   * Condition Node Ids
+   */
+  condition_node_ids: Array<string>;
+  /**
+   * Description Key
+   */
+  description_key: string;
+  /**
+   * Nodes
+   */
+  nodes: Array<
+    | FieldNode
+    | ConstantNode
+    | ParameterNode
+    | UnaryNode
+    | BinaryNode
+    | TimeSeriesNode
+    | CrossSectionalNode
+    | GroupNode
+    | ComparisonNode
+    | ConditionalNode
+    | FillNode
+  >;
+  /**
+   * Template Id
+   */
+  template_id: string;
+};
+
+/**
+ * ConditionTemplateCatalog
+ *
+ * 조건 목록에 넣을 수 있는 조건 틀 전부. `catalog_hash` 가 ETag 다.
+ *
+ * 문장은 담지 않는다 — 소비자는 `description_key` 를 자기 로케일 사전에서 찾는다. 연결된 어댑터에
+ * 없는 필드를 읽는 틀은 빠지므로 해시도 어댑터에 따라 다르다.
+ */
+export type ConditionTemplateCatalog = {
+  /**
+   * Catalog Hash
+   */
+  catalog_hash: string;
+  /**
+   * Templates
+   */
+  templates: Array<ConditionTemplate>;
+};
+
+/**
  * ConditionalNode
  */
 export type ConditionalNode = {
@@ -16190,6 +16248,39 @@ export type CompileStrategyDocumentResponses = {
 
 export type CompileStrategyDocumentResponse =
   CompileStrategyDocumentResponses[keyof CompileStrategyDocumentResponses];
+
+export type GetConditionTemplateCatalogData = {
+  body?: never;
+  headers?: {
+    /**
+     * If-None-Match
+     */
+    "if-none-match"?: string | null;
+  };
+  path?: never;
+  query?: never;
+  url: "/api/v1/strategy-documents/condition-templates";
+};
+
+export type GetConditionTemplateCatalogErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetConditionTemplateCatalogError =
+  GetConditionTemplateCatalogErrors[keyof GetConditionTemplateCatalogErrors];
+
+export type GetConditionTemplateCatalogResponses = {
+  /**
+   * Successful Response
+   */
+  200: ConditionTemplateCatalog;
+};
+
+export type GetConditionTemplateCatalogResponse =
+  GetConditionTemplateCatalogResponses[keyof GetConditionTemplateCatalogResponses];
 
 export type GetStrategyDocumentContractData = {
   body?: never;

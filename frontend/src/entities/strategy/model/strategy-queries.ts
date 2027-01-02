@@ -62,6 +62,14 @@ export const strategyOperatorsQuery = () =>
     staleTime: 5 * 60_000,
   });
 
+/** 조건 틀 카탈로그. 연산자 카탈로그처럼 배포로만 바뀌고 `catalog_hash` 가 ETag 다. */
+export const conditionTemplatesQuery = () =>
+  queryOptions({
+    queryKey: ["strategy", "condition-templates"],
+    queryFn: () => strategyWorkbenchApi.getConditionTemplateCatalog(),
+    staleTime: 5 * 60_000,
+  });
+
 /** Field contract plus the catalog versions it was built against. */
 export const strategyContractQuery = () =>
   queryOptions({

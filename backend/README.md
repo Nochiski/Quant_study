@@ -41,7 +41,7 @@
 
 ## M5 Single backtest + analytics
 
-`domain.analytics`의 `metric-registry-v5`가 수익률·위험·회전율 8개 성과 지표와 샤프 표준오차·PSR, MDD 기간/회복,
+`domain.analytics`의 metric registry(판본은 `_registry.py` 의 `REGISTRY_VERSION`)가 수익률·위험·회전율 8개 성과 지표와 샤프 표준오차·PSR, MDD 기간/회복,
 benchmark/excess return, 거래·노출·비용을 합친 24개 정의와 공식을 소유한다. CAGR의 연수는 기준일부터
 마지막 세션까지의 달력 일수 / 365이고, 1년 미만인 실행은 CAGR·칼마를 비우고 사유를 붙인다. `metric_windows` 구간 지표는 구간 직전 세션의 자산을 기준값으로 쓴다.
 샤프·소르티노·롤링 샤프는 한국은행 기준금리 이력(`domain/analytics/_base_rate.py`)으로 만든 초과수익으로 잰다(#274).
@@ -120,11 +120,11 @@ equal/factor-score/rank/risk weight, exposure cap·neutralization, turnover/liqu
 
 ## M3 Factor research surface
 
-`domain.factor`가 50개 factor ID, 표현식 타입, validation, PIT execution plan, hash/cache
+`domain.factor`가 factor ID(목록은 `FACTORS.md`), 표현식 타입, validation, PIT execution plan, hash/cache
 fingerprint, evaluator와 전문 진단 지표의 단일 소유자다. `application.factor_research`는 다음 HTTP
 use case를 제공한다. outgoing port는 기본 `equity_mock`이, 실데이터에서는 `equity_duckdb`가 구현한다.
 
-- `GET /api/v1/factors/catalog`: 50개 versioned 정의 검색·카테고리·구현 상태 필터
+- `GET /api/v1/factors/catalog`: versioned 정의 검색·카테고리·구현 상태 필터
 - `POST /api/v1/factors/validate`: cycle/type/unit/min-history/reference/missing-policy 검증
 - `POST /api/v1/factors/explain`: topological PIT plan과 재현성 hash 설명
 - 팩터 결과는 `POST /api/v1/strategies/debug/trace`의 `factor_preview`로 조회한다. 기준일 유니버스의 평가값 유효수·결측수·실행 결측 정책·팩터 방향 기준 상위 5개를 제공한다. `/factors/preview`는 폐기했다.
@@ -159,8 +159,7 @@ bootstrap ─> application + adapters
 `equity_duckdb` adapter가 같은 application port를 구현한다 —
 `build_container(equity_adapter="duckdb", equity_root=<data/equity>)`, optional extra
 `equity`(`uv sync --extra equity`, duckdb). 답하는 field_id의 정본은 선언표
-`adapters/outbound/equity_duckdb/_specs.py`(`FIELD_SPECS`)이고 지금 30개다(price 7·financial 8·consensus 6·
-flow 3·short 2·credit 1·event 3). 새 필드는 이 표에 한 행을 더한다. 표에 없는 field_id는 `list_fields()`
+`adapters/outbound/equity_duckdb/_specs.py`(`FIELD_SPECS`)이다. 새 필드는 이 표에 한 행을 더한다. 표에 없는 field_id는 `list_fields()`
 밖이고 질의하면 `INVALID_QUERY`이며, 사유는 `FIELD_NOT_IN_LEDGER` 한 문장이다(필드별 메모는
 `UNSUPPORTED_FIELDS`, #316). 필드별 공개 랙의 정본은 원장
 `dataset_profile`의 `recommended_lag_sessions`이고 adapter가 부팅할 때 읽는다. 표가 없거나 행이 빠진
@@ -187,7 +186,7 @@ backend/
    ├─ domain/strategy/                     # StrategySpec(schema 1.2), hash, validation, explanation, 업그레이더
    ├─ domain/factor/                       # 팩터 registry·표현식·연산자·PIT plan·evaluator
    ├─ domain/portfolio/                    # TargetTape compiler와 portfolio policy
-   ├─ domain/analytics/                    # 21개 versioned metric 정의·공식
+   ├─ domain/analytics/                    # versioned metric 정의·공식
    ├─ domain/backtest/                     # RunEnvironment, run/manifest/raw artifact 계약
    ├─ domain/assistant/                    # 어시스턴트 순수 값 타입(메시지·이벤트·도구·제안 검증 결과)
    ├─ domain/experiment/                   # 탐색 그리드·워크포워드 창·trial 상태 파생·검증 통계(검증 랩)

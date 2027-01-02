@@ -15,7 +15,7 @@
 | 절 | 언제 보나 |
 |---|---|
 | **§0** 하는 일 / 하지 않는 일 | **항상 먼저** — 경계가 무너진 실제 사례 2건 |
-| §1~§2 한 문장 · 29표와 빌드 순서 | 구조를 볼 때 |
+| §1~§2 한 문장 · 35표와 빌드 순서 | 구조를 볼 때 |
 | §3~§4 서버에서 돌리는 법 · 게이트 실패 | 빌드할 때 |
 | §5~§6 baseline 상수 · 판본 규칙 | 상수를 바꿀 때 |
 | §7~§8 알려진 함정 · 절단본 재생성 | 막혔을 때 |
@@ -62,10 +62,10 @@
 
 ---
 
-## 2. 29표와 빌드 의존 순서
+## 2. 35표와 빌드 의존 순서
 
-아래 순서는 각 `EquityTable.inputs` 의 위상 정렬이며, `database/scripts/equity_rebuild_all.sh` 의
-`ORDER` 와 **같은 문자열**이다(둘이 갈리면 스크립트가 아니라 이 표를 고칠 것).
+빌드 순서의 정본은 `database/scripts/equity_order.txt` 다(`macro_series` 는 거기 없고 `build_chain.sh` 가 따로 짓는다).
+아래 표는 29표 때 적은 것이라 뒤에 더한 표가 없다.
 "선행"은 equity 표 입력만 적었다 — stage 입력 수는 괄호 안.
 
 | # | 표 | grain | 파티션 | 선행(equity) | stage 입력 | 서버 행수 |
@@ -155,7 +155,7 @@ scripts/run_equity.sh <table> --threads 3 --memory-limit 8GB
 `flock -n /tmp/quant_ledger_equity.lock` 으로 **직렬화**한다(RAM 15GB, 격자 표는 5~7GB 를 쓴다).
 락이 잡혀 있으면 exit 3 으로 즉시 빠진다 — 병렬 빌드는 시도하지 마라.
 
-### 3-3. 29표 전량 재빌드(의존 순서)
+### 3-3. `equity_order.txt` 표 전량 재빌드(의존 순서)
 
 ```bash
 # 배포 1회 — 러너는 저장소에 산다
@@ -175,7 +175,7 @@ ssh kael-server "cd ~/quant-ledger && chmod +x scripts/equity_rebuild_all.sh && 
 서버 실측 소요는 **409초**(P42, 27표 기준 2회 모두) + `price_adj_daily` 58초(P43). 두 번 돌려 `summary.tsv` 의 `content_hash` 열을
 비교하는 것이 재현성 검사다 — 아래 §7 ⑦ 의 EG5a 한계 때문에 게이트만 믿으면 안 된다.
 
-커밋된 29표를 **빌드 없이 재판정**만 하려면(baseline 상수를 바꾼 뒤 확인용):
+커밋된 `equity_order.txt` 표를 **빌드 없이 재판정**만 하려면(baseline 상수를 바꾼 뒤 확인용):
 
 ```bash
 scp database/scripts/equity_gate_all.sh kael-server:~/quant-ledger/scripts/
@@ -378,7 +378,7 @@ scp database/src/equity/baseline_locked.json kael-server:~/quant-ledger/data/equ
 
 ## 6. `RULES_VERSION` 상향 규칙
 
-`database/src/equity/model.py` 의 `RULES_VERSION`(2026-10-24 갈래 병합 현재 e1.31.0 — 브랜치 e1.17~e1.30 · main e1.17~e1.21 두 계보의 합)은 `BuildRecord.rules_version` 에 실린다.
+`database/src/equity/model.py` 의 `RULES_VERSION`(현재 값은 그 파일을 본다)은 `BuildRecord.rules_version` 에 실린다.
 
 - **산출을 바꾸는 규칙 변경이면 반드시 올린다.** `sql/*.sql`·`rules_*.py` 의 산출식·
   선언 컬럼·`field_profiles`·게이트 술어가 대상이다.
@@ -678,7 +678,7 @@ parquet 을 직접 읽는 소비자는 규약을 지킬 수 있지만 `list_fiel
 | baseline 확정본·시드 | `baseline_locked.json` · `baseline_seed_s<NN>.json` |
 | 워크벤치 어댑터(5포트·필드 30) | `backend/src/strategy_workbench/adapters/outbound/equity_duckdb/` |
 | MVP-B 백테스트 | `database/scripts/run_mvp_backtest.py` |
-| 서버 빌드 러너 | `database/scripts/run_equity.sh`(표 1개) · `equity_rebuild_all.sh`(29표 전량, `ORDER` 에 `price_adj_daily` 포함) · `equity_gate_all.sh`(전량 재판정) · `equity_manifest_row.py`·`equity_gate_metrics.py`(요약·근거 추출) |
+| 서버 빌드 러너 | `database/scripts/run_equity.sh`(표 1개) · `equity_rebuild_all.sh`(`equity_order.txt` 표 전량) · `equity_gate_all.sh`(전량 재판정) · `equity_manifest_row.py`·`equity_gate_metrics.py`(요약·근거 추출) |
 
 ## 11. 조정가 읽는 법 (`price_adj_daily`, S23)
 
@@ -791,7 +791,7 @@ equity 쪽 몫은 끝났다 — `adj_factor.no_bar_after_apply`(e1.7.0)가 이 �
 
 ## 13. 소비자 기동 (워크벤치 · 로컬 데이터)
 
-**로컬 데이터 내려받기(협업자, SFTP 계정)** — `database/scripts/ledger_sync.ps1 sync` (2026-09-19, `docs/LEDGER_SYNC.md`). 협업자 SFTP 계정은 쉘이 없어 아래 rsync 스크립트를 쓸 수 없다. 29표 현재 빌드 전부(≈1.5GB)를 받고 카탈로그까지 재생성한다.
+**로컬 데이터 내려받기(협업자, SFTP 계정)** — `database/scripts/ledger_sync.ps1 sync` (2026-09-19, `docs/LEDGER_SYNC.md`). 협업자 SFTP 계정은 쉘이 없어 아래 rsync 스크립트를 쓸 수 없다. 35표 현재 빌드 전부(≈1.6GB)를 받고 카탈로그까지 재생성한다.
 
 **로컬 데이터 내려받기(운영자, rsync)** — `database/scripts/fetch_equity_local.sh <로컬 경로> [minimal|full]`
 - `minimal`(기본) 12표 ≈ 2.1GB: 가격·**조정가**·유니버스·조정계수·기업행위·식별 4표

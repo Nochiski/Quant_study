@@ -15,7 +15,7 @@
 # 1) 접속 확인 — 호스트키가 known_hosts 에 없으면 처음만 --accept-new
 database\scripts\ledger_sync.ps1 --accept-new plan
 
-# 2) 전량 수신(equity 29표, 현재 빌드 약 1.5GB) + 판본·파일 검증 + 카탈로그 재생성
+# 2) 전량 수신(equity 35표, 현재 빌드 약 1.6GB) + 판본·파일 검증 + 카탈로그 재생성
 database\scripts\ledger_sync.ps1 sync
 
 # 3) 내용 검증(파티션 content_hash 재계산, 원격 접속 없음)
@@ -78,8 +78,8 @@ sync 를 돌리면 앱의 정리된 데이터(재무·수정주가) 질의는 `c
 
 ## 3. 증분이 도는 방식
 
-- 서버는 매 빌드마다 새 `v=<build>` 디렉토리를 통째로 쓴다(저녁 잠정판 `e_` 13:30 UTC = 22:30 KST
-  전후, 아침 확정판 `m_` 00:19 UTC = 09:19 KST 전후). 판본이 바뀐 테이블만 대상이다.
+- 서버는 매 빌드마다 새 `v=<build>` 디렉토리를 통째로 쓴다(아침 확정판 `m_` 00:30~00:40 UTC =
+  09:30~09:40 KST. 저녁 잠정판은 2026-10-14 중단). 판본이 바뀐 테이블만 대상이다.
 - 바뀐 판본 안에서도 **같은 꼬리(`year=YYYY`/whole)·같은 `content_hash`·같은 parquet 파일 집합**
   파티션은 로컬 직전 빌드의 parquet 를 복사(하드링크)해 쓰고 받지 않는다. 재사용 직전에 로컬 파티션
   해시를 duckdb 로 다시 계산해 MANIFEST 와 맞을 때만 쓴다(손상 전파 차단, `--no-reuse-check` 로 끌 수

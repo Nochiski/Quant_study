@@ -1,6 +1,6 @@
 # Equity 필드 대응표 (`EQUITY_FIELD_MAP.md` v1.0, 2026-09-05)
 
-> 워크벤치 팩터 레지스트리(`backend/FACTORS.md`, `domain.factor.FactorRegistry` 50개)가 요구하는 **field_id 42종** ↔ equity 테이블·컬럼·뷰의 대응. 어댑터 `adapters/outbound/equity_duckdb`(워크벤치 5포트 — S07 의 커널 3포트 어댑터는 #372 로 걷었다) 구현의 사양이며, S00 의 `check_field_map.py` 가 레지스트리와의 집합 차 0 을 CI 로 확인한다.
+> 워크벤치 팩터 레지스트리(`backend/FACTORS.md`, `domain.factor.FactorRegistry`)가 요구하는 **field_id** ↔ equity 테이블·컬럼·뷰의 대응. 답하는 필드의 정본은 어댑터 `_specs.py` 의 `FIELD_SPECS` 다. 어댑터 `adapters/outbound/equity_duckdb`(워크벤치 5포트 — S07 의 커널 3포트 어댑터는 #372 로 걷었다) 구현의 사양이며, S00 의 `check_field_map.py` 가 레지스트리와의 집합 차 0 을 CI 로 확인한다.
 > 판정 어휘: **지원** = 컬럼이 있고 PIT 규칙이 닫힘 · **부분** = 재료는 있으나 조건(시작일·단위·의미)이 붙음 · **미지원** = 원천 없음(카탈로그에서 `unavailable` 로 명시, mock fallback 금지) · **미확인** = 슬라이스 착수 시 판정.
 > 출처: `reviews/2026-09-05-equity-workflow-proposal.md` §7-3 (오케스트레이터 검증 · `close_pt` → `close_idx` 정정).
 
